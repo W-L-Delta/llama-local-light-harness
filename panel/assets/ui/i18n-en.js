@@ -344,6 +344,7 @@ window.UI_I18N_EN = {
   "同类问一次": "Once per kind",
   "只问高危": "High-risk only",
   "从不询问": "Never",
+  "从不询问（高危除外）": "Never (except high-risk)",
   "最多步数": "Max steps",
   "保存": "Save",
   "这不是权限：权限决定能不能用工具，信任等级决定用的时候问不问、能连用几步。": "This is not a permission: permissions decide which tools can be used; trust decides whether to ask and how many steps can run in a row.",

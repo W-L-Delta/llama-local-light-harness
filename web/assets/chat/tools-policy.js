@@ -84,7 +84,8 @@
   const KIND_RISK = { read: "low", write: "mid", delete: "high", exec: "high", web: "mid", other: "mid" };
   const RISK_LABEL = { high: "高危", mid: "中等风险", low: "低风险" };
   const TRUST_LABEL = { conservative: "保守", standard: "标准", lenient: "宽松", custom: "自定义" };
-  const ASK_LABEL = { always: "每次都问", kind: "同类问一次", risk: "只问高危", never: "从不询问" };
+  const ASK_LABEL = { always: "每次都问", kind: "同类问一次", risk: "只问高危",
+                      never: "从不询问（高危除外）" };
 
   function trustPolicy() {
     const c = cardOf(modelId) || {};

@@ -101,10 +101,51 @@ class PolicyTest(ApprovalCase):
 
     def test_never_mode_skips_but_shell_full_is_forced(self):
         self.ask = "never"
+        # 工作区内的写仍是 mid：用户明确选了「从不询问」，日常写不该天天弹
         self.assertFalse(self.check("write", level="write")["needs_confirm"])
         forced = self.check("shell", {"command": "echo hi"}, level="full")
         self.assertTrue(forced["needs_confirm"])
         self.assertIn("强制", forced["reason"])
+
+    def test_never_mode_still_forces_delete(self):
+        """删除属于 README 定义的三类高危之一：never 下也要确认一次（审计 P0-1）。"""
+        self.ask = "never"
+        verdict = self.check("delete", {"path": "a.txt"}, level="write")
+        self.assertEqual(verdict["risk"], "high")
+        self.assertTrue(verdict["needs_confirm"])
+        self.assertIn("高危", verdict["reason"])
+
+    def test_never_mode_forces_write_outside_workspace(self):
+        """full + never 下越界写必须确认：原来是静默放行的（无提示覆盖任意文件）。"""
+        self.ask = "never"
+        outside = {"path": str(self.tmp / "outside.txt"), "content": "x"}
+        verdict = self.check("write", outside, level="full")
+        self.assertTrue(verdict["outside"])
+        self.assertTrue(verdict["needs_confirm"])
+        self.assertIn("工作区", verdict["reason"])
+
+    def test_never_mode_allows_read_outside_workspace(self):
+        """只读越界不弹：full 本来就是给「读工作区外」用的，别把读取也拦了。"""
+        self.ask = "never"
+        verdict = self.check("read", {"path": str(self.tmp / "outside.txt")}, level="full")
+        self.assertFalse(verdict["needs_confirm"])
+
+    def test_grant_does_not_cover_outside_write(self):
+        """「始终允许」按工具名记，不能替越界写背书（P0-1 的补充）。"""
+        self.ask = "always"
+        approval.grant("c1", "write")
+        self.assertFalse(self.check("write", {"path": "inside.txt"}, level="write")["needs_confirm"])
+        verdict = self.check("write", {"path": str(self.tmp / "outside.txt")}, level="full")
+        self.assertTrue(verdict["needs_confirm"])
+
+    def test_kind_mode_outside_write_asks_every_time(self):
+        """越界写每次都问：不能被「同类只问一次」记住（目标文件每次都不一样）。"""
+        self.ask = "kind"
+        args = {"path": str(self.tmp / "outside.txt"), "content": "x"}
+        self.assertTrue(self.check("write", args, level="full")["needs_confirm"])
+        ticket = self.ticket("write", args, level="full")
+        self.assertEqual(self.consume(ticket, "c1", "write", args, level="full"), "")
+        self.assertTrue(self.check("write", args, level="full")["needs_confirm"])
 
     def test_grant_skips_approval(self):
         self.ask = "always"
