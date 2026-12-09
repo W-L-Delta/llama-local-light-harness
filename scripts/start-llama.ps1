@@ -211,7 +211,11 @@ $ROLE_ALIAS_KEY = @{
 try {
     if (-not (Test-Path $Logs)) { New-Item -ItemType Directory -Force -Path $Logs | Out-Null }
 
-    if (-not (Test-Path $ConfPath)) { throw "找不到配置文件: $ConfPath" }
+    if (-not (Test-Path $ConfPath)) {
+        throw ("找不到配置文件: " + $ConfPath + [Environment]::NewLine +
+               "如果这是仓库/开发目录，请用 scripts\dev-run.ps1（代码用仓库、配置用安装目录），" +
+               "或直接从安装目录启动；不要把仓库当日常运行目录。")
+    }
     $conf = Read-Ini $ConfPath
 
     $host_      = Get-Val $conf 'server' 'host' '127.0.0.1'
