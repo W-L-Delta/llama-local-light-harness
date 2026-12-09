@@ -15,6 +15,7 @@ WEB = {
     "fetch_pages": 2,      # 抓取前几条的正文
     "fetch_chars": 1600,   # 每条正文摘录上限
     "max_chars": 8000,
+    "search_budget": 90,   # 单次搜索的总预算（秒）；以前没登记，ini 里写了也被丢弃（审计 P1-13）
     "timeout": 15,
     # 每个引擎可以单独配超时：timeout_<engine> > timeout。空串 = 回落到全局 timeout。
     # 键必须在这里登记，set_web_config() 只接受已知键，否则 ini 里写了也传不进来。

@@ -43,7 +43,6 @@ import tools as local_tools
 from config import (
     ROOT,
     CONF,
-    PANEL_DIR,
     parse_conf,
     cfg_get,
     backup_conf,
@@ -338,9 +337,8 @@ def main():
             pass
         return 2
 
-    global BIND_HOST, PANEL_PORT
+    global PANEL_PORT
     PANEL_PORT = args.port
-    BIND_HOST = args.host
     Handler.panel_port = args.port
     Handler.bind_host = args.host
     url = f"http://{args.host}:{PANEL_PORT}"

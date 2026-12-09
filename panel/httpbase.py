@@ -61,14 +61,23 @@ class PanelHTTPBase(BaseHTTPRequestHandler):
 
     # ---- 输出 ----
     def _send(self, status: int, body: bytes, content_type: str,
-              extra: list[tuple[str, str]] | None = None):
+              extra: list[tuple[str, str]] | None = None, cache: str = "no-store"):
+        """发响应。
+
+        `cache` 是默认缓存策略；调用方在 `extra` 里显式给了 Cache-Control 就以它为准，
+        不再追加默认头——同一条响应发两个 Cache-Control 会让 `public, max-age=…`
+        被前面的 `no-store` 抵消（审计 P2-3）。
+        """
+        extra = list(extra or [])
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        explicit = {name.strip().lower() for name, _ in extra}
+        if cache and "cache-control" not in explicit:
+            self.send_header("Cache-Control", cache)
         for name, value in SECURITY_HEADERS:
             self.send_header(name, value)
-        for name, value in (extra or []):
+        for name, value in extra:
             self.send_header(name, value)
         self.end_headers()
         try:

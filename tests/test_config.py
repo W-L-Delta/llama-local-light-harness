@@ -92,6 +92,21 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(raw.count("[a]"), 2, raw)
         self.assertEqual(config.parse_conf()["a"]["z"], "9")
 
+    def test_semicolon_inline_comment_is_kept_out_of_value(self):
+        self._write("[a]\nk = v ; 注释\n")
+        self.assertEqual(config.parse_conf()["a"]["k"], "v")
+
+    def test_path_with_hash_and_semicolon_roundtrip(self):
+        # 这两个字符都合法出现在 Windows 文件名里；只有「空白 + #/;」才是注释
+        self._write("[tools]\nworkspace = \n")
+        config.update_conf({"tools": {"workspace": "C:\\m\\qwen#4;x.gguf"}})
+        self.assertEqual(config.parse_conf()["tools"]["workspace"], "C:\\m\\qwen#4;x.gguf")
+
+    def test_empty_value_with_semicolon_comment(self):
+        self._write("[panel]\ntoken =  ; 待填\n")
+        config.update_conf({"panel": {"token": "abc"}})
+        self.assertEqual(config.parse_conf()["panel"]["token"], "abc")
+
     def test_concurrent_updates_keep_all_sections(self):
         self._write("[server]\nport = 8080\n")
         errors = []

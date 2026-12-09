@@ -90,7 +90,7 @@ gv() {
     }
     {
       line = $0
-      sub(/[[:space:]]*[#;].*$/, "", line)          # 去掉行内注释
+      sub(/[[:space:]]+[#;].*$/, "", line)          # 行内注释只认「空白 + #/;」
       if (line ~ /^[[:space:]]*$/) next
       split(line, kv, "=")
       key = kv[1]; gsub(/^[[:space:]]+|[[:space:]]+$/, "", key)

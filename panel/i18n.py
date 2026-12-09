@@ -32,7 +32,6 @@ EN = {
     "llama-server 未运行": "llama-server is not running",
     "拿不到已加载模型": "Could not read the loaded model",
     "file 必须是 .gguf 文件": "file must be a .gguf file",
-    "找不到 chat-app\\tlh.exe": "chat-app\\tlh.exe was not found",
     "会话数据格式不对：需要 {workspaces: [...]}": "Invalid session data: expected {workspaces: [...]}",
     "缺少 path": "Missing path",
     "只允许打开工作区内的文件": "Only files inside the workspace can be opened",
@@ -85,7 +84,6 @@ EN = {
     "目标已存在：": "Destination already exists: ",
     "没有权限读取: ": "Permission denied reading: ",
     "没有权限读取：": "Permission denied reading: ",
-    "图片太大（上限 {ATTACH_MAX // (1024 * 1024)} MB）": "Image too large",
     "不是支持的图片格式（png/jpg/webp/gif/bmp）": "Unsupported image format (png/jpg/webp/gif/bmp)",
     "路径里的 ~用户 无法解析": "Cannot resolve the ~user in the path",
     "需要绝对路径：": "An absolute path is required: ",
@@ -97,7 +95,6 @@ EN = {
     "已请求浏览器打开: ": "Requested browser open: ",
     "打开浏览器失败: ": "Failed to open browser: ",
     "备份会话失败：": "Failed to back up sessions: ",
-    "超出本机允许的上限（{st['ceiling']}）": "Exceeds the local ceiling",
 }
 
 # 动态前缀：保留冒号后的模型名/路径，只译固定前缀。
@@ -139,6 +136,10 @@ PATTERNS = [
     (re.compile(r"^还有 (.+)$"), "There are still {0}"),
     (re.compile(r"^skins\.json 解析失败: (.+)$"), "Failed to parse skins.json: {0}"),
     (re.compile(r"^删除失败：(.+)$"), "Delete failed: {0}"),
+    # 这两条原来是 dict 里的「模板键」，但真实消息是 f-string 插值后的
+    # 「上限 12 MB」「（write）」——永远匹配不上，英文界面一直是中文（审计 P2-4）。
+    (re.compile(r"^图片太大（上限 (\d+) MB）$"), "Image too large (limit {0} MB)"),
+    (re.compile(r"^超出本机允许的上限（(.+)）$"), "Exceeds the local ceiling ({0})"),
 ]
 
 

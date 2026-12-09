@@ -26,6 +26,12 @@ def post_0_open_app(h, path, payload, A):
 def post_1_sessions(h, path, payload, A):
     if not isinstance(payload, dict) or not isinstance(payload.get("workspaces"), list):
         return h._error("会话数据格式不对：需要 {workspaces: [...]}", 400)
+    # 多窗口 CAS（审计 S3/P2-2）：整包写必须带 baseUpdatedAt。不传就退化成
+    # last-writer-wins，B 窗口的旧快照会把 A 窗口刚建的会话从索引里挤掉。
+    # 缺失 → 428（客户端需要先重新加载再写），而不是静默覆盖。
+    if payload.get("baseUpdatedAt") is None:
+        return h._json({"error": "保存请求缺少 baseUpdatedAt（多窗口保护必须带）",
+                        "missing_base": True, "data": A.load_sessions()}, 428)
     try:
         size = A.save_sessions(payload)
     except A.SessionConflict:
@@ -89,7 +95,8 @@ def post_10_web_config(h, path, payload, A):
         updates["web"]["enabled"] = "true" if A.as_bool(payload.get("enabled")) else "false"
     bool_keys = {"block_private", "site_api", "search_fallback", "jina",
                  "use_system_proxy"}
-    for key in ("engine", "max_results", "max_chars", "timeout", "block_private",
+    for key in ("engine", "max_results", "max_chars", "timeout", "search_budget",
+                "block_private",
                 "render", "render_timeout", "render_max_kb", "site_api",
                 "search_fallback", "jina", "jina_base", "use_system_proxy",
                 "engine_fail_limit", "engine_cooldown", "fallback",
