@@ -96,6 +96,7 @@ def post_6_pool_instance(h, path, payload, A):
         command = A.pool_instance_cmd(role, action)
     except ValueError as exc:
         return h._error(str(exc), 400)
+    port = 0
     if action == "start":
         values_now = A.parse_conf()
         port = A.pool_port_map(values_now).get(role) or 0
@@ -108,59 +109,44 @@ def post_6_pool_instance(h, path, payload, A):
             owner = A.port_owner_hint(port) or "未知程序"
             return h._error(
                 f"端口 {port} 已被占用：{owner}。请先停掉它，或在配置里给 [pool] 换一个 port_base。", 409)
-    before_gpu = (A.gpu_info(force=True) or {}).get("used_mb") or 0
-    before_ram = (A.memory_info(0) or {}).get("used_gb") or 0
+    before_gpu = ((A.gpu_info(force=True) or {}).get("used_mb") or 0) if action == "start" else 0
+    before_ram = ((A.memory_info(0) or {}).get("used_gb") or 0) if action == "start" else 0
     A.log(f"pool instance {action}: {role} -> {' '.join(command[-3:])}")
-    # 输出重定向到文件而不是管道：llama-server 是被 Start-Process 拉起的孙进程，
-    # 会继承 stdout 句柄，用 PIPE 时父进程退出后 read() 等不到 EOF（实测卡 170s 且实例被拖死）
-    # 每个 role 一个日志文件：llama-server 会继承这个句柄，
-    # 共用同一个文件时下一次 open 会 WinError 32
-    out_file = A.PANEL_DIR / f".pool-instance-{role}.log"
-    try:
-        if out_file.exists():
-            out_file.unlink()
-        # DETACHED_PROCESS | CREATE_BREAKAWAY_FROM_JOB：
-        # 面板被重启/杀掉时，实例不能跟着一起被带走
-        def _launch(extra_flags: int):
-            with open(out_file, "wb") as handle:
-                return A.subprocess.run(command, cwd=str(A.SCRIPTS), stdout=handle,
-                                      stderr=A.subprocess.STDOUT, timeout=280,
-                                      creationflags=A.CREATE_NO_WINDOW | extra_flags)
 
+    def _after_start(code: int) -> None:
+        """任务结束后把「启动前后差值」记成实测占用（WDDM 下拿不到每进程显存）。"""
+        if code != 0 or action != "start" or not port:
+            return
         try:
-            # 尽量脱离面板所在的 job，否则面板重启会把实例一起带走
-            done = _launch(0x00000008 | 0x01000000) if A.IS_WIN else _launch(0)
-        except OSError:
-            done = _launch(0)
-    except A.subprocess.TimeoutExpired:
-        return h._error("启动超时（280 秒），去看 logs 里对应实例的日志", 504)
-    try:
-        text = out_file.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        text = ""
-    # 先算成功与否，后面的实测回填要用它（此前误写成先判后赋值，
-    # 触发 UnboundLocalError，接口一律 500，实测数据也写不进缓存）
-    ok = done.returncode == 0
-    if ok and action == "start":
-        # 用「启动前后总量差值」作为实测占用（WDDM 下拿不到每进程显存）
-        after_v = (A.gpu_info(force=True) or {}).get("used_mb") or 0
-        after_r = (A.memory_info(0) or {}).get("used_gb") or 0
-        dv = after_v - before_gpu
-        dr = int(round((after_r - before_ram) * 1024))
-        cache = A.load_vram_cache()
-        entry = cache.get(str(port))
-        if not isinstance(entry, dict):
-            entry = {"vram": int(entry or 0)}
-        if dv > 0:
-            entry["vram"] = int(dv)
-        if dr > 0:
-            entry["ram"] = int(dr)
-        cache[str(port)] = entry
-        A.save_vram_cache(cache)
-        A.log(f"pool usage measured: {role} vram+{dv} MiB ram+{dr} MiB")
-    return h._json({"ok": ok, "role": role, "action": action,
-                       "output": text[-2000:],
-                       "instances": A.pool_instance_info(A.parse_conf())})
+            after_v = (A.gpu_info(force=True) or {}).get("used_mb") or 0
+            after_r = (A.memory_info(0) or {}).get("used_gb") or 0
+            dv = after_v - before_gpu
+            dr = int(round((after_r - before_ram) * 1024))
+            cache = A.load_vram_cache()
+            entry = cache.get(str(port))
+            if not isinstance(entry, dict):
+                entry = {"vram": int(entry or 0)}
+            if dv > 0:
+                entry["vram"] = int(dv)
+            if dr > 0:
+                entry["ram"] = int(dr)
+            cache[str(port)] = entry
+            A.save_vram_cache(cache)
+            A.log(f"pool usage measured: {role} vram+{dv} MiB ram+{dr} MiB")
+        except Exception as exc:  # noqa: BLE001  收尾失败不影响任务结果
+            A.log(f"pool usage measure failed: {exc}")
+
+    # 不再在 handler 里同步等：旧实现 subprocess.run(timeout=280) 会把连接占死，
+    # 还能和 /api/restart 并发抢同一个端口（审计 P1-10）。交给 JobRunner 后台跑，
+    # 立即返回 202；实测显存等收尾放进 on_done，不丢数据。
+    # DETACHED_PROCESS | CREATE_BREAKAWAY_FROM_JOB：面板重启不能把常驻实例一起带走。
+    flags = (0x00000008 | 0x01000000) if A.IS_WIN else 0
+    if not A.JOB.start("pool-instance", steps=[command], extra_flags=flags,
+                       on_done=_after_start):
+        return h._error("已有操作在进行中，请稍候再试", 409)
+    return h._json({"ok": True, "queued": True, "role": role, "action": action,
+                    "message": "已提交后台任务；实例就绪后状态会自动刷新（进度见运行日志）",
+                    "job": A.JOB.snapshot()}, 202)
 
 
 ROUTES = {

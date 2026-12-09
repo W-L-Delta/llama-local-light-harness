@@ -147,6 +147,34 @@ def as_int(value, default: int) -> int:
         return default
 
 
+MAX_SCAN_DEPTH = 3        # `?dir=` 最多下钻 3 层
+MAX_SCAN_FILES = 5000     # 单次扫描最多收集 5000 个 gguf
+
+
+def _walk_gguf(root: Path, max_depth: int = MAX_SCAN_DEPTH):
+    """按深度上限遍历 *.gguf（替代无界的 rglob）。
+
+    `?dir=C:\\` 这类调用以前会让 handler 线程枚举全盘；这里超过 max_depth 的
+    子目录不再下钻（审计 P2-6）。目录读不了就跳过，不让单个坏目录打断整次扫描。
+    """
+    stack = [(Path(root), 0)]
+    while stack:
+        current, depth = stack.pop()
+        try:
+            entries = list(current.iterdir())
+        except OSError:
+            continue
+        for entry in entries:
+            try:
+                if entry.is_dir():
+                    if depth < max_depth:
+                        stack.append((entry, depth + 1))
+                elif entry.suffix.lower() == ".gguf":
+                    yield entry
+            except OSError:
+                continue
+
+
 def scan_models(values: dict, extra_dirs=None) -> dict:
     """扫描 models/ 目录（含子目录），列出所有 gguf 及它们是否已配置。
 
@@ -205,8 +233,16 @@ def scan_models(values: dict, extra_dirs=None) -> dict:
 
     files = []
     seen_paths = set()
+    truncated = False
     for scan_dir in scan_dirs:
-        for item in sorted(scan_dir.rglob("*.gguf"), key=lambda x: str(x).lower()):
+        if truncated:
+            break
+        for item in sorted(_walk_gguf(scan_dir), key=lambda x: str(x).lower()):
+            if len(files) >= MAX_SCAN_FILES:
+                # `?dir=C:\` 这种请求会让 handler 线程枚举全盘（审计 P2-6）：
+                # 深度 + 命中数都设上限，超了明确标记，而不是悄悄卡住。
+                truncated = True
+                break
             _key = str(item.resolve()).lower()
             if _key in seen_paths:
                 continue
@@ -242,6 +278,7 @@ def scan_models(values: dict, extra_dirs=None) -> dict:
     return {
         "root": str(models_dir),
         "files": files,
+        "truncated": truncated,
         "slots": [{"role": r, "label": i["label"]} for r, i in roles.items()],
     }
 
