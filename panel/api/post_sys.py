@@ -285,7 +285,8 @@ def post_25_exit(h, path, payload, A):
     """
     restore = bool(payload.get("restore_keepalive", True))
     try:
-        was_on = bool(A.keepalive_state(force=True).get("enabled"))
+        # 只读缓存：关窗要立刻返回，不能在这里同步等 PowerShell（审计 P2-7）
+        was_on = bool(A.keepalive_cached().get("enabled"))
     except Exception:  # noqa: BLE001
         was_on = False
 

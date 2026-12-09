@@ -96,7 +96,7 @@ from core.panelproc import (
     control_cmd,
     tail_text,
     health,
-    keepalive_state,
+    keepalive_cached,
     set_keepalive,
     _keepalive_refresh_async,
 )

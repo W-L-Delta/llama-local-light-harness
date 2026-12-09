@@ -68,6 +68,16 @@ class PoolPidTest(unittest.TestCase):
         self.assertEqual(info["pid"], 0)
         self.assertEqual(info["vram_mb"], 0)
 
+    def test_port_probe_runs_once_per_instance(self):
+        """审计 P2-1：port_busy 与 port_owner 各探一次端口，白多一次 bind + netstat。"""
+        with mock.patch.object(proc_pool, "health", return_value=False), \
+             mock.patch.object(proc_pool, "port_in_use", return_value=True) as probe, \
+             mock.patch.object(proc_pool, "port_owner_hint", return_value="chrome"):
+            info = self._info()
+        self.assertEqual(probe.call_count, 1)
+        self.assertTrue(info["port_busy"])
+        self.assertEqual(info["port_owner"], "chrome")
+
 
 if __name__ == "__main__":
     unittest.main()
