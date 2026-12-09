@@ -35,7 +35,11 @@
     sel.value = all.indexOf(cur) >= 0 ? cur : "auto";
     sel.disabled = levels.length === 0;
     const hint = $("#thinkHint");
-    if (hint) hint.textContent = levels.length ? "" : T("该模型模板不支持思考开关");
+    if (hint) {
+      if (!levels.length) hint.textContent = T("该模型模板不支持思考开关");
+      else if (levels.indexOf("off") < 0) hint.textContent = T("该模型只能调档位，不能关闭思考");
+      else hint.textContent = "";
+    }
   }
 
 function fillForm() {

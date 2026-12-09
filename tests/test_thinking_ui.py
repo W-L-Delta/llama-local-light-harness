@@ -37,6 +37,11 @@ class ThinkingSelectTest(unittest.TestCase):
         for key in ("思考档位", "自动（模型判断）", "该模型模板不支持思考开关"):
             self.assertIn('"' + key + '"', I18N)
 
+    def test_effort_only_model_explains_missing_off(self):
+        # 纯 effort 模板没有 off 档：必须告诉用户「关不掉」，而不是留白（审计 W2-10）
+        self.assertIn("该模型只能调档位，不能关闭思考", FORM)
+        self.assertIn('"该模型只能调档位，不能关闭思考"', I18N)
+
 
 if __name__ == "__main__":
     unittest.main()
