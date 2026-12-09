@@ -87,6 +87,26 @@ namespace LlamaChat
                     }
                 };
 
+                view.CoreWebView2.NavigationStarting += delegate (object s, CoreWebView2NavigationStartingEventArgs e)
+                {
+                    if (!Program.IsPanelUrl(e.Uri)) e.Cancel = true;
+                };
+                // 面板可能还在启动：失败后每 1.5s 重试（上限 20 次），不阻塞 UI。
+                // EnsurePanel 已经改成异步，控制台不能再假设「打开时面板一定就绪」。
+                view.CoreWebView2.NavigationCompleted += async delegate (object s, CoreWebView2NavigationCompletedEventArgs e)
+                {
+                    if (e.IsSuccess) return;
+                    for (int i = 0; i < 20; i++)
+                    {
+                        await System.Threading.Tasks.Task.Delay(1500);
+                        if (Program.Ping(Program.PingUrl))
+                        {
+                            try { view.CoreWebView2.Navigate("http://127.0.0.1:8090/"); } catch { }
+                            return;
+                        }
+                    }
+                };
+
                 view.CoreWebView2.Navigate("http://127.0.0.1:8090/");
             }
             catch (Exception ex)
