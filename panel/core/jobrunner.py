@@ -28,13 +28,20 @@ class JobRunner:
         self.ok = None
         self.code = None
         self.steps: list[list[str]] = []
+        self._extra_flags = 0
+        self._on_done = None
 
     def start(self, kind: str, args: list[str] | None = None,
-              steps: list[list[str]] | None = None) -> bool:
+              steps: list[list[str]] | None = None,
+              extra_flags: int = 0, on_done=None) -> bool:
         """起一个后台任务。
 
         ``steps`` 给了就按顺序跑（常驻模式要「停 A 起 A 停 B 起 B」），
         否则按 ``kind`` 走原来的单命令逻辑。
+
+        ``extra_flags`` 追加到 Popen 的 creationflags（常驻实例需要
+        DETACHED_PROCESS | CREATE_BREAKAWAY_FROM_JOB，否则面板重启会把实例带走）。
+        ``on_done`` 在任务结束后（任务线程里）调用一次，用于「启动后实测显存」这类收尾。
         """
         with self._lock:
             if self.running:
@@ -43,6 +50,8 @@ class JobRunner:
             self.running = True
             self.kind = kind
             self.steps = [list(x) for x in (steps or [])]
+            self._extra_flags = int(extra_flags or 0)
+            self._on_done = on_done
             self.started = time.time()
         threading.Thread(target=self._run, args=(list(args or []),), daemon=True).start()
         return True
@@ -95,6 +104,13 @@ class JobRunner:
                 self.code = code
                 self.ok = code == 0
                 self.finished = time.time()
+                callback = self._on_done
+                self._on_done = None
+            if callback is not None:
+                try:
+                    callback(code)
+                except Exception as exc:  # noqa: BLE001  收尾回调不能把任务状态搞坏
+                    self._append(f"[panel] 任务回调失败：{type(exc).__name__}: {exc}")
 
     def _exec(self, command: list[str]) -> int:
         # 输出重定向到文件而不是管道：llama-server 是 Start-Process 拉起的
@@ -111,7 +127,7 @@ class JobRunner:
                 proc = subprocess.Popen(
                     command, cwd=str(SCRIPTS),
                     stdout=handle, stderr=subprocess.STDOUT,
-                    creationflags=CREATE_NO_WINDOW,
+                    creationflags=CREATE_NO_WINDOW | self._extra_flags,
                 )
         except Exception as exc:  # noqa: BLE001
             self._append(f"[panel] 启动失败: {exc}")
@@ -152,6 +168,12 @@ class JobRunner:
                 break
             if time.time() > deadline:
                 proc.kill()
+                # kill 之后必须 reap：不 wait 会留僵尸/句柄（Windows 上句柄泄漏，
+                # POSIX 上是 zombie）。tools.py 的 shell 超时也是 kill + wait 的写法。
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    pass
                 code = -1
                 self._append("[panel] 超时，已终止启动进程")
                 break

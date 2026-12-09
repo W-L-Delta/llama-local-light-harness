@@ -163,7 +163,8 @@ class PanelApiSmokeTest(unittest.TestCase):
         self.assertIn("tools", tools)
 
     def test_sessions_roundtrip(self):
-        payload = {"v": 3, "settings": {"system": "smoke"}, "workspaces": [], "activeWs": "", "activeConv": ""}
+        payload = {"v": 3, "settings": {"system": "smoke"}, "workspaces": [],
+                   "activeWs": "", "activeConv": "", "baseUpdatedAt": 0}
         status, j = self._json("/api/sessions", "POST", payload)
         self.assertEqual(status, 200)
         self.assertTrue(j.get("ok"))
@@ -171,6 +172,13 @@ class PanelApiSmokeTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertTrue(got.get("exists"))
         self.assertEqual(got["data"]["settings"]["system"], "smoke")
+
+    def test_sessions_without_base_is_428(self):
+        """S3：多窗口保护——整包写必须带 baseUpdatedAt。"""
+        payload = {"v": 3, "settings": {"system": "no-base"}, "workspaces": []}
+        status, j = self._json("/api/sessions", "POST", payload)
+        self.assertEqual(status, 428)
+        self.assertTrue(j.get("missing_base"))
 
     def test_fs_mkdir_move_and_guards(self):
         src = self.workspace / "move-src"
@@ -382,6 +390,15 @@ class PanelMutationSmokeTest(unittest.TestCase):
         self.assertIn("换行", payload.get("error", ""))
         # 失败不能写坏/改动配置文件
         self.assertEqual(self.conf.read_bytes(), conf_before)
+
+    def test_web_search_budget_roundtrip(self):
+        """审计 P1-13：search_budget 必须能被写入、下发，并真的进 WEB 字典。"""
+        status, payload = self._json("/api/web/config", "POST", {"search_budget": 120})
+        self.assertEqual(status, 200)
+        self.assertEqual(payload.get("search_budget"), 120)
+        status, state = self._json("/api/state")
+        self.assertEqual(status, 200)
+        self.assertEqual(state["web"]["search_budget"], 120)
 
     def test_state_reports_no_audit_warning_normally(self):
         """S4：审计正常时 audit_warning 为空串；失效时才非空（字段必须存在）。"""

@@ -99,10 +99,11 @@ function Read-Ini([string]$Path) {
         if ($idx -lt 1) { continue }
         $key = $text.Substring(0, $idx).Trim().ToLowerInvariant()
         $value = $text.Substring($idx + 1)
-        $hash = $value.IndexOf('#')
-        if ($hash -ge 0) { $value = $value.Substring(0, $hash) }
-        $semi = $value.IndexOf(';')
-        if ($semi -ge 0) { $value = $value.Substring(0, $semi) }
+        # 行内注释只认「空白 + #/;」或值本身以 #/; 开头：
+        # Windows 文件名合法包含 #，以前用 IndexOf('#') 会把 D:\m\qwen#4.gguf
+        # 截成 D:\m\qwen，启动时才报「模型文件不存在」（审计 P2-19）。
+        $value = $value -replace '\s[#;].*$', ''
+        if ($value -match '^[#;]') { $value = '' }
         if (-not $conf.ContainsKey($section)) { $conf[$section] = @{} }
         $conf[$section][$key] = $value.Trim()
     }

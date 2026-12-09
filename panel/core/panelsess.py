@@ -432,6 +432,8 @@ def web_cfg(values: dict) -> dict:
         "fetch_pages": as_int(cfg_get(values, "web", "fetch_pages", "2"), 2),
         "fetch_chars": as_int(cfg_get(values, "web", "fetch_chars", "1600"), 1600),
         "max_chars": as_int(cfg_get(values, "web", "max_chars", "8000"), 8000),
+        # 搜索总预算：WEB 已登记该键，这里也要下发，否则 ini/控制台改了仍走硬编码 90
+        "search_budget": as_int(cfg_get(values, "web", "search_budget", "90"), 90),
         "timeout": as_int(cfg_get(values, "web", "timeout", "15"), 15),
         "block_private": cfg_get(values, "web", "block_private", "true").strip().lower() in ("true", "1", "yes", "on"),
         "render": (cfg_get(values, "web", "render", "auto").strip().lower() or "auto"),

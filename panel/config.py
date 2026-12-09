@@ -60,7 +60,9 @@ def parse_conf(path: Path | None = None) -> dict:
             continue
         if "=" in text:
             key, val = text.split("=", 1)
-            hash_at = re.search(r"(?<=\s)#", val)
+            # 行内注释只认「空白 + #/;」：Windows 文件名合法包含 #，
+            # `D:\m\qwen#4.gguf` 不能被截成 `D:\m\qwen`（审计 P2-19）。
+            hash_at = re.search(r"(?<=\s)[#;]", val)
             if hash_at:
                 val = val[:hash_at.start()]
             val = val.strip()
@@ -131,18 +133,23 @@ def _update_conf_locked(updates: dict[str, dict[str, str]]) -> None:
                 value = pending[section][key]
                 found.add((section, key))
                 rest = match.group(4)
-                hash_at = rest.find("#")
-                if hash_at >= 0:
-                    body = rest[:hash_at]
-                    tail = rest[len(body.rstrip()):]
-                    if not body.strip():
-                        # 空值 + 行内注释（`token =    # 待填`）：group(3) 的 \s* 已经把
-                        # "=" 后空白吃光，rest 直接从 "#" 开始。原来 tail=rest 会拼成
-                        # `token =    abc# 待填`，而读侧要求 "#" 前有空白才算注释，
-                        # 注释于是被吞进值里 → token 变成 `abc# 待填` → 全员 401（审计 P1-12）。
-                        tail = " " + rest[hash_at:]
+                # 行内注释只认「空白 + #/;」：Windows 文件名合法包含 #，
+                # 旧规则会把 `D:\m\qwen#4.gguf` 截成 `D:\m\qwen`（审计 P2-19）。
+                marker = re.search(r"\s[#;]", rest)
+                if marker is None and rest[:1] in ("#", ";"):
+                    # 空值时 group(3) 的 \s* 已经把 "=" 后的空白吃光，rest 直接以 # 开头
+                    marker = re.match(r"[#;]", rest)
+                if marker:
+                    head = rest[:marker.start()]
+                    if head.strip():
+                        # 保留值后面的原始空白 + 注释
+                        tail = rest[len(head.rstrip()):]
+                    else:
+                        # 空值 + 行内注释：把 "=" 后的空白补回去，否则会拼成
+                        # `token =    abc# 待填`，读侧认不出注释（审计 P1-12）
+                        tail = " " + rest[marker.start():].lstrip()
                 else:
-                    body, tail = rest, ""
+                    tail = ""
                 replaced = f"{match.group(1)}{match.group(2)}{match.group(3)}{value}{tail}"
         out.append(replaced if replaced is not None else line)
         last_pos[section] = len(out) - 1

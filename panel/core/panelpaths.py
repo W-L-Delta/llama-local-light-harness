@@ -63,7 +63,12 @@ def log(msg: str) -> None:
         pass
     try:
         if LOG_FILE.exists() and LOG_FILE.stat().st_size > 2_000_000:
-            LOG_FILE.unlink()
+            # 改名保留上一份（`.1`），不要直接 unlink —— 删掉等于把排障线索一起丢了。
+            # 与 shellguard / approval 审计日志的轮转方式保持一致。
+            backup = LOG_FILE.with_suffix(".log.1")
+            if backup.exists():
+                backup.unlink()
+            LOG_FILE.rename(backup)
         with open(LOG_FILE, "a", encoding="utf-8") as fh:
             fh.write(f"{datetime.now():%Y-%m-%d %H:%M:%S}  {msg}\n")
     except OSError:
