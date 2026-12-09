@@ -48,8 +48,11 @@
 - 已有二进制时用 `--skip-download`（Linux）/ `-SkipDownload`（Windows）显式跳过；
 - 唯一例外：**SHA-256 校验失败仍然立即中止**——那可能是被篡改的包，不降级。
 
-校验规则：下载下来的包若在 `llama-bin-hashes.txt` 里有 pin，就必须匹配；
-没有 pin 时给出提示（不阻断，但打印实际哈希方便回填）。
+校验规则（两端一致，默认 **fail closed**）：下载下来的包若在 `llama-bin-hashes.txt`
+里有 pin、或 GitHub API 给了 digest，就必须匹配，否则立即中止；
+**两者都没有时同样中止**（走镜像/离线兜底时这正是最危险的场景），
+确认可信后显式用 `--allow-unpinned`（Linux）/ `-AllowUnpinned`（Windows）跳过并会打印实际 sha256。
+WebView2 的三个 DLL 额外做 Authenticode 签名校验（NuGet 包本身没有签名）。
 
 ## 平台专属部分（不打算合并）
 

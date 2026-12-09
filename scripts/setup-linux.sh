@@ -21,6 +21,8 @@
 # ============================================================
 set -euo pipefail
 
+ALLOW_UNPINNED=0   # 默认 fail closed：没有 pin/digest 就拒绝安装（审计 P2-11）
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="${LLAMA_CPP_ROOT:-$(cd "$SCRIPT_DIR/.." && pwd)}"
 BACKEND="auto"
@@ -39,6 +41,7 @@ while [ $# -gt 0 ]; do
     --no-desktop) INSTALL_DESKTOP=0; shift ;;
     --skip-download) SKIP_DOWNLOAD=1; shift ;;
     --dry-run) DRY=1; shift ;;
+    --allow-unpinned) ALLOW_UNPINNED=1; shift ;;
     --mirror) MIRROR="${2:-}"; shift 2 ;;
     --mirror-first) MIRROR_FIRST=1; shift ;;
     # 帮助 = 文件头的注释块（一直打到 set -euo pipefail 之前），这样加参数不用同步改行号
@@ -233,11 +236,12 @@ trap 'rm -rf "$TMP"' EXIT INT TERM
       fi
       if [ -n "$expected" ] || [ -n "$pin" ]; then
         ok "SHA-256 校验通过（$name）"
+      elif [ "$ALLOW_UNPINNED" = "1" ]; then
+        warn "已按 --allow-unpinned 跳过完整性校验（$name，实际 sha256: $actual）"
       else
-        warn "白名单里没有 $name，无法校验完整性"
-        warn "  实际 sha256: $actual"
-        warn "  确认可信后把这一行加进 scripts/llama-bin-hashes.txt："
-        warn "  $name   $actual"
+        # 与 Windows 的 setup.ps1 对齐：没有 pin 也没有 API digest 时 **fail closed**。
+        # 以前只 warn 就继续解压执行，走镜像/离线兜底时等于不校验（审计 P2-11）。
+        die "白名单与 API digest 均缺失，拒绝安装未校验的包：$name（确认可信后加 --allow-unpinned）"
       fi
     }
 

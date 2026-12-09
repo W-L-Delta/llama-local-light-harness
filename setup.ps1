@@ -266,6 +266,15 @@ if (-not $needWv) {
         $loader = Get-ChildItem $ex -Recurse -Filter 'WebView2Loader.dll' |
                   Where-Object { $_.FullName -match 'win-x64|native\\x64' } | Select-Object -First 1
         if (-not $coreDll -or -not $formDll) { Die "NuGet 包里没找到 WebView2 托管 DLL（版本布局变了？）" }
+        # 完整性（审计 P2-10）：NuGet 包自己不带 Authenticode，但三个 DLL 都是微软签名的。
+        # 走镜像下载时这一步能挡住被替换的包；哈希会随版本变，签名不会。
+        foreach ($item in @($coreDll, $formDll, $loader)) {
+            if (-not $item) { continue }
+            $sig = Get-AuthenticodeSignature -FilePath $item.FullName
+            if ($sig.Status -ne 'Valid' -or -not ($sig.SignerCertificate.Subject -match 'Microsoft')) {
+                Die ("WebView2 签名校验失败：{0}（{1}）" -f $item.Name, $sig.Status)
+            }
+        }
         Copy-Item $coreDll.FullName $wvDir -Force
         Copy-Item $formDll.FullName $wvDir -Force
         if ($loader) { Copy-Item $loader.FullName $wvDir -Force } else { Warn "没找到 WebView2Loader.dll" }
