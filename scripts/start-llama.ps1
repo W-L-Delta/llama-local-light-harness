@@ -450,6 +450,13 @@ try {
         }
     }
 
+    # 卡片上的 think_max_tok 优先：extra 里的 --reasoning-budget 追加在后面，
+    # 会静默覆盖卡片设置（现实中就出现过「改了上限没反应」）。
+    if ($thinkMax -gt 0) {
+        $extra     = [regex]::Replace($extra, '--reasoning-budget(=[0-9]+| [0-9]+)?', '')
+        $extraRole = [regex]::Replace($extraRole, '--reasoning-budget(=[0-9]+| [0-9]+)?', '')
+    }
+
     foreach ($blob in @($extra, $extraRole)) {
         if (-not $blob) { continue }
         foreach ($token in ($blob -split '\s+')) {
