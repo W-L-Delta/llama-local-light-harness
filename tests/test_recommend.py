@@ -6,7 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "panel"))
 from core.recommend import (  # noqa: E402
-    compute_buffer_mb, estimate_tps, gpu_share, kv_cache_mb, need_mb,
+    compute_buffer_mb, estimate_tps, gpu_bandwidth, gpu_share, kv_cache_mb, need_mb,
     params_b, pick_offload, quality_tier,
 )
 
@@ -52,24 +52,41 @@ class OffloadTest(unittest.TestCase):
     def test_pick_none(self):
         self.assertIsNone(pick_offload(5000, 500, 32, 0, 100, 400, 0, True))
 
+    def test_moe_kv_is_not_discounted(self):
+        """KV 不跟权重 share 一起折（审计 P1-2）：专家下 CPU 时注意力层仍在 GPU。"""
+        full = need_mb(1000, 500, 32, 32, nmoe=16, experts=32)
+        no_kv = need_mb(1000, 0, 32, 32, nmoe=16, experts=32)
+        self.assertAlmostEqual(full - no_kv, 500.0, places=6)
+
+    def test_partial_offload_kv_scales_with_layers(self):
+        """普通模型部分上卡：只有上卡的层把 KV 放显存。"""
+        half = need_mb(1000, 500, 16, 32)
+        no_kv = need_mb(1000, 0, 16, 32)
+        self.assertAlmostEqual(half - no_kv, 250.0, places=6)
+
     def test_moe_prefers_nmoe(self):
-        # 预算刚好够 nmoe=16（share=0.55）+ buffer
-        avail = (5000 + 500) * 0.55 + 400 + 1
+        # 预算够「权重 55% + 全额 KV + buffer」：KV 不再被打折，nmoe 要比旧公式多几层
+        avail = 5000 * 0.55 + 500 + 400 + 1
         cfg = pick_offload(5000, 500, 32, 32, avail, 400, 0, True)
         self.assertEqual(cfg["ngl"], 32)
-        self.assertEqual(cfg["nmoe"], 16)
+        self.assertGreaterEqual(cfg["nmoe"], 16)
 
 
 class EstimateTest(unittest.TestCase):
     def test_tps_full_offload(self):
+        bw, bw_src = gpu_bandwidth("RTX 4090")
+        self.assertEqual(bw, 1008, "4090 不能再按默认 300 估（审计 P1-14）")
         tps, src = estimate_tps(5120, "RTX 4090", 32, 32, 0)
-        self.assertEqual(tps, round(300 / 5 * 0.85, 1))
-        self.assertEqual(src, "按带宽粗估")
+        self.assertEqual(tps, round(bw / 5 * 0.85, 1))
+        self.assertTrue(src.startswith("按带宽粗估"))
+        self.assertIn(bw_src, src)
 
     def test_tps_moe_penalty(self):
+        bw, _ = gpu_bandwidth("RTX 4090")
         tps, src = estimate_tps(5120, "RTX 4090", 32, 32, 8)
-        # 全上卡 eff=0.85，专家下 CPU 再乘 0.55（旧版固定 0.5，已按实测定标）
-        self.assertAlmostEqual(tps, round(300 / 5 * 0.85 * 0.55, 1), places=1)
+        # 全上卡 eff=0.85（先四舍五入到 0.1），专家下 CPU 再乘 0.55
+        expected = round(round(bw / 5 * 0.85, 1) * 0.55, 1)
+        self.assertAlmostEqual(tps, expected, places=1)
         self.assertIn("专家下 CPU", src)
 
     def test_params_and_tier(self):

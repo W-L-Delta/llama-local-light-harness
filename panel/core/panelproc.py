@@ -10,6 +10,7 @@ from core.proc_panel import (
     open_browser,
     panel_running,
     pid_alive,
+    pid_is_llama_server,
     systemd_scope,
 )
 from core.proc_pool import (
@@ -67,6 +68,7 @@ __all__ = [
     "open_browser",
     "panel_running",
     "pid_alive",
+    "pid_is_llama_server",
     "plan_pool_ports",
     "pool_cfg",
     "pool_instance_cmd",

@@ -23,7 +23,7 @@ from core.panelhwinfo import gpu_info, memory_info
 from core.panelfs import _protected_path_reason
 from core.panelpaths import IS_WIN, PID_FILE, log
 from core.panelproc import (CACHE_TYPES, health, keepalive_state, last_eval,
-                            loaded_model, pid_alive, pool_cfg,
+                            loaded_model, pid_alive, pid_is_llama_server, pool_cfg,
                             pool_instance_info, server_port)
 from core.panelsess import chat_cfg, tools_state, web_cfg
 from core.systemd import monotonic_uptime, unit_state
@@ -281,15 +281,10 @@ def _read_comm(pid: int) -> str:
 def _pid_looks_like_server(pid: int) -> bool:
     """PID 文件可能是上次运行的残留：只认「活着、且确实是 llama-server」的 PID。
 
-    PID 会被复用：旧文件里的号被别的进程接走后，旧实现会拿那个进程的启动时间
-    当服务 uptime、拿它的 /proc 算工作集。Linux 实测出现过 PID=10979 / uptime=22h
-    而真正的 llama-server 是 6581（2026-12-05 验收报告）。Windows 侧只做存活检查。
+    实现已收敛到 `core.proc_panel.pid_is_llama_server`（池、推荐、控制台共用一份），
+    这里保留原名字给旧调用/测试用。
     """
-    if pid <= 0 or not pid_alive(pid):
-        return False
-    if IS_WIN:
-        return True
-    return _read_comm(pid).startswith("llama-server")
+    return pid_is_llama_server(pid)
 
 
 def resolve_pid_uptime() -> tuple[int, int]:

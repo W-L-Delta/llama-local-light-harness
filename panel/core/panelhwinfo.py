@@ -18,6 +18,7 @@ from config import PANEL_DIR, cfg_get
 from core import atomicfile
 from core.gguf import gguf_meta
 from core.panelpaths import CREATE_NO_WINDOW, IS_WIN
+from core.recommend import kv_cache_mb
 
 def decode_bytes(b: bytes) -> str:
     for enc in ("utf-8", "gbk"):
@@ -101,14 +102,23 @@ def _moe_weights_split(values: dict, role: str, info: dict) -> tuple[float, floa
 def estimate_vram_mb(values: dict, role: str, info: dict) -> int:
     """粗估某个实例占多少显存。
 
-    q4_0 KV 的经验系数是 0.45 MiB /（1024 ctx × 1 层）——用本机 9B
-    ctx 65536 / ngl 35 实测约 1.0 GB 反推出来的。
-    MoE 把专家放 CPU（``--cpu-moe`` / ``--n-cpu-moe N`` / override-tensor）时
-    权重按比例折算，不再把整个文件算进显存。
+    以前这里用的是 `(ctx/1024) * ngl * 0.45` 的经验公式，和 `recommend.kv_cache_mb()`
+    的字节级公式在 q8_0 下差约 2.4 倍，控制台于是同时存在两个互相矛盾的 KV 数字
+    （审计 P1-2）。现在统一走 `kv_cache_mb()`，只按「实际留在 GPU 的层」折 KV。
     """
-    ctx = float(info.get("ctx") or 0)
-    ngl = float(info.get("ngl") or 0)
-    kv_mb = (ctx / 1024.0) * ngl * 0.45
+    ctx = int(info.get("ctx") or 0)
+    ngl = int(info.get("ngl") or 0)
+    meta = dict(gguf_meta(str(info.get("path") or "")) or {})
+    layers = int(meta.get("layers") or 0) or _model_layers(info)
+    if layers > 0 and not meta.get("layers"):
+        # 模型卡已知层数时喂回 meta：否则 kv_cache_mb 的兜底公式按 32 层算，
+        # 和「同一口径」的要求正好相反（读不到 GGUF 头的老模型卡会低估 KV）。
+        meta["layers"] = layers
+    ctk = str(info.get("ctk") or "q8_0")
+    ctv = str(info.get("ctv") or "q8_0")
+    kv_mb = kv_cache_mb(meta, ctx, ctk, ctv)
+    if layers > 0 and ngl < layers:
+        kv_mb *= ngl / layers
     size_mb = (info.get("size") or 0) / (1024 * 1024)
     gpu_frac, _, _ = _moe_weights_split(values, role, info)
     weights_mb = size_mb * gpu_frac

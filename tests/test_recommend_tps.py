@@ -52,6 +52,24 @@ class EstimateTpsTest(unittest.TestCase):
         self.assertEqual(a, b)
 
 
+    def test_unknown_gpu_marks_default_bandwidth(self):
+        _, src = estimate_tps(5000, "Some Mystery GPU", 32, 32, 0)
+        self.assertIn("默认值", src)
+
+    def test_known_gpu_uses_bandwidth_table(self):
+        """4090（≈1008 GB/s）不能和 5060 一样按 300 算（审计 P1-14）。"""
+        tps_4090, src = estimate_tps(5000, "NVIDIA GeForce RTX 4090", 32, 32, 0)
+        tps_5060, _ = estimate_tps(5000, "RTX 5060 Laptop", 32, 32, 0)
+        self.assertIn("查表", src)
+        self.assertGreater(tps_4090, tps_5060 * 2, f"4090={tps_4090} 5060={tps_5060}")
+        self.assertGreater(tps_4090, 100)
+
+    def test_laptop_variant_matches_before_desktop(self):
+        laptop, _ = estimate_tps(5000, "RTX 4090 Laptop GPU", 32, 32, 0)
+        desktop, _ = estimate_tps(5000, "RTX 4090", 32, 32, 0)
+        self.assertLess(laptop, desktop, "笔记本型号带宽更低，不能被桌面值覆盖")
+
+
 class ActiveWeightsTest(unittest.TestCase):
     def test_name_a3b_beats_expert_ratio(self):
         # 32.77 GB × 8/256 ≈ 1.0 GB，但 A3B 实际约 3B 参数（Q4 ≈ 1.7 GB）

@@ -6,6 +6,7 @@ import json
 import os
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 from core.panelpaths import IS_WIN, log
 from core.systemd import systemd_scope, unit_state  # noqa: F401  （兼容旧导入）
@@ -71,4 +72,31 @@ def pid_alive(pid: int) -> bool:
         return bool(ok) and code.value == STILL_ACTIVE
     finally:
         ctypes.windll.kernel32.CloseHandle(handle)
+
+
+def _read_comm(pid: int) -> str:
+    """Linux 上的进程名（/proc/<pid>/comm）；读不到返回空串。"""
+    try:
+        return Path(f"/proc/{int(pid)}/comm").read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return ""
+
+
+def pid_is_llama_server(pid: int) -> bool:
+    """PID 文件可能是上次运行的残留：只认「活着、且确实是 llama-server」的 PID。
+
+    PID 会被复用：旧文件里的号被别的进程接走后，拿那个进程的显存/启动时间当实例的
+    数据，用户据此再塞一个模型就会 OOM（Linux 实测出现过 PID=10979 而真服务是 6581）。
+    Windows 侧拿不到可靠的进程名映射，只做存活检查（docstring 已声明这是平台限制）。
+    """
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return False
+    if pid <= 0 or not pid_alive(pid):
+        return False
+    if IS_WIN:
+        return True
+    return _read_comm(pid).lower().startswith("llama-server")
+
 

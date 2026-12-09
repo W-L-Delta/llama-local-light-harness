@@ -8,6 +8,7 @@ from config import PANEL_DIR, cfg_get, parse_conf
 from core.panelhwinfo import (decode_bytes, estimate_ram_mb, estimate_vram_mb,
                               gpu_process_mem, vram_cache_measured)
 from core.panelpaths import CREATE_NO_WINDOW, IS_WIN, LAUNCHER, SCRIPTS
+from core.proc_panel import pid_is_llama_server
 from core.proc_server import health, launcher_cmd, server_port
 from models import all_roles, as_int, build_models
 
@@ -170,13 +171,17 @@ def pool_instance_info(values: dict) -> dict:
             pid = int(raw.read_text(encoding="utf-8-sig").strip())
         except (OSError, ValueError):
             pid = 0
+        # PID 文件可能是上次运行的残留：只有「实例在跑」且「这个 PID 确实是 llama-server」
+        # 才认它。否则拿残留 PID 去查显存，会把浏览器/游戏的占用报成实例占用（审计 P1-1）。
+        if not (alive and pid > 0 and pid_is_llama_server(pid)):
+            pid = 0
         out[role] = {
             "role": role,
             "port": port,
             "base": f"http://127.0.0.1:{port}",
             "running": bool(alive),
             "pid": pid,
-            "vram_mb": mem.get(pid, 0),
+            "vram_mb": mem.get(pid, 0) if pid else 0,
             "vram_est_mb": estimate_vram_mb(values, role, info),
             "vram_measured_mb": vram_cache_measured(port)["vram"],
             "ram_est_mb": estimate_ram_mb(values, role, info),
