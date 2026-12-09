@@ -1,16 +1,18 @@
-# CI：静态检查 + 测试
+# CI：静态检查 + 测试 + C# 外壳编译
 #
 # 设计取舍（写清楚，免得以后有人"顺手"改坏）：
 #   * **单元测试 Windows 全量 + Linux 全量各跑一份**：主线是 Windows（外壳 + 计划任务 +
-#     PowerShell 启动器），但 Linux 是部署目标，必须防止「只在 Windows 成立」的断言
-#     （2026-12-02 就有一个：用 Z:/nope/x.log 假装不可写，Linux 上 Z: 是普通目录，
-#      mkdir 成功 → 审计真的写进去 → 断言失败）。Linux 侧跑全量单测成本不高，值得。
-#   * **Linux runner 跑静态检查**：compileall / node --check / bash -n —— 覆盖"文档和脚本
-#     在另一端能不能被解析"，不需要真起 llama.cpp。panel/tests/shell 三处 Python 都要查：
-#     shell/ 是 Linux-only 的 GTK 外壳，只在 Linux 跑测试，语法错误别等真机才发现。
-#   * **lint 只阻塞硬错误**（未定义名/语法），全量 ruff 单独一个非阻塞 job，
-#     免得一上来 500+ 条风格问题把 CI 变成红色噪音。
+#     PowerShell 启动器），但 Linux 是部署目标，必须防止「只在 Windows 成立」的断言。
+#   * **`tests-linux-ref` 永远检出 `linux` 分支跑全量**：`main` 上没有那 7 个 Linux-only
+#     文件，62 个用例会被 `skipUnless(path.exists())` 静默跳过；只看「当前分支」的
+#     Linux job 在 main 上等于没测（审计 P1-15）。
+#   * **C# 外壳必须有编译证据**：`chat-app/lib` 的 WebView2 DLL 不入库，以前「能不能编译」
+#     只靠人工（审计 P1-16）。这里从 NuGet 恢复 DLL 再跑 build.ps1。
+#   * **lint 只阻塞硬错误**，全量 ruff 单独一个非阻塞 job，看趋势不制造噪音。
 #   * 不装 llama.cpp、不下载模型：所有测试都是纯标准库 + 假数据。
+#
+# 审计 P3-15（CI 硬化）：所有 job 都有 timeout-minutes；`permissions` 只给读；
+# 装 node 保证 7 个 node 测试不会因缺环境而静默 skip；ruff 版本钉死。
 
 name: CI
 
@@ -20,18 +22,23 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 env:
   PYTHONUNBUFFERED: "1"
+  RUFF_VERSION: "0.17.6"   # 钉死：不在 CI 里追最新版（审计 P3-15）
 
 jobs:
   # ---------------------------------------------------------------- 静态检查
   static:
     name: static (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -43,8 +50,13 @@ jobs:
         with:
           python-version: "3.13"
 
+      # 没有 node 时 `node --check` 与 tests/js/*.cjs 会整段消失，suite 仍然绿（审计 P3-15）
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
       - name: 安装 ruff
-        run: python -m pip install --disable-pip-version-check --quiet ruff
+        run: python -m pip install --disable-pip-version-check --quiet "ruff==${{ env.RUFF_VERSION }}"
 
       - name: ruff（只查硬错误）
         run: ruff check --select E9,F63,F7,F82 panel tests shell
@@ -64,6 +76,15 @@ jobs:
           done
           echo "checked $count js files"
 
+      - name: node 单元测试（纯函数 / UI 行为）
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in tests/js/*.cjs; do
+            echo "== $f"
+            node "$f"
+          done
+
       - name: bash -n（壳脚本语法，仅 Linux）
         if: runner.os == 'Linux'
         shell: bash
@@ -81,6 +102,7 @@ jobs:
   tests:
     name: tests (${{ matrix.os }}, py${{ matrix.python }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -93,6 +115,10 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
       - name: 全量单元测试
         run: python -m unittest discover -s tests -v
 
@@ -100,6 +126,7 @@ jobs:
   tests-linux:
     name: tests (ubuntu-latest, py3.13)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
 
@@ -107,13 +134,78 @@ jobs:
         with:
           python-version: "3.13"
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
       - name: 全量单元测试（Linux）
         run: python -m unittest discover -s tests -v
+
+  # --------------------------------------- 永远在 linux 树上跑全量（审计 P1-15）
+  tests-linux-ref:
+    name: tests (ref=linux, py3.13)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: linux
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: 全量单元测试（linux 分支树）
+        run: |
+          echo "HEAD: $(git rev-parse --short HEAD) ($(git rev-parse --abbrev-ref HEAD))"
+          python -m unittest discover -s tests -v
+
+      - name: 确认 Linux-only 用例真的执行了
+        run: |
+          # 这些文件只在 linux 分支存在；存在即说明 62 个惰性用例不再被环境跳过
+          for f in scripts/start-llama.sh scripts/setup-linux.sh scripts/tlh-server.service; do
+            test -f "$f" || { echo "缺少 $f"; exit 1; }
+          done
+
+  # --------------------------------------------- C# 外壳编译（审计 P1-16）
+  csharp:
+    name: csharp (windows)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: 从 NuGet 恢复 WebView2 DLL（不入库）
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ver = "1.0.2903.40"
+          $tmp = Join-Path $env:RUNNER_TEMP "wv2"
+          $nupkg = Join-Path $env:RUNNER_TEMP "webview2.nupkg"
+          Invoke-WebRequest -Uri "https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/$ver" -OutFile $nupkg
+          Expand-Archive -Path $nupkg -DestinationPath $tmp -Force
+          $lib = "chat-app/lib"
+          New-Item -ItemType Directory -Force -Path $lib | Out-Null
+          Copy-Item (Join-Path $tmp "lib/net45/Microsoft.Web.WebView2.Core.dll") $lib -Force
+          Copy-Item (Join-Path $tmp "lib/net45/Microsoft.Web.WebView2.WinForms.dll") $lib -Force
+          Copy-Item (Join-Path $tmp "runtimes/win-x64/native/WebView2Loader.dll") $lib -Force
+          Get-ChildItem $lib | Select-Object Name, Length
+
+      - name: 编译 tlh.exe
+        shell: pwsh
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File chat-app/build.ps1
+          if (-not (Test-Path "chat-app/tlh.exe")) { throw "tlh.exe 未生成" }
 
   # ------------------------------------------------- 全量 lint（非阻塞，只看趋势）
   lint-report:
     name: lint report (non-blocking)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     continue-on-error: true
     steps:
       - uses: actions/checkout@v5
@@ -123,7 +215,7 @@ jobs:
           python-version: "3.13"
 
       - name: 安装 ruff
-        run: python -m pip install --disable-pip-version-check --quiet ruff
+        run: python -m pip install --disable-pip-version-check --quiet "ruff==${{ env.RUFF_VERSION }}"
 
       - name: ruff 全量（仅报告）
         run: ruff check panel tests --statistics || true

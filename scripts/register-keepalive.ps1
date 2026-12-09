@@ -23,8 +23,17 @@ $Runner   = Join-Path $Root 'bin\windowless-runner.exe'
 $Script   = Join-Path $Root 'scripts\start-llama.ps1'
 
 if ($Remove) {
-    schtasks.exe /Delete /TN $TaskName /F | Out-Null
-    Write-Host "已删除任务 $TaskName"
+    # 不看退出码会把「任务本来就不存在」也报成「已删除」（审计 P3-13）
+    schtasks.exe /Delete /TN $TaskName /F 2>&1 | Out-Null
+    $code = $LASTEXITCODE
+    if ($code -eq 0) {
+        Write-Host "已删除任务 $TaskName"
+    } elseif ($code -eq 1) {
+        # schtasks 用 1 表示「找不到这个任务」
+        Write-Host "任务 $TaskName 本来就不存在"
+    } else {
+        throw "删除任务失败（exit $code）"
+    }
     exit 0
 }
 

@@ -19,11 +19,25 @@ URL="http://127.0.0.1:$PORT/chat"
 
 up() { curl -fsS --max-time 2 "http://127.0.0.1:$PORT/api/ping" >/dev/null 2>&1; }
 
-if ! up; then
+launch_panel() {
   mkdir -p "$ROOT/logs"
   nohup python3 "$ROOT/panel/app.py" --port "$PORT" \
     >>"$ROOT/logs/panel.log" 2>&1 &
   echo "$!" > "$ROOT/logs/panel.pid"
+}
+
+if ! up; then
+  # 桌面图标 / open-tlh.sh / 手动可能同时进来：加锁避免 TOCTOU 起两个面板抢 8090
+  # （审计 P3-12）。没有 flock 的环境退化为原行为。
+  LOCK="${XDG_RUNTIME_DIR:-/tmp}/tlh-panel-${PORT}.lock"
+  if command -v flock >/dev/null 2>&1; then
+    (
+      flock -n 9 || exit 0
+      up || launch_panel
+    ) 9>"$LOCK"
+  else
+    launch_panel
+  fi
   for _ in $(seq 1 30); do up && break; sleep 0.4; done
 fi
 

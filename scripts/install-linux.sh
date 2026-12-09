@@ -43,9 +43,16 @@ fi
 if [ -d "$DIR/.git" ]; then
   say "  已有仓库，更新到 $REF：$DIR"
   git -C "$DIR" fetch origin "$REF" --depth 1 || die "拉取失败：$REF（网络或 ref 不存在）"
-  # 用 -B 落回本地分支：直接 checkout FETCH_HEAD 会变成 detached HEAD，
-  # 之后 git pull / git status 全是「not on any branch」（L-12）。
-  git -C "$DIR" checkout -q -B "$BRANCH" FETCH_HEAD || die "切换到 $REF 失败"
+  if [ "$REF" = "$BRANCH" ]; then
+    # 正常分支：落回本地分支。直接 checkout FETCH_HEAD 会变成 detached HEAD，
+    # 之后 git pull / git status 全是「not on any branch」（L-12）。
+    git -C "$DIR" checkout -q -B "$BRANCH" FETCH_HEAD || die "切换到 $REF 失败"
+  else
+    # LLAMA_REF 指定的是 tag/其它 ref：**不要改写本地 $BRANCH**（审计 P3-11）。
+    # 以前 checkout -B "$BRANCH" 会把本地分支强指到这个 tag，之后 git pull 分叉且不提示。
+    git -C "$DIR" checkout -q --detach FETCH_HEAD || die "切换到 $REF 失败"
+    say "  已按 LLAMA_REF 检出 $REF（detached HEAD）；要回分支：git -C \"$DIR\" checkout $BRANCH"
+  fi
 else
   say "  克隆到 $DIR（ref $REF）"
   git clone --depth 1 --branch "$REF" "$REPO" "$DIR" || die "克隆失败：$REPO ($REF)"
