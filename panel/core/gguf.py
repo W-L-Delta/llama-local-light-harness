@@ -21,6 +21,34 @@ def _cache_put(key, value) -> None:
         _CACHE.pop(next(iter(_CACHE)), None)
 
 
+def thinking_capability(template: str) -> dict:
+    """从 chat template 探测思考模式能力（审计 §3.3 / W2-02）。
+
+    不按模型名写死：模板里出现 `reasoning_effort` 就用多档（档位从模板里的元组/列表
+    解析，解析不到用 off/low/high/xhigh 保守集合）；只有 `enable_thinking`（或
+    `preserve_thinking`）的模型用布尔 off/on；两者都没有视为不支持。
+    两个变量同时存在时**只走 reasoning_effort**，避免混发（W2-06）。
+    """
+    import re
+    text = str(template or "")
+    low = text.lower()
+    if "reasoning_effort" in low:
+        levels = []
+        m = re.search(r"reasoning_effort[^\n]{0,120}?\(([^)]*)\)", text, re.I)
+        if m:
+            levels = [x.strip().strip("'\"").strip().lower() for x in m.group(1).split(",")]
+            levels = [x for x in levels if x in ("off", "low", "medium", "high", "xhigh")]
+        if not levels:
+            levels = ["off", "low", "high", "xhigh"]
+        return {"thinking_kwarg": "reasoning_effort", "thinking_levels": levels,
+                "thinking_auto": True}
+    if "enable_thinking" in low or "preserve_thinking" in low:
+        kw = "enable_thinking" if "enable_thinking" in low else "preserve_thinking"
+        return {"thinking_kwarg": kw, "thinking_levels": ["off", "on"],
+                "thinking_auto": True}
+    return {"thinking_kwarg": "", "thinking_levels": [], "thinking_auto": False}
+
+
 def gguf_meta(path_str: str) -> dict:
     """只读 GGUF 头部的 KV 段：层数 / Q 头数 / KV 头数 / 隐层 / 训练上下文 / 专家数。
 
@@ -33,7 +61,9 @@ def gguf_meta(path_str: str) -> dict:
              "key_len": 0, "value_len": 0, "full_attn_interval": 0,
              # 投影/模型匹配用：名字 + 视觉投影输出维度
              "name": "", "basename": "", "size_label": "", "type": "",
-             "proj_dim": 0, "clip_embd": 0}
+             "proj_dim": 0, "clip_embd": 0,
+             # 思考模式能力（W2）：从 chat template 探测，不按模型名写死
+             "thinking_kwarg": "", "thinking_levels": [], "thinking_auto": False}
     if not path_str:
         return empty
     try:
@@ -163,6 +193,7 @@ def gguf_meta(path_str: str) -> dict:
                 elif name == "tokenizer.chat_template" and isinstance(val, str):
                     low = val.lower()
                     out["has_tools"] = ("tools" in low) or ("tool_call" in low) or ("tool-call" in low)
+                    out.update(thinking_capability(val))
                 elif name.endswith(".block_count"):
                     out["layers"] = int(val or 0)
                 elif name.endswith(".head_count_kv"):
