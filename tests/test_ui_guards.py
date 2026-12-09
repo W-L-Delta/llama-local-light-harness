@@ -59,12 +59,14 @@ class ConsoleTitleBarTest(unittest.TestCase):
         self.assertIn("function postTheme(", CONSOLE_THEME)
         self.assertGreaterEqual(CONSOLE_THEME.count("postTheme("), 2, "apply 和 reset 都要发")
 
-    def test_shell_applies_theme_to_console_window(self):
-        # 浮出控制台的消息处理里必须有 Dwm.ApplyColors
-        idx = PROGRAM.index('\\"open-chat\\"')
-        tail = PROGRAM[idx:idx + 900]
-        self.assertIn('\\"theme\\"', tail)
-        self.assertIn("Dwm.ApplyColors", tail)
+    def test_shell_routes_messages_by_type(self):
+        # W4-27：消息类型不再用 IndexOf 猜，改为解析 JSON 的 type 字段
+        self.assertIn("internal static string MsgType(", PROGRAM)
+        self.assertEqual(PROGRAM.count("string kind = Program.MsgType(raw);"), 2,
+                         "主窗与浮出控制台都要按 type 分发")
+        self.assertIn('if (kind == "theme")', PROGRAM)
+        self.assertIn("Dwm.ApplyColors", PROGRAM)
+        self.assertIn("ApplyMenuTheme", PROGRAM)
 
 
 class DefaultAppearanceTest(unittest.TestCase):
