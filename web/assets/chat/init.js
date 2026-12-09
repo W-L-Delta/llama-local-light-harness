@@ -28,6 +28,7 @@
     if (document.visibilityState === "hidden") return;
     loadPanelDefaults();
     loadTools();
+    refreshModelCards();   // 控制台改的思考档位要立刻作用到已打开的对话页
     loadModelLook();
   }
   window.addEventListener("focus", refreshPeripheral);
