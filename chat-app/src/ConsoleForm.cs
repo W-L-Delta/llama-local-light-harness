@@ -77,8 +77,10 @@ namespace LlamaChat
                         string cap = Program.StrField(raw, "caption");
                         if (cap.Length > 0)
                         {
-                            Dwm.ApplyColors(Handle, cap, Program.StrField(raw, "text"),
-                                            Program.StrField(raw, "border"));
+                            // accent 显式字段优先；旧页面只发 border 时用它兜底（审计 P3-24）
+                            string acc = Program.StrField(raw, "accent");
+                            if (acc.Length == 0) acc = Program.StrField(raw, "border");
+                            Dwm.ApplyColors(Handle, cap, Program.StrField(raw, "text"), acc);
                             // 窗口/WebView2 底色跟着主题走：下次导航不会先闪旧底色
                             Color bg = HexColor(cap, Color.FromArgb(255, 255, 255));
                             BackColor = bg;

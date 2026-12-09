@@ -16,9 +16,9 @@
     return j;
   }
 
-  let streamBub = null, streamConv = "";
+  let streamBub = null;
 
-  async function streamRound(messages, bub, tools) {
+  async function streamRound(messages, bub, tools, signal) {
     const r0 = performance.now();     // 只统计这一轮请求，工具往返不摊进来
     const payload = {
       model: modelId,
@@ -36,7 +36,7 @@
 
     const resp = await fetch(currentBase() + "/v1/chat/completions", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload), signal: ctrl.signal,
+      body: JSON.stringify(payload), signal: signal,
     });
     if (!resp.ok || !resp.body) {
       let detail = "HTTP " + resp.status;
@@ -327,6 +327,10 @@
     streamingConv = convRef.id;
     const t0 = performance.now();
     let usage = null, interruptedSaved = false, finalizer = null;
+    // 这两个数组被 finalizeInterrupted 闭包引用（中断收尾要写 created 文件）：
+    // 必须在闭包定义之前声明，否则中断路径可能撞上 TDZ（审计 P3-17）。
+    const turnMsgs = [];   // 仅本轮请求使用，不写进会话、不显示
+    const turnFiles = [];  // 本轮生成的文件，回答后显示气泡
 
     try {
       // 用户点停止 / 模型半路断开：把已经生成的部分连同「中断」标记落库。
@@ -353,8 +357,6 @@
       finalizer = finalizeInterrupted;
       const toolUse = { web_search: 0, web_fetch: 0 };
       toolBudgetLeft = 20000;   // 每轮重置工具输出预算
-      const turnMsgs = [];   // 仅本轮请求使用，不写进会话、不显示
-      const turnFiles = [];   // 本轮生成的文件，回答后显示气泡
       const WEB_SEARCH_CAP = 3;
       const WEB_FETCH_CAP = 4;
       let nudged = false;
@@ -427,10 +429,9 @@
           .concat(convRef.messages.slice(ctxCut(convRef)).map((m) => toApiMessage(m, null)))
           .concat(turnMsgs);
         const bub = (streamBub = addRow("assistant", "", null, null, null, modelId));
-        streamConv = convRef.id;
         const rowEl = bub.closest(".row");
         chatStarted = true;   // 从这一刻起才算「真正开始对话请求」，停止才写中断占位
-        const res = await streamRound(msgs, bub, roundTools);
+        const res = await streamRound(msgs, bub, roundTools, myCtrl.signal);
 
         if (res.interrupted) {
           // 停止 / 断流：把这一轮的半截回答与思考落库，然后收尾（不重试、不计入工具结果）
