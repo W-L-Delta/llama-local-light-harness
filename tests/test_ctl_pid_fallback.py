@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "panel"))
 
 import ctl  # noqa: E402
+from core import proc_panel  # noqa: E402
 
 
 class ResolvePidTest(unittest.TestCase):
@@ -81,15 +82,16 @@ class ResolvePidTest(unittest.TestCase):
             self.assertEqual(ctl.resolve_pid_uptime(), (6581, 42))
 
     def test_reused_pid_by_other_process_is_rejected(self):
-        with mock.patch.object(ctl, "pid_alive", return_value=True), \
-             mock.patch.object(ctl, "IS_WIN", False), \
-             mock.patch.object(ctl, "_read_comm", return_value="bash"):
+        # PID 校验的实现只剩 core.proc_panel 一份，patch 必须打在那里（ctl 只是转发）
+        with mock.patch.object(proc_panel, "pid_alive", return_value=True), \
+             mock.patch.object(proc_panel, "IS_WIN", False), \
+             mock.patch.object(proc_panel, "_read_comm", return_value="bash"):
             self.assertFalse(ctl._pid_looks_like_server(10979))
 
     def test_llama_server_comm_is_accepted(self):
-        with mock.patch.object(ctl, "pid_alive", return_value=True), \
-             mock.patch.object(ctl, "IS_WIN", False), \
-             mock.patch.object(ctl, "_read_comm", return_value="llama-server"):
+        with mock.patch.object(proc_panel, "pid_alive", return_value=True), \
+             mock.patch.object(proc_panel, "IS_WIN", False), \
+             mock.patch.object(proc_panel, "_read_comm", return_value="llama-server"):
             self.assertTrue(ctl._pid_looks_like_server(6581))
 
 

@@ -19,7 +19,8 @@ from core.gguf import gguf_meta
 from core.panelhwinfo import (gpu_info, gpu_process_mem, memory_channels, memory_info,
                               process_names)
 from core.panelpaths import IS_WIN, PID_FILE, log
-from core.panelproc import CACHE_TYPES, pid_alive, pool_cfg, pool_instance_info
+from core.panelproc import (CACHE_TYPES, pid_alive, pid_is_llama_server, pool_cfg,
+                            pool_instance_info)
 from core.panelsess import web_cfg
 from core.systemd import unit_state
 from core.recommend import (
@@ -97,25 +98,9 @@ def foreign_vram_mb(procs: dict, exclude_pids=(), names: dict | None = None) -> 
     return total, rows
 
 
-def _pid_is_llama_server(pid: int) -> bool:
-    """PID 文件可能是上次运行的残留：只认「活着、且确实是 llama-server」的 PID。
-
-    PID 会被复用；Linux 上再读一次 /proc/<pid>/comm 确认，Windows 侧只做存活检查
-    （与 ``ctl.resolve_pid_uptime`` 的口径一致）。
-    """
-    try:
-        pid = int(pid)
-    except (TypeError, ValueError):
-        return False
-    if pid <= 0 or not pid_alive(pid):
-        return False
-    if IS_WIN:
-        return True
-    try:
-        comm = Path(f"/proc/{pid}/comm").read_text(encoding="utf-8", errors="replace").strip()
-    except OSError:
-        return False
-    return comm.lower().startswith("llama-server")
+# PID 校验的实现只剩一份（core.proc_panel.pid_is_llama_server），这里保留旧名字：
+# 池/推荐/控制台三处必须同一口径，「各自实现一份」正是审计 P1-1 的成因。
+_pid_is_llama_server = pid_is_llama_server
 
 
 def current_server_pids(values: dict, instances: dict | None = None) -> set[int]:

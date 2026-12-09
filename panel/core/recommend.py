@@ -57,9 +57,16 @@ def gpu_share(ngl: int, layers: int, *, nmoe: int = 0, experts: int = 0) -> floa
 def need_mb(weights_mb: float, kv_total_mb: float, ngl: int, layers: int, *,
             nmoe: int = 0, experts: int = 0, buffer_mb: float = 0.0,
             mmproj_mb: float = 0.0) -> float:
-    """GPU 侧占用：权重（按上卡比例）+ 对应层 KV + 计算缓冲 + 投影。"""
+    """GPU 侧占用：权重（按上卡比例）+ 留在 GPU 的 KV + 计算缓冲 + 投影。
+
+    KV **不能**跟着权重的 share 一起折（审计 P1-2）：`--n-cpu-moe` 只把专家权重
+    挪到 CPU，注意力层仍全留在 GPU，KV 几乎应全额计入；旧实现复用权重的 share，
+    nmoe=layers/2 时把 KV 砍掉 45%，一键推荐因此低估显存。
+    普通模型部分上卡时，只有上卡的层把 KV 放显存，所以按 ngl/layers 折。
+    """
     share = gpu_share(ngl, layers, nmoe=nmoe, experts=experts)
-    return weights_mb * share + kv_total_mb * share + buffer_mb + mmproj_mb
+    kv_share = min(1.0, ngl / layers) if layers else 1.0
+    return weights_mb * share + kv_total_mb * kv_share + buffer_mb + mmproj_mb
 
 
 def pick_offload(weights_mb: float, kv_total_mb: float, layers: int, experts: int,
@@ -84,6 +91,38 @@ def pick_offload(weights_mb: float, kv_total_mb: float, layers: int, experts: in
     return None
 
 
+# 显存带宽查表（GB/s）。按名字子串匹配，**长键在前**（"4090 laptop" 必须先于 "4090"）。
+# 只收常见型号；查不到回退 300，并在 tps_src 里注明「默认值」。
+# 旧实现只有 `320 if "5060" else 300`，RTX 4090（≈1008）会被估成 1/3（审计 P1-14）。
+GPU_BW_GBS: tuple[tuple[str, float], ...] = (
+    ("5090 laptop", 1043), ("5090", 1792),
+    ("5080 laptop", 896), ("5080", 960),
+    ("5070 ti laptop", 896), ("5070 ti", 896), ("5070 laptop", 672), ("5070", 672),
+    ("5060 laptop", 320), ("5060 ti", 448), ("5060", 320), ("5050", 320),
+    ("4090 laptop", 576), ("4090", 1008),
+    ("4080 laptop", 432), ("4080", 736),
+    ("4070 ti", 672), ("4070 laptop", 256), ("4070", 504),
+    ("4060 laptop", 256), ("4060 ti", 288), ("4060", 272),
+    ("3090", 936), ("3080 laptop", 448), ("3080", 760),
+    ("3070 laptop", 448), ("3070", 448), ("3060 laptop", 336), ("3060", 360),
+    ("2080 ti", 616), ("2080", 448), ("2070", 448), ("2060", 336),
+    ("h100", 3350), ("a100", 1555), ("v100", 900), ("t4", 320),
+    ("7900 xtx", 960), ("7900 xt", 800), ("7800 xt", 624), ("7700 xt", 432),
+    ("6900 xt", 512), ("6800 xt", 512), ("6700 xt", 384),
+    ("m3 max", 400), ("m3 pro", 150), ("m2 max", 400), ("m2 pro", 200),
+    ("m1 max", 400), ("m1 pro", 200),
+)
+
+
+def gpu_bandwidth(gpu_name: str) -> tuple[float, str]:
+    """返回 (GB/s, 来源)。来源进 `tps_src`，让用户知道是查表还是默认值。"""
+    name = str(gpu_name or "").strip().lower()
+    for key, bw in GPU_BW_GBS:
+        if key in name:
+            return bw, "查表"
+    return 300.0, "默认值"
+
+
 def estimate_tps(weights_mb: float, gpu_name: str, ngl: int, layers: int,
                  nmoe: int, active_mb: float = 0.0,
                  ram_bw_gbs: float = 0.0) -> tuple[float, str]:
@@ -94,7 +133,7 @@ def estimate_tps(weights_mb: float, gpu_name: str, ngl: int, layers: int,
     方案也能算出 170 tok/s（用户实测同一张卡只有 19–21）。现在按上卡份额拆成
     显存/内存两段串行相加。
     """
-    bw = 320.0 if "5060" in (gpu_name or "") else 300.0
+    bw, bw_src = gpu_bandwidth(gpu_name)
     if active_mb and active_mb > 0:
         if nmoe:
             # 专家下 CPU：GPU 只剩注意力/输出层，按 gpu_share 的同一口径折
@@ -114,6 +153,7 @@ def estimate_tps(weights_mb: float, gpu_name: str, ngl: int, layers: int,
         sec = cpu_gb / ram + gpu_gb / bw
         # 实测利用率：纯 GPU 约 0.55；有 CPU 段时约 0.5（内存带宽吃不满）
         util = 0.55 if cpu_gb <= 0 else 0.50
+        src += f"（显存带宽 {bw:.0f} GB/s · {bw_src}）"
         return (round(util / max(1e-6, sec), 1), src)
     # 部分上卡不该一刀切 0.5：按实际上卡比例打折；>=90% 视为全上卡
     share = min(1.0, ngl / layers) if layers else 0.0
@@ -125,6 +165,7 @@ def estimate_tps(weights_mb: float, gpu_name: str, ngl: int, layers: int,
     if nmoe:
         tps = round(tps * 0.55, 1)
         src += "（含专家下 CPU）"
+    src += f"（显存带宽 {bw:.0f} GB/s · {bw_src}）"
     return tps, src
 
 
