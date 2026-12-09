@@ -241,6 +241,12 @@
     });
     const j = await r.json();
     if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
+    // 202：后端改成了后台任务（不再同步等 280 秒）。这里不等结果，
+    // 控制台 2.5s 轮询会把实例状态/运行日志刷新出来。
+    if (j.queued) {
+      toast(j.message || T("已提交后台任务，稍后自动刷新状态"));
+      return j;
+    }
     if (!j.ok) throw new Error((j.output || T("启动失败")).split("\n").slice(-3).join(" "));
     return j;
   }
@@ -379,6 +385,26 @@
   $("#mtp").addEventListener("change", () => { $("#mtpLbl").textContent = $("#mtp").checked ? T("开启") : T("关闭"); });
 
   $("#btnApply").addEventListener("click", doApply);
+
+  // 请求级参数（max_tokens）单独保存：不启动任务、不重启模型，下一条消息立即生效。
+  // 审计 §11.2：以前只能跟着「应用并重启」走，改一次就重启 llama-server。
+  const maxTokSaveBtn = $("#sMaxTokSave");
+  if (maxTokSaveBtn) {
+    maxTokSaveBtn.addEventListener("click", async () => {
+      try {
+        const n = Number($("#sMaxTok").value);
+        await api("/api/model/request-params", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ model: state.selected, max_tokens: n }),
+        });
+        toast(T("已保存：下一条消息生效（无需重启）"));
+        await refresh();
+      } catch (e) {
+        toast(T("保存失败：{msg}", { msg: e.message }));
+      }
+    });
+  }
   // 「对话」：外壳里切回聊天面板；普通浏览器里开新标签（不动当前页）
   $("#btnApp").addEventListener("click", () => {
     try {

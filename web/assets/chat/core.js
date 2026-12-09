@@ -286,6 +286,16 @@ async function loadModelLook() {
     return r.json();
   }
 
+  // 最上层弹窗：叠层时只有它该处理 Esc（每个 dialog 各挂 keydown，以前不判最上层，
+  // 设置弹窗里再开确认框按一次 Esc 会两层一起消失，审计 P1-6）。
+  function topDialogMask() {
+    const masks = Array.from(document.querySelectorAll(".dlg-mask"));
+    for (let i = masks.length - 1; i >= 0; i--) {
+      if (masks[i].style.display !== "none") return masks[i];
+    }
+    return null;
+  }
+
   // ---------------- 弹窗 ----------------
   function dialog({ title, body, ok = I18N.t("确定"), cancel = I18N.t("取消"), danger = false, onOpen }) {
     return new Promise((resolve) => {
@@ -301,7 +311,11 @@ async function loadModelLook() {
       const box = mask.querySelector(".dlg");
       let done = false;
       const close = (v) => { if (done) return; done = true; mask.remove(); document.removeEventListener("keydown", onKey); resolve(v); };
-      const onKey = (e) => { if (e.key === "Escape") close(null); };
+      const onKey = (e) => {
+        if (e.key !== "Escape" || e.isComposing || e.keyCode === 229) return;
+        if (topDialogMask() !== mask) return;   // 只关最上面那层
+        close(null);
+      };
       document.addEventListener("keydown", onKey);
       mask.addEventListener("mousedown", (e) => { if (e.target === mask) close(null); });
       box.querySelector("[data-no]").onclick = () => close(null);
@@ -423,6 +437,7 @@ window.DEFAULT_ACCENT = DEFAULT_ACCENT;
   window.md = md;
   window.apiGet = apiGet;
   window.dialog = dialog;
+  window.topDialogMask = topDialogMask;
   window.fieldHTML = fieldHTML;
   window.confirmDlg = confirmDlg;
   window.pickFolder = pickFolder;

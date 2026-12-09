@@ -32,6 +32,11 @@
   // opts.container：批量渲染时传入 DocumentFragment，避免每行都往已经挂载的线程里插
   // （renderChat 一次插入并只滚一次；逐行 scrollBottom 在长会话里会强制 N 次重排）。
   function addRow(role, text, images, files, reasoning, model, opts) {
+    // 新会话首条消息到达时，先把「开始新的对话」空态清掉。以前 streamingConv 守卫
+    // 让 renderChat() 直接返回，占位会一直悬在对话上方（审计 P1-3）。
+    const threadBox = $("thread");
+    const empty = threadBox && threadBox.querySelector(".empty");
+    if (empty) empty.remove();
     const row = document.createElement("div");
     row.className = "row " + role;
     const isUser = role === "user";

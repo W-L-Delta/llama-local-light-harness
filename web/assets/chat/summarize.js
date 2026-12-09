@@ -66,7 +66,7 @@
     if (cut <= from) { toast("没有可摘要的新内容（保留最近 " + keep + " 轮）"); return; }
     const btn = $("btnSum");
     btn.classList.add("busy");
-    btn.textContent = "摘要中…";
+    btn.textContent = I18N.t("摘要中…");
     try {
       const sum = await summarizeHistory(convRef, from, cut);
       if (!sum) { toast("摘要结果为空，稍后再试"); return; }
@@ -78,7 +78,7 @@
       toast("摘要失败：" + e.message);
     } finally {
       btn.classList.remove("busy");
-      btn.textContent = "摘要";
+      btn.textContent = I18N.t("摘要");
     }
   }
 

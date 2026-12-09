@@ -273,7 +273,7 @@
      长文本（权限 chip 的「已按上限收着」、文件路径等）必须能换行看到全文（P2-19）：
      tooltip.js 已经把 title 摘掉，这里再 nowrap+ellipsis 的话信息就彻底看不到了。 */
   .tip{position:fixed;z-index:9999;max-width:min(520px,calc(100vw - 24px));padding:6px 12px;
-    border-radius:12px;background:linear-gradient(180deg,var(--accent-soft),var(--accent-faint));
+    border-radius:12px;background:linear-gradient(180deg,var(--accent-soft),var(--accent-faint)),var(--bg);
     border:1px solid var(--accent);color:var(--accent-text);font-size:11.5px;line-height:1.55;
     white-space:normal;overflow-wrap:anywhere;text-align:left;pointer-events:none;
     box-shadow:0 6px 18px rgba(0,0,0,.16),0 0 0 1px var(--accent-faint)}
@@ -430,20 +430,22 @@
   .bub { background: var(--panel); }
   .row.user .bub { background: var(--user-bg); }
 
-  @property --bg { syntax: "<color>"; inherits: true; initial-value: #0b0e14; }
-  @property --bg0 { syntax: "<color>"; inherits: true; initial-value: #0b0e14; }
-  @property --bg1 { syntax: "<color>"; inherits: true; initial-value: #101623; }
-  @property --panel { syntax: "<color>"; inherits: true; initial-value: rgba(17,21,28,.72); }
-  @property --panel2 { syntax: "<color>"; inherits: true; initial-value: rgba(14,18,24,.62); }
-  @property --line { syntax: "<color>"; inherits: true; initial-value: rgba(255,255,255,.09); }
-  @property --line2 { syntax: "<color>"; inherits: true; initial-value: rgba(255,255,255,.14); }
-  @property --text { syntax: "<color>"; inherits: true; initial-value: #d8dfe9; }
-  @property --dim { syntax: "<color>"; inherits: true; initial-value: #8592a3; }
-  @property --dim2 { syntax: "<color>"; inherits: true; initial-value: #5d6a7a; }
-  @property --accent { syntax: "<color>"; inherits: true; initial-value: #4c8dff; }
-  @property --accent-soft { syntax: "<color>"; inherits: true; initial-value: rgba(76,141,255,.18); }
-  @property --user-bg { syntax: "<color>"; inherits: true; initial-value: rgba(29,58,99,.72); }
-  @property --user-line { syntax: "<color>"; inherits: true; initial-value: rgba(42,79,131,.85); }
+  @property --bg { syntax: "<color>"; inherits: true; initial-value: #ffffff; }
+  /* 初始值必须与 :root 的白色主题一致：变量在计算期失效时会落回这里，
+     以前这里还是旧深色值，浅色主题下会闪一下深底（审计 P2-17）。 */
+  @property --bg0 { syntax: "<color>"; inherits: true; initial-value: #ffffff; }
+  @property --bg1 { syntax: "<color>"; inherits: true; initial-value: #f2f2f2; }
+  @property --panel { syntax: "<color>"; inherits: true; initial-value: rgba(255,255,255,.88); }
+  @property --panel2 { syntax: "<color>"; inherits: true; initial-value: rgba(255,255,255,.80); }
+  @property --line { syntax: "<color>"; inherits: true; initial-value: rgba(15,17,21,.15); }
+  @property --line2 { syntax: "<color>"; inherits: true; initial-value: rgba(15,17,21,.24); }
+  @property --text { syntax: "<color>"; inherits: true; initial-value: #0f1115; }
+  @property --dim { syntax: "<color>"; inherits: true; initial-value: rgba(15,17,21,.70); }
+  @property --dim2 { syntax: "<color>"; inherits: true; initial-value: rgba(15,17,21,.52); }
+  @property --accent { syntax: "<color>"; inherits: true; initial-value: #4d6aff; }
+  @property --accent-soft { syntax: "<color>"; inherits: true; initial-value: hsla(230,100%,65%,.16); }
+  @property --user-bg { syntax: "<color>"; inherits: true; initial-value: hsla(0,0%,95%,.85); }
+  @property --user-line { syntax: "<color>"; inherits: true; initial-value: hsla(230,100%,65%,.55); }
 
   :root {
     transition: --bg .85s ease, --bg0 .85s ease, --bg1 .85s ease,

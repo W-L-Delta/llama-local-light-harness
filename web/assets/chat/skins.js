@@ -70,7 +70,16 @@
     "--field", "--hover", "--sunken", "--accent-fg", "--accent-text",
     // 渐变（按钮 / 选中行 / 泡泡）用的强调色档位，取值和控制台一致
     "--accent-strong", "--accent-border", "--accent-faint",
-    "--danger-bg", "--danger-line", "--danger-fg", "--stripe"];
+    "--danger-bg", "--danger-line", "--danger-fg", "--stripe",
+    // 语义色也要跟着主题重算：以前硬写在 :root，浅色主题下对比度不足（审计 P2-16）
+    "--red", "--amber", "--green"];
+
+  // 语义色两套取值：浅色主题用压深的版本，保证白底上 ≥ AA 4.5:1。
+  function semanticColors(light) {
+    return light
+      ? { "--red": "#b42318", "--amber": "#8a5a00", "--green": "#1a7f37" }
+      : { "--red": "#f85149", "--amber": "#d29922", "--green": "#3fb950" };
+  }
 
   function hexToHsl(hex) {
     const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || "").trim());
@@ -253,8 +262,11 @@
     if (!skin) return;
     // 主题色 = 整套配色（背景/面板/边框/文字）；强调色 = 胶囊/按钮
     const vars = (themeColor && derivePalette(themeColor)) || defaultVars(skin);
-    const themeIsLight = !!(themeColor && relLum(normHex(themeColor)) > 0.35);
+    // 没设主题色时也要按默认主题的底色判断深浅：默认是白底，旧代码只看 themeColor，
+    // 默认主题一直被当成深色，强调色文字和语义色都会算成暗底版本。
+    const themeIsLight = relLum(normHex(themeColor || (skin && skin.bg0) || "#0b0e14")) > 0.35;
     if (accentColor) applyAccent(vars, accentColor, themeIsLight);
+    Object.assign(vars, semanticColors(themeIsLight));
     VARS.forEach((k) => setVar(k, vars[k]));
     // 记下这一套调色板：下次刷新由 theme-boot.js 在首屏先贴上去，避免闪黑
     try { localStorage.setItem("llama-palette", JSON.stringify(vars)); } catch (e) {}
