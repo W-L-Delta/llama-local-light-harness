@@ -10,6 +10,7 @@
 import os
 import sys
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -65,6 +66,35 @@ class RealModelTest(unittest.TestCase):
         self.assertEqual(meta["thinking_kwarg"], "reasoning_effort", meta["thinking_levels"])
         self.assertIn("off", meta["thinking_levels"])
         self.assertIn("high", meta["thinking_levels"])
+
+
+class ModelCardFieldsTest(unittest.TestCase):
+    """W2-03：能力字段要出现在模型卡上（/api/state 的 models.*）。"""
+
+    def _fields(self, meta, card=None):
+        import modelcards
+        values = {"base": dict(card or {})}
+        with mock.patch.object(modelcards, "gguf_meta", return_value=meta):
+            return modelcards.thinking_fields(values, "base", "m.gguf")
+
+    def test_capable_card(self):
+        fields = self._fields({"thinking_kwarg": "reasoning_effort",
+                               "thinking_levels": ["off", "low", "high", "xhigh"],
+                               "thinking_auto": True})
+        self.assertTrue(fields["thinking_ok"])
+        self.assertEqual(fields["thinking_kwarg"], "reasoning_effort")
+        self.assertEqual(fields["thinking"], "auto")   # 默认档
+        self.assertEqual(len(fields["thinking_levels"]), 4)
+
+    def test_incapable_card(self):
+        fields = self._fields({})
+        self.assertFalse(fields["thinking_ok"])
+        self.assertEqual(fields["thinking_levels"], [])
+        self.assertEqual(fields["thinking_kwarg"], "")
+
+    def test_card_setting_is_read(self):
+        fields = self._fields({"thinking_levels": ["off", "on"]}, {"thinking": "on"})
+        self.assertEqual(fields["thinking"], "on")
 
 
 if __name__ == "__main__":
