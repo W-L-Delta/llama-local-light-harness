@@ -399,6 +399,30 @@ class PanelMutationSmokeTest(unittest.TestCase):
         # 失败不能写坏/改动配置文件
         self.assertEqual(self.conf.read_bytes(), conf_before)
 
+
+    def test_thinking_api_roundtrip(self):
+        """W2-04/W2-09：真面板上思考档位的合法/非法保存（不重启、不读真模型头）。"""
+        # 非法值：400 且不落盘
+        status, payload = self._json("/api/model/thinking", "POST",
+                                     {"model": "base", "thinking": "xhigh"})
+        self.assertEqual(status, 400, payload)
+        # auto 永远合法（即使模板不支持思考）
+        status, payload = self._json("/api/model/thinking", "POST",
+                                     {"model": "base", "thinking": "auto"})
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(payload.get("thinking"), "auto")
+        # 直接传 kwarg 必须被拒（W2-06）
+        status, payload = self._json("/api/model/thinking", "POST",
+                                     {"model": "base", "thinking": "auto",
+                                      "chat_template_kwargs": {"enable_thinking": True}})
+        self.assertEqual(status, 400, payload)
+        # state 里带能力字段（W2-03）
+        status, state = self._json("/api/state")
+        self.assertEqual(status, 200)
+        card = (state.get("models") or {}).get("base") or {}
+        self.assertIn("thinking_levels", card)
+        self.assertIn("thinking_ok", card)
+
     def test_web_search_budget_roundtrip(self):
         """审计 P1-13：search_budget 必须能被写入、下发，并真的进 WEB 字典。"""
         status, payload = self._json("/api/web/config", "POST", {"search_budget": 120})
