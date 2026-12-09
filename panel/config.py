@@ -14,7 +14,9 @@ from pathlib import Path
 ROOT = Path(os.environ.get("LLAMA_CPP_ROOT", str(Path(__file__).resolve().parent.parent)))
 CONF = Path(os.environ.get("LLAMA_PANEL_CONF", str(ROOT / "scripts" / "llama.conf.ini")))
 PANEL_DIR = Path(__file__).resolve().parent
-BACKUP_DIR = PANEL_DIR / "backups"
+# 备份目录可注入：测试要在临时目录里验证「备份真的发生」，又不能碰仓库里真实的
+# panel/backups（审计 P0-2：以前的冒烟测试会删掉测试期间新增的真实备份）。
+BACKUP_DIR = Path(os.environ.get("LLAMA_PANEL_BACKUPS", str(PANEL_DIR / "backups")))
 
 HEADER_RE = re.compile(r"^\s*\[([^\]]+)\]\s*$")
 KV_RE = re.compile(r"^(\s*)([A-Za-z0-9_.\-]+)(\s*=\s*)(.*)$")
@@ -105,49 +107,60 @@ def _update_conf_locked(updates: dict[str, dict[str, str]]) -> None:
             text_v = str(value)
             if any(ch in text_v for ch in ("\n", "\r")):
                 raise ValueError(f"配置值不能包含换行：{section}.{key}")
-    pending = {section: dict(items) for section, items in updates.items()}
+    pending = {name: dict(items) for name, items in updates.items()}
+    found: set[tuple[str, str]] = set()
     out: list[str] = []
     section = "global"
+    last_pos: dict[str, int] = {}
 
-    def flush(name: str) -> None:
-        items = pending.pop(name, None)
-        if items:
-            for key, value in items.items():
-                out.append(f"{key} = {value}")
-
+    # 一遍扫完：同一个 section 出现多次时**每一处都改**。
+    # 旧实现一碰到下一个 header 就 flush 并 del pending[section]，只改了第一处；
+    # 后出现的旧值在 parse_conf 里覆盖新值 →「改了配置但不生效」（审计 P1-12）。
     for line in text.splitlines():
         header = HEADER_RE.match(line)
         if header:
-            flush(section)
             section = header.group(1).strip().lower()
             out.append(line)
+            last_pos[section] = len(out) - 1
             continue
+        replaced = None
         match = KV_RE.match(line)
         if match and section in pending:
             key = match.group(2).strip().lower()
             if key in pending[section]:
-                value = pending[section].pop(key)
+                value = pending[section][key]
+                found.add((section, key))
                 rest = match.group(4)
                 hash_at = rest.find("#")
                 if hash_at >= 0:
                     body = rest[:hash_at]
                     tail = rest[len(body.rstrip()):]
+                    if not body.strip():
+                        # 空值 + 行内注释（`token =    # 待填`）：group(3) 的 \s* 已经把
+                        # "=" 后空白吃光，rest 直接从 "#" 开始。原来 tail=rest 会拼成
+                        # `token =    abc# 待填`，而读侧要求 "#" 前有空白才算注释，
+                        # 注释于是被吞进值里 → token 变成 `abc# 待填` → 全员 401（审计 P1-12）。
+                        tail = " " + rest[hash_at:]
                 else:
                     body, tail = rest, ""
-                if not body.strip():
-                    tail = rest
-                out.append(f"{match.group(1)}{match.group(2)}{match.group(3)}{value}{tail}")
-                if not pending[section]:
-                    del pending[section]
-                continue
-        out.append(line)
+                replaced = f"{match.group(1)}{match.group(2)}{match.group(3)}{value}{tail}"
+        out.append(replaced if replaced is not None else line)
+        last_pos[section] = len(out) - 1
 
-    flush(section)
+    # 文件里没找到的键：追加到该 section **最后一次**出现之后；连 section 都没有才新建一段。
+    # 这样两个分支都不会自己制造「重复 key / 重复 section」。
+    inserts: list[tuple[int, list[str]]] = []
     for name, items in pending.items():
-        out.append("")
-        out.append(f"[{name}]")
-        for key, value in items.items():
-            out.append(f"{key} = {value}")
+        missing = {key: value for key, value in items.items() if (name, key) not in found}
+        if not missing:
+            continue
+        new_lines = [f"{key} = {value}" for key, value in missing.items()]
+        if name in last_pos:
+            inserts.append((last_pos[name] + 1, new_lines))
+        else:
+            inserts.append((len(out), ["", f"[{name}]"] + new_lines))
+    for pos, new_lines in sorted(inserts, key=lambda item: item[0], reverse=True):
+        out[pos:pos] = new_lines
 
     body = newline.join(out)
     if text.endswith(("\n", "\r\n")):
