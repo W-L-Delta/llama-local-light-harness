@@ -351,6 +351,30 @@ def post_22_model_request_params(h, path, payload, A):
                     "max_tokens": int(updates["max_tokens"])})
 
 
+def post_24_model_thinking(h, path, payload, A):
+    """设置某张卡的思考档位（W2-04）。
+
+    合法值 = auto + 该模型模板支持的档位；非法值返回 400 且**不写配置**。
+    切到不支持该档位的模型时，`thinking_fields()` 会在读侧回退 auto。
+    """
+    role = str(payload.get("model") or payload.get("role") or "").strip().lower()
+    values = A.parse_conf()
+    if role not in A.all_roles(values):
+        return h._error("未知模型：" + role, 400)
+    info = (A.build_models(values) or {}).get(role) or {}
+    levels = list(info.get("thinking_levels") or [])
+    mode = str(payload.get("thinking") or "").strip().lower()
+    allowed = ["auto"] + levels
+    if mode not in allowed:
+        return h._error("不支持的思考档位：" + (mode or "(空)") +
+                        "；可用：" + " / ".join(allowed), 400)
+    A.backup_conf()
+    A.update_conf({role: {"thinking": mode}})
+    return h._json({"ok": True, "role": role, "thinking": mode,
+                    "thinking_levels": levels,
+                    "thinking_kwarg": info.get("thinking_kwarg") or ""})
+
+
 ROUTES = {
     "/api/models/scan": post_3_models_scan,
     "/api/models/remove": post_4_models_remove,
@@ -363,4 +387,5 @@ ROUTES = {
     "/api/model-background": post_model_background,
     "/api/model-prompt": post_13_model_prompt,
     "/api/model/request-params": post_22_model_request_params,
+    "/api/model/thinking": post_24_model_thinking,
 }
