@@ -48,13 +48,9 @@ TICKET_TTL = 300.0          # 一张票 5 分钟内有效（用户看参数的�
 MAX_TICKETS = 64            # 内存里最多同时挂这么多待审批
 MAX_CONVS = 200             # 授权状态最多保留这么多个会话（按最近使用淘汰）
 
-# 工具分类：和 web/assets/chat/tools-policy.js 的 TOOL_KIND 保持一致
-_TOOL_KIND = {
-    "list": "read", "read": "read", "glob": "read", "grep": "read",
-    "write": "write", "edit": "write", "delete": "delete",
-    "web_search": "web", "web_fetch": "web",
-    "shell": "exec",
-}
+# 工具分类的唯一来源在 tools.py（审计 S1/Q3）；这里保留私有别名给内部/测试用，
+# 不再维护第二份映射（两份映射会漂移：approval 与 tools-policy 各改一半）。
+_TOOL_KIND = local_tools.TOOL_KIND
 _KIND_RISK = {"read": "low", "web": "mid", "write": "mid", "delete": "high",
               "exec": "high", "other": "mid"}
 _KIND_LABEL = {"read": "读取", "web": "联网", "write": "写入", "delete": "删除",
@@ -380,10 +376,8 @@ def _prune_tickets() -> None:
         if rec and rec.get("allow") is None:
             _audit({"event": "expired", "ticket": tid, "tool": rec.get("name"),
                     "conv": rec.get("conv")})
-    if len(_TICKETS) > MAX_TICKETS:
-        drop = sorted(_TICKETS.items(), key=lambda kv: kv[1].get("created") or 0)[:-MAX_TICKETS]
-        for tid, _ in drop:
-            _TICKETS.pop(tid, None)
+    # 不再「超量就丢最旧」：用户手上那张票突然失效比「这次申请不到票」更难理解
+    # （审计 S2）。容量由 request() 显式拒绝，旧票保持可用。
 
 
 def request(conv: str, name: str, args: dict, level: str, role: str,
@@ -401,18 +395,27 @@ def request(conv: str, name: str, args: dict, level: str, role: str,
     wk = _ws_key(workspace)
     with _TICKET_LOCK:
         _prune_tickets()
-        tid = secrets.token_hex(9)
+        tid = ""
         now = time.time()
-        _TICKETS[tid] = {
-            "conv": conv, "name": str(name or ""),
-            "hash": _args_hash(name, args, lvl, rl, wk),
-            "level": lvl, "role": rl, "workspace": wk,
-            # 记录这张票是在哪种询问模式下发起的：decide() 只给 kind 模式的同类记账，
-            # risk/always 每次都要重新判定（否则批准过一次高危 = 同类高危永久静默）。
-            "ask": str(verdict.get("ask") or "kind").strip().lower(),
-            "created": now, "expires": now + TICKET_TTL,
-            "allow": None, "ask_key": verdict["ask_key"], "used": False,
-        }
+        full = len(_TICKETS) >= MAX_TICKETS
+        if not full:
+            tid = secrets.token_hex(9)
+            now = time.time()
+            _TICKETS[tid] = {
+                "conv": conv, "name": str(name or ""),
+                "hash": _args_hash(name, args, lvl, rl, wk),
+                "level": lvl, "role": rl, "workspace": wk,
+                # 记录这张票是在哪种询问模式下发起的：decide() 只给 kind 模式的同类记账，
+                # risk/always 每次都要重新判定（否则批准过一次高危 = 同类高危永久静默）。
+                "ask": str(verdict.get("ask") or "kind").strip().lower(),
+                "created": now, "expires": now + TICKET_TTL,
+                "allow": None, "ask_key": verdict["ask_key"], "used": False,
+            }
+    if full:
+        # 满了就明确拒绝，并且**不丢旧票**（审计 S2）：丢最旧会让用户手上的票突然失效
+        _audit({"event": "capacity", "conv": conv, "tool": name})
+        return {**verdict, "ticket": "", "capacity": True,
+                "error": "待审批过多，请稍后重试"}
     _audit({"event": "asked", "ticket": tid, "conv": conv, "tool": name,
             "kind": verdict["kind"], "risk": verdict["risk"], "level": level,
             "role": role, "reason": verdict["reason"]})

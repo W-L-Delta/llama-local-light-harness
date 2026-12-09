@@ -131,16 +131,31 @@ def _render_fallback_allowed(body: str, base: str) -> bool:
     return not _meta_refresh_urls(body, base)
 
 
-def render_html(url: str) -> str:
-    """用 Edge 无头模式渲染页面，返回渲染后的 DOM。失败返回空串。"""
+_RENDER_REASON = {
+    "ok": "成功",
+    "ssrf": "SSRF 拒绝",
+    "no-edge": "没有 Edge",
+    "timeout": "超时",
+    "crash": "浏览器崩溃",
+    "empty": "返回空 DOM",
+}
+
+
+def render_html(url: str) -> tuple[str, str]:
+    """用 Edge 无头模式渲染页面，返回 (DOM, reason)。
+
+    reason 用于把「为什么没渲染出来」写进 web_fetch 的 tried（审计 Q2）：以前统一
+    返回空串，用户只看到「失败或未找到 Edge」，分不清是没装浏览器、超时、
+    被 SSRF 拦了还是页面真的空。
+    """
     try:
         # 无头浏览器是真正的网络客户端，内网地址必须在这里再挡一次
         url = net.safe_url(url)
     except ValueError:
-        return ""
+        return "", "ssrf"
     edge = find_edge()
     if not edge:
-        return ""
+        return "", "no-edge"
     limit_kb = int(WEB.get("render_max_kb", 4096))
     timeout = float(WEB.get("render_timeout", 45))
     tmp = tempfile.mkdtemp(prefix="llama-render-")
@@ -157,22 +172,29 @@ def render_html(url: str) -> str:
         try:
             pin = _resolver_rule(url)
         except net.SSRFBlocked:
-            return ""
+            return "", "ssrf"
         except Exception:  # noqa: BLE001
             pin = []
-        proc = subprocess.run(
-            [edge, "--headless=new", "--disable-gpu", "--no-first-run", *extra,
-             *harden, *pin,
-             f"--user-data-dir={tmp}", "--virtual-time-budget=8000",
-             "--dump-dom", url],
-            capture_output=True, timeout=timeout,
-        )
+        try:
+            proc = subprocess.run(
+                [edge, "--headless=new", "--disable-gpu", "--no-first-run", *extra,
+                 *harden, *pin,
+                 f"--user-data-dir={tmp}", "--virtual-time-budget=8000",
+                 "--dump-dom", url],
+                capture_output=True, timeout=timeout,
+            )
+        except subprocess.TimeoutExpired:
+            return "", "timeout"
+        except OSError:
+            return "", "crash"
         html = proc.stdout.decode("utf-8", errors="replace")
         if len(html) > limit_kb * 1024:
             html = html[: limit_kb * 1024]
-        return html
-    except Exception:
-        return ""
+        if not html.strip():
+            return "", "empty"
+        return html, "ok"
+    except Exception:  # noqa: BLE001
+        return "", "crash"
     finally:
         try:
             shutil.rmtree(tmp, ignore_errors=True)
@@ -466,7 +488,7 @@ def web_fetch(url: str) -> str:
         if not _render_fallback_allowed(body, url):
             tried.append("浏览器渲染：页面含 meta refresh，出于 SSRF 防护跳过")
         else:
-            html = render_html(url)
+            html, why = render_html(url)
             if html:
                 if not title_hint:
                     title_hint = _title_of(html)
@@ -478,7 +500,7 @@ def web_fetch(url: str) -> str:
                 else:
                     tried.append(f"浏览器渲染：正文只有 {len(text.strip())} 字")
             else:
-                tried.append("浏览器渲染：失败或未找到 Edge")
+                tried.append("浏览器渲染：" + _RENDER_REASON.get(why, why))
 
     # 3) 搜索摘要兜底
     if WEB.get("search_fallback", True):
