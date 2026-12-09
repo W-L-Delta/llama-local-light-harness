@@ -85,8 +85,9 @@
   // Esc 关闭设置弹窗（与 dialog 行为一致）：输入法组合中不关，
   // 更上层还开着子对话框时也不关（交给子对话框自己的 Esc 处理）
   function otherDialogOpen() {
-    return Array.from(document.querySelectorAll(".dlg-mask")).some(
-      (m) => m !== setMask && m.style.display !== "none");
+    // 统一用 core.js 的「最上层」判定：叠层时 Esc 只关最上面那一层（审计 P1-6）。
+    const top = topDialogMask();
+    return !!top && top !== setMask;
   }
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
@@ -167,7 +168,7 @@
 
     sSaving = true;
     const saveBtn = $("sSave");
-    if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = "保存中…"; }
+    if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = I18N.t("保存中…"); }
     try {
       // 校验通过后才改内存字段：以前先赋值后校验 root，保存失败时
       // system/skin 等字段已被改掉，会被下一次任意 save() 顺带写盘。
@@ -210,7 +211,7 @@
       toast(migrationSummary(migration, "设置已保存") || "设置已保存");
     } finally {
       sSaving = false;
-      if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = "保存"; }
+      if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = I18N.t("保存"); }
     }
   };
   $("sReset").onclick = () => {

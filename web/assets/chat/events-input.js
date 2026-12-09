@@ -173,7 +173,12 @@
       e.preventDefault();
       e.stopPropagation();
       await attachFromPath(path);
+      return;
     }
+    // 没命中附件分支也必须阻止默认：拖一段普通文本/链接会把整个 SPA 导航走
+    // （Windows 外壳没有后退按钮，草稿直接丢 —— 审计 P1-4）。
+    e.preventDefault();
+    e.stopPropagation();
   }, true);
   $("model").addEventListener("change", async (e) => {
     if (busy) {                             // 流式输出期间不允许切模型（下拉框同时也被禁用）

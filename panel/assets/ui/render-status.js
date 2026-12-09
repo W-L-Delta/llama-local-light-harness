@@ -208,6 +208,7 @@
     const JOB_TEXT = {
       apply: T("正在应用并重启…"), restart: T("正在重启…"), stop: T("正在停止…"),
       "pool-apply": T("正在重启常驻实例…"), "pool-restart": T("正在重启全部常驻实例…"),
+      "pool-instance": T("正在启停常驻实例…"),
       "pool-off": T("正在恢复单实例 8080…"),
     };
     $("#jobState").textContent = busy ? (JOB_TEXT[job.kind] || T("处理中…")) : (job.started ? (job.ok ? T("上次操作成功") : T("上次操作失败")) : T("空闲"));

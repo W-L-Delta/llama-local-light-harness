@@ -28,6 +28,8 @@ I18N.register({
   "模型还没连上，稍后再试": "The model is not connected yet — try again shortly",
   "停止": "Stop",
   "摘要": "Summarize",
+  "摘要中…": "Summarizing…",
+  "保存中…": "Saving…",
   "正在读取服务端会话…": "Loading server sessions…",
   "连接中…": "Connecting…",
   "已连接": "Connected",
