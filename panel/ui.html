@@ -169,6 +169,17 @@
             <div><label>repeat_last_n</label><input type="number" id="sRepN" step="1" min="0" max="8192"></div>
             <div><label>dry_multiplier</label><input type="number" id="sDry" step="0.1" min="0" max="5" placeholder="空=关闭" data-i18n-placeholder="空=关闭"></div>
           </div>
+
+      <div class="field">
+        <label><b data-i18n="思考长度上限">思考长度上限</b><span class="k">think_max_tok</span></label>
+        <div class="ctl">
+          <input id="sThinkMax" type="number" min="0" max="65536" placeholder="0=不限"
+                 title="思考长度上限（token）：0 = 不限；启动参数 --reasoning-budget，改完需应用并重启" style="width:110px">
+          <button id="sThinkMaxSave" class="mini" data-i18n="保存上限">保存上限</button>
+          <span class="hint" data-i18n="0 = 不限（默认）；启动参数，改完要点「应用并重启模型」">0 = 不限（默认）；启动参数，改完要点「应用并重启模型」</span>
+        </div>
+      </div>
+
           <span class="hint" data-i18n="Qwen 官方：temp 1.0 / top_p 0.95 / top_k 20 / presence 1.5 / repeat 1.0；代码任务把 presence 改 0、temp 改 0.6">Qwen 官方：temp 1.0 / top_p 0.95 / top_k 20 / presence 1.5 / repeat 1.0；代码任务把 presence 改 0、temp 改 0.6</span>
         </div>
       </div>
@@ -274,26 +285,6 @@
         </div>
       </div>
 
-    </div>
-  </section>
-
-  <!-- 启动参数（W2-11）：写进启动器，改完必须「应用并重启模型」 -->
-  <section class="card" id="launchCard">
-    <div class="card-head param-head">
-      <h2 data-i18n="启动参数（需重启）">启动参数（需重启）</h2>
-      <span class="hint" data-i18n="改完要点「应用并重启模型」才生效">改完要点「应用并重启模型」才生效</span>
-      <span class="spacer"></span>
-    </div>
-    <div class="param-body">
-      <div class="field">
-        <label><b data-i18n="思考长度上限">思考长度上限</b><span class="k">think_max_tok</span></label>
-        <div class="ctl">
-          <input id="sThinkMax" type="number" min="0" max="65536" placeholder="0=不限"
-                 title="思考长度上限（token）：0 = 不限；启动参数，改完需应用并重启" style="width:110px">
-          <button id="sThinkMaxSave" class="mini" data-i18n="保存上限">保存上限</button>
-          <span class="hint" data-i18n="0 = 不限（默认）；写进启动器 --reasoning-budget">0 = 不限（默认）；写进启动器 --reasoning-budget</span>
-        </div>
-      </div>
     </div>
   </section>
 

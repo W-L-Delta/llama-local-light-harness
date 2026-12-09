@@ -1,5 +1,5 @@
 ﻿# -*- coding: utf-8 -*-
-"""启动参数卡与请求参数卡必须分开（W2-11 / 用户反馈）。"""
+"""启动参数必须集中在「模型参数」卡（temperature 与 think_max_tok 同类）。"""
 import unittest
 from pathlib import Path
 
@@ -7,26 +7,27 @@ ROOT = Path(__file__).resolve().parents[1]
 UI = (ROOT / "panel" / "ui.html").read_text(encoding="utf-8")
 
 
-class CardSplitTest(unittest.TestCase):
-    def _card(self, start_id, end_id):
-        a = UI.index(start_id)
-        b = UI.index(end_id, a) if end_id else len(UI)
-        return UI[a:b]
+class LaunchParamsGroupingTest(unittest.TestCase):
+    def _between(self, a, b):
+        return UI[UI.index(a):UI.index(b, UI.index(a))]
 
-    def test_launch_card_exists(self):
-        self.assertIn('id="launchCard"', UI)
-        self.assertIn("启动参数（需重启）", UI)
+    def test_think_max_tok_lives_with_sampling_params(self):
+        params = self._between('id="paramsCard"', 'id="requestCard"')
+        self.assertIn("temperature", params)
+        self.assertIn('id="sThinkMax"', params)
+        self.assertIn('id="sThinkMaxSave"', params)
 
-    def test_think_max_tok_is_not_in_request_card(self):
-        req = self._card('id="requestCard"', 'id="launchCard"')
-        self.assertNotIn("sThinkMax", req, "启动参数不能放在「保存即生效」卡里")
-        self.assertIn('id="thinking"', req, "思考档位仍是请求级，留在原卡")
+    def test_think_max_tok_is_not_request_level(self):
+        req = self._between('id="requestCard"', 'id="trustCard"')
+        self.assertNotIn("sThinkMax", req)
+        self.assertIn('id="thinking"', req, "思考档位仍是请求级")
 
-    def test_think_max_tok_is_in_launch_card(self):
-        launch = self._card('id="launchCard"', None)
-        self.assertIn('id="sThinkMax"', launch)
-        self.assertIn('id="sThinkMaxSave"', launch)
-        self.assertIn("应用并重启", launch)
+    def test_no_separate_launch_card(self):
+        self.assertNotIn('id="launchCard"', UI)
+
+    def test_restart_hint_is_visible(self):
+        params = self._between('id="paramsCard"', 'id="requestCard"')
+        self.assertIn("应用并重启", params)
 
 
 if __name__ == "__main__":
