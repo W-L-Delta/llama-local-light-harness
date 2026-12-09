@@ -342,6 +342,11 @@ EOF
   local role_extra extra
   role_extra="$(gvr "$section" gpu extra_args '')"
   extra="$(gv extra args '')"
+  # 卡片上的 think_max_tok 优先：extra 里旧的 --reasoning-budget 会覆盖卡片设置，先剔掉
+  if [ "$think_max" -gt 0 ]; then
+    role_extra="$(printf '%s' "$role_extra" | sed -E 's/--reasoning-budget(=[0-9]+| [0-9]+)?//g')"
+    extra="$(printf '%s' "$extra" | sed -E 's/--reasoning-budget(=[0-9]+| [0-9]+)?//g')"
+  fi
   # 顺序与 Windows 一致：先 [extra] args，再角色段 extra_args（后面的覆盖前面的）
   if [ -n "$extra" ];      then read -r -a _tmp <<< "$extra";      ARGS+=("${_tmp[@]}"); fi
   if [ -n "$role_extra" ]; then read -r -a _tmp <<< "$role_extra"; ARGS+=("${_tmp[@]}"); fi
