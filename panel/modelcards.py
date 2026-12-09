@@ -8,6 +8,7 @@ import os
 import re
 from pathlib import Path
 
+import config
 from config import (CONF, CONF_LOCK, HEADER_RE, KV_RE, ROOT, cfg_get,
                     resolve_path, write_conf_bytes)
 from trust import trust_policy
@@ -122,8 +123,8 @@ def all_roles(values: dict) -> dict:
 
 
 def model_section(role: str) -> str:
-    """模型卡参数所在的配置段：内置 base 用 [gpu]，自建卡用自己的 [<role>] 段。"""
-    return "gpu" if role == "base" else str(role or "")
+    """模型卡参数所在的配置段（唯一实现见 config.model_section）。"""
+    return config.model_section(role)
 
 
 def effective_mmproj(values: dict, role: str) -> str:

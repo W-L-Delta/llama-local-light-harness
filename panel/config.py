@@ -92,6 +92,16 @@ def backup_conf() -> None:
                 pass
 
 
+def model_section(role: str) -> str:
+    """模型卡参数所在的配置段：内置 base 在 [gpu]，自建卡用自己的 [<role>]。
+
+    唯一实现（W4-31 的教训：映射散落会写出幻影段）。之前 POST 直接把 role 当段名，
+    base 的设置会写进新建的 [base] 段，parse_conf 永远读到旧值。
+    """
+    name = str(role or "").strip().lower()
+    return "gpu" if name == "base" else name
+
+
 def update_conf(updates: dict[str, dict[str, str]]) -> None:
     """按 section/key 就地改值，保留缩进、行内注释、BOM 与换行符。"""
     with CONF_LOCK:

@@ -47,7 +47,7 @@ class RequestParamsTest(unittest.TestCase):
         self.assertEqual(payload["max_tokens"], 8192)
         self.assertEqual(payload["applies"], "request")
         app.backup_conf.assert_called_once()
-        app.update_conf.assert_called_once_with({"base": {"max_tokens": "8192"}})
+        app.update_conf.assert_called_once_with({"gpu": {"max_tokens": "8192"}})
         # 关键：不能有后台任务（那会重启模型）
         app.JOB.start.assert_not_called()
 
@@ -100,7 +100,7 @@ class ThinkMaxTokTest(unittest.TestCase):
             h, "", {"model": "base", "think_max_tok": 2048}, app)
         self.assertEqual(h.out[1], 200)
         self.assertEqual(h.out[0]["think_max_tok"], 2048)
-        app.update_conf.assert_called_once_with({"base": {"think_max_tok": "2048"}})
+        app.update_conf.assert_called_once_with({"gpu": {"think_max_tok": "2048"}})
 
     def test_zero_means_unlimited(self):
         from api import post_models

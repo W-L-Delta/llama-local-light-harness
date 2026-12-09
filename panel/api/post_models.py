@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from config import model_section
+
 def _mmproj_dim_error(model_path: Path, mm_path: Path, A) -> str:
     """投影的 projection_dim 必须等于模型 hidden size；读不到就不拦（返回空串）。"""
     try:
@@ -354,7 +356,7 @@ def post_22_model_request_params(h, path, payload, A):
     if not updates:
         return h._error("缺少要修改的项：max_tokens / think_max_tok", 400)
     A.backup_conf()
-    A.update_conf({role: updates})
+    A.update_conf({model_section(role): updates})
     cur = (A.build_models(values) or {}).get(role) or {}
 
     def _as_int(value, default):
@@ -390,7 +392,7 @@ def post_24_model_thinking(h, path, payload, A):
         return h._error("不支持的思考档位：" + (mode or "(空)") +
                         "；可用：" + " / ".join(allowed), 400)
     A.backup_conf()
-    A.update_conf({role: {"thinking": mode}})
+    A.update_conf({model_section(role): {"thinking": mode}})
     return h._json({"ok": True, "role": role, "thinking": mode,
                     "thinking_levels": levels,
                     "thinking_kwarg": info.get("thinking_kwarg") or ""})
