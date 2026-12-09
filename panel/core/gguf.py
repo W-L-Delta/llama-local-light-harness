@@ -40,13 +40,16 @@ def thinking_capability(template: str) -> dict:
             levels = [x for x in levels if x in ("off", "low", "medium", "high", "xhigh")]
         if not levels:
             levels = ["off", "low", "high", "xhigh"]
+        # 模板同时出现布尔变量时只解析为 reasoning_effort，并显式标记（W2-06）
+        both = ("enable_thinking" in low) or ("preserve_thinking" in low)
         return {"thinking_kwarg": "reasoning_effort", "thinking_levels": levels,
-                "thinking_auto": True}
+                "thinking_auto": True, "thinking_both": both}
     if "enable_thinking" in low or "preserve_thinking" in low:
         kw = "enable_thinking" if "enable_thinking" in low else "preserve_thinking"
         return {"thinking_kwarg": kw, "thinking_levels": ["off", "on"],
-                "thinking_auto": True}
-    return {"thinking_kwarg": "", "thinking_levels": [], "thinking_auto": False}
+                "thinking_auto": True, "thinking_both": False}
+    return {"thinking_kwarg": "", "thinking_levels": [], "thinking_auto": False,
+             "thinking_both": False}
 
 
 def gguf_meta(path_str: str) -> dict:

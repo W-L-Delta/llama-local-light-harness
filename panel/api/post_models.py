@@ -357,6 +357,10 @@ def post_24_model_thinking(h, path, payload, A):
     合法值 = auto + 该模型模板支持的档位；非法值返回 400 且**不写配置**。
     切到不支持该档位的模型时，`thinking_fields()` 会在读侧回退 auto。
     """
+    # W2-06：只接受档位，不接受直接传模板参数——否则客户端可能同时塞两个变量。
+    for forbidden in ("chat_template_kwargs", "enable_thinking", "reasoning_effort"):
+        if forbidden in payload:
+            return h._error("只接受 thinking 档位，不接受直接传 " + forbidden + "（禁止混发）", 400)
     role = str(payload.get("model") or payload.get("role") or "").strip().lower()
     values = A.parse_conf()
     if role not in A.all_roles(values):
