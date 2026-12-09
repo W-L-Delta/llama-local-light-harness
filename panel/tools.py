@@ -48,6 +48,15 @@ MAX_READ_BYTES = 400_000
 MAX_GREP_HITS = 200
 SHELL_HEAD, SHELL_TAIL = 80, 40     # shell 输出只留头 80 行 + 尾 40 行（中间省略）
 
+# 工具分类的唯一来源（审计 S1/Q3）：`/api/tools` 的 catalog 直接下发 kind，
+# 前端不再自己维护一份映射（两份映射漂移过：approval 与 tools-policy 各改一半）。
+TOOL_KIND = {
+    "list": "read", "read": "read", "glob": "read", "grep": "read",
+    "write": "write", "edit": "write", "delete": "delete",
+    "web_search": "web", "web_fetch": "web",
+    "shell": "exec",
+}
+
 # name, required level, approval, description, JSON schema
 TOOLS = [
     {
@@ -219,6 +228,7 @@ def catalog(level: str) -> list[dict]:
     cur = level_of(level)
     return [{
         "name": t["name"],
+        "kind": TOOL_KIND.get(t["name"], "other"),
         "level": t["level"],
         "approval": t["approval"],
         "desc": t["desc"],

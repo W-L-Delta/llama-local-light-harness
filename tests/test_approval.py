@@ -337,5 +337,27 @@ class TicketTest(ApprovalCase):
         self.assertEqual(events[0]["event"], "refused")
 
 
+class TicketCapacityTest(ApprovalCase):
+    """票据满了要明确拒绝，且不能丢旧票（审计 S2）。"""
+
+    def test_capacity_refuses_new_but_keeps_old(self):
+        self.ask = "always"
+        tickets = []
+        for i in range(approval.MAX_TICKETS):
+            req = approval.request("c1", "write", {"path": f"f{i}.txt"}, "write", "",
+                                   str(self.workspace))
+            self.assertTrue(req.get("ticket"), req)
+            tickets.append(req["ticket"])
+        full = approval.request("c1", "write", {"path": "x.txt"}, "write", "",
+                                str(self.workspace))
+        self.assertTrue(full.get("capacity"))
+        self.assertFalse(full.get("ticket"))
+        self.assertTrue(full.get("error"))
+        # 旧票仍然有效：旧实现「超量丢最旧」会让用户手上的票突然失效
+        self.assertTrue(approval.decide(tickets[0], True)["ok"])
+        # 审计记了容量拒绝
+        self.assertIn("capacity", [e["event"] for e in self.audit_events()])
+
+
 if __name__ == "__main__":
     unittest.main()

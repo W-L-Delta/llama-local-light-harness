@@ -75,11 +75,8 @@
   }
 
   // ---------------- 信任等级：问不问 / 问多细 / 能连用几步 ----------------
-  const TOOL_KIND = {
-    list: "read", read: "read", glob: "read", grep: "read",
-    write: "write", edit: "write", delete: "delete",
-    shell: "exec", web_search: "web", web_fetch: "web",
-  };
+  // 工具分类只有一份：/api/tools 的 catalog 带 kind，这里不再自己维护映射
+  // （审计 S1：两份映射漂移过，前端与后端对同一个工具判成不同类别）。
   const KIND_LABEL = { read: "读取", write: "写入", delete: "删除", exec: "执行命令", web: "联网", other: "其它" };
   const KIND_RISK = { read: "low", write: "mid", delete: "high", exec: "high", web: "mid", other: "mid" };
   const RISK_LABEL = { high: "高危", mid: "中等风险", low: "低风险" };
@@ -96,7 +93,10 @@
     };
   }
 
-  function toolKind(name) { return TOOL_KIND[name] || "other"; }
+  function toolKind(name) {
+    const meta = toolMeta(name);
+    return (meta && meta.kind) || "other";   // 唯一来源：后端 catalog 的 kind
+  }
 
   function riskOf(name, args) {
     const kind = toolKind(name);
@@ -365,7 +365,6 @@
   window.closePermMenu = closePermMenu;
   window.openPermMenu = openPermMenu;
   window.IS_WINDOWS = IS_WINDOWS;
-  window.TOOL_KIND = TOOL_KIND;
   window.KIND_LABEL = KIND_LABEL;
   window.KIND_RISK = KIND_RISK;
   window.RISK_LABEL = RISK_LABEL;

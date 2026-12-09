@@ -159,7 +159,7 @@ class FetchNoFallbackOnSsrfTest(unittest.TestCase):
         with mock.patch.object(fetch_mod, "site_api_fetch", return_value=""), \
              mock.patch.object(net_mod, "_http_get", side_effect=OSError("network down")), \
              mock.patch.object(fetch_mod, "jina_fetch", return_value=""), \
-             mock.patch.object(fetch_mod, "render_html", return_value="") as render, \
+             mock.patch.object(fetch_mod, "render_html", return_value=("", "no-edge")) as render, \
              mock.patch.object(fetch_mod, "search_snippets", return_value=""):
             with self.assertRaises(ValueError):
                 fetch_mod.web_fetch("https://public.example/page")
@@ -180,7 +180,7 @@ class RenderHtmlGuardTest(unittest.TestCase):
 
     def test_internal_initial_url_never_starts_browser(self):
         with mock.patch.object(fetch_mod, "find_edge", side_effect=AssertionError("不该找 Edge")):
-            self.assertEqual(fetch_mod.render_html("http://127.0.0.1:8090/"), "")
+            self.assertEqual(fetch_mod.render_html("http://127.0.0.1:8090/"), ("", "ssrf"))
 
     def test_resolver_rule_pins_initial_host(self):
         fake = mock.Mock(stdout=b"<html><body>" + b"x" * 200 + b"</body></html>")
@@ -189,8 +189,9 @@ class RenderHtmlGuardTest(unittest.TestCase):
              mock.patch.object(fetch_mod.socket, "getaddrinfo",
                                return_value=_addrinfo("93.184.216.34")), \
              mock.patch.object(fetch_mod.subprocess, "run", return_value=fake) as run:
-            html = fetch_mod.render_html("https://example.com/page")
+            html, why = fetch_mod.render_html("https://example.com/page")
         self.assertIn("x" * 200, html)
+        self.assertEqual(why, "ok")
         argv = run.call_args[0][0]
         joined = " ".join(argv)
         self.assertIn("--host-resolver-rules=MAP example.com 93.184.216.34", joined)
@@ -202,7 +203,7 @@ class RenderHtmlGuardTest(unittest.TestCase):
              mock.patch.object(fetch_mod.socket, "getaddrinfo",
                                return_value=_addrinfo("10.0.0.5")), \
              mock.patch.object(fetch_mod.subprocess, "run") as run:
-            self.assertEqual(fetch_mod.render_html("https://rebind.example/page"), "")
+            self.assertEqual(fetch_mod.render_html("https://rebind.example/page"), ("", "ssrf"))
         run.assert_not_called()
 
 

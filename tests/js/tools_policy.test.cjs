@@ -40,8 +40,16 @@ function makeSandbox(userAgent) {
   return sandbox;
 }
 
+// 工具分类现在只有一个来源：后端 /api/tools 的 catalog（kind 字段，审计 S1）。
+// 沙箱里也要给一份，否则 toolKind() 只能回落成 "other"、riskOf 会全部算 mid。
+const TOOLS = [
+  { name: "write", kind: "write" }, { name: "edit", kind: "write" },
+  { name: "read", kind: "read" }, { name: "delete", kind: "delete" },
+  { name: "shell", kind: "exec" }, { name: "web_fetch", kind: "web" },
+];
+
 function cfg(workspace) {
-  return { level: "full", tools: [], workspace, max_rounds: 8 };
+  return { level: "full", tools: TOOLS, workspace, max_rounds: 8 };
 }
 
 let passed = 0;
