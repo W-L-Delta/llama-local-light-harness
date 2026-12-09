@@ -323,6 +323,34 @@ def post_9_model_auto_mmproj(h, path, payload, A):
     })
 
 
+def post_22_model_request_params(h, path, payload, A):
+    """只写「请求级」参数（目前是 max_tokens），**不启动后台任务、不重启模型**。
+
+    审计 §11.2：max_tokens 是请求级参数，之前只能跟着「应用并重启」走，改一次就重启
+    llama-server；聊天页又靠 20s 轮询刷新，看起来像「改了不生效」。这里给它一条
+    即时生效的写入路径：下一条消息就用新值。
+    """
+    role = str(payload.get("model") or "").strip().lower()
+    values = A.parse_conf()
+    if role not in A.all_roles(values):
+        return h._error("未知模型：" + role, 400)
+    updates = {}
+    if "max_tokens" in payload:
+        try:
+            n = int(payload.get("max_tokens") or 0)
+        except (TypeError, ValueError):
+            return h._error("max_tokens 需在 16..32768 之间", 400)
+        if not (16 <= n <= 32768):
+            return h._error("max_tokens 需在 16..32768 之间", 400)
+        updates["max_tokens"] = str(n)
+    if not updates:
+        return h._error("缺少要修改的项：max_tokens", 400)
+    A.backup_conf()
+    A.update_conf({role: updates})
+    return h._json({"ok": True, "role": role, "applies": "request",
+                    "max_tokens": int(updates["max_tokens"])})
+
+
 ROUTES = {
     "/api/models/scan": post_3_models_scan,
     "/api/models/remove": post_4_models_remove,
@@ -334,4 +362,5 @@ ROUTES = {
     "/api/model-theme": post_model_theme,
     "/api/model-background": post_model_background,
     "/api/model-prompt": post_13_model_prompt,
+    "/api/model/request-params": post_22_model_request_params,
 }
