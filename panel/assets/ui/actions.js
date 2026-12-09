@@ -411,15 +411,31 @@
     maxTokSaveBtn.addEventListener("click", async () => {
       try {
         const n = Number($("#sMaxTok").value);
-        const payload = { model: state.selected, max_tokens: n };
-        const tmEl = $("#sThinkMax");
-        if (tmEl) payload.think_max_tok = Number(tmEl.value || 0);
         await api("/api/model/request-params", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
+          body: JSON.stringify({ model: state.selected, max_tokens: n }),
         });
         toast(T("已保存：下一条消息生效（无需重启）"));
+        await refresh();
+      } catch (e) {
+        toast(T("保存失败：{msg}", { msg: e.message }));
+      }
+    });
+  }
+  // 思考长度上限（W2-11）：这是 **启动参数**（--reasoning-budget），
+  // 和 max_tokens 的「下一条生效」不同，必须应用并重启模型才生效。
+  const thinkMaxSaveBtn = $("#sThinkMaxSave");
+  if (thinkMaxSaveBtn) {
+    thinkMaxSaveBtn.addEventListener("click", async () => {
+      try {
+        const t = Number($("#sThinkMax").value || 0);
+        await api("/api/model/request-params", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ model: state.selected, think_max_tok: t }),
+        });
+        toast(T("已保存：应用并重启模型后生效（思考上限是启动参数）"));
         await refresh();
       } catch (e) {
         toast(T("保存失败：{msg}", { msg: e.message }));

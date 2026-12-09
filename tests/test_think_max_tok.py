@@ -21,11 +21,16 @@ class LauncherMappingTest(unittest.TestCase):
             self.assertIn("think_max_tok", sh)
             self.assertIn("--reasoning-budget", sh)
 
-    def test_unlimited_is_minus_one(self):
+    def test_flag_only_when_limited(self):
+        # 默认不限是 llama.cpp 自己的默认值，不传 flag 才能兼容不认识它的旧 bin
         ps1 = PS1.read_text(encoding="utf-8-sig")
-        self.assertIn("else { -1 }", ps1)
+        self.assertIn("if ($thinkMax -gt 0) { $argList.Add('--reasoning-budget')", ps1)
+        self.assertNotIn("else { -1 }", ps1)
         if SH.exists():
-            self.assertIn("think_max_tok 0", SH.read_text(encoding="utf-8"))
+            sh = SH.read_text(encoding="utf-8")
+            self.assertIn('think_max_tok 0', sh)
+            self.assertIn('[ "$think_max" -gt 0 ] && ARGS+=(--reasoning-budget "$think_max")', sh)
+            self.assertNotIn("ARGS+=(--reasoning-budget -1)", sh)
 
     def test_example_conf_does_not_duplicate_the_flag(self):
         self.assertNotIn("--reasoning-budget", CONF)
@@ -35,6 +40,16 @@ class ConsoleInputTest(unittest.TestCase):
     def test_input_exists_and_is_saved(self):
         self.assertIn('id="sThinkMax"', UI)
         self.assertIn("think_max_tok", ACT)
+
+    def test_has_its_own_save_button_and_restart_hint(self):
+        # 启动参数：不能和 max_tokens 共用「无需重启」的提示（审计 W2-11）
+        self.assertIn('id="sThinkMaxSave"', UI)
+        self.assertIn("应用并重启模型后生效", ACT)
+
+    def test_max_tokens_payload_is_not_mixed(self):
+        # max_tokens 的保存只发 max_tokens，两个参数各走各的按钮
+        self.assertIn("JSON.stringify({ model: state.selected, max_tokens: n })", ACT)
+        self.assertIn("JSON.stringify({ model: state.selected, think_max_tok: t })", ACT)
 
 
 if __name__ == "__main__":
