@@ -91,6 +91,7 @@ class UnitStateTest(unittest.TestCase):
 class ControlFallbackTest(unittest.TestCase):
     def _cmd(self, action, state, has_launcher=True, scope="user"):
         tmp = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(tmp, ignore_errors=True))
         scripts = Path(tmp)
         if has_launcher:
             (scripts / "start-llama.sh").write_text("#!/bin/sh\n", encoding="utf-8")

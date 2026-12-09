@@ -56,13 +56,36 @@ def risk_reasons(command: str) -> list[str]:
     return out
 
 
+# 常见凭据形态（审计 B-#3）：审计要留命令原文才有意义，但明文落盘的 key/token
+# 属于隐私风险。只做「明显是凭据」的替换，不改命令的其它部分。
+_SECRET_PATTERNS = (
+    (re.compile(r"\bsk-[A-Za-z0-9_\-]{8,}"), "sk-***"),
+    (re.compile(r"(?i)((?<![\w-])(?:--?|/)(?:token|password|passwd|api[-_]?key|secret)\s*[= ]\s*)\S+"),
+     r"\1***"),
+    (re.compile(r"(?i)(\bbearer\s+)\S+"), r"\1***"),
+    (re.compile(r"(?i)(\b[A-Z_]{3,}(?:TOKEN|KEY|SECRET)=)\S+"), r"\1***"),
+)
+
+
+def redact_secrets(text: str) -> str:
+    """把命令里明显的凭据替换成 ***；其它内容原样保留。"""
+    out = str(text or "")
+    for pattern, repl in _SECRET_PATTERNS:
+        out = pattern.sub(repl, out)
+    return out
+
+
 def audit(event: dict) -> dict:
     """追加一条 JSONL；返回 `{ok, error}`。
 
     v0.3 起失败不再静默：`ctl.exec_tool` 对 shell / 删除 / 工作区外写按返回值
     fail closed（审计写不进去就不执行），read/web 不受影响。
+    `command` 字段里的凭据会先脱敏再落盘（审计 B-#3）。
     """
-    return auditlog.write(AUDIT_FILE, event, max_bytes=AUDIT_MAX_BYTES)
+    payload = dict(event or {})
+    if "command" in payload:
+        payload["command"] = redact_secrets(str(payload["command"]))
+    return auditlog.write(AUDIT_FILE, payload, max_bytes=AUDIT_MAX_BYTES)
 
 
 # --------------------------------------------------------------------------

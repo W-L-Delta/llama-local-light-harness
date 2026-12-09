@@ -277,8 +277,6 @@ bash scripts/setup-linux.sh --dry-run
 ```
 
 > `scripts/linux/` 只保留开发/自检用的三个脚本（`run.sh`、`06-check-server.sh`、`26-update-ui.sh`）；
-> 其余 24 个编号脚本是开发/排障时按作者环境写的（`~/WinD`、`~/llama-ui`、固定模型名），
-> 已移到 `scripts/linux/legacy/`，普通用户不需要，也不建议直接跑；
 > 日常只用 `setup-linux.sh`、`open-panel.sh` 和 `systemctl --user …` 管服务；
 > `start-llama.sh` 只在没有 systemd 会话（SSH / 容器）或排障时用。
 
@@ -390,7 +388,7 @@ llama-local/
 │   ├── start-llama.ps1  启动 / 切换 / 停止 / 保活检查
 │   ├── register-keepalive.ps1
 │   ├── llama.conf.example.ini
-│   └── linux/           Linux 历史/开发排障脚本（普通用户不用）
+│   └── linux/           Linux 开发/自检脚本（run.sh、06-check-server.sh、26-update-ui.sh）
 ├── shell/               Linux 可选 GTK 外壳（双面板 + 浮出，需自行装依赖）
 ├── docs/                架构、配置说明
 ├── bin/                 llama.cpp 二进制（自行下载）
@@ -408,7 +406,7 @@ python -m unittest discover -s tests -v
 
 - **纯逻辑单测**：GGUF 头解析、一键推荐（KV / 显存预算 / 卸载 / tps）、路径与越界、配置读写、模型槽位与命名、信任策略、头像存储、用户资料不进入上下文
 - **API 冒烟**：自动起一个临时面板（随机端口 + 临时 conf/data），检查静态页、`state` / `tools` / `skins` / `sessions`、`fs/mkdir` / `fs/move`、`tools/exec`、未知路由 404；不动真实会话
-- 只依赖 Python 标准库，不需要 pytest、网络或模型文件
+- 只依赖 Python 标准库，不需要 pytest、外网或模型文件；部分测试会起**本地回环**服务、短暂子进程（最长 30 秒）和硬件探测桩——都是本机行为，不访问外网（审计 P2-15 后如实描述）
 
 ## 已知限制
 

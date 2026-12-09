@@ -21,6 +21,7 @@ from core import proc_panel  # noqa: E402
 class ResolvePidTest(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.tmp, ignore_errors=True))
         self.pid_file = self.tmp / "llama-server.pid"
 
     def test_pid_file_wins(self):
@@ -30,7 +31,7 @@ class ResolvePidTest(unittest.TestCase):
              mock.patch.object(ctl, "unit_state") as unit:
             pid, uptime = ctl.resolve_pid_uptime()
         self.assertEqual(pid, 4242)
-        self.assertGreaterEqual(uptime, 0)
+        self.assertLess(abs(uptime), 5)   # 刚写的文件，不能用「>= 0」这种恒真断言
         unit.assert_not_called()
 
     def test_falls_back_to_systemd_main_pid(self):

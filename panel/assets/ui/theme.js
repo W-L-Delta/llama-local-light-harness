@@ -79,19 +79,22 @@
 
   // 把当前配色发给外壳（WinForms 标题栏 + 菜单栏只能由外壳自己画）。
   // 以前只有聊天页发 theme，浮出的控制台窗口因此一直是深色标题栏。
-  function postTheme(caption, text, border) {
+  function postTheme(caption, text, border, accent) {
     const wv = window.chrome && window.chrome.webview;
     if (!wv) return;
     try {
       wv.postMessage(JSON.stringify({
         type: "theme", caption: caption, text: text, border: border,
+        // 显式给强调色：以前靠「border 位置传的就是 accent」这条隐式约定，
+        // 浮出窗口/菜单各猜各的（审计 P3-24）。
+        accent: accent || border,
       }));
     } catch (e) {}
   }
 
   function reset() {
     FIELDS.forEach((k) => root.style.removeProperty(k));
-    postTheme("#0b0f14", "#e7eef7", "#263041");   // 默认深色主题
+    postTheme("#0b0f14", "#e7eef7", "#263041", "#4c8dff");   // 默认深色主题
   }
 
   function apply(themeHex, accentHex) {
@@ -135,7 +138,7 @@
     root.style.colorScheme = light ? "light" : "dark";
     // 首屏兜底：刷新时 theme-boot.js 会先贴这份缓存，避免先闪一下深色再变过来
     try { localStorage.setItem("llama-console-palette", JSON.stringify({ light: light, vars: vars })); } catch (e) {}
-    postTheme(shade(base, light ? 4 : -6), ink, accent);
+    postTheme(shade(base, light ? 4 : -6), ink, accent, accent);
   }
 
   let lastKey = "";

@@ -248,9 +248,11 @@ class PanelAuthIntegrationTest(unittest.TestCase):
         env.update({"LLAMA_CPP_ROOT": str(ROOT),
                     "LLAMA_PANEL_CONF": str(conf),
                     "LLAMA_PANEL_DATA": str(data)})
+        cls.spawn_log = cls.tmp / "panel-spawn.log"
+        cls.spawn_fh = open(cls.spawn_log, "wb")
         cls.proc = subprocess.Popen(
             [sys.executable, str(ROOT / "panel" / "app.py"), "--port", str(cls.port)],
-            env=env, cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            env=env, cwd=str(ROOT), stdout=cls.spawn_fh, stderr=subprocess.STDOUT)
         cls._wait_ready()
 
     @classmethod
@@ -258,8 +260,10 @@ class PanelAuthIntegrationTest(unittest.TestCase):
         deadline = time.time() + timeout
         while time.time() < deadline:
             if cls.proc.poll() is not None:
-                out, err = cls.proc.communicate(timeout=5)
-                raise RuntimeError("panel exited: " + (err or out or b"").decode("utf-8", "replace"))
+                # 审计 P2-14：PIPE 不排空会挂住子进程，这里改成写文件后读回来
+                cls.spawn_fh.flush()
+                raise RuntimeError("panel exited: " + cls.spawn_log.read_text(
+                    encoding="utf-8", errors="replace")[-2000:])
             try:
                 with urllib.request.urlopen(f"{cls.base}/", timeout=1):
                     return
@@ -274,9 +278,13 @@ class PanelAuthIntegrationTest(unittest.TestCase):
     def tearDownClass(cls):
         cls.proc.terminate()
         try:
-            cls.proc.communicate(timeout=10)
+            cls.proc.wait(timeout=10)
         except subprocess.TimeoutExpired:
             cls.proc.kill()
+        try:
+            cls.spawn_fh.close()
+        except Exception:
+            pass
         import shutil
         shutil.rmtree(cls.tmp, ignore_errors=True)
 

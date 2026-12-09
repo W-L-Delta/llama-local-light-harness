@@ -59,6 +59,22 @@ enabled = false
 """
 
 
+def _spawn_panel(env, port, tmp):
+    """起一个面板子进程，stdout/stderr 落到临时文件。
+
+    审计 P2-14：以前用 PIPE 但整场不读，子进程输出超过管道缓冲（Windows 64KB）
+    就会把面板阻塞在 write 上，测试 30 秒后报 "panel not ready"。写文件既不会
+    阻塞，又保留了失败时的诊断输出。
+    """
+    log_path = Path(tmp) / "panel-spawn.log"
+    handle = open(log_path, "wb")
+    proc = subprocess.Popen(
+        [sys.executable, str(ROOT / "panel" / "app.py"), "--port", str(port)],
+        env=env, cwd=str(ROOT), stdout=handle, stderr=subprocess.STDOUT,
+    )
+    return proc, handle, log_path
+
+
 class PanelApiSmokeTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -78,10 +94,7 @@ class PanelApiSmokeTest(unittest.TestCase):
             "LLAMA_PANEL_CONF": str(cls.conf),
             "LLAMA_PANEL_DATA": str(cls.data),
         })
-        cls.proc = subprocess.Popen(
-            [sys.executable, str(ROOT / "panel" / "app.py"), "--port", str(cls.port)],
-            env=env, cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        )
+        cls.proc, cls.spawn_fh, cls.spawn_log = _spawn_panel(env, cls.port, cls.tmp)
         cls._wait_ready()
 
     @classmethod
@@ -89,8 +102,9 @@ class PanelApiSmokeTest(unittest.TestCase):
         deadline = time.time() + timeout
         while time.time() < deadline:
             if cls.proc.poll() is not None:
-                out, err = cls.proc.communicate(timeout=5)
-                raise RuntimeError("panel exited: " + (err or out or b"").decode("utf-8", "replace"))
+                cls.spawn_fh.flush()
+                raise RuntimeError("panel exited: " + cls.spawn_log.read_text(
+                    encoding="utf-8", errors="replace")[-2000:])
             try:
                 with urllib.request.urlopen(cls.base + "/api/state", timeout=2) as r:
                     if r.status == 200:
@@ -107,12 +121,10 @@ class PanelApiSmokeTest(unittest.TestCase):
                 cls.proc.wait(timeout=8)
             except subprocess.TimeoutExpired:
                 cls.proc.kill()
-        for stream in (getattr(cls.proc, "stdout", None), getattr(cls.proc, "stderr", None)):
-            try:
-                if stream:
-                    stream.close()
-            except Exception:
-                pass
+        try:
+            cls.spawn_fh.close()
+        except Exception:
+            pass
         shutil.rmtree(getattr(cls, "tmp", ""), ignore_errors=True)
 
     def _request(self, path, method="GET", body=None):
@@ -314,10 +326,7 @@ class PanelMutationSmokeTest(unittest.TestCase):
             # panel/backups，清理阶段还可能删掉别人的真实备份（审计 P0-2）。
             "LLAMA_PANEL_BACKUPS": str(cls.tmp / "backups"),
         })
-        cls.proc = subprocess.Popen(
-            [sys.executable, str(ROOT / "panel" / "app.py"), "--port", str(cls.port)],
-            env=env, cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        )
+        cls.proc, cls.spawn_fh, cls.spawn_log = _spawn_panel(env, cls.port, cls.tmp)
         cls._wait_ready()
 
     @classmethod
@@ -325,8 +334,9 @@ class PanelMutationSmokeTest(unittest.TestCase):
         deadline = time.time() + timeout
         while time.time() < deadline:
             if cls.proc.poll() is not None:
-                out, err = cls.proc.communicate(timeout=5)
-                raise RuntimeError("panel exited: " + (err or out or b"").decode("utf-8", "replace"))
+                cls.spawn_fh.flush()
+                raise RuntimeError("panel exited: " + cls.spawn_log.read_text(
+                    encoding="utf-8", errors="replace")[-2000:])
             try:
                 with urllib.request.urlopen(cls.base + "/api/state", timeout=2) as r:
                     if r.status == 200:
@@ -343,12 +353,10 @@ class PanelMutationSmokeTest(unittest.TestCase):
                 cls.proc.wait(timeout=8)
             except subprocess.TimeoutExpired:
                 cls.proc.kill()
-        for stream in (getattr(cls.proc, "stdout", None), getattr(cls.proc, "stderr", None)):
-            try:
-                if stream:
-                    stream.close()
-            except Exception:
-                pass
+        try:
+            cls.spawn_fh.close()
+        except Exception:
+            pass
         shutil.rmtree(getattr(cls, "tmp", ""), ignore_errors=True)
 
     def _request(self, path, method="GET", body=None, raw_body=None):

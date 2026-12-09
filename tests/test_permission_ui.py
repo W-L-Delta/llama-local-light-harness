@@ -70,7 +70,11 @@ class ConsolePermissionUiTest(unittest.TestCase):
     def test_chat_refreshes_tools_on_focus(self):
         # 控制台改了本机上限，切回聊天页要自动重新读 /api/tools，而不是等刷新页面
         init = (ROOT / "web" / "assets" / "chat" / "init.js").read_text(encoding="utf-8")
-        self.assertIn("loadPanelDefaults(); loadTools();", init)
+        # 合并后只保留一个 focus 监听，且面板默认值/工具列表都在 refreshPeripheral 里刷
+        self.assertEqual(init.count('addEventListener("focus"'), 1)
+        self.assertIn("function refreshPeripheral()", init)
+        self.assertIn("loadPanelDefaults();", init)
+        self.assertIn("loadTools();", init)
 
     def test_chat_blames_the_real_ceiling(self):
         self.assertIn("本机上限：{perm}", POLICY)
