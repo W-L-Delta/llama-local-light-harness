@@ -248,6 +248,7 @@ window.UI_I18N_EN = {
   "思考档位": "Thinking mode",
   "自动（模型判断）": "Auto (model decides)",
   "极高": "Extra high",
+  "该模型只能调档位，不能关闭思考": "This model can adjust effort but cannot turn thinking off",
   "该模型模板不支持思考开关": "This model's template has no thinking switch",
   "已保存：应用并重启模型后生效（思考上限是启动参数）": "Saved: takes effect after applying and restarting the model (thinking limit is a launch flag)",
   "已保存：下一条消息生效（无需重启）": "Saved: takes effect on the next message (no restart needed)",
