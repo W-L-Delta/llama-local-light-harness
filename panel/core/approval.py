@@ -35,6 +35,7 @@ import time
 from pathlib import Path
 
 import tools as local_tools
+from core import auditlog
 from core.panelpaths import DATA_DIR, log
 from core.paths import inside
 from models import card_settings
@@ -88,24 +89,13 @@ def _read_json(path):
         return None
 
 
-def _audit(event: dict) -> None:
-    """追加一条 JSONL 审计；写不进去也不影响审批流程。"""
-    try:
-        record = {"ts": round(time.time(), 3), "at": time.strftime("%Y-%m-%d %H:%M:%S")}
-        record.update(event or {})
-        try:
-            if AUDIT_FILE.exists() and AUDIT_FILE.stat().st_size > AUDIT_MAX_BYTES:
-                backup = AUDIT_FILE.with_suffix(".log.1")
-                if backup.exists():
-                    backup.unlink()
-                AUDIT_FILE.rename(backup)
-        except OSError:
-            pass
-        AUDIT_FILE.parent.mkdir(parents=True, exist_ok=True)
-        with open(AUDIT_FILE, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps(record, ensure_ascii=False) + "\n")
-    except Exception:  # noqa: BLE001
-        pass
+def _audit(event: dict) -> dict:
+    """追加一条 JSONL 审计；返回 {ok, error}（失败已在 auditlog 里报到 stderr/panel.log）。
+
+    审批日志写不进去不阻断审批本身（它记录的是「问没问、批没批」），但状态会通过
+    `/api/state.audit_warning` 暴露出来，不再静默。
+    """
+    return auditlog.write(AUDIT_FILE, event, max_bytes=AUDIT_MAX_BYTES)
 
 
 def _valid_id(cid: str) -> bool:
