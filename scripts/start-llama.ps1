@@ -410,7 +410,8 @@ try {
     $argList.Add('--n-gpu-layers');  $argList.Add("$ngl")
     $argList.Add('--threads');       $argList.Add("$threads")
     $argList.Add('--parallel');      $argList.Add("$parallel")
-    $argList.Add('--reasoning-budget'); $argList.Add("$(if ($thinkMax -gt 0) { $thinkMax } else { -1 })")
+    # 只有设了上限才发：默认不限是 llama.cpp 自己的默认值，不传可兼容不认识该 flag 的旧 bin
+    if ($thinkMax -gt 0) { $argList.Add('--reasoning-budget'); $argList.Add("$thinkMax") }
     if ($fa -in @('on', 'off', 'auto')) { $argList.Add('-fa'); $argList.Add($fa) }
     $argList.Add('--cache-type-k');  $argList.Add($ctk)
     $argList.Add('--cache-type-v');  $argList.Add($ctv)

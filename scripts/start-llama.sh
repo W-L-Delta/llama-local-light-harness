@@ -279,8 +279,8 @@ build_args() {
   # （两端漂移过：ctx 默认 8192 vs 32768、cache-type 默认 q8_0 vs 不传、extra 顺序相反）
   ARGS=(--model "$model" --alias "$alias" --host "$host" --port "$port"
         --ctx-size "$ctx" --n-gpu-layers "$ngl" --threads "$threads" --parallel "$parallel")
-  if [ "$think_max" -gt 0 ]; then ARGS+=(--reasoning-budget "$think_max")
-  else ARGS+=(--reasoning-budget -1); fi
+  # 只有设了上限才发（默认不限 = llama.cpp 默认，兼容老 bin）
+  [ "$think_max" -gt 0 ] && ARGS+=(--reasoning-budget "$think_max")
   case "$fa" in on|off|auto) ARGS+=(-fa "$fa") ;; esac
   ARGS+=(--cache-type-k "$ctk" --cache-type-v "$ctv")
   [ -n "$reason" ] && ARGS+=(--reasoning-format "$reason")

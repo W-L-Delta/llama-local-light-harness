@@ -249,6 +249,7 @@ window.UI_I18N_EN = {
   "自动（模型判断）": "Auto (model decides)",
   "极高": "Extra high",
   "该模型模板不支持思考开关": "This model's template has no thinking switch",
+  "已保存：应用并重启模型后生效（思考上限是启动参数）": "Saved: takes effect after applying and restarting the model (thinking limit is a launch flag)",
   "已保存：下一条消息生效（无需重启）": "Saved: takes effect on the next message (no restart needed)",
   "正在启停常驻实例…": "Starting/stopping resident instance…",
   "已提交后台任务，稍后自动刷新状态": "Background job submitted; status will refresh automatically",
