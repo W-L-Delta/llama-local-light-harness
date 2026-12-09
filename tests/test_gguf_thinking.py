@@ -136,7 +136,7 @@ class ThinkingApiTest(unittest.TestCase):
         h, app = self._h(), self._app(["off", "low", "high", "xhigh"])
         self.api.post_24_model_thinking(h, "", {"model": "base", "thinking": "high"}, app)
         self.assertEqual(h.out[1], 200)
-        app.update_conf.assert_called_once_with({"base": {"thinking": "high"}})
+        app.update_conf.assert_called_once_with({"gpu": {"thinking": "high"}})
 
     def test_invalid_mode_is_400_and_not_saved(self):
         h, app = self._h(), self._app(["off", "on"])
