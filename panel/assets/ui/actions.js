@@ -386,6 +386,24 @@
 
   $("#btnApply").addEventListener("click", doApply);
 
+  // 思考档位（W2-07）：保存即生效（对下一条聊天消息），不需要重启模型
+  const thinkSel = $("#thinking");
+  if (thinkSel) {
+    thinkSel.addEventListener("change", async () => {
+      try {
+        await api("/api/model/thinking", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ model: state.selected, thinking: thinkSel.value }),
+        });
+        toast(T("已保存：下一条消息生效（无需重启）"));
+        await refresh();
+      } catch (e) {
+        toast(T("保存失败：{msg}", { msg: e.message }));
+      }
+    });
+  }
+
   // 请求级参数（max_tokens）单独保存：不启动任务、不重启模型，下一条消息立即生效。
   // 审计 §11.2：以前只能跟着「应用并重启」走，改一次就重启 llama-server。
   const maxTokSaveBtn = $("#sMaxTokSave");
