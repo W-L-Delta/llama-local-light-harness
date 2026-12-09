@@ -126,6 +126,22 @@ def _fetch_rows(query: str, n: int) -> tuple[list[tuple[str, str, str]], str]:
     return best
 
 
+def _evict_cache() -> None:
+    """清理过期与超量条目。
+
+    并发搜索时另一个线程可能刚好删掉候选键，`pop(next(iter(...)))` 会抛 KeyError
+    让整次搜索 500（审计 P2-5）；这里用 `pop(key, None)` + 空表兜底。
+    """
+    now = time.time()
+    for key in [k for k, v in list(_SEARCH_CACHE.items()) if now - v[0] > SEARCH_CACHE_TTL]:
+        _SEARCH_CACHE.pop(key, None)
+    while len(_SEARCH_CACHE) > 64:
+        oldest = next(iter(_SEARCH_CACHE), None)
+        if oldest is None:
+            break
+        _SEARCH_CACHE.pop(oldest, None)
+
+
 def web_search(query: str, count: int = 5) -> str:
     q = (query or "").strip()
     if not q:
@@ -145,11 +161,7 @@ def web_search(query: str, count: int = 5) -> str:
         return cached[1]
     # 顺手清理过期条目与超量条目，避免长跑进程内存只涨不降
     if len(_SEARCH_CACHE) > 64:
-        now = time.time()
-        for k in [k for k, v in list(_SEARCH_CACHE.items()) if now - v[0] > SEARCH_CACHE_TTL]:
-            _SEARCH_CACHE.pop(k, None)
-        while len(_SEARCH_CACHE) > 64:
-            _SEARCH_CACHE.pop(next(iter(_SEARCH_CACHE)))
+        _evict_cache()
 
     engines = provider_chain(q) or ["bing"]
     cooled = [e for e in engines if not engine_ready(e)]
