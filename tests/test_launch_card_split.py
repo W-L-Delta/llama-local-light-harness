@@ -1,5 +1,5 @@
 ﻿# -*- coding: utf-8 -*-
-"""启动参数必须集中在「模型参数」卡（temperature 与 think_max_tok 同类）。"""
+"""启动参数必须集中在「启动参数」卡（temperature 与 think_max_tok 同类）。"""
 import unittest
 from pathlib import Path
 
@@ -28,6 +28,11 @@ class LaunchParamsGroupingTest(unittest.TestCase):
     def test_restart_hint_is_visible(self):
         params = self._between('id="paramsCard"', 'id="requestCard"')
         self.assertIn("应用并重启", params)
+
+    def test_card_is_named_launch_parameters(self):
+        head = UI[UI.index('id="paramsCard"'):UI.index('id="requestCard"')]
+        self.assertIn('data-i18n="启动参数"', head)
+        self.assertNotIn('data-i18n="模型参数"', head)
 
 
 if __name__ == "__main__":

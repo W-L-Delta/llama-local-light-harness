@@ -98,6 +98,7 @@ window.UI_I18N_EN = {
   "这个视觉投影和模型名对不上，加载大概率会失败。\n确定还要这样配置吗？": "This vision projector doesn't match the model name; loading will likely fail.\nConfigure it this way anyway?",
 
   // ---------------- 模型参数 ----------------
+  "启动参数": "Launch parameters",
   "模型参数": "Model parameters",
   "写入 [{section}] 段": "Writes to [{section}] section",
   "写入 [gpu] 段": "Writes to [gpu] section",
