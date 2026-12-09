@@ -304,6 +304,20 @@ to the left of the input box wraps the selected text in a code block.
 
 ## Privacy and security
 
+### Security model (v0.3)
+
+- **Loopback only**: `127.0.0.1` / `::1` / `localhost`; a non-loopback `--host` is refused at startup (DNS-rebinding defence).
+- **Host and Origin are checked on every request**: non-local Host or cross-origin Origin gets 403, including `/api/ping`.
+- **No token by default**: fine for a single machine; on a shared machine set `[panel] token` (browse `/?token=…` once, then a cookie is used). The console warns once while it is unset.
+- **Three-layer tool permissions**: card ceiling → session permission → trust level. `read` is read-only, `write` stays inside the workspace, only `full` may escape it or run shell commands.
+- **`full + never ask` is for supervised sessions only**: even then, outside-workspace writes, deletes and shell commands still confirm once; outside operations confirm every time and are not covered by "always allow".
+- **Approval tickets are single-use**: bound to conversation + tool + argument hash + level + card + workspace; consumed once, expire after 5 minutes, vanish on restart. Kept in memory only; when full, new tickets are **refused instead of dropping old ones**.
+- **Audit is fail-closed**: shell, delete and outside-workspace writes must be audited before running; if the audit cannot be written the tool is refused. `read`/`web` are unaffected; state is exposed as `/api/state.audit_warning`.
+- **Shell audit stores the command text**: obvious credentials (`sk-`, `--token=`, Bearer, `PASSWORD=`) are redacted, but do not pass secrets on the command line.
+- **Multi-window safe**: a full save must carry `baseUpdatedAt`; missing → 428, stale → 409, so one window cannot silently overwrite another's new sessions.
+- **500 responses only return an error id**: exception type, paths and tracebacks go to `panel.log`; the client receives "internal error (id xxxx)".
+
+
 - The panel (8090) and llama-server (8080) listen on `127.0.0.1` only by default and do not accept external connections
 - No account, no cloud sync, no telemetry; session files live on your machine under `panel/data/`
 - By default, tool calls are confirmed one by one according to permissions + trust level; `shell` is only available at the "full access" tier.
