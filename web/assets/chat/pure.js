@@ -159,8 +159,15 @@ function estimateTokens(convRef, from) {
     if (levels.length && levels.indexOf(mode) < 0) return {};
     // 实测（2026-12-08 Qwen4）：reasoning_effort:"off" 会让 llama-server 500，
     // 关闭必须走布尔变量；模板同时支持两者时 off 一律用 enable_thinking=false。
-    if (mode === "off" && (kw === "reasoning_effort" || c.thinking_both)) {
-      return { enable_thinking: false };
+    if (mode === "off") {
+      const offKw = c.thinking_off_kwarg
+        || (c.thinking_both ? "enable_thinking"
+          : (kw === "reasoning_effort" ? "" : kw));
+      // 没有能关思考的布尔变量：不传（模板不支持关闭时 UI 也不会给这个档）
+      if (!offKw) return {};
+      const off = {};
+      off[offKw] = false;
+      return off;
     }
     const out = {};
     if (kw === "enable_thinking" || kw === "preserve_thinking") out[kw] = mode !== "off";

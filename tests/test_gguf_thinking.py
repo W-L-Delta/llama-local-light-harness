@@ -21,12 +21,20 @@ from core.gguf import gguf_meta, thinking_capability  # noqa: E402
 
 class CapabilityTest(unittest.TestCase):
     def test_qwen4_four_levels(self):
-        tpl = ("{% if reasoning_effort is defined and reasoning_effort not in "
+        # 真 Qwen4 模板同时支持 enable_thinking，所以 off 档保留（用布尔表达）
+        tpl = ("{% if enable_thinking %}t{% endif %}"
+               "{% if reasoning_effort is defined and reasoning_effort not in "
                "('xhigh','high','low','off') %}...{% endif %}")
         cap = thinking_capability(tpl)
         self.assertEqual(cap["thinking_kwarg"], "reasoning_effort")
         self.assertEqual(cap["thinking_levels"], ["xhigh", "high", "low", "off"])
-        self.assertTrue(cap["thinking_auto"])
+        self.assertEqual(cap["thinking_off_kwarg"], "enable_thinking")
+
+    def test_effort_only_template_cannot_offer_off(self):
+        # 实测 effort=off 会 500：纯 effort 模板必须把 off 档去掉
+        cap = thinking_capability("{% if reasoning_effort in ('low','high','off') %}x{% endif %}")
+        self.assertNotIn("off", cap["thinking_levels"])
+        self.assertEqual(cap["thinking_off_kwarg"], "")
 
     def test_custom_effort_set_from_template(self):
         cap = thinking_capability("{% if reasoning_effort in ('low','medium','high') %}x{% endif %}")
