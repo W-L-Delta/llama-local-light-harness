@@ -432,6 +432,9 @@ def build_models(values: dict) -> dict:
             "ctv": cfg_get(values, section, "cache_type_v", gpu_defaults["ctv"]),
             "sampling": {k: cfg_get(values, section, k, cfg_get(values, "sampling", k, "")) for k in SAMPLING_KEYS},
             "max_tokens": as_int(cfg_get(values, section, "max_tokens", "4096"), 4096),
+            # 思考长度上限（W2-11）：0 = 不限（启动时映射 --reasoning-budget -1）
+            "think_max_tok": max(0, min(65536,
+                                        as_int(cfg_get(values, section, "think_max_tok", "0"), 0))),
             **thinking_fields(values, section, path),
             "vision_ok": vision_ok,
             "vision_reason": vision_reason,

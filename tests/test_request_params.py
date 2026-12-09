@@ -71,5 +71,54 @@ class RequestParamsTest(unittest.TestCase):
         self.assertEqual(h.out[1], 400)
 
 
+class ThinkMaxTokTest(unittest.TestCase):
+    """W2-11：思考长度上限是请求级设置，0=不限，非法值 400 不落盘。"""
+
+    def _app(self):
+        import types
+        app = types.SimpleNamespace()
+        app.parse_conf = lambda: {"base": {}}
+        app.all_roles = lambda values: {"base": {}}
+        app.build_models = lambda values: {"base": {"max_tokens": 4096, "think_max_tok": 0}}
+        app.backup_conf = mock.Mock()
+        app.update_conf = mock.Mock()
+        return app
+
+    def _h(self):
+        class H:
+            out = None
+            def _json(self, payload, status=200):
+                self.out = (payload, status); return self.out
+            def _error(self, message, status=400):
+                self.out = ({"error": message}, status); return self.out
+        return H()
+
+    def test_saves_value(self):
+        from api import post_models
+        h, app = self._h(), self._app()
+        post_models.post_22_model_request_params(
+            h, "", {"model": "base", "think_max_tok": 2048}, app)
+        self.assertEqual(h.out[1], 200)
+        self.assertEqual(h.out[0]["think_max_tok"], 2048)
+        app.update_conf.assert_called_once_with({"base": {"think_max_tok": "2048"}})
+
+    def test_zero_means_unlimited(self):
+        from api import post_models
+        h, app = self._h(), self._app()
+        post_models.post_22_model_request_params(
+            h, "", {"model": "base", "think_max_tok": 0}, app)
+        self.assertEqual(h.out[1], 200)
+        self.assertEqual(h.out[0]["think_max_tok"], 0)
+
+    def test_out_of_range_rejected(self):
+        from api import post_models
+        for bad in (-1, 65537, "abc"):
+            h, app = self._h(), self._app()
+            post_models.post_22_model_request_params(
+                h, "", {"model": "base", "think_max_tok": bad}, app)
+            self.assertEqual(h.out[1], 400, bad)
+            app.update_conf.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
