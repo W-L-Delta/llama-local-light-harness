@@ -13,6 +13,8 @@ check("effort high", () => same("high", tk({ thinking: "high", thinking_kwarg: "
 check("布尔 off->false", () => same("off", tk({ thinking: "off", thinking_kwarg: "enable_thinking", thinking_levels: ["off","on"] }), { enable_thinking: false }));
 check("布尔 on->true", () => same("on", tk({ thinking: "on", thinking_kwarg: "enable_thinking", thinking_levels: ["off","on"] }), { enable_thinking: true }));
 check("不支持档位不传", () => same("unsupported", tk({ thinking: "xhigh", thinking_kwarg: "enable_thinking", thinking_levels: ["off","on"] }), {}));
+check("off 走布尔而不是 effort=off", () => same("off-effort", tk({ thinking: "off", thinking_kwarg: "reasoning_effort", thinking_levels: ["off","low","high","xhigh"] }), { enable_thinking: false }));
+check("低档", () => same("low", tk({ thinking: "low", thinking_kwarg: "reasoning_effort", thinking_levels: ["off","low","high","xhigh"] }), { reasoning_effort: "low" }));
 check("不混发", () => { const o = tk({ thinking: "high", thinking_kwarg: "reasoning_effort", thinking_levels: ["high"] }); assert.strictEqual(Object.keys(o).length, 1); assert.ok(!("enable_thinking" in o)); });
 if (fail.length) { fail.forEach((f) => console.error("FAIL " + f)); process.exitCode = 1; }
 else console.log(`thinkingKwargs: ${n} 项断言全部通过`);
