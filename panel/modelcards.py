@@ -283,6 +283,28 @@ def scan_models(values: dict, extra_dirs=None) -> dict:
     }
 
 
+def thinking_fields(values: dict, section: str, path) -> dict:
+    """思考模式能力 + 这张卡当前档位（W2-03 / W2-04 的字段层）。
+
+    能力来自 chat template（`gguf_meta` 已缓存）；卡上没写 `thinking` 时按 auto，
+    即「不传 kwarg，让模型自己判断」。
+    """
+    cap = {"thinking_kwarg": "", "thinking_levels": [], "thinking_auto": False}
+    if path:
+        try:
+            meta = gguf_meta(str(path)) or {}
+            cap = {key: meta.get(key, cap[key]) for key in cap}
+        except Exception:  # noqa: BLE001  读不到头就当不支持，不影响出卡
+            pass
+    return {
+        "thinking": str(cfg_get(values, section, "thinking", "auto") or "auto"),
+        "thinking_ok": bool(cap.get("thinking_levels")),
+        "thinking_kwarg": cap.get("thinking_kwarg") or "",
+        "thinking_levels": list(cap.get("thinking_levels") or []),
+        "thinking_auto": bool(cap.get("thinking_auto")),
+    }
+
+
 def build_models(values: dict) -> dict:
     gpu_defaults = {
         "ngl": as_int(cfg_get(values, "gpu", "n_gpu_layers", "99"), 99),
@@ -400,6 +422,7 @@ def build_models(values: dict) -> dict:
             "ctv": cfg_get(values, section, "cache_type_v", gpu_defaults["ctv"]),
             "sampling": {k: cfg_get(values, section, k, cfg_get(values, "sampling", k, "")) for k in SAMPLING_KEYS},
             "max_tokens": as_int(cfg_get(values, section, "max_tokens", "4096"), 4096),
+            **thinking_fields(values, section, path),
             "vision_ok": vision_ok,
             "vision_reason": vision_reason,
             "mmproj": mmproj_rel,
