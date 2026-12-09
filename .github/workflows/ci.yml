@@ -190,8 +190,8 @@ jobs:
           Expand-Archive -Path $nupkg -DestinationPath $tmp -Force
           $lib = "chat-app/lib"
           New-Item -ItemType Directory -Force -Path $lib | Out-Null
-          Copy-Item (Join-Path $tmp "lib/net45/Microsoft.Web.WebView2.Core.dll") $lib -Force
-          Copy-Item (Join-Path $tmp "lib/net45/Microsoft.Web.WebView2.WinForms.dll") $lib -Force
+          Copy-Item (Join-Path $tmp "lib/net462/Microsoft.Web.WebView2.Core.dll") $lib -Force
+          Copy-Item (Join-Path $tmp "lib/net462/Microsoft.Web.WebView2.WinForms.dll") $lib -Force
           Copy-Item (Join-Path $tmp "runtimes/win-x64/native/WebView2Loader.dll") $lib -Force
           Get-ChildItem $lib | Select-Object Name, Length
 

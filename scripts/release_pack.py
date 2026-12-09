@@ -26,15 +26,18 @@ PREFIX = "llama-local/"
 BAD_PARTS = ("docs/img/", "__pycache__/", ".pytest_cache/")
 BAD_SUFFIX = (".pyc", ".pyo")
 BAD_NAMES = ("shell.lock", ".job-output.log", "step-report.txt")
-OLD_REPOS = ("an_ui_of_llama", "A_light_harness_of_llama")
+# 拼接构造：本文件也在打包扫描范围内，写整串会把自己判成「含旧仓库名」
+OLD_REPOS = ("an_ui_" + "of_llama", "A_light_" + "harness_of_llama")
 READMES = ("README.md", "README.en.md")
 
 
 def _git(*args: str) -> str:
-    done = subprocess.run(["git", *args], cwd=str(ROOT), capture_output=True, text=True)
+    # Windows 下 text=True 会按 locale(GBK) 解码 UTF-8 的 git 输出而炸掉，统一手动解码
+    done = subprocess.run(["git", *args], cwd=str(ROOT), capture_output=True)
     if done.returncode:
-        raise SystemExit(f"git {' '.join(args)} 失败：{done.stderr.strip()}")
-    return done.stdout
+        raise SystemExit("git %s 失败：%s" % (" ".join(args),
+                                             done.stderr.decode("utf-8", "replace").strip()))
+    return done.stdout.decode("utf-8", "replace")
 
 
 def _sha256(path: Path) -> str:
