@@ -301,7 +301,10 @@ async function loadModelLook() {
     return new Promise((resolve) => {
       const mask = document.createElement("div");
       mask.className = "dlg-mask";
-      mask.innerHTML = `<div class="dlg"><div class="dlg-h">${esc(title)}</div>
+      const titleId = "dlg-h-" + Math.random().toString(36).slice(2, 8);
+      // 无障碍（审计 P3-18）：role/aria-modal/aria-labelledby + Tab 焦点陷阱
+      mask.innerHTML = `<div class="dlg" role="dialog" aria-modal="true" aria-labelledby="${titleId}">
+        <div class="dlg-h" id="${titleId}">${esc(title)}</div>
         <div class="dlg-b">${body}</div>
         <div class="dlg-f">
           <button class="ghost" data-no="1">${esc(cancel)}</button>
@@ -312,6 +315,16 @@ async function loadModelLook() {
       let done = false;
       const close = (v) => { if (done) return; done = true; mask.remove(); document.removeEventListener("keydown", onKey); resolve(v); };
       const onKey = (e) => {
+        if (e.key === "Tab") {
+          // 焦点在弹窗内循环，不要 Tab 到背后的页面（审计 P3-18）
+          const items = Array.from(mask.querySelectorAll(
+            "button, input, textarea, select, a[href], [tabindex]:not([tabindex='-1'])"));
+          if (!items.length) return;
+          const first = items[0], last = items[items.length - 1];
+          if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+          else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+          return;
+        }
         if (e.key !== "Escape" || e.isComposing || e.keyCode === 229) return;
         if (topDialogMask() !== mask) return;   // 只关最上面那层
         close(null);

@@ -22,27 +22,28 @@
       await loadApproval();    // v0.2.5：本会话「始终允许」的后端状态，只用于显示
       syncSkinCfg();          // 启动时把外观设置交给皮肤引擎
   await loadModelLook();  // 每个模型卡自己的主题色/背景
-  // 在控制台改完配色/背景后，切回聊天窗口应当立刻生效（原来要重载页面）
-  window.addEventListener("focus", () => { loadModelLook(); loadTools(); });
-  // WebView2 里激活窗口不一定触发 focus/visibilitychange，加一层低频轮询兜底：
-  // 在控制台改完配色，最迟 5 秒内聊天页自己跟上（请求是一个很小的 JSON）。
-  setInterval(() => {
-    if (document.visibilityState !== "hidden") loadModelLook();
-  }, 5000);
+  // 一次聚焦只刷一次（审计 P3-19）：以前两个 focus 监听都调 loadTools()，
+  // 一次聚焦打两次请求；页面隐藏时全部跳过。
+  function refreshPeripheral() {
+    if (document.visibilityState === "hidden") return;
+    loadPanelDefaults();
+    loadTools();
+    loadModelLook();
+  }
+  window.addEventListener("focus", refreshPeripheral);
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") loadModelLook();
+    if (document.visibilityState === "visible") refreshPeripheral();
   });
       renderAll();
       applyDraft();          // 恢复上次没发出的草稿（按会话存）
       connect();
       setInterval(() => { if (!busy) connect(); }, 8000);
-      // 信任等级/卡设置/本机工具上限改了要尽快生效：20s 轮询 + 切回标签页时立刻刷新一次
-      // （本机上限以前只在启动时读一次，控制台改完聊天页要刷新才生效）
-      setInterval(() => { loadPanelDefaults(); loadTools(); }, 20000);
-      window.addEventListener("focus", () => { loadPanelDefaults(); loadTools(); });
-      document.addEventListener("visibilitychange", () => {
-        if (document.visibilityState === "visible") { loadPanelDefaults(); loadTools(); }
-      });
+      // 信任等级/卡设置/本机工具上限改了要尽快生效：20s 轮询 + 切回标签页时立刻刷新
+      // （本机上限以前只在启动时读一次，控制台改完聊天页要刷新才生效）。
+      // 隐藏时不再空转（审计 P3-19）。
+      setInterval(() => { if (document.visibilityState !== "hidden") refreshPeripheral(); }, 20000);
+      // 配置色在 WebView2 里不一定触发 focus：保留一条很轻的 5 秒兜底
+      setInterval(() => { if (document.visibilityState !== "hidden") loadModelLook(); }, 5000);
       $("input").focus();
     } catch (e) {
       console.error(e);

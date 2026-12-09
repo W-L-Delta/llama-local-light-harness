@@ -139,10 +139,9 @@ namespace LlamaChat
                         {
                             Dwm.ApplyColors(Handle, cap, Program.StrField(raw, "text"),
                                             Program.StrField(raw, "border"));
-                            // 控制台页的 theme 消息没有 accent 字段；它的 border 位置传的就是强调色
-                            string acc = Program.StrField(raw, "accent");
-                            if (acc.Length == 0) acc = Program.StrField(raw, "border");
-                            ApplyMenuTheme(cap, Program.StrField(raw, "text"), acc);
+                            // accent 现在是显式字段（审计 P3-24）；两个页面都发它了
+                            ApplyMenuTheme(cap, Program.StrField(raw, "text"),
+                                           Program.StrField(raw, "accent"));
                         }
                     }
                 };

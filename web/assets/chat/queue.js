@@ -112,7 +112,7 @@
     try {
       // send 的早退（连不上模型 / 换模型弹窗被取消 / 准备失败）都会返回 false：
       // 这时条目要放回队列并暂停，不能静默消失。
-      const started = await send({ text: item.text, fromQueue: true, queueId: item.id, convId });
+      const started = await send({ text: item.text, fromQueue: true, convId });
       if (!started) {
         queueRestoreFront(convId, item);
         queueSetPaused(true, convId);

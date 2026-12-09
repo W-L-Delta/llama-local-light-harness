@@ -145,6 +145,9 @@
     toast(w.includeListing ? "已开启：目录清单会进入上下文" : "已关闭目录清单");
   });
 
+  // 这批节点由 events-settings.js 在加载时注入（顺序见 test_frontend_modules 守卫）。
+  // 加空值保护：顺序被改坏时至少不要让后面的发送/停止绑定全部不执行（审计 P2-18）。
+  if ($("sAccent") && $("sAccentColor")) {
   $("sAccent").addEventListener("input", () => {
     accentCustom = true;
     $("accentHint").textContent = I18N.t("自定义颜色");
@@ -172,6 +175,7 @@
     $("sAccentColor").value = window.DEFAULT_ACCENT || "#4d6aff";
     syncSkinCfg();
   };
+  }
   // ---- 发送 / 停止 / 输入框草稿 / 模型下拉 ----
   // 这几个监听在加载时就要求 trySend 已定义，所以当初留在本文件，不能跟着输入助手走。
   $("btnSend").addEventListener("click", trySend);

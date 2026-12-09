@@ -31,6 +31,18 @@
 
   // opts.container：批量渲染时传入 DocumentFragment，避免每行都往已经挂载的线程里插
   // （renderChat 一次插入并只滚一次；逐行 scrollBottom 在长会话里会强制 N 次重排）。
+  // Markdown 渲染结果按源文本缓存（审计 P3-21）：切换语言/重画长会话时
+  // renderChat 会对每条消息重跑 md()，内容没变就没必要重算。
+  const _mdCache = new Map();
+  function mdCached(text) {
+    const key = String(text || "");
+    if (_mdCache.has(key)) return _mdCache.get(key);
+    const html = md(key);
+    if (_mdCache.size > 200) _mdCache.clear();
+    _mdCache.set(key, html);
+    return html;
+  }
+
   function addRow(role, text, images, files, reasoning, model, opts) {
     // 新会话首条消息到达时，先把「开始新的对话」空态清掉。以前 streamingConv 守卫
     // 让 renderChat() 直接返回，占位会一直悬在对话上方（审计 P1-3）。
@@ -47,7 +59,7 @@
       + esc(isUser ? userName : (nameFor(model) || "AI") + (model && nameFor(model) !== model ? "（" + model + "）" : ""))
       + '"><img src="' + esc(av) + '" alt=""></div><div class="bub"></div>';
     const bub = row.querySelector(".bub");
-    bub.innerHTML = md(text || "");
+    bub.innerHTML = mdCached(text || "");
     enhanceCode(bub);   // 代码块加复制按钮
     // 思考过程：只用于显示，绝不回传给模型（见 toApiMessage）
     if (role === "assistant" && reasoning) {

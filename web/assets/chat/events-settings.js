@@ -80,6 +80,9 @@
     </div>
   </div>`;
   document.body.appendChild(setMask);
+  // 设置弹窗也是对话框：读屏要能识别（审计 P3-18）
+  setMask.setAttribute("role", "dialog");
+  setMask.setAttribute("aria-modal", "true");
   if (window.I18N) I18N.apply(setMask);
   const setClose = () => { setMask.style.display = "none"; };
   // Esc 关闭设置弹窗（与 dialog 行为一致）：输入法组合中不关，
