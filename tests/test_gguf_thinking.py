@@ -151,5 +151,41 @@ class ThinkingFallbackTest(unittest.TestCase):
         self.assertEqual(fields["thinking"], "auto")
 
 
+class NoMixedKwargsTest(unittest.TestCase):
+    """W2-06：模板双变量时只解析一个，并标记；API 不接受直接传 kwarg。"""
+
+    def test_both_variables_are_flagged(self):
+        cap = thinking_capability(
+            "{% if reasoning_effort %}e{% endif %}{% if enable_thinking %}t{% endif %}")
+        self.assertEqual(cap["thinking_kwarg"], "reasoning_effort")
+        self.assertTrue(cap["thinking_both"])
+
+    def test_single_variable_not_flagged(self):
+        self.assertFalse(thinking_capability("{% if enable_thinking %}t{% endif %}")["thinking_both"])
+
+    def test_card_exposes_flag(self):
+        import modelcards
+        with mock.patch.object(modelcards, "gguf_meta",
+                               return_value={"thinking_levels": ["off", "high"],
+                                             "thinking_kwarg": "reasoning_effort",
+                                             "thinking_both": True}):
+            fields = modelcards.thinking_fields({}, "base", "m.gguf")
+        self.assertTrue(fields["thinking_both"])
+
+    def test_api_rejects_direct_kwargs(self):
+        from api import post_models
+        class H:
+            out = None
+            def _json(self, payload, status=200): self.out = (payload, status); return self.out
+            def _error(self, message, status=400): self.out = ({"error": message}, status); return self.out
+        h = H()
+        app = mock.Mock()
+        post_models.post_24_model_thinking(
+            h, "", {"model": "base", "thinking": "high",
+                    "chat_template_kwargs": {"enable_thinking": True}}, app)
+        self.assertEqual(h.out[1], 400)
+        app.update_conf.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

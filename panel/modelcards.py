@@ -289,7 +289,8 @@ def thinking_fields(values: dict, section: str, path) -> dict:
     能力来自 chat template（`gguf_meta` 已缓存）；卡上没写 `thinking` 时按 auto，
     即「不传 kwarg，让模型自己判断」。
     """
-    cap = {"thinking_kwarg": "", "thinking_levels": [], "thinking_auto": False}
+    cap = {"thinking_kwarg": "", "thinking_levels": [], "thinking_auto": False,
+           "thinking_both": False}
     if path:
         try:
             meta = gguf_meta(str(path)) or {}
@@ -307,6 +308,8 @@ def thinking_fields(values: dict, section: str, path) -> dict:
         "thinking_kwarg": cap.get("thinking_kwarg") or "",
         "thinking_levels": levels,
         "thinking_auto": bool(cap.get("thinking_auto")),
+        # 模板同时支持两种变量：读侧已只用 effort，标记出来便于 UI/排障（W2-06）
+        "thinking_both": bool(cap.get("thinking_both")),
     }
 
 
