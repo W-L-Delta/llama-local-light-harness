@@ -383,6 +383,13 @@ class PanelMutationSmokeTest(unittest.TestCase):
         # 失败不能写坏/改动配置文件
         self.assertEqual(self.conf.read_bytes(), conf_before)
 
+    def test_state_reports_no_audit_warning_normally(self):
+        """S4：审计正常时 audit_warning 为空串；失效时才非空（字段必须存在）。"""
+        status, payload = self._json("/api/state")
+        self.assertEqual(status, 200)
+        self.assertIn("audit_warning", payload)
+        self.assertEqual(payload["audit_warning"], "")
+
     def test_pool_enabled_string_false_stays_false(self):
         conf_before = self.conf.read_text(encoding="utf-8")
         real_backups = ROOT / "panel" / "backups"

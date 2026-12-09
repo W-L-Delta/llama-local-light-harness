@@ -14,7 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "panel"))
 
 import app  # noqa: E402
-from core import approval, shellguard  # noqa: E402
+import ctl  # noqa: E402
+from core import approval, auditlog, shellguard  # noqa: E402
 
 
 class RiskReasonsTest(unittest.TestCase):
@@ -53,9 +54,15 @@ class AuditTest(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp(prefix="shell-audit-"))
         self.addCleanup(lambda: __import__("shutil").rmtree(self.tmp, ignore_errors=True))
         self.file = self.tmp / "shell-audit.log"
-        p = mock.patch.object(shellguard, "AUDIT_FILE", self.file)
-        p.start()
-        self.addCleanup(p.stop)
+        patches = [
+            mock.patch.object(shellguard, "AUDIT_FILE", self.file),
+            # 失败路径会往 stderr/panel.log 报到；测试里别污染真实 panel.log、别刷屏
+            mock.patch.object(auditlog, "log", lambda *a, **k: None),
+            mock.patch.object(auditlog, "_complain", lambda *a, **k: None),
+        ]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
 
     def test_writes_jsonl_and_reads_back(self):
         shellguard.audit({"event": "shell-run", "command": "echo hi", "exit": 0})
@@ -98,14 +105,19 @@ class ExecToolGateTest(unittest.TestCase):
         self.calls = []
 
         patches = [
-            mock.patch.object(app, "tools_state",
+            # B-#1：必须打在 ctl 上。exec_tool 定义在 panel/ctl.py，读的是 ctl 的模块名，
+            # patch app 上的同名符号不会生效（干净环境靠默认 ceiling=full 碰巧过，
+            # 装完配置后 5 个用例必红）。
+            mock.patch.object(ctl, "tools_state",
                               return_value={"level": "full", "ceiling": "full",
                                             "workspace": str(self.tmp)}),
-            mock.patch.object(app, "parse_conf", return_value={}),
-            mock.patch.object(app, "web_cfg", return_value={}),
-            mock.patch.object(app, "log", lambda *a, **k: None),
+            mock.patch.object(ctl, "parse_conf", return_value={}),
+            mock.patch.object(ctl, "web_cfg", return_value={}),
+            mock.patch.object(ctl, "log", lambda *a, **k: None),
+            mock.patch.object(auditlog, "log", lambda *a, **k: None),
+            mock.patch.object(auditlog, "_complain", lambda *a, **k: None),
             mock.patch.object(shellguard, "AUDIT_FILE", self.audit_file),
-            mock.patch.object(app.local_tools, "run",
+            mock.patch.object(ctl.local_tools, "run",
                               side_effect=lambda name, args, level, ws, web_ok=None:
                               self.calls.append((name, args)) or
                               {"ok": True, "tool": name, "output": "exit=0\nhi", "elapsed": 0.1}),
@@ -119,7 +131,11 @@ class ExecToolGateTest(unittest.TestCase):
             self.addCleanup(p.stop)
         approval._STATE = None
         approval._TICKETS.clear()
+        auditlog._STATUS.clear()
         self.addCleanup(self._reset_approval)
+        self.addCleanup(auditlog._STATUS.clear)
+        # patch 生效性自检：打错模块时这里会读到真实配置，测试立刻红而不是碰巧过
+        self.assertEqual(ctl.tools_state()["ceiling"], "full")
 
     @staticmethod
     def _reset_approval():
@@ -161,8 +177,10 @@ class ExecToolGateTest(unittest.TestCase):
         self.assertTrue(r["ok"])
         self.assertEqual(len(self.calls), 1)
         events = self._events()
-        self.assertEqual(events[0]["event"], "shell-run")
-        self.assertEqual(events[0]["exit"], 0)
+        # 执行前先落一条 tool-start（审计 fail-closed 的依据），执行后再落 shell-run
+        self.assertEqual([e["event"] for e in events], ["tool-start", "shell-run"])
+        self.assertEqual(events[0]["tool"], "shell")
+        self.assertEqual(events[-1]["exit"], 0)
 
     def test_used_ticket_cannot_be_reused(self):
         # 用「每次都问」强制第二轮仍然要票据，才能验证核销过的票不能再用
@@ -180,12 +198,69 @@ class ExecToolGateTest(unittest.TestCase):
         app.exec_tool({"name": "shell", "args": {"command": "shutdown -h now"}, "level": "full",
                        "conv": "c1", "workspace": str(self.tmp), "ticket": ticket})
         events = self._events()
+        self.assertIn("关机 / 重启", events[-1]["risks"])
         self.assertIn("关机 / 重启", events[0]["risks"])
 
     def test_other_tools_do_not_need_ticket(self):
         r = app.exec_tool({"name": "read", "args": {"path": "x.txt"}, "level": "full",
                            "conv": "c1", "workspace": str(self.tmp)})
         self.assertTrue(r["ok"])
+        self.assertEqual(len(self.calls), 1)
+
+    # ---- 审计 fail-closed（v0.3 / S4）：写不下审计就不执行高风险操作 ----
+
+    def _unwritable_audit(self):
+        """父路径是普通文件 → 审计必然写失败；跨平台确定性失败，不依赖盘符。"""
+        blocker = self.tmp / "blocked"
+        blocker.write_text("x", encoding="utf-8")
+        patcher = mock.patch.object(shellguard, "AUDIT_FILE", blocker / "audit.log")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_shell_refused_when_audit_unwritable(self):
+        self._unwritable_audit()
+        ticket = self._ticket()
+        r = app.exec_tool({"name": "shell", "args": {"command": "echo hi"}, "level": "full",
+                           "conv": "c1", "workspace": str(self.tmp), "ticket": ticket})
+        self.assertFalse(r["ok"])
+        self.assertIn("审计", r["error"])
+        self.assertEqual(self.calls, [], "审计写不进去时 shell 绝不能执行")
+
+    def test_delete_writes_tool_start(self):
+        ticket = self._ticket(name="delete", args={"path": "x.txt"}, level="write")
+        r = app.exec_tool({"name": "delete", "args": {"path": "x.txt"}, "level": "write",
+                           "conv": "c1", "workspace": str(self.tmp), "ticket": ticket})
+        self.assertTrue(r["ok"])
+        events = self._events()
+        self.assertEqual(events[0]["event"], "tool-start")
+        self.assertEqual(events[0]["tool"], "delete")
+        self.assertEqual(events[0]["kind"], "delete")
+
+    def test_delete_refused_when_audit_unwritable(self):
+        self._unwritable_audit()
+        ticket = self._ticket(name="delete", args={"path": "x.txt"}, level="write")
+        r = app.exec_tool({"name": "delete", "args": {"path": "x.txt"}, "level": "write",
+                           "conv": "c1", "workspace": str(self.tmp), "ticket": ticket})
+        self.assertFalse(r["ok"])
+        self.assertIn("审计", r["error"])
+        self.assertEqual(self.calls, [])
+
+    def test_outside_write_refused_when_audit_unwritable(self):
+        outside = str(self.tmp.parent / "outside-audit.txt")
+        args = {"path": outside, "content": "x"}
+        self._unwritable_audit()
+        ticket = self._ticket(name="write", args=args, level="full")
+        r = app.exec_tool({"name": "write", "args": args, "level": "full",
+                           "conv": "c1", "workspace": str(self.tmp), "ticket": ticket})
+        self.assertFalse(r["ok"])
+        self.assertIn("审计", r["error"])
+        self.assertEqual(self.calls, [])
+
+    def test_read_still_works_when_audit_unwritable(self):
+        self._unwritable_audit()
+        r = app.exec_tool({"name": "read", "args": {"path": "x.txt"}, "level": "read",
+                           "conv": "c1", "workspace": str(self.tmp)})
+        self.assertTrue(r["ok"], "只读不该被审计失败拖住")
         self.assertEqual(len(self.calls), 1)
 
 

@@ -16,7 +16,7 @@ import i18n as local_i18n
 import tools as local_tools
 from config import (CONF, ROOT, backup_conf, cfg_get, parse_conf, resolve_path,
                     update_conf)
-from core import approval, authguard, modellook, shellguard
+from core import approval, auditlog, authguard, modellook, shellguard
 from core.gguf import gguf_meta
 from core.jobrunner import JOB
 from core.panelhwinfo import gpu_info, memory_info
@@ -171,6 +171,21 @@ def exec_tool(payload: dict) -> dict:
                               "workspace": workspace, "risks": shell_risks})
             return {"ok": False, "tool": name, "error": blocked["error"],
                     "hint": blocked["hint"], "risks": shell_risks}
+
+    # 审计 fail-closed（v0.3 / 审计 S4）：shell / 删除 / 工作区外写在执行前必须先落下
+    # 「这次要做什么」。写不进去就不执行——「做了但留不下记录」比「不做」更危险。
+    # 只读与联网不阻断（它们不改本机状态，审计缺失的后果也不同）。
+    if name == "shell" or verdict.get("kind") == "delete" or verdict.get("outside"):
+        started = shellguard.audit({
+            "event": "tool-start", "tool": name, "kind": verdict.get("kind"),
+            "risk": verdict.get("risk"), "level": level, "role": role, "conv": conv,
+            "workspace": workspace, "risks": shell_risks,
+        })
+        if not started.get("ok"):
+            return {"ok": False, "tool": name,
+                    "error": "审计日志不可写，已拒绝执行（shell / 删除 / 工作区外写必须有审计）",
+                    "hint": "检查 panel/data 目录的写权限与磁盘空间；审计恢复后重试",
+                    "audit_error": started.get("error")}
 
     result = local_tools.run(name, args, level, workspace, web_ok=web_ok)
     result = local_i18n.localize_tool_result(
@@ -356,6 +371,8 @@ def build_state() -> dict:
         "other_files": others,
         "platform": "win" if IS_WIN else "linux",
         "auth": authguard.state_info(values),
+        # 审计写不进去时非空：控制台/排障可以直接看到「审计已失效」（v0.3 / 审计 S4）
+        "audit_warning": auditlog.warning(),
         "modelLook": modellook.state_look(),
         "settings": {
             "threads": as_int(cfg_get(values, "server", "threads", "8"), 8),

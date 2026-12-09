@@ -13,9 +13,9 @@ from __future__ import annotations
 
 import json
 import re
-import time
 from pathlib import Path
 
+from core import auditlog
 from core.panelpaths import DATA_DIR
 from core.paths import inside
 
@@ -56,28 +56,13 @@ def risk_reasons(command: str) -> list[str]:
     return out
 
 
-def _rotate_if_big() -> None:
-    try:
-        if AUDIT_FILE.exists() and AUDIT_FILE.stat().st_size > AUDIT_MAX_BYTES:
-            backup = AUDIT_FILE.with_suffix(".log.1")
-            if backup.exists():
-                backup.unlink()
-            AUDIT_FILE.rename(backup)
-    except OSError:
-        pass
+def audit(event: dict) -> dict:
+    """追加一条 JSONL；返回 `{ok, error}`。
 
-
-def audit(event: dict) -> None:
-    """追加一条 JSONL。任何失败都吞掉——审计不能反过来把工具调用搞崩。"""
-    try:
-        record = {"ts": round(time.time(), 3), "at": time.strftime("%Y-%m-%d %H:%M:%S")}
-        record.update(event or {})
-        _rotate_if_big()
-        AUDIT_FILE.parent.mkdir(parents=True, exist_ok=True)
-        with open(AUDIT_FILE, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps(record, ensure_ascii=False) + "\n")
-    except Exception:  # noqa: BLE001
-        pass
+    v0.3 起失败不再静默：`ctl.exec_tool` 对 shell / 删除 / 工作区外写按返回值
+    fail closed（审计写不进去就不执行），read/web 不受影响。
+    """
+    return auditlog.write(AUDIT_FILE, event, max_bytes=AUDIT_MAX_BYTES)
 
 
 # --------------------------------------------------------------------------
