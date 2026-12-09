@@ -205,7 +205,21 @@
   window.newConv = newConv;
   window.newWs = newWs;
   window.normalize = normalize;
+  // 只刷新模型卡：控制台改了思考档位/卡片设置后，已经打开的对话页不能等整页重载
+  // 才生效（之前 state.models 只在启动时读一次，改完不重开页就一直用旧值）。
+  async function refreshModelCards() {
+    try {
+      const d = await apiGet("/api/state");
+      if (!d || !d.models || !state) return;
+      state.models = d.models;
+      if (typeof renderModels === "function") {
+        try { renderModels(); } catch (e) {}
+      }
+    } catch (e) {}
+  }
+
   window.loadState = loadState;
+  window.refreshModelCards = refreshModelCards;
   window.setSync = setSync;
   window.save = save;
   window.flush = flush;
