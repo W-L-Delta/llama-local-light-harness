@@ -28,6 +28,11 @@
       stream_options: { include_usage: true },
     };
     if (tools && tools.length) { payload.tools = tools; payload.tool_choice = "auto"; }
+    // 思考档位：工具调用与多轮请求都带上（W2-05）。auto 时不传，交给模板默认。
+    try {
+      const tk = thinkingKwargs(cardOf(modelId) || {});
+      if (tk && Object.keys(tk).length) payload.chat_template_kwargs = tk;
+    } catch (e) { /* 老版本没有 pure.js/卡字段时保持原行为 */ }
 
     let answer = "", reasoning = "", finishReason = null, usage = null;
     let think = null, thinkBody = null;
