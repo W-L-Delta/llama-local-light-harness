@@ -1,0 +1,87 @@
+﻿# sync-install.ps1 —— 把仓库的开发更新「只复制」到本地安装目录（默认 D:\llama.cpp）
+#
+# 为什么单独一个脚本：手工 robocopy 容易把 panel\data、models、bin 甚至 conf 覆盖掉。
+# 这里显式排除运行时数据，只同步代码/文档/测试；不删除目标里多出来的文件；
+# 默认先跑 -DryRun 看清单，确认后再落地（用户要求：开发更新要同步到本地实机）。
+#
+#   .\scripts\sync-install.ps1            # 只报告将发生的变化
+#   .\scripts\sync-install.ps1 -Apply     # 真正复制
+#   .\scripts\sync-install.ps1 -Apply -Target D:\other
+param(
+    [switch]$Apply,
+    [string]$Target = 'D:\llama.cpp',
+    [string]$Source = (Split-Path -Parent $PSScriptRoot)
+)
+
+$ErrorActionPreference = 'Stop'
+if (-not (Test-Path (Join-Path $Target 'panel'))) { throw "目标不像 TLH 安装目录（缺 panel）：$Target" }
+if (-not (Test-Path (Join-Path $Source 'panel'))) { throw "源不像仓库（缺 panel）：$Source" }
+
+$roots = @('panel', 'web', 'chat-app', 'scripts', 'docs', 'tests', 'shell', '.github')
+$single = @('setup.ps1', 'README.md', 'README.en.md', 'pyproject.toml', '.gitignore',
+            '.gitattributes', 'LICENSE')
+# 运行时数据/第三方二进制：绝不同步
+$skipDirs = @('bin', 'models', 'logs', 'data', 'backups', '__pycache__', '.git',
+              '.ruff_cache', '.pytest_cache', 'node_modules')
+$skipFiles = @('llama.conf.ini', 'llama.conf.local.ini', '*.log', 'minijson-tests.exe')
+
+function Get-Files($root) {
+    $base = Join-Path $Source $root
+    if (-not (Test-Path $base)) { return @() }
+    if (Test-Path -PathType Leaf -LiteralPath $base) { return @(Get-Item -LiteralPath $base) }
+    return @(Get-ChildItem -LiteralPath $base -Recurse -File -ErrorAction SilentlyContinue)
+}
+
+$plan = New-Object System.Collections.Generic.List[object]
+foreach ($root in $roots + $single) {
+    foreach ($f in Get-Files $root) {
+        $rel = $f.FullName.Substring($Source.Length).TrimStart('\')
+        $parts = $rel -split '\\'
+        $skip = $false
+        foreach ($p in $parts[0..([Math]::Max(0, $parts.Count - 2))]) {
+            if ($skipDirs -contains $p) { $skip = $true }
+        }
+        foreach ($pat in $skipFiles) { if ($f.Name -like $pat) { $skip = $true } }
+        if ($skip) { continue }
+        $dest = Join-Path $Target $rel
+        $state = 'new'
+        if (Test-Path -LiteralPath $dest) {
+            $state = if ((Get-FileHash $f.FullName).Hash -eq (Get-FileHash $dest).Hash) { 'same' } else { 'update' }
+        }
+        $plan.Add([pscustomobject]@{ Rel = $rel; Src = $f.FullName; Dest = $dest; State = $state })
+    }
+}
+
+$counts = $plan | Group-Object State | ForEach-Object { "{0}={1}" -f $_.Name, $_.Count }
+Write-Host ("源   : " + $Source)
+Write-Host ("目标 : " + $Target)
+Write-Host ("文件 : " + $plan.Count + "  (" + ($counts -join ', ') + ")")
+
+$changed = @($plan | Where-Object { $_.State -ne 'same' })
+if (-not $Apply) {
+    $changed | Select-Object -First 15 | ForEach-Object { "  {0,-7} {1}" -f $_.State, $_.Rel }
+    if ($changed.Count -gt 15) { "  ... 其余 " + ($changed.Count - 15) + " 个" }
+    Write-Host "（未写入；确认后加 -Apply）" -ForegroundColor Yellow
+    exit 0
+}
+
+$tlh = Get-Process tlh -ErrorAction SilentlyContinue | Where-Object {
+    try { $_.Path -eq (Join-Path $Target 'chat-app\tlh.exe') } catch { $false }
+}
+if ($tlh) { Write-Host "提示：目标 tlh.exe 正在运行，外壳文件会跳过（退出后再同步一次）" -ForegroundColor Yellow }
+
+$copied = 0; $failed = 0
+foreach ($item in $changed) {
+    if ($item.Rel -like 'chat-app\tlh.exe' -and $tlh) { continue }
+    try {
+        $dir = Split-Path -Parent $item.Dest
+        if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+        Copy-Item -LiteralPath $item.Src -Destination $item.Dest -Force
+        $copied++
+    } catch {
+        $failed++
+        Write-Host ("  失败: " + $item.Rel + " -> " + $_.Exception.Message) -ForegroundColor Red
+    }
+}
+Write-Host ("已复制: " + $copied + "，失败: " + $failed) -ForegroundColor Green
+Write-Host "下一步：重启面板（open-panel / setup 安装的快捷方式）。在跑的 llama-server 仍是旧进程，重启后才用新启动参数。" -ForegroundColor Cyan
