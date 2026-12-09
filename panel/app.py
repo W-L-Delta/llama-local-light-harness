@@ -28,10 +28,12 @@ import argparse
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 import threading
 import time
+import traceback
 import urllib.parse
 import urllib.request
 from http.server import ThreadingHTTPServer
@@ -201,6 +203,17 @@ clear_model_background = modellook.clear_background
 # --------------------------------------------------------------------------
 # HTTP 服务
 # --------------------------------------------------------------------------
+def internal_error(handler, exc: BaseException):
+    """500 只回「内部错误 + 错误号」：异常类型、绝对路径、堆栈只写 panel.log。
+
+    以前直接把 `f"{type(exc).__name__}: {exc}"` 回给客户端，等于把本机路径和内部
+    结构送出去（审计 Q4 / P3-9）。错误号用于把用户截图和日志对上。
+    """
+    err_id = secrets.token_hex(4)
+    log(f"内部错误 {err_id} {type(exc).__name__}: {exc}\n{traceback.format_exc()}")
+    return handler._error(f"内部错误（错误号 {err_id}）", 500)
+
+
 class Handler(OpsMixin, PanelHTTPBase):
     def do_GET(self):
         if not self._guard():
@@ -244,7 +257,7 @@ class Handler(OpsMixin, PanelHTTPBase):
         except FileNotFoundError as exc:
             return self._error(str(exc), 500)
         except Exception as exc:  # noqa: BLE001
-            return self._error(f"{type(exc).__name__}: {exc}", 500)
+            return internal_error(self, exc)
 
     def do_POST(self):
         if not self._guard():
@@ -289,7 +302,7 @@ class Handler(OpsMixin, PanelHTTPBase):
                 return fn(self, path, payload, sys.modules[__name__])
             return self._error("not found", 404)
         except Exception as exc:  # noqa: BLE001
-            return self._error(f"{type(exc).__name__}: {exc}", 500)
+            return internal_error(self, exc)
 
 
 def shutdown():
