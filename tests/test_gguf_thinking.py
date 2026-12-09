@@ -97,5 +97,59 @@ class ModelCardFieldsTest(unittest.TestCase):
         self.assertEqual(fields["thinking"], "on")
 
 
+class ThinkingApiTest(unittest.TestCase):
+    """W2-04：合法值写入、非法值 400 且不落盘、切模型回退 auto。"""
+
+    def setUp(self):
+        from api import post_models
+        self.api = post_models
+
+    def _app(self, levels):
+        import types
+        app = types.SimpleNamespace()
+        app.parse_conf = lambda: {}
+        app.all_roles = lambda values: {"base": {}, "qwen": {}}
+        app.build_models = lambda values: {"base": {"thinking_levels": levels,
+                                                    "thinking_kwarg": "reasoning_effort"}}
+        app.backup_conf = mock.Mock()
+        app.update_conf = mock.Mock()
+        return app
+
+    def _h(self):
+        class H:
+            out = None
+            def _json(self, payload, status=200):
+                self.out = (payload, status); return self.out
+            def _error(self, message, status=400):
+                self.out = ({"error": message}, status); return self.out
+        return H()
+
+    def test_valid_mode_is_saved(self):
+        h, app = self._h(), self._app(["off", "low", "high", "xhigh"])
+        self.api.post_24_model_thinking(h, "", {"model": "base", "thinking": "high"}, app)
+        self.assertEqual(h.out[1], 200)
+        app.update_conf.assert_called_once_with({"base": {"thinking": "high"}})
+
+    def test_invalid_mode_is_400_and_not_saved(self):
+        h, app = self._h(), self._app(["off", "on"])
+        self.api.post_24_model_thinking(h, "", {"model": "base", "thinking": "xhigh"}, app)
+        self.assertEqual(h.out[1], 400)
+        app.update_conf.assert_not_called()
+
+    def test_auto_always_allowed(self):
+        h, app = self._h(), self._app([])
+        self.api.post_24_model_thinking(h, "", {"model": "base", "thinking": "auto"}, app)
+        self.assertEqual(h.out[1], 200)
+
+
+class ThinkingFallbackTest(unittest.TestCase):
+    def test_unsupported_saved_mode_falls_back_to_auto(self):
+        import modelcards
+        with mock.patch.object(modelcards, "gguf_meta",
+                               return_value={"thinking_levels": ["off", "on"]}):
+            fields = modelcards.thinking_fields({"base": {"thinking": "xhigh"}}, "base", "m.gguf")
+        self.assertEqual(fields["thinking"], "auto")
+
+
 if __name__ == "__main__":
     unittest.main()

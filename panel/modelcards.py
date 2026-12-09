@@ -296,11 +296,16 @@ def thinking_fields(values: dict, section: str, path) -> dict:
             cap = {key: meta.get(key, cap[key]) for key in cap}
         except Exception:  # noqa: BLE001  读不到头就当不支持，不影响出卡
             pass
+    levels = list(cap.get("thinking_levels") or [])
+    mode = str(cfg_get(values, section, "thinking", "auto") or "auto").strip().lower()
+    # 切到不支持该档位的模型时自动回退 auto，而不是把一个无效档位传给模板（W2-04）
+    if mode != "auto" and mode not in levels:
+        mode = "auto"
     return {
-        "thinking": str(cfg_get(values, section, "thinking", "auto") or "auto"),
-        "thinking_ok": bool(cap.get("thinking_levels")),
+        "thinking": mode,
+        "thinking_ok": bool(levels),
         "thinking_kwarg": cap.get("thinking_kwarg") or "",
-        "thinking_levels": list(cap.get("thinking_levels") or []),
+        "thinking_levels": levels,
         "thinking_auto": bool(cap.get("thinking_auto")),
     }
 
