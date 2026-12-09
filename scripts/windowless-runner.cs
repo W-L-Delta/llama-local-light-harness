@@ -77,17 +77,49 @@ internal static class WindowlessRunner
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool CloseHandle(IntPtr hObject);
 
-    private static int Main(string[] args)
+    // Win32 CreateProcess 参数引用规则（审计 P3-14）。
+    private static string QuoteArg(string arg)
     {
-        if (args.Length == 0) return 2;
+        if (arg.Length > 0 && arg.IndexOfAny(new char[] { ' ', '\t', '"' }) < 0) return arg;
+        StringBuilder sb = new StringBuilder();
+        sb.Append('"');
+        int backslashes = 0;
+        foreach (char c in arg)
+        {
+            if (c == '\\')
+            {
+                backslashes++;
+                continue;
+            }
+            if (c == '"')
+            {
+                sb.Append('\\', backslashes * 2 + 1);
+                sb.Append('"');
+            }
+            else
+            {
+                sb.Append('\\', backslashes);
+                sb.Append(c);
+            }
+            backslashes = 0;
+        }
+        sb.Append('\\', backslashes * 2);
+        sb.Append('"');
+        return sb.ToString();
+    }
+
+    private static int Main(string[] args)
+    {        if (args.Length == 0) return 2;
 
         // Quote every argument: the child command line may contain paths with
         // spaces, and CreateProcess wants one pre-built string.
+        // 按 Win32 规则引用（审计 P3-14）：反斜杠只有在引号前才翻倍，参数里的 "
+        // 要写成 \"；旧的 Replace("\"", "\\\"") 在「反斜杠 + 引号」结尾时会算错。
         StringBuilder cmd = new StringBuilder();
         for (int i = 0; i < args.Length; i++)
         {
             if (i > 0) cmd.Append(' ');
-            cmd.Append('"').Append(args[i].Replace("\"", "\\\"")).Append('"');
+            cmd.Append(QuoteArg(args[i]));
         }
 
         STARTUPINFO si = new STARTUPINFO();

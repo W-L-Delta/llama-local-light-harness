@@ -37,9 +37,5 @@
       "pattern": "^cudart-llama-b\\d+-bin-ubuntu-cuda-[0-9.]+-x64\\.tar\\.gz$",
       "note": "Linux + CUDA 的运行库包（资产名以 cudart- 开头，解压后把 .so* 拷进 bin/cuda）"
     }
-  },
-  "defaults": {
-    "win": "vulkan",
-    "linux": "cpu"
   }
 }
