@@ -343,12 +343,29 @@ def post_22_model_request_params(h, path, payload, A):
         if not (16 <= n <= 32768):
             return h._error("max_tokens 需在 16..32768 之间", 400)
         updates["max_tokens"] = str(n)
+    if "think_max_tok" in payload:
+        try:
+            t = int(payload.get("think_max_tok") or 0)
+        except (TypeError, ValueError):
+            return h._error("think_max_tok 需在 0..65536 之间（0=不限）", 400)
+        if not (0 <= t <= 65536):
+            return h._error("think_max_tok 需在 0..65536 之间（0=不限）", 400)
+        updates["think_max_tok"] = str(t)
     if not updates:
-        return h._error("缺少要修改的项：max_tokens", 400)
+        return h._error("缺少要修改的项：max_tokens / think_max_tok", 400)
     A.backup_conf()
     A.update_conf({role: updates})
+    cur = (A.build_models(values) or {}).get(role) or {}
+
+    def _as_int(value, default):
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return default
+
     return h._json({"ok": True, "role": role, "applies": "request",
-                    "max_tokens": int(updates["max_tokens"])})
+                    "max_tokens": _as_int(updates.get("max_tokens", cur.get("max_tokens")), 4096),
+                    "think_max_tok": _as_int(updates.get("think_max_tok", cur.get("think_max_tok")), 0)})
 
 
 def post_24_model_thinking(h, path, payload, A):
