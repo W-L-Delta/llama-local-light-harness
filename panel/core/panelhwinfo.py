@@ -291,7 +291,8 @@ def memory_channels(force: bool = False) -> dict:
             ps = ("Get-CimInstance Win32_PhysicalMemory | "
                   "Select-Object Capacity,Speed | ConvertTo-Json -Compress")
             done = subprocess.run(["powershell", "-NoProfile", "-Command", ps],
-                                  capture_output=True, text=True, timeout=8)
+                                  capture_output=True, text=True, timeout=8,
+                                  creationflags=CREATE_NO_WINDOW)
             import json as _json
             raw = (done.stdout or "").strip() or "[]"
             rows = _json.loads(raw)

@@ -223,8 +223,10 @@ def pdf_to_text(raw: bytes) -> str:
         with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as fh:
             fh.write(raw)
             path = fh.name
+        from core.panelpaths import CREATE_NO_WINDOW
         out = subprocess.run([exe, "-l", "30", "-layout", path, "-"],
-                             capture_output=True, timeout=45)
+                             capture_output=True, timeout=45,
+                             creationflags=CREATE_NO_WINDOW)
         return (out.stdout or b"").decode("utf-8", "replace").strip()
     except Exception:  # noqa: BLE001
         return ""
