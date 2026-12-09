@@ -248,6 +248,7 @@ window.UI_I18N_EN = {
   "已保存：下一条消息生效（无需重启）": "Saved: takes effect on the next message (no restart needed)",
   "正在启停常驻实例…": "Starting/stopping resident instance…",
   "已提交后台任务，稍后自动刷新状态": "Background job submitted; status will refresh automatically",
+  "未设置访问口令：同一台电脑上的其它程序也能调用面板工具。多人共用这台机器时，请在 [panel] token 里设一个口令。": "No access token is set: other programs on this machine can call the panel's tools. If this machine is shared, set one in [panel] token.",
   "已保存 · 对话里显示为「{name}」": "Saved · shown in chat as \"{name}\"",
   "已清空 · 对话里用模型 id（{id}）": "Cleared · chat uses model id ({id})",
   "未保存…（停手一会儿会自动存）": "Unsaved… (saves automatically when you pause)",

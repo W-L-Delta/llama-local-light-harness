@@ -145,6 +145,11 @@ class SnapshotBudgetTest(unittest.TestCase):
         self.assertEqual(hw["vram_foreign_mb"], 500)
         self.assertEqual(hw["vram_free_mb"], 8151 - 5000 - 500 - 400)
 
+    def test_gpu_probe_is_not_forced(self):
+        """审计 P2-1：/api/tuning-reference 是 2.5s 轮询，force 会每 2.5s 起一个 nvidia-smi。"""
+        self._hw({})
+        self.assertFalse(tuning.gpu_info.call_args.kwargs.get("force", False))
+
     def test_live_pool_pids_are_excluded_without_mock(self):
         # 不 mock current_server_pids：它必须从 running 实例的 pid 字段推出来
         tmp = tempfile.TemporaryDirectory()

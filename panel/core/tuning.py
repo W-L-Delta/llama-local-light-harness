@@ -149,7 +149,9 @@ def hardware_snapshot(exclude_role: str = "") -> dict:
     `current_server_pids` 按 PID 排除在外，而重启会先释放它，所以等价于「加回自己」。
     """
     values = parse_conf()
-    gpu = gpu_info(force=True) or {}
+    # 不要 force：/api/tuning-reference 是 2.5s 轮询，force 会每 2.5s spawn 一个
+    # nvidia-smi（审计 P2-1）。gpu_info 自带 TTL 缓存，推荐对几秒的偏差不敏感。
+    gpu = gpu_info() or {}
     mem = memory_info(0) or {}
     total = int(gpu.get("total_mb") or 0)
     others = 0

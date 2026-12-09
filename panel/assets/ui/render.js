@@ -121,6 +121,18 @@
     }).join("");
   }
 
+  // 审计 S6：没设 [panel] token 时提示一次（共享主机风险），不阻断使用。
+  function tokenHintOnce(d) {
+    if (!d || !d.auth || d.auth.enabled) return;
+    try {
+      if (localStorage.getItem("tlh-no-token-hint") === "1") return;
+      localStorage.setItem("tlh-no-token-hint", "1");
+    } catch (e) {
+      return;   // 隐私模式拿不到 storage：宁可不提示，也不要每次刷新都弹
+    }
+    toast(T("未设置访问口令：同一台电脑上的其它程序也能调用面板工具。多人共用这台机器时，请在 [panel] token 里设一个口令。"));
+  }
+
   async function refresh() {
     try {
       const d = await api("/api/state");
@@ -134,6 +146,7 @@
       }
       renderModels();
       renderStatus();
+      tokenHintOnce(d);
       renderTrust();
       refreshTips();
     } catch (e) {
