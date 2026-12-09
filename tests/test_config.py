@@ -68,6 +68,30 @@ class ConfigTest(unittest.TestCase):
         config.update_conf({"tools": {"workspace": "C:\\ws#hash"}})
         self.assertEqual(config.parse_conf()["tools"]["workspace"], "C:\\ws#hash")
 
+    def test_empty_value_with_inline_comment_keeps_comment(self):
+        """`token =  # 待填` 写回后注释不能被吞进值里（审计 P1-12）。"""
+        self._write("[panel]\ntoken =    # 待填\n")
+        config.update_conf({"panel": {"token": "abc"}})
+        raw = self.conf.read_text(encoding="utf-8")
+        self.assertIn("abc # 待填", raw)
+        self.assertEqual(config.parse_conf()["panel"]["token"], "abc")
+
+    def test_update_rewrites_all_duplicate_sections(self):
+        """同一个 section 出现两次时两处都要改，否则后者旧值覆盖新值（审计 P1-12）。"""
+        self._write("[a]\nk = old\n[b]\nx = 1\n[a]\nk = older\n")
+        config.update_conf({"a": {"k": "new"}})
+        raw = self.conf.read_text(encoding="utf-8")
+        self.assertEqual(raw.count("k = new"), 2, raw)
+        self.assertEqual(config.parse_conf()["a"]["k"], "new")
+
+    def test_update_appends_missing_key_after_last_duplicate_section(self):
+        """文件里没有的键追加到该 section 最后一次出现之后，不制造重复 section。"""
+        self._write("[a]\nk = 1\n[b]\nx = 1\n[a]\nm = 2\n")
+        config.update_conf({"a": {"z": "9"}})
+        raw = self.conf.read_text(encoding="utf-8")
+        self.assertEqual(raw.count("[a]"), 2, raw)
+        self.assertEqual(config.parse_conf()["a"]["z"], "9")
+
     def test_concurrent_updates_keep_all_sections(self):
         self._write("[server]\nport = 8080\n")
         errors = []

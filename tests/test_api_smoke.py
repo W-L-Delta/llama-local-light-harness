@@ -302,6 +302,9 @@ class PanelMutationSmokeTest(unittest.TestCase):
             "LLAMA_CPP_ROOT": str(ROOT),
             "LLAMA_PANEL_CONF": str(cls.conf),
             "LLAMA_PANEL_DATA": str(cls.data_dir),
+            # 备份目录也注入到临时目录：否则 backup_conf() 会写进仓库真实的
+            # panel/backups，清理阶段还可能删掉别人的真实备份（审计 P0-2）。
+            "LLAMA_PANEL_BACKUPS": str(cls.tmp / "backups"),
         })
         cls.proc = subprocess.Popen(
             [sys.executable, str(ROOT / "panel" / "app.py"), "--port", str(cls.port)],
@@ -382,23 +385,22 @@ class PanelMutationSmokeTest(unittest.TestCase):
 
     def test_pool_enabled_string_false_stays_false(self):
         conf_before = self.conf.read_text(encoding="utf-8")
-        backup_dir = ROOT / "panel" / "backups"
-        backups_before = {p.name for p in backup_dir.glob("llama.conf.*.ini")} \
-            if backup_dir.is_dir() else set()
+        real_backups = ROOT / "panel" / "backups"
+        real_before = {p.name for p in real_backups.glob("llama.conf.*.ini")} \
+            if real_backups.is_dir() else set()
+        test_backups = self.tmp / "backups"
         try:
             status, payload = self._json("/api/pool", "POST", {"enabled": "false"})
             self.assertEqual(status, 200)
             self.assertFalse(payload.get("enabled"), payload)
         finally:
             self.conf.write_text(conf_before, encoding="utf-8")
-            # /api/pool 会调 backup_conf()；它落在面板真实 backups 目录，测试产生的备份要清掉
-            if backup_dir.is_dir():
-                for path in backup_dir.glob("llama.conf.*.ini"):
-                    if path.name not in backups_before:
-                        try:
-                            path.unlink()
-                        except OSError:
-                            pass
+        # 备份必须落在注入的临时目录里（说明注入生效、且没写仓库）
+        self.assertTrue(list(test_backups.glob("llama.conf.*.ini")), "备份没有写到注入目录")
+        # 仓库里真实备份一份都不能少、也不能多（旧实现会在这里删掉别人的备份）
+        real_after = {p.name for p in real_backups.glob("llama.conf.*.ini")} \
+            if real_backups.is_dir() else set()
+        self.assertEqual(real_after, real_before, "测试动了仓库真实的 panel/backups")
 
     def test_concurrent_model_avatars(self):
         """8 个并发 POST /api/model-avatar：固定 .tmp 名 + 无锁会 500/写坏 JSON。"""
