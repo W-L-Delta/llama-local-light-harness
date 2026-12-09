@@ -252,6 +252,7 @@ window.UI_I18N_EN = {
   "启动参数（需重启）": "Launch parameters (restart required)",
   "改完要点「应用并重启模型」才生效": "Takes effect after Apply & restart",
   "思考长度上限": "Thinking token limit",
+  "0 = 不限（默认）；启动参数，改完要点「应用并重启模型」": "0 = unlimited (default); launch flag, takes effect after Apply & restart",
   "0 = 不限（默认）；写进启动器 --reasoning-budget": "0 = unlimited (default); passed to --reasoning-budget",
   "保存上限": "Save limit",
   "该模型模板不支持思考开关": "This model's template has no thinking switch",
