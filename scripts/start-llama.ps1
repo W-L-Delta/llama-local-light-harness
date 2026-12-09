@@ -351,6 +351,9 @@ try {
 
     $ngl     = To-Int (Get-Val $conf $section 'n_gpu_layers' (Get-Val $conf 'gpu' 'n_gpu_layers' '99')) 99
     $ctx     = To-Int (Get-Val $conf $section 'ctx_size' (Get-Val $conf 'gpu' 'ctx_size' '8192')) 8192
+    # 思考长度上限（W2-11）：0 = 不限（发 -1）；>0 用 --reasoning-budget N
+    $thinkMax = To-Int (Get-Val $conf $section 'think_max_tok' (Get-Val $conf 'model' 'think_max_tok' '0')) 0
+    if ($thinkMax -lt 0) { $thinkMax = 0 }
     $ctk     = (Get-Val $conf $section 'cache_type_k' (Get-Val $conf 'gpu' 'cache_type_k' 'q8_0')).ToLowerInvariant()
     $ctv     = (Get-Val $conf $section 'cache_type_v' (Get-Val $conf 'gpu' 'cache_type_v' 'q8_0')).ToLowerInvariant()
     # 下面几项都支持「按卡覆盖、没写回落全局」：一键配置按卡写，切模型不用再改一遍
@@ -407,6 +410,7 @@ try {
     $argList.Add('--n-gpu-layers');  $argList.Add("$ngl")
     $argList.Add('--threads');       $argList.Add("$threads")
     $argList.Add('--parallel');      $argList.Add("$parallel")
+    $argList.Add('--reasoning-budget'); $argList.Add("$(if ($thinkMax -gt 0) { $thinkMax } else { -1 })")
     if ($fa -in @('on', 'off', 'auto')) { $argList.Add('-fa'); $argList.Add($fa) }
     $argList.Add('--cache-type-k');  $argList.Add($ctk)
     $argList.Add('--cache-type-v');  $argList.Add($ctv)

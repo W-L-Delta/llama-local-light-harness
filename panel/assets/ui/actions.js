@@ -411,10 +411,13 @@
     maxTokSaveBtn.addEventListener("click", async () => {
       try {
         const n = Number($("#sMaxTok").value);
+        const payload = { model: state.selected, max_tokens: n };
+        const tmEl = $("#sThinkMax");
+        if (tmEl) payload.think_max_tok = Number(tmEl.value || 0);
         await api("/api/model/request-params", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ model: state.selected, max_tokens: n }),
+          body: JSON.stringify(payload),
         });
         toast(T("已保存：下一条消息生效（无需重启）"));
         await refresh();

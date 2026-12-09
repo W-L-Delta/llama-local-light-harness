@@ -88,6 +88,7 @@ function fillForm() {
     $("#sDry").value = s.dry_multiplier ?? "";
     $("#sMaxTok").value = m.max_tokens != null ? m.max_tokens : "";
     try { fillThinkingSelect(m); } catch (e) { /* 旧版 DOM 桩/缺少 select 时忽略 */ }
+    if ($("#sThinkMax")) $("#sThinkMax").value = (m && m.think_max_tok) || 0;
     const pool = d.pool || {};
     const poolOn = $("#poolOn");
     if (poolOn) poolOn.checked = !!pool.enabled;

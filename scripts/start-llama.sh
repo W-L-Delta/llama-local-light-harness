@@ -257,6 +257,9 @@ build_args() {
   parallel="$(gvr "$section" server parallel 1)"
   ngl="$(gvr "$section" gpu n_gpu_layers 99)"
   ctx="$(gvr "$section" gpu ctx_size 8192)"
+  # 思考长度上限（W2-11）：0 = 不限（-1）；非数字按 0 处理
+  think_max="$(gvr "$section" model think_max_tok 0)"
+  case "$think_max" in ''|*[!0-9]*) think_max=0 ;; esac
   CTX_SIZE="$ctx"
   ctk="$(gvr "$section" gpu cache_type_k 'q8_0')"
   ctv="$(gvr "$section" gpu cache_type_v 'q8_0')"
@@ -276,6 +279,8 @@ build_args() {
   # （两端漂移过：ctx 默认 8192 vs 32768、cache-type 默认 q8_0 vs 不传、extra 顺序相反）
   ARGS=(--model "$model" --alias "$alias" --host "$host" --port "$port"
         --ctx-size "$ctx" --n-gpu-layers "$ngl" --threads "$threads" --parallel "$parallel")
+  if [ "$think_max" -gt 0 ]; then ARGS+=(--reasoning-budget "$think_max")
+  else ARGS+=(--reasoning-budget -1); fi
   case "$fa" in on|off|auto) ARGS+=(-fa "$fa") ;; esac
   ARGS+=(--cache-type-k "$ctk" --cache-type-v "$ctv")
   [ -n "$reason" ] && ARGS+=(--reasoning-format "$reason")
