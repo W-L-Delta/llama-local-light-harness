@@ -147,6 +147,23 @@ function estimateTokens(convRef, from) {
   // ---- 显式导出：classic script 之间只通过这份清单通信 ----
   window.MAX_REASONING = MAX_REASONING;
   window.sanitizeAnswer = sanitizeAnswer;
+  // 思考档位 -> chat_template_kwargs（W2-05）。纯函数：只读卡字段。
+  // auto / 没有 kwarg / 档位不在支持列表时返回空对象（不传参数）；
+  // 布尔变量给 true/false，多档变量给档位字符串；绝不混发两个变量（W2-06）。
+  function thinkingKwargs(card) {
+    const c = card || {};
+    const mode = String(c.thinking || "auto").toLowerCase();
+    const kw = String(c.thinking_kwarg || "");
+    if (!kw || mode === "auto") return {};
+    const levels = c.thinking_levels || [];
+    if (levels.length && levels.indexOf(mode) < 0) return {};
+    const out = {};
+    if (kw === "enable_thinking" || kw === "preserve_thinking") out[kw] = mode !== "off";
+    else out[kw] = mode;
+    return out;
+  }
+
+  window.thinkingKwargs = thinkingKwargs;
   window.capReasoning = capReasoning;
   window.fmtTok = fmtTok;
   window.fmtClock = fmtClock;

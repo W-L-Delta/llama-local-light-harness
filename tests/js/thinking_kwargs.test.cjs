@@ -1,0 +1,18 @@
+﻿const assert = require("assert"), fs = require("fs"), path = require("path"), vm = require("vm");
+const code = fs.readFileSync(path.join(__dirname, "..", "..", "web", "assets", "chat", "pure.js"), "utf8");
+const sandbox = { window: {} };
+vm.createContext(sandbox); vm.runInContext(code, sandbox, { filename: "pure.js" });
+const tk = sandbox.window.thinkingKwargs;
+// 跨 realm 对象不能用 deepStrictEqual（原型不是同一个），统一比 JSON
+const same = (name, got, want) => assert.strictEqual(JSON.stringify(got), JSON.stringify(want), name);
+let n = 0; const fail = [];
+function check(name, fn) { try { fn(); n++; } catch (e) { fail.push(name + ": " + e.message); } }
+check("auto 不传", () => same("auto", tk({ thinking: "auto", thinking_kwarg: "reasoning_effort", thinking_levels: ["off","high"] }), {}));
+check("无能力不传", () => same("none", tk({}), {}));
+check("effort high", () => same("high", tk({ thinking: "high", thinking_kwarg: "reasoning_effort", thinking_levels: ["off","high"] }), { reasoning_effort: "high" }));
+check("布尔 off->false", () => same("off", tk({ thinking: "off", thinking_kwarg: "enable_thinking", thinking_levels: ["off","on"] }), { enable_thinking: false }));
+check("布尔 on->true", () => same("on", tk({ thinking: "on", thinking_kwarg: "enable_thinking", thinking_levels: ["off","on"] }), { enable_thinking: true }));
+check("不支持档位不传", () => same("unsupported", tk({ thinking: "xhigh", thinking_kwarg: "enable_thinking", thinking_levels: ["off","on"] }), {}));
+check("不混发", () => { const o = tk({ thinking: "high", thinking_kwarg: "reasoning_effort", thinking_levels: ["high"] }); assert.strictEqual(Object.keys(o).length, 1); assert.ok(!("enable_thinking" in o)); });
+if (fail.length) { fail.forEach((f) => console.error("FAIL " + f)); process.exitCode = 1; }
+else console.log(`thinkingKwargs: ${n} 项断言全部通过`);
