@@ -13,6 +13,7 @@ import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "panel"))
@@ -268,10 +269,16 @@ class GuardHostOriginTest(unittest.TestCase):
         self.assertEqual(handler.errors[-1][1], 403)
 
     def test_00host_not_whitelisted(self):
-        app.BIND_HOST = "0.0.0.0"
-        ok, handler = self._guard(Host="0.0.0.0:18090")
+        # BIND_HOST 是只写不读的死全局；_guard 读的是 Handler.bind_host，
+        # 以前改 app.BIND_HOST 这条用例根本没测到分支（审计 P2-12）。
+        with mock.patch.object(app.Handler, "bind_host", "0.0.0.0"):
+            ok, handler = self._guard(Host="0.0.0.0:18090")
         self.assertFalse(ok)
         self.assertEqual(handler.errors[-1][1], 403)
+        # 反过来：回环 bind 时同一个 Host 必须放行（证明上面不是恒假）
+        with mock.patch.object(app.Handler, "bind_host", "127.0.0.1"):
+            ok, _ = self._guard(Host="127.0.0.1:18090")
+        self.assertTrue(ok)
 
     def test_loopback_detection(self):
         self.assertTrue(app.is_loopback_host("127.0.0.1"))
