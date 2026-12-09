@@ -15,7 +15,30 @@
     return { d: d, m: m };
   }
 
-  function fillForm() {
+    // 思考档位下拉（W2-07）：选项完全来自该模型的能力字段，绝不写死五档，
+  // 否则切到布尔模型时会发出模板不认的 reasoning_effort 值。
+  function fillThinkingSelect(m) {
+    const sel = $("#thinking");
+    if (!sel || typeof document === "undefined" || !document.createElement) return;
+    const levels = (m && m.thinking_levels) || [];
+    const labels = { off: "关闭", on: "开启", low: "低", medium: "中", high: "高", xhigh: "极高" };
+    const all = ["auto"].concat(levels);
+    const cur = (m && m.thinking) || "auto";
+    sel.innerHTML = "";
+    all.forEach((lv) => {
+      const opt = document.createElement("option");
+      opt.value = lv;
+      opt.textContent = lv === "auto" ? T("自动（模型判断）")
+        : T(labels[lv] || lv);
+      sel.appendChild(opt);
+    });
+    sel.value = all.indexOf(cur) >= 0 ? cur : "auto";
+    sel.disabled = levels.length === 0;
+    const hint = $("#thinkHint");
+    if (hint) hint.textContent = levels.length ? "" : T("该模型模板不支持思考开关");
+  }
+
+function fillForm() {
     const ctx = formModel();
     if (!ctx) return;
     fillFormValues(ctx.d, ctx.m);
@@ -64,6 +87,7 @@
     $("#sRepN").value = s.repeat_last_n ?? "";
     $("#sDry").value = s.dry_multiplier ?? "";
     $("#sMaxTok").value = m.max_tokens != null ? m.max_tokens : "";
+    try { fillThinkingSelect(m); } catch (e) { /* 旧版 DOM 桩/缺少 select 时忽略 */ }
     const pool = d.pool || {};
     const poolOn = $("#poolOn");
     if (poolOn) poolOn.checked = !!pool.enabled;
