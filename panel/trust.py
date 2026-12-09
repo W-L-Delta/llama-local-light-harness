@@ -15,7 +15,8 @@ TRUST_PRESETS = {
     "lenient": {"ask": "risk", "steps": 15},
 }
 TRUST_LABELS = {"conservative": "保守", "standard": "标准", "lenient": "宽松", "custom": "自定义"}
-TRUST_ASK_LABELS = {"always": "每次都问", "kind": "同类问一次", "risk": "只问高危", "never": "从不询问"}
+TRUST_ASK_LABELS = {"always": "每次都问", "kind": "同类问一次", "risk": "只问高危",
+                    "never": "从不询问（高危除外）"}
 # 已知工具调用比较稳的家族（只用于「自动判定」，不参与安全边界）
 KNOWN_TOOL_FAMILIES = ("qwen", "llama", "deepseek", "mistral", "glm", "gemma",
                        "granite", "phi", "minicpm", "internlm")

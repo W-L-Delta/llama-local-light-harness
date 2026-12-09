@@ -8,7 +8,8 @@
     lenient: { label: "宽松", ask: "risk", steps: 15, desc: "只有执行命令 / 删除 / 工作区外写才问" },
     custom: { label: "自定义", ask: "kind", steps: 8, desc: "自己定询问策略和步数" },
   };
-  const TRUST_ASK_TEXT = { always: "每次都问", kind: "同类问一次", risk: "只问高危", never: "从不询问" };
+  const TRUST_ASK_TEXT = { always: "每次都问", kind: "同类问一次", risk: "只问高危",
+                            never: "从不询问（高危除外）" };
   const TRUST_TOOLS_TEXT = { off: "关闭", read: "只读", write: "可写", full: "可执行" };
   const TRUST_RANK = { conservative: 0, standard: 1, lenient: 2, custom: 1 };
   const trustSuggestCache = {};

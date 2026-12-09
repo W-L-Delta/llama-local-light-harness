@@ -11,6 +11,9 @@
   票据只能成功核销一次、五分钟过期；参数/工作区/级别/模型卡任何一项被改过都拒绝
   （防「批准 A 执行 B」，包括「批准在 A 目录写、实际在 B 目录写」）。
 - **fail closed**：没票、票过期、票被拒、参数不符 —— 一律不执行，返回明确原因。
+- **高危不能静默**：执行命令 / 删除 / 工作区外写（README 定义的这三类高危）在
+  「从不询问」下仍各确认一次；**越界操作每次都要确认，且不受「始终允许」豁免**——
+  grant 按工具名记，无法表达「只允许工作区内」，而越界的目标文件是这次上下文决定的。
 - **授权状态也在后端**：`grant()` 记录「本会话始终允许这个工具」（只有用户显式勾选
   「始终允许」才会写入），`asked` 只记录 `kind` 模式下已经问过的同类操作；
   `risk` / `always` 模式每次都重新判定，不写 `asked`。状态存在
@@ -230,13 +233,25 @@ def _outside(path_text, workspace: str) -> bool:
         return True
 
 
+def _outside_target(name: str, args: dict, workspace: str) -> bool:
+    """这次调用的目标路径是否越出工作区（只对 write / delete 有意义）。
+
+    单独抽出来是因为有两处要用：`_risk()` 据此判高危，`check()` 据此判
+    「越界必须每次确认」。以前这段内联在 `_risk()` 里，`check()` 只拿得到 risk，
+    分不清「删除」和「越界写」——于是 never 模式只能整类放行（审计 P0-1）。
+    """
+    if _kind(name) not in ("write", "delete") or not isinstance(args, dict):
+        return False
+    for key in ("path", "file", "dir", "rel"):
+        if _outside(args.get(key), workspace):
+            return True
+    return False
+
+
 def _risk(name: str, args: dict, workspace: str) -> str:
-    kind = _kind(name)
-    if kind == "write" and isinstance(args, dict):
-        for key in ("path", "file", "dir", "rel"):
-            if _outside(args.get(key), workspace):
-                return "high"
-    return _KIND_RISK.get(kind, "mid")
+    if _outside_target(name, args, workspace):
+        return "high"
+    return _KIND_RISK.get(_kind(name), "mid")
 
 
 def _ask_mode(role: str) -> str:
@@ -280,20 +295,31 @@ def check(conv: str, name: str, args: dict, level: str, role: str,
 
     cid = str(conv or "")
     rec = _conv_rec(cid) if _valid_id(cid) else {"grants": [], "asked": []}
-    if name in (rec.get("grants") or []):
-        info["reason"] = "本会话已选择始终允许这个工具"
-        return info
-
     ask = _ask_mode(role)
     # 票据/前端都会读这个字段：decide() 靠它区分「kind 模式记住同类」和
     # 「risk/always 每次都要重新判定」。放在 needs_confirm 分支之前，保证要问人时一定有值。
     info["ask"] = ask
-    level = str(level or "").strip().lower()
-    # 「完全权限 + 从不询问」是最容易被 prompt injection 打穿的一条路：
-    # 命令执行在这条路上仍然强制确认一次（除非用户显式勾了「始终允许」）。
-    if name == "shell" and ask == "never" and level == "full":
+
+    # 越界写 / 删除：每次确认一次，**且不受「始终允许」豁免**。
+    # grant 是按工具名记的，无法表达「只允许工作区内」；而越界的目标文件是这一次
+    # 上下文决定的，不能沿用上次的批准。放在 grant 判断之前才有效。
+    outside = _outside_target(name, args, workspace)
+    info["outside"] = outside
+    if outside:
         info.update(needs_confirm=True,
-                    reason="完全权限 + 从不询问：命令执行仍强制确认一次")
+                    reason="越出工作区：每次都需要确认一次（「始终允许」不覆盖越界操作）")
+        return info
+
+    if name in (rec.get("grants") or []):
+        info["reason"] = "本会话已选择始终允许这个工具"
+        return info
+
+    # 「从不询问」不等于「不设防」：执行命令 / 删除 / 工作区外写是 README 定义的三类高危，
+    # 在 never 下仍各确认一次。以前只堵了 shell，full 下越界 write/edit/delete 直接放行
+    # （审计 P0-1）。工作区内的 write/edit 是 mid，保持安静；越界那类上一段已经拦掉了。
+    if ask == "never" and risk == "high":
+        info.update(needs_confirm=True,
+                    reason="从不询问 + 高危（执行命令 / 删除）：仍强制确认一次")
         return info
     if ask == "never":
         info["reason"] = "这张卡设置为从不询问"

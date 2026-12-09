@@ -21,17 +21,29 @@
     const detail = outside
       ? I18N.t("模型想用 <b>{name}</b> 动<b>工作区之外</b>的内容", { name: esc(name) })
       : I18N.t("模型想执行一次{risk}的 <b>{name}</b>（{kind}）", { risk: riskText, name: esc(name), kind: kindText });
+    // 询问策略说明：不同 ask 模式的「问法」完全不同，写错会让用户以为程序坏了。
+    // 特别是 never：它现在仍会为高危（越界写 / 删除 / 执行）各问一次（审计 P0-1）。
+    let askHint;
+    if (pol.ask === "always") {
+      askHint = '<label style="display:flex;gap:8px;align-items:center;margin-top:10px;font-size:12px;color:var(--dim);cursor:pointer">' +
+        '<input type="checkbox" id="apRemember"> ' +
+        I18N.t("本会话内「{kind}」不再询问", { kind: kindText }) + '</label>';
+    } else if (pol.ask === "never") {
+      askHint = '<div class="hintx" style="margin-top:10px">' +
+        I18N.t("这张卡设为「从不询问」；但越界写 / 删除 / 执行命令属于高危，仍会各确认一次。") + '</div>';
+    } else if (pol.ask === "risk") {
+      askHint = '<div class="hintx" style="margin-top:10px">' +
+        I18N.t("「只问高危」：越界写 / 删除 / 执行命令每次都会确认。") + '</div>';
+    } else {
+      askHint = '<div class="hintx" style="margin-top:10px">' +
+        I18N.t("本等级固定：本会话内「{kind}」只问一次，之后同类自动放行（🔒 菜单可清除已记住的批准）", { kind: kindText }) + '</div>';
+    }
     return new Promise((resolve) => {
       dialog({
         title: I18N.t("{risk}操作：{kind}（{name}）", { risk: riskText, kind: kindText, name: name }),
         body: '<div style="font-size:12.5px;line-height:1.7">' + detail + "</div>" +
               '<pre class="approve-args">' + esc(shortJson(args, 1200)) + "</pre>" +
-              (pol.ask === "always"
-                ? '<label style="display:flex;gap:8px;align-items:center;margin-top:10px;font-size:12px;color:var(--dim);cursor:pointer">' +
-                  '<input type="checkbox" id="apRemember"> ' +
-                  I18N.t("本会话内「{kind}」不再询问", { kind: kindText }) + '</label>'
-                : '<div class="hintx" style="margin-top:10px">' +
-                  I18N.t("本等级固定：本会话内「{kind}」只问一次，之后同类自动放行（🔒 菜单可清除已记住的批准）", { kind: kindText }) + '</div>') +
+              askHint +
               '<div class="hintx">' + I18N.t("信任等级：{trust} · {ask} · 最多 {steps} 步<br>不是权限——权限决定能不能用，信任等级只决定问不问、能连用几步",
                 { trust: I18N.t(TRUST_LABEL[pol.level] || pol.level), ask: I18N.t(ASK_LABEL[pol.ask] || pol.ask), steps: pol.steps }) + '</div>' +
               (name === "shell"

@@ -165,7 +165,7 @@
               <option value="always">${esc(T("每次都问"))}</option>
               <option value="kind">${esc(T("同类问一次"))}</option>
               <option value="risk">${esc(T("只问高危"))}</option>
-              <option value="never">${esc(T("从不询问"))}</option>
+              <option value="never">${esc(T("从不询问（高危除外）"))}</option>
             </select>
             <input id="nmTrustSteps" type="number" min="1" max="50" value="8" style="width:90px">
           </div>
