@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 import urllib.parse
 from http.server import BaseHTTPRequestHandler
 
@@ -11,6 +12,14 @@ from config import PANEL_DIR, ROOT
 from core import authguard
 from core.helpers import is_loopback_host
 from core.panelfs import _sanitize_json
+
+# 并发上限（审计 Q6/A-P3-8）：ThreadingHTTPServer 不设上限，热循环/坏客户端能把
+# 线程数拉爆。超限直接回 503，不启动 handler；读请求很快，16 个槽位够用。
+CONCURRENCY_LIMIT = 16
+_SLOTS = threading.BoundedSemaphore(CONCURRENCY_LIMIT)
+# 空闲 keep-alive 连接最长占一个线程的时间（秒）。BaseHTTPRequestHandler 从
+# StreamRequestHandler 继承这个类属性并设置 socket 超时。
+IDLE_TIMEOUT = 30
 
 # ---------------------------------------------------------------------------
 # 浏览器安全响应头（v0.2.5）
@@ -51,10 +60,31 @@ SECURITY_HEADERS: tuple[tuple[str, str], ...] = (
 class PanelHTTPBase(BaseHTTPRequestHandler):
     server_version = "llama-panel/1.0"
     protocol_version = "HTTP/1.1"
+    timeout = IDLE_TIMEOUT
 
     # 由 app.main() 按 --port/--host 覆盖（路由里的 A.PANEL_PORT 另有单独一份）
     panel_port = 8090
     bind_host = "127.0.0.1"
+
+    def handle_one_request(self):
+        """每个请求占一个并发槽位；拿不到就回最小 503（审计 Q6）。"""
+        if not _SLOTS.acquire(blocking=False):
+            self.close_connection = True
+            try:
+                # 还没解析请求行，不能走 _send（send_response 会读 self.requestline）。
+                # 直接写最小响应后关连接（审计 Q6）。
+                self.wfile.write(
+                    b"HTTP/1.1 503 Service Unavailable\r\n"
+                    b"Content-Type: text/plain; charset=utf-8\r\n"
+                    b"Content-Length: 4\r\nConnection: close\r\n\r\nbusy")
+                self.wfile.flush()
+            except Exception:  # noqa: BLE001  回不出 503 也不能把线程拖在这里
+                pass
+            return
+        try:
+            super().handle_one_request()
+        finally:
+            _SLOTS.release()
 
     def log_message(self, fmt, *args):  # 安静一点
         return

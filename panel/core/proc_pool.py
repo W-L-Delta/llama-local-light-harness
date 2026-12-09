@@ -89,6 +89,11 @@ def plan_pool_ports(values: dict, models: list[str], port_base: int | None = Non
             continue
         while next_port in used or port_in_use(next_port):
             next_port += 1
+            if next_port > 65535:
+                # 没有上界时这里会一直加到 socket.bind 抛 OverflowError（审计 P2-8）
+                raise ValueError(
+                    "没有可用端口：常驻实例太多或 port_base 太靠后，"
+                    "请在控制台把 [pool] port_base 调小")
         out[role] = next_port
         used.add(next_port)
         next_port += 1
@@ -101,13 +106,19 @@ def pool_ports_text(ports: dict) -> str:
 
 
 def port_in_use(port: int, host: str = "127.0.0.1") -> bool:
-    """端口是否已被占用（能 bind 成功就算空闲）。"""
+    """端口是否已被占用（能 bind 成功就算空闲）。非法端口一律按「占用」处理。"""
     import socket as _socket
+    try:
+        port = int(port)
+    except (TypeError, ValueError):
+        return True
+    if not (1 <= port <= 65535):
+        return True
     sock = _socket.socket(_socket.AF_INET, _socket.SOCK_STREAM)
     try:
         sock.bind((host, port))
         return False
-    except OSError:
+    except (OSError, OverflowError):
         return True
     finally:
         try:
@@ -175,6 +186,10 @@ def pool_instance_info(values: dict) -> dict:
         # 才认它。否则拿残留 PID 去查显存，会把浏览器/游戏的占用报成实例占用（审计 P1-1）。
         if not (alive and pid > 0 and pid_is_llama_server(pid)):
             pid = 0
+        # 端口探测只做一次：以前 port_busy 与 port_owner 各调一次 port_in_use，
+        # 没运行时每轮 /api/state 就多两次 bind + 一次 netstat/tasklist（审计 P2-1）。
+        busy = bool(enabled and (not alive) and port_in_use(port))
+        owner = port_owner_hint(port) if busy else ""
         out[role] = {
             "role": role,
             "port": port,
@@ -186,8 +201,8 @@ def pool_instance_info(values: dict) -> dict:
             "vram_measured_mb": vram_cache_measured(port)["vram"],
             "ram_est_mb": estimate_ram_mb(values, role, info),
             "ram_measured_mb": vram_cache_measured(port)["ram"],
-            "port_busy": bool(enabled and (not alive) and port_in_use(port)),
-            "port_owner": "" if (alive or not enabled) else (port_owner_hint(port) if port_in_use(port) else ""),
+            "port_busy": busy,
+            "port_owner": owner,
             "label": info.get("label") or role,
             "alias": info.get("alias") or role,
             "size": info.get("size") or 0,

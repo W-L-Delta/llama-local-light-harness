@@ -261,6 +261,15 @@ def keepalive_state(force: bool = False) -> dict:
     _KA_CACHE["data"] = data
     return data
 
+def keepalive_cached() -> dict:
+    """只读缓存，不触发 PowerShell 查询。
+
+    `/api/exit` 这类「关窗时必须立刻返回」的路径用它（审计 P2-7）：以前 force=True
+    会在请求线程里同步等约 2 秒。缓存由 /api/state 的轮询 + 启动时的异步刷新维护。
+    """
+    return _KA_CACHE["data"] or {}
+
+
 def keepalive_state_linux() -> dict:
     """Linux 下「保活」= systemd **用户**单元是否 enable（以及当前是否 active）。
 
@@ -323,10 +332,15 @@ def set_keepalive(enabled: bool) -> dict:
     except Exception as exc:  # noqa: BLE001
         output = str(exc)
 
-    state = keepalive_state(force=True)
-    if ok and state.get("enabled") != enabled:
-        ok = False
-        output = (output + "\n任务状态未按预期变化").strip()
+    # 不要在请求线程里同步等第二次 PowerShell（审计 P2-7）：先按操作结果更新缓存，
+    # 再让已有的后台刷新去确认真实状态；前端下一次轮询（2.5s）就会看到最终值。
+    # 如果 schtasks 实际没生效，缓存会在几百毫秒内被后台刷新纠正，用户看到开关弹回。
+    state = dict(_KA_CACHE["data"] or {})
+    state.update({"exists": True, "enabled": bool(enabled),
+                  "state": "enabled" if enabled else "disabled"})
+    _KA_CACHE["data"] = state
+    _KA_CACHE["at"] = time.time()
+    _keepalive_refresh_async()
     return {"ok": ok, "output": output, "state": state}
 
 
