@@ -11,6 +11,14 @@ GGUF_TYPES = {0: "B", 1: "b", 2: "H", 3: "h", 4: "I", 5: "i",
               6: "f", 7: "?", 10: "Q", 11: "q", 12: "d"}
 
 _CACHE: dict = {}
+_CACHE_MAX = 64      # 键含 mtime，只增不减会让长跑进程无界增长（审计 P3-7）
+
+
+def _cache_put(key, value) -> None:
+    """写入并维持上限（近似 LRU：命中时会先 pop 再放回队尾）。"""
+    _CACHE[key] = value
+    while len(_CACHE) > _CACHE_MAX:
+        _CACHE.pop(next(iter(_CACHE)), None)
 
 
 def gguf_meta(path_str: str) -> dict:
@@ -32,8 +40,10 @@ def gguf_meta(path_str: str) -> dict:
         path = Path(path_str)
         st = path.stat()
         cache_key = (str(path), int(st.st_mtime), int(st.st_size))
-        if cache_key in _CACHE:
-            return _CACHE[cache_key]
+        cached = _CACHE.pop(cache_key, None)
+        if cached is not None:
+            _CACHE[cache_key] = cached      # 命中即移到队尾，淘汰的才真是最久没用的
+            return cached
     except OSError:
         return empty
 
@@ -178,5 +188,5 @@ def gguf_meta(path_str: str) -> dict:
         out["ok"] = out["layers"] > 0
     except Exception:  # noqa: BLE001
         out = dict(empty)
-    _CACHE[cache_key] = out
+    _cache_put(cache_key, out)
     return out

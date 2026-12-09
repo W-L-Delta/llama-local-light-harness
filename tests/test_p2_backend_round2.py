@@ -112,7 +112,10 @@ class ProtectedWorkspaceTest(_TmpDirCase):
             with mock.patch.object(ctl, "update_conf") as upd:
                 with self.assertRaises(ValueError) as ctx:
                     ctl.apply_tool_config({"workspace": str(candidate)})
-            self.assertTrue(str(ctx.exception), candidate)
+            # 断言具体原因，而不是「有异常就算过」（原写法 assertTrue(str(exc)) 恒真）
+            msg = str(ctx.exception)
+            self.assertIn("目录", msg, candidate)
+            self.assertIn(str(candidate), msg, candidate)
             upd.assert_not_called()
 
     def test_nonexistent_protected_dir_rejected_without_creating(self):

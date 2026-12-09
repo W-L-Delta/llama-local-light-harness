@@ -8,6 +8,7 @@ head_count_kv=2，key/value_length=256）在 ctx=4096、f16/f16 下
 Linux 现场 Qwen4 在 163840 ctx 下显示 10660 MiB，比实际大好几倍，
 就是这两个原因叠加（混合注意力按全层算 + 头维取错）。
 """
+import os
 import sys
 import unittest
 from pathlib import Path
@@ -53,9 +54,12 @@ class KvCacheTest(unittest.TestCase):
 
 
 class RealGgufTest(unittest.TestCase):
-    QWEN = Path(r"D:\llama.cpp\models\Qwen3.6-35B-A3B-UD-Q4_K_M.gguf")
+    # 别写死本机路径：别人机器上永远 skip（审计 P3-5）。
+    # 想跑真文件校验就设 TLH_TEST_GGUF=<某个 qwen3.5/3.6 MoE gguf>。
+    QWEN = Path(os.environ.get("TLH_TEST_GGUF")
+                or r"D:\llama.cpp\models\Qwen3.6-35B-A3B-UD-Q4_K_M.gguf")
 
-    @unittest.skipUnless(QWEN.exists(), "本机没有 Qwen3.6 GGUF，跳过真文件校验")
+    @unittest.skipUnless(QWEN.exists(), "没有测试用 GGUF（可设 TLH_TEST_GGUF）")
     def test_reads_hybrid_attention_keys(self):
         m = gguf_meta(str(self.QWEN))
         self.assertEqual(m["arch"], "qwen35moe")

@@ -233,8 +233,7 @@ bash scripts/setup-linux.sh --dry-run
 ```
 
 > `scripts/linux/` keeps only three development/self-check scripts (`run.sh`, `06-check-server.sh`, `26-update-ui.sh`).
-> The other 24 numbered scripts were written for the author's environment during development/troubleshooting (`~/WinD`, `~/llama-ui`, fixed model names) and now live in `scripts/linux/legacy/`.
-> Regular users don't need them and shouldn't run them directly; day to day you manage the service through `setup-linux.sh`, `open-panel.sh` and `systemctl --user …` — `start-llama.sh` is only for sessions without systemd (SSH / containers) or troubleshooting.
+> Day to day you manage the service through `setup-linux.sh`, `open-panel.sh` and `systemctl --user …` — `start-llama.sh` is only for sessions without systemd (SSH / containers) or troubleshooting.
 
 After installing:
 
@@ -345,7 +344,7 @@ llama-local/
 │   ├── start-llama.ps1  start / switch / stop / keepalive check
 │   ├── register-keepalive.ps1
 │   ├── llama.conf.example.ini
-│   └── linux/           Linux legacy/dev-troubleshooting scripts (not needed by regular users)
+│   └── linux/           Linux dev/self-check scripts (run.sh, 06-check-server.sh, 26-update-ui.sh)
 ├── shell/               optional Linux GTK shell (dual panel + float-out; install dependencies yourself)
 ├── docs/                architecture, config notes
 ├── bin/                 llama.cpp binaries (download them yourself)
@@ -363,7 +362,7 @@ python -m unittest discover -s tests -v
 
 - **Pure-logic unit tests**: GGUF header parsing, one-click recommendation (KV / VRAM budget / offload / tps), paths and path escapes, config read/write, model slots and naming, trust policy, avatar storage, user profile not entering the context
 - **API smoke tests**: spin up a temporary panel (random port + temporary conf/data) and check static pages, `state` / `tools` / `skins` / `sessions`, `fs/mkdir` / `fs/move`, `tools/exec`, and 404 for unknown routes; real sessions are untouched
-- Python standard library only — no pytest, network or model files required
+- Python standard library only — no pytest, internet or model files required. A few tests do start **loopback** servers, short-lived subprocesses (up to 30 s) and hardware-probe stubs; all local, no internet
 
 ## Known limitations
 

@@ -28,7 +28,7 @@ OLD_SLUGS = (
 
 TEXT_EXTS = {".md", ".py", ".ps1", ".sh", ".cmd", ".cs", ".js", ".html", ".css",
              ".json", ".yml", ".yaml", ".toml", ".ini", ".cfg", ".txt"}
-SKIP_DIRS = {".git", "dist", "vendor", "__pycache__", "data", "backups", "legacy",
+SKIP_DIRS = {".git", "dist", "vendor", "__pycache__", "data", "backups",
              "node_modules", "bin", "models"}
 SKIP_SUFFIX = {".png", ".jpg", ".jpeg", ".webp", ".ico", ".woff2", ".gguf", ".zip", ".exe"}
 

@@ -23,10 +23,15 @@ class ManifestTest(unittest.TestCase):
         self.data = json.loads(MANIFEST.read_text(encoding="utf-8-sig"))
 
     def test_required_keys(self):
-        for key in ("api", "backends", "aux", "defaults"):
+        for key in ("api", "backends", "aux"):
             self.assertIn(key, self.data, f"清单缺少 {key}")
         self.assertIn("win", self.data["backends"])
         self.assertIn("linux", self.data["backends"])
+
+    def test_no_dead_defaults_key(self):
+        """审计 P3-6：`defaults` 曾是一份没人读的死数据（两端各自实现探测）。
+        要么两端真读，要么删掉；这里钉住「不许再放回来当装饰」。"""
+        self.assertNotIn("defaults", self.data)
 
     def test_api_points_at_llama_cpp(self):
         self.assertIn("api.github.com", self.data["api"])
@@ -46,8 +51,7 @@ class ManifestTest(unittest.TestCase):
             except re.error as exc:  # noqa: PERF203
                 self.fail(f"{name} 的正则不合法：{pat} ({exc})")
 
-    def test_patterns_match_real_asset_names(self):
-        # 用真实的 llama.cpp 资产名当夹具，避免正则写歪了还没人发现
+    def test_patterns_match_real_asset_names(self):        # 用真实的 llama.cpp 资产名当夹具，避免正则写歪了还没人发现
         win = self.data["backends"]["win"]
         self.assertTrue(re.search(win["cuda"]["pattern"],
                                   "llama-b6123-bin-win-cuda-12.4-x64.zip"))
@@ -65,12 +69,6 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(self.data["backends"]["linux"]["cuda"].get("aux"), "cudart_linux")
         self.assertTrue(re.search(self.data["aux"]["cudart_linux"]["pattern"],
                                   "cudart-llama-b12681-bin-ubuntu-cuda-13.5-x64.tar.gz"))
-
-    def test_defaults_name_known_backends(self):
-        for os_name, backend in self.data["defaults"].items():
-            self.assertIn(backend, self.data["backends"][os_name],
-                          f"默认后端 {os_name}/{backend} 不在清单里")
-
 
 class InstallersUseManifestTest(unittest.TestCase):
     def scripts(self):
