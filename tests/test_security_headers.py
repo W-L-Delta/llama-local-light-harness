@@ -79,10 +79,6 @@ class CspPolicyTest(unittest.TestCase):
             self.assertIsNone(re.search(r"(?i)javascript:", text), f"{page.name} 里有 javascript: URL")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class LoginPageCspTest(unittest.TestCase):
     """登录页是动态生成的，也必须遵守 script-src 'self'（不能有内联脚本/on* 处理器）。"""
 
@@ -103,3 +99,7 @@ class LoginPageCspTest(unittest.TestCase):
         page = authguard.login_html()
         self.assertIn("/?token=", page)
         self.assertIn("X-Panel-Token", page)
+
+
+if __name__ == "__main__":
+    unittest.main()
