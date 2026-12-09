@@ -295,12 +295,13 @@ namespace LlamaChat
             catch { }
         }
 
-        // 面板没起来就拉起它（隐藏控制台）
-        internal static void EnsurePanel()
+        // 面板没起来就拉起它（隐藏控制台）。
+        // 等就绪必须异步：旧实现 UI 线程 60×Sleep(250) 最多冻 15 秒（审计 P1-8）。
+        internal static async System.Threading.Tasks.Task<bool> EnsurePanelAsync()
         {
-            if (Ping(PingUrl)) return;
+            if (Ping(PingUrl)) return true;
             string pythonw = FindPythonw();
-            if (pythonw == null) return;
+            if (pythonw == null) return false;
             try
             {
                 var psi = new ProcessStartInfo(pythonw,
@@ -312,13 +313,40 @@ namespace LlamaChat
                 };
                 Process.Start(psi);
             }
-            catch { return; }
+            catch { return false; }
 
             for (int i = 0; i < 60; i++)
             {
-                System.Threading.Thread.Sleep(250);
-                if (Ping(PingUrl)) return;
+                await System.Threading.Tasks.Task.Delay(250);
+                if (Ping(PingUrl)) return true;
             }
+            return false;
+        }
+
+        // 同步调用点（菜单/看门狗/控制台）：不阻塞调用线程，等就绪交给后台任务。
+        // 控制台窗口自带重试（NavigationCompleted 失败后每 1.5s 重试），不会白屏。
+        internal static void EnsurePanel()
+        {
+#pragma warning disable 4014   // 故意不等待：等就绪放到后台，UI 不能冻 15 秒
+            EnsurePanelAsync();
+#pragma warning restore 4014
+        }
+
+        // WebView2 只允许停在面板自己的地址：拖入文本/链接时不能被导航走
+        // （Windows 外壳没有后退按钮，草稿会直接丢，审计 P1-4）。
+        internal static bool IsPanelUrl(string uri)
+        {
+            if (string.IsNullOrEmpty(uri)) return false;
+            if (string.Equals(uri, "about:blank", StringComparison.OrdinalIgnoreCase)) return true;
+            try
+            {
+                var u = new Uri(uri);
+                if (u.Scheme != Uri.UriSchemeHttp) return false;
+                if (u.Port != 8090) return false;
+                string host = u.Host.ToLowerInvariant();
+                return host == "127.0.0.1" || host == "localhost" || host == "::1";
+            }
+            catch { return false; }
         }
 
         // llama-server 没起来就触发一次保活脚本（不阻塞窗口）

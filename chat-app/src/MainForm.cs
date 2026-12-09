@@ -147,7 +147,7 @@ namespace LlamaChat
                     }
                 };
 
-                Program.EnsurePanel();
+                await Program.EnsurePanelAsync();
                 Program.EnsureService();
                 StartPanelWatchdog();
                 chatView.CoreWebView2.Navigate(Program.ChatUrl);
@@ -177,6 +177,12 @@ namespace LlamaChat
             v.CoreWebView2.Settings.IsStatusBarEnabled = false;
             v.CoreWebView2.Settings.AreDevToolsEnabled = true;
             v.CoreWebView2.Settings.AreDefaultContextMenusEnabled = true;
+            // 白名单导航：拖入普通文本/链接时 WebView2 会把整个 SPA 导航走
+            // （审计 P1-4）。外链仍由 NewWindowRequested 交给系统浏览器。
+            v.CoreWebView2.NavigationStarting += delegate (object s, CoreWebView2NavigationStartingEventArgs e)
+            {
+                if (!Program.IsPanelUrl(e.Uri)) e.Cancel = true;
+            };
             v.CoreWebView2.NewWindowRequested += delegate (object s, CoreWebView2NewWindowRequestedEventArgs e)
             {
                 e.Handled = true;
@@ -329,7 +335,7 @@ namespace LlamaChat
             {
                 System.Threading.Tasks.Task.Run(delegate
                 {
-                    bool ok = Program.Ping(Program.StateUrl);
+                    bool ok = Program.Ping(Program.PingUrl);
                     try
                     {
                         BeginInvoke((Action)delegate
