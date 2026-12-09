@@ -1,4 +1,4 @@
-// Program.cs —— 入口与公共工具：命令行、面板/模型服务拉起、HTTP 探测、配置读取
+﻿// Program.cs —— 入口与公共工具：命令行、面板/模型服务拉起、HTTP 探测、配置读取
 //
 // 设计：
 //   * 界面复用 panel 提供的 /chat 页面（纯本地 http://127.0.0.1:8090），
@@ -183,16 +183,16 @@ namespace LlamaChat
         }
 
         /// <summary>从网页发来的 JSON 字符串里取某个字符串字段（故意不引 JSON 库）。</summary>
+        /// <summary>取 JSON 顶层字符串字段；解析失败/字段缺失返回空串（W4-27）。</summary>
         internal static string StrField(string raw, string key)
         {
-            if (string.IsNullOrEmpty(raw)) return "";
-            int i = raw.IndexOf("\"" + key + "\"", StringComparison.Ordinal);
-            if (i < 0) return "";
-            int q = raw.IndexOf('"', i + key.Length + 2);
-            if (q < 0) return "";
-            int q2 = raw.IndexOf('"', q + 1);
-            if (q2 < 0) return "";
-            return raw.Substring(q + 1, q2 - q - 1);
+            return MiniJson.Str(MiniJson.ParseObject(raw), key);
+        }
+
+        /// <summary>WebView2 消息的 type 字段（解析 JSON，不再用 IndexOf 猜）。</summary>
+        internal static string MsgType(string raw)
+        {
+            return StrField(raw, "type");
         }
 
         /// <summary>界面语言存在会话设置的 settings.language 里（zh / en）。</summary>

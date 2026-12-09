@@ -1,4 +1,4 @@
-// ConsoleForm.cs —— 程序内的 TL Harness 控制台（再开一个 WebView2，指向面板 8090）
+﻿// ConsoleForm.cs —— 程序内的 TL Harness 控制台（再开一个 WebView2，指向面板 8090）
 
 using System;
 using System.Drawing;
@@ -71,8 +71,9 @@ namespace LlamaChat
                     string raw = null;
                     try { raw = e.TryGetWebMessageAsString(); } catch { }
                     if (string.IsNullOrEmpty(raw)) return;
-                    if (raw.IndexOf("\"open-chat\"", StringComparison.Ordinal) >= 0) Program.ShowChat();
-                    if (raw.IndexOf("\"theme\"", StringComparison.Ordinal) >= 0)
+                    string kind = Program.MsgType(raw);
+                    if (kind == "open-chat") Program.ShowChat();
+                    if (kind == "theme")
                     {
                         string cap = Program.StrField(raw, "caption");
                         if (cap.Length > 0)

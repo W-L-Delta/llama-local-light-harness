@@ -201,6 +201,10 @@ jobs:
           powershell -NoProfile -ExecutionPolicy Bypass -File chat-app/build.ps1
           if (-not (Test-Path "chat-app/tlh.exe")) { throw "tlh.exe 未生成" }
 
+      - name: C# 单元测试（MiniJson）
+        shell: pwsh
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File chat-app/build.ps1 -Test
+
   # ------------------------------------------------- 全量 lint（非阻塞，只看趋势）
   lint-report:
     name: lint report (non-blocking)

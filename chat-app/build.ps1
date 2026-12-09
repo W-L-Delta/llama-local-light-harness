@@ -3,6 +3,8 @@
 # 用系统自带的 .NET Framework 编译器，不需要安装 .NET SDK。
 # 前置：把 WebView2 的托管 DLL 放到 chat-app\lib\（见 lib\README.md）
 
+param([switch]$Test)
+
 $ErrorActionPreference = "Stop"
 
 $csc = Join-Path $env:WINDIR "Microsoft.NET\Framework64\v4.0.30319\csc.exe"
@@ -13,6 +15,17 @@ $coreDll = Join-Path $lib "Microsoft.Web.WebView2.Core.dll"
 $formDll = Join-Path $lib "Microsoft.Web.WebView2.WinForms.dll"
 foreach ($d in @($coreDll, $formDll)) {
     if (-not (Test-Path $d)) { throw ("缺少依赖: {0}`n请看 chat-app\lib\README.md" -f $d) }
+}
+
+if ($Test) {
+    # 只编译解析器 + 手写断言（不碰 WebView2，CI/本机都能跑）
+    $testOut = Join-Path $PSScriptRoot "tests\minijson-tests.exe"
+    & $csc /nologo /target:exe "/out:$testOut" `
+        (Join-Path $PSScriptRoot "src\MiniJson.cs") `
+        (Join-Path $PSScriptRoot "tests\MiniJsonTests.cs")
+    if ($LASTEXITCODE -ne 0) { throw "测试编译失败（exit $LASTEXITCODE）" }
+    & $testOut
+    exit $LASTEXITCODE
 }
 
 $exe  = Join-Path $PSScriptRoot "tlh.exe"

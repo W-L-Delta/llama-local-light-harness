@@ -1,4 +1,4 @@
-// MainForm.cs —— 主窗口：双面板切换 / 浮出控制台 / 菜单语言与配色
+﻿// MainForm.cs —— 主窗口：双面板切换 / 浮出控制台 / 菜单语言与配色
 
 using System;
 using System.Drawing;
@@ -131,8 +131,9 @@ namespace LlamaChat
                     string raw = null;
                     try { raw = e.TryGetWebMessageAsString(); } catch { }
                     if (string.IsNullOrEmpty(raw)) return;
-                    if (raw.IndexOf("\"open-chat\"", StringComparison.Ordinal) >= 0) ShowChatTab();
-                    if (raw.IndexOf("\"theme\"", StringComparison.Ordinal) >= 0)
+                    string kind = Program.MsgType(raw);
+                    if (kind == "open-chat") ShowChatTab();
+                    if (kind == "theme")
                     {
                         string cap = Program.StrField(raw, "caption");
                         if (cap.Length > 0)
