@@ -17,8 +17,8 @@ class ExampleConfTest(unittest.TestCase):
 
     def test_reasoning_budget_default_is_unlimited(self):
         """512 会把 Qwen4 的长思考强制截断（审计 §11.4 / P2 默认值问题）。"""
-        self.assertIn("--reasoning-budget -1", self.src)
-        self.assertNotIn("--reasoning-budget 512", self.src)
+        # W2-11：默认值由启动器统一发（think_max_tok=0 -> -1），示例 conf 不再重复
+        self.assertNotIn("--reasoning-budget", self.src)
 
 
     def test_workspace_is_platform_neutral(self):
