@@ -90,6 +90,18 @@ function fillForm() {
     $("#sRep").value = s.repeat_penalty ?? "";
     $("#sRepN").value = s.repeat_last_n ?? "";
     $("#sDry").value = s.dry_multiplier ?? "";
+    // 高级采样（可选参数，留空表示用默认）：键名 → 控件 id
+    const advMap = {
+      seed: "sSeed", typical_p: "sTypical", n_predict: "sNPredict",
+      xtc_probability: "sXtcP", xtc_threshold: "sXtcT",
+      mirostat: "sMirostat", mirostat_tau: "sMirostatTau", mirostat_eta: "sMirostatEta",
+      dry_base: "sDryBase", dry_allowed_length: "sDryAllowed",
+      dry_penalty_last_n: "sDryLastN",
+    };
+    Object.keys(advMap).forEach((k) => {
+      const el = $("#" + advMap[k]);
+      if (el && s[k] != null && s[k] !== "") el.value = s[k];
+    });
     $("#sMaxTok").value = m.max_tokens != null ? m.max_tokens : "";
     try { fillThinkingSelect(m); } catch (e) { /* 旧版 DOM 桩/缺少 select 时忽略 */ }
     if ($("#sThinkMax")) $("#sThinkMax").value = (m && m.think_max_tok) || 0;

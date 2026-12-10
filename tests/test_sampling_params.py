@@ -1,0 +1,73 @@
+﻿# -*- coding: utf-8 -*-
+"""新增采样/启动参数：清单、两端 flag、UI、回填、收集必须保持一致。"""
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "panel"))
+
+from modelcards import SAMPLING_KEYS  # noqa: E402
+import param_meta  # noqa: E402
+
+NEW = [("seed", "--seed"), ("typical_p", "--typical"), ("n_predict", "--n-predict"),
+       ("xtc_probability", "--xtc-probability"), ("xtc_threshold", "--xtc-threshold"),
+       ("mirostat", "--mirostat"), ("mirostat_tau", "--mirostat-tau"),
+       ("mirostat_eta", "--mirostat-eta"), ("dry_base", "--dry-base"),
+       ("dry_allowed_length", "--dry-allowed-length"),
+       ("dry_penalty_last_n", "--dry-penalty-last-n")]
+PS1 = (ROOT / "scripts" / "start-llama.ps1").read_text(encoding="utf-8-sig")
+SH = ROOT / "scripts" / "start-llama.sh"
+SH_TXT = SH.read_text(encoding="utf-8") if SH.exists() else ""
+UI = (ROOT / "panel" / "ui.html").read_text(encoding="utf-8")
+ACT = (ROOT / "panel" / "assets" / "ui" / "actions.js").read_text(encoding="utf-8")
+FORM = (ROOT / "panel" / "assets" / "ui" / "render-form.js").read_text(encoding="utf-8")
+
+
+class SamplingKeysTest(unittest.TestCase):
+    def test_keys_are_in_the_single_list(self):
+        for key, _ in NEW:
+            self.assertIn(key, SAMPLING_KEYS, key)
+
+    def test_all_are_restart_parameters(self):
+        for key, _ in NEW:
+            self.assertEqual(param_meta.applies_of(key), param_meta.RESTART, key)
+
+    def test_both_launchers_have_the_flags(self):
+        for key, flag in NEW:
+            self.assertIn("'%s'" % key, PS1, key)
+            self.assertIn("'%s'" % flag, PS1, flag)
+            if SH.exists():
+                self.assertIn("%s %s" % (key, flag), SH_TXT, key)
+
+    def test_flag_order_matches(self):
+        # parity 测试比的是 argv；这里再保证两端声明顺序一致，减少踩坑
+        wanted = [flag for _, flag in NEW]
+        ps_flags = [line.split("flag = '")[1].rstrip("' },\r\n")
+                    for line in PS1.splitlines() if "flag = '" in line]
+        ps_new = [f for f in ps_flags if f in wanted]
+        sh_new = [line.split()[1] for line in SH_TXT.splitlines()
+                  if line.split() and line.split()[0] in [k for k, _ in NEW]]
+        self.assertEqual(ps_new, sh_new, "两端新增参数顺序必须一致")
+
+
+class SamplingUiTest(unittest.TestCase):
+    def test_controls_exist(self):
+        for el in ("sSeed", "sTypical", "sNPredict", "sXtcP", "sXtcT",
+                   "sMirostat", "sMirostatTau", "sMirostatEta",
+                   "sDryBase", "sDryAllowed", "sDryLastN"):
+            self.assertIn('id="%s"' % el, UI, el)
+
+    def test_advanced_is_collapsed_by_default(self):
+        self.assertIn('<details class="advanced"', UI)
+        self.assertIn("高级采样", UI)
+
+    def test_collected_and_refilled(self):
+        for key, _ in NEW:
+            self.assertIn("%s:" % key, ACT, key)
+        for el in ("sSeed", "sMirostat", "sDryLastN"):
+            self.assertIn('"%s"' % el, FORM, el)
+
+
+if __name__ == "__main__":
+    unittest.main()
