@@ -55,6 +55,7 @@ TOOL_KIND = {
     "write": "write", "edit": "write", "delete": "delete",
     "web_search": "web", "web_fetch": "web",
     "shell": "exec",
+    "apply_patch": "write",
 }
 
 # name, required level, approval, description, JSON schema
@@ -123,6 +124,20 @@ TOOLS = [
                 "append": {"type": "boolean", "description": "true = 追加到文件末尾，不覆盖已有内容"},
             },
             "required": ["path", "content"],
+        },
+    },
+    {
+        "name": "apply_patch",
+        "level": "write",
+        "approval": True,
+        "desc": "按 unified diff 修改已有文件（多处改动一次原子应用；上下文不匹配则整单拒绝）",
+        "params": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "相对工作区的文件路径"},
+                "patch": {"type": "string", "description": "@@ -a,b +c,d @@ 开头的 unified diff"},
+            },
+            "required": ["path", "patch"],
         },
     },
     {
@@ -448,6 +463,27 @@ def run(name: str, args: dict, level: str, workspace: str, web_ok: bool | None =
             else:
                 target.write_text(content, encoding="utf-8")
                 out = f"已写入 {target}（{len(content)} 字符）"
+
+        elif name == "apply_patch":
+            from core.patch import PatchError, apply_unified
+            target = _resolve(workspace, args.get("path") or "", level)
+            if not target.is_file():
+                return _err(name, f"文件不存在：{target}", "新建文件用 write；apply_patch 只改已有文件")
+            if target.stat().st_size > MAX_READ_BYTES:
+                return _err(name, "文件太大，apply_patch 只适合改文本", "用 write 或分段 edit")
+            try:
+                old = decode_bytes(target.read_bytes())
+                new = apply_unified(old, args.get("patch") or "")
+            except PatchError as exc:
+                return _err(name, f"补丁未应用：{exc}",
+                            "检查 hunk 行号与上下文是否与当前文件一致（不要凭记忆写行号）")
+            if new == old:
+                out = f"补丁未改变文件：{target}"
+            else:
+                # 按字节写：write_text 会把 \n 翻成 \r\n，而补丁结果可能已是 CRLF，
+                # 翻译一次就会变成 \r\r\n（真实踩过，表现为每行后面多一个空行）。
+                target.write_bytes(new.encode("utf-8"))
+                out = f"已应用补丁：{target}（{len(new.splitlines())} 行）"
 
         elif name == "edit":
             target = _resolve(workspace, args.get("path") or "", level)
