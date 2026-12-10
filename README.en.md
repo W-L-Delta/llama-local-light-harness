@@ -306,6 +306,7 @@ to the left of the input box wraps the selected text in a code block.
 
 ### Security model (v0.3)
 
+- **Paths are resolved before the boundary check**: tool paths are `resolve()`d before comparing with the workspace, so a symlink pointing outside is outside; the confirmation shows the resolved target instead of the relative path you or the model wrote.
 - **Loopback only**: `127.0.0.1` / `::1` / `localhost`; a non-loopback `--host` is refused at startup (DNS-rebinding defence).
 - **Host and Origin are checked on every request**: non-local Host or cross-origin Origin gets 403, including `/api/ping`.
 - **No token by default**: fine for a single machine; on a shared machine set `[panel] token` (browse `/?token=…` once, then a cookie is used). The console warns once while it is unset.

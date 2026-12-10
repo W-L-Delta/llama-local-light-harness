@@ -75,6 +75,20 @@ class RunTest(unittest.TestCase):
         self.assertIn("不是 UTF-8", res.get("error", ""))
         self.assertEqual(self.f.read_bytes(), raw)
 
+    def test_creates_file_with_a_pure_add_patch(self):
+        new = self.ws / "new.txt"
+        diff = "@@ -0,0 +1,2 @@\n+hello\n+world\n"
+        res = tools.run("apply_patch", {"path": "new.txt", "patch": diff}, "write", str(self.ws))
+        self.assertTrue(res.get("ok"), res)
+        self.assertEqual(new.read_text(encoding="utf-8"), "hello\nworld\n")
+
+    def test_non_add_patch_does_not_create(self):
+        res = tools.run("apply_patch", {"path": "nope.txt",
+                                       "patch": "@@ -1,1 +1,1 @@\n-a\n+b\n"},
+                        "write", str(self.ws))
+        self.assertFalse(res.get("ok"))
+        self.assertFalse((self.ws / "nope.txt").exists())
+
 
 if __name__ == "__main__":
     unittest.main()
