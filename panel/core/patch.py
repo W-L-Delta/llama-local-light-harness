@@ -55,8 +55,10 @@ def apply_unified(text: str, diff: str) -> str:
         old_count = int(m.group(2) or 1)
         i += 1
 
-        # 跳过 hunk 头之前的内容：hunk 的旧起始行是 1-based
-        start = old_start - 1
+        # 跳过 hunk 头之前的内容：hunk 的旧起始行是 1-based。
+        # 行数为 0 的 hunk 是「插入」，unified diff 约定 -N,0 表示在第 N 行之后插入
+        # （-0,0 表示文件开头），这里不能简单减一，否则开头插入会越界、末尾会插错位置。
+        start = old_start if old_count == 0 else old_start - 1
         if start < cursor:
             raise PatchError(f"hunk 起点重叠：第 {old_start} 行已在之前的补丁里")
         out.extend(src[cursor:start])

@@ -50,6 +50,15 @@ class ApplyUnifiedTest(unittest.TestCase):
         out = apply_unified(crlf, "@@ -2,1 +2,1 @@\n-beta\n+BETA\n")
         self.assertEqual(out, "alpha\r\nBETA\r\ngamma\r\n")
 
+    def test_pure_insert_hunks_use_after_line_semantics(self):
+        # unified diff 的 -N,0 表示「第 N 行之后插入」，-0,0 是文件开头
+        self.assertEqual(apply_unified(BASE, "@@ -0,0 +1,1 @@\n+new\n"),
+                         "new\nalpha\nbeta\ngamma\ndelta\n")
+        self.assertEqual(apply_unified(BASE, "@@ -2,0 +3,1 @@\n+x\n"),
+                         "alpha\nbeta\nx\ngamma\ndelta\n")
+        self.assertEqual(apply_unified(BASE, "@@ -4,0 +5,1 @@\n+tail\n"),
+                         "alpha\nbeta\ngamma\ndelta\ntail\n")
+
 
 if __name__ == "__main__":
     unittest.main()
