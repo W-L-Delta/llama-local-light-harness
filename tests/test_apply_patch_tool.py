@@ -56,6 +56,25 @@ class RunTest(unittest.TestCase):
         self.assertFalse(res.get("ok"))
         self.assertIn("文件不存在", res.get("error", ""))
 
+    def test_bom_is_preserved(self):
+        self.f.write_bytes(b"\xef\xbb\xbfalpha\nbeta\n")
+        res = tools.run("apply_patch", {"path": "a.txt",
+                                       "patch": "@@ -2,1 +2,1 @@\n-beta\n+BETA\n"},
+                        "write", str(self.ws))
+        self.assertTrue(res.get("ok"), res)
+        self.assertTrue(self.f.read_bytes().startswith(b"\xef\xbb\xbf"))
+        self.assertIn(b"BETA", self.f.read_bytes())
+
+    def test_non_utf8_is_refused_not_transcoded(self):
+        raw = b"caf\xe9\n"          # latin-1，不是 UTF-8
+        self.f.write_bytes(raw)
+        res = tools.run("apply_patch", {"path": "a.txt",
+                                       "patch": "@@ -1,1 +1,1 @@\n-cafe\n-bar\n"},
+                        "write", str(self.ws))
+        self.assertFalse(res.get("ok"))
+        self.assertIn("不是 UTF-8", res.get("error", ""))
+        self.assertEqual(self.f.read_bytes(), raw)
+
 
 if __name__ == "__main__":
     unittest.main()

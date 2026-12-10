@@ -493,8 +493,14 @@ def run(name: str, args: dict, level: str, workspace: str, web_ok: bool | None =
                 return _err(name, f"文件不存在：{target}", "新建文件用 write；apply_patch 只改已有文件")
             if target.stat().st_size > MAX_READ_BYTES:
                 return _err(name, "文件太大，apply_patch 只适合改文本", "用 write 或分段 edit")
+            raw = target.read_bytes()
+            bom = raw.startswith(b"\xef\xbb\xbf")
             try:
-                old = decode_bytes(target.read_bytes())
+                old = raw.decode("utf-8-sig")
+            except UnicodeDecodeError:
+                return _err(name, "文件不是 UTF-8，apply_patch 不转码以免写坏",
+                            "这类文件请先转成 UTF-8，或用 shell 处理")
+            try:
                 new = apply_unified(old, args.get("patch") or "")
             except PatchError as exc:
                 return _err(name, f"补丁未应用：{exc}",
@@ -504,7 +510,10 @@ def run(name: str, args: dict, level: str, workspace: str, web_ok: bool | None =
             else:
                 # 按字节写：write_text 会把 \n 翻成 \r\n，而补丁结果可能已是 CRLF，
                 # 翻译一次就会变成 \r\r\n（真实踩过，表现为每行后面多一个空行）。
-                target.write_bytes(new.encode("utf-8"))
+                data = new.encode("utf-8")
+                if bom:
+                    data = b"\xef\xbb\xbf" + data
+                target.write_bytes(data)
                 out = f"已应用补丁：{target}（{len(new.splitlines())} 行）"
 
         elif name == "todo":
