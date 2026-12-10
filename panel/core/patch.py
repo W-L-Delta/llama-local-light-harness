@@ -29,6 +29,9 @@ def apply_unified(text: str, diff: str) -> str:
     # 统一按 LF 处理行，最后再还原：否则 Windows 的 CRLF 文件里每行都带 \r，
     # 补丁里的上下文永远匹配不上（真实踩过）。
     crlf = "\r\n" in text
+    # 混用换行时不做归一化：还原会把你没动过的 LF 行也改成 CRLF（审计发现的问题）
+    if crlf and re.search(r"(?<!\r)\n", text):
+        raise PatchError("文件混用了 CRLF 与 LF，请先统一换行再打补丁")
     text = text.replace("\r\n", "\n")
     diff = diff.replace("\r\n", "\n")
     src = _split(text)

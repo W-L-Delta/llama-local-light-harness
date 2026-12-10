@@ -191,6 +191,10 @@ function estimateTokens(convRef, from) {
     const dir = toolsChanged && !permChanged ? "已更新" : (up ? "已提升" : "已降低");
     let text = "（系统提示：本会话工具权限" + dir + "为「" + (label[nPerm] || nPerm || "未知") + "」。";
     text += nTools.length ? "当前可用工具：" + nTools.join("、") + "。" : "当前没有可用工具。";
+    const removed = pTools.filter((t) => nTools.indexOf(t) < 0);
+    const added = nTools.filter((t) => pTools.indexOf(t) < 0);
+    if (removed.length) text += "以下工具已不可用：" + removed.join("、") + "。";
+    if (added.length) text += "新增可用工具：" + added.join("、") + "。";
     text += "请只使用当前可用的工具；此前不可用的工具现在可能可用，反之亦然。）";
     return text;
   }
