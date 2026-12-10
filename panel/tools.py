@@ -150,6 +150,7 @@ TOOLS = [
             "type": "object",
             "properties": {
                 "action": {"type": "string", "enum": ["set", "list"]},
+                "base_version": {"type": "integer", "description": "list 返回的版本号；set 时传入可避免覆盖别人的更新"},
                 "items": {
                     "type": "array",
                     "items": {
@@ -520,7 +521,8 @@ def run(name: str, args: dict, level: str, workspace: str, web_ok: bool | None =
             from core.todo import TodoError, apply_action
             try:
                 out = apply_action(str(args.get("_conv") or ""),
-                               args.get("action") or "list", args.get("items"))
+                               args.get("action") or "list", args.get("items"),
+                               args.get("base_version"))
             except TodoError as exc:
                 return _err(name, str(exc), "items 形如 [{text, done}]；action=set 覆盖、list 查看")
             return out

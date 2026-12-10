@@ -15,6 +15,7 @@ from core.panelpaths import DATA_DIR
 
 MAX_ITEMS = 60
 MAX_TEXT = 300
+KEEP_DAYS = 90      # 超过这个天数没更新的清单会被回收
 
 _DIR = DATA_DIR / "todos"
 
@@ -32,23 +33,50 @@ def path_of(conv: str) -> Path:
     return _DIR / (_safe_id(conv) + ".json")
 
 
-def load(conv: str) -> list[dict]:
+def _read(conv: str) -> tuple[list[dict], int]:
     p = path_of(conv)
+    if not p.exists():
+        return [], 0
     try:
         raw = json.loads(p.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
+    except (OSError, ValueError) as exc:
+        # 不静默当空：先留一份 .bad 再报错，避免下次 set 直接覆盖掉用户清单
+        bad = p.with_suffix(".json.bad-%d" % int(time.time()))
+        try:
+            p.replace(bad)
+        except OSError:
+            pass
+        raise TodoError("清单文件损坏（%s），已另存为 %s" % (exc, bad.name)) from exc
     items = raw.get("items") if isinstance(raw, dict) else None
-    return items if isinstance(items, list) else []
+    version = int(raw.get("version") or 0) if isinstance(raw, dict) else 0
+    return (items if isinstance(items, list) else []), version
 
 
-def save(conv: str, items: list[dict]) -> None:
+def load(conv: str) -> list[dict]:
+    return _read(conv)[0]
+
+
+def _gc() -> None:
+    cutoff = time.time() - KEEP_DAYS * 86400
+    try:
+        for f in _DIR.glob("*.json"):
+            if f.stat().st_mtime < cutoff:
+                f.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def save(conv: str, items: list[dict], version: int = 0) -> int:
     p = path_of(conv)
     p.parent.mkdir(parents=True, exist_ok=True)
+    new_version = int(version) + 1
     tmp = p.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps({"items": items, "updated": int(time.time())},
+    tmp.write_text(json.dumps({"items": items, "version": new_version,
+                               "updated": int(time.time())},
                               ensure_ascii=False, indent=1), encoding="utf-8")
     tmp.replace(p)
+    _gc()
+    return new_version
 
 
 def normalize(items) -> list[dict]:
@@ -77,12 +105,19 @@ def render(items: list[dict]) -> str:
     return "%d/%d 完成\n%s" % (done, len(items), "\n".join(lines))
 
 
-def apply_action(conv: str, action: str, items=None) -> dict:
+def apply_action(conv: str, action: str, items=None, base_version=None) -> dict:
     act = str(action or "list").strip().lower()
-    if act == "list":
-        return {"ok": True, "output": render(load(conv)), "items": load(conv)}
-    if act != "set":
+    if act not in ("set", "list"):
         raise TodoError("action 只支持 set 或 list")
+    if not str(conv or "").strip():
+        raise TodoError("缺少会话 id：todo 只在对话里可用")
+    current, version = _read(conv)
+    if act == "list":
+        return {"ok": True, "output": render(current), "items": current,
+                "version": version}
+    if base_version not in (None, "") and int(base_version) != version:
+        raise TodoError("清单已被更新（当前版本 %d），请先 list 再 set" % version)
     clean = normalize(items)
-    save(conv, clean)
-    return {"ok": True, "output": "已更新：" + render(clean), "items": clean}
+    new_version = save(conv, clean, version)
+    return {"ok": True, "output": "已更新：" + render(clean),
+            "items": clean, "version": new_version}

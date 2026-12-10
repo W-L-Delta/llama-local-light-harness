@@ -63,6 +63,26 @@ class TodoStoreTest(unittest.TestCase):
         self.assertNotIn("\\", p.name)
         self.assertTrue(p.name.endswith(".json"))
 
+    def test_empty_conversation_is_rejected(self):
+        with self.assertRaises(todo.TodoError):
+            todo.apply_action("", "set", [{"text": "x"}])
+
+    def test_corrupt_file_is_backed_up_and_reported(self):
+        todo.path_of("c9").parent.mkdir(parents=True, exist_ok=True)
+        todo.path_of("c9").write_text("{not json", encoding="utf-8")
+        with self.assertRaises(todo.TodoError) as ctx:
+            todo.apply_action("c9", "list")
+        self.assertIn("损坏", str(ctx.exception))
+        self.assertTrue(list(self.tmp.glob("*.bad-*")), "应留下 .bad 备份")
+
+    def test_version_conflict_is_rejected(self):
+        first = todo.apply_action("c1", "set", [{"text": "a"}])
+        self.assertEqual(first["version"], 1)
+        with self.assertRaises(todo.TodoError):
+            todo.apply_action("c1", "set", [{"text": "b"}], base_version=0)
+        ok = todo.apply_action("c1", "set", [{"text": "b"}], base_version=1)
+        self.assertEqual(ok["version"], 2)
+
 
 if __name__ == "__main__":
     unittest.main()

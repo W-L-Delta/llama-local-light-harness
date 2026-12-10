@@ -59,6 +59,12 @@ class ApplyUnifiedTest(unittest.TestCase):
         self.assertEqual(apply_unified(BASE, "@@ -4,0 +5,1 @@\n+tail\n"),
                          "alpha\nbeta\ngamma\ndelta\ntail\n")
 
+    def test_mixed_line_endings_are_refused(self):
+        mixed = "alpha\r\nbeta\ngamma\r\n"
+        with self.assertRaises(PatchError) as ctx:
+            apply_unified(mixed, "@@ -1,1 +1,1 @@\n-alpha\n+A\n")
+        self.assertIn("混用", str(ctx.exception))
+
 
 if __name__ == "__main__":
     unittest.main()
