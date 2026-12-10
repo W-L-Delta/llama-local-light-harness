@@ -168,6 +168,9 @@
             <div><label>repeat_penalty</label><input type="number" id="sRep" step="0.05" min="0" max="2"></div>
             <div><label>repeat_last_n</label><input type="number" id="sRepN" step="1" min="0" max="8192"></div>
             <div><label>dry_multiplier</label><input type="number" id="sDry" step="0.1" min="0" max="5" placeholder="空=关闭" data-i18n-placeholder="空=关闭"></div>
+            <div><label>dry_base</label><input type="number" id="sDryBase" step="0.05" min="0" max="10" placeholder="1.75"></div>
+            <div><label>dry_allowed_length</label><input type="number" id="sDryAllowed" step="1" min="0" max="64" placeholder="2"></div>
+            <div><label>dry_penalty_last_n</label><input type="number" id="sDryLastN" step="1" min="-1" max="8192" placeholder="64"></div>
           </div>
 
       <div class="field">
@@ -184,6 +187,24 @@
         </div>
       </div>
 
+
+      <details class="advanced" id="samplingAdvanced">
+        <summary>高级采样（seed / typical / xtc / mirostat / n_predict）</summary>
+        <div class="sampler" style="margin-top:8px">
+          <div><label>seed</label><input type="number" id="sSeed" step="1" min="0" max="4294967295" placeholder="空=随机"></div>
+          <div><label>typical_p</label><input type="number" id="sTypical" step="0.01" min="0" max="1" placeholder="1"></div>
+          <div><label>n_predict</label><input type="number" id="sNPredict" step="1" min="-1" max="1048576" placeholder="-1=不限"></div>
+          <div><label>xtc_probability</label><input type="number" id="sXtcP" step="0.01" min="0" max="1" placeholder="0"></div>
+          <div><label>xtc_threshold</label><input type="number" id="sXtcT" step="0.01" min="0" max="1" placeholder="0.1"></div>
+          <div><label>mirostat</label>
+            <select id="sMirostat" style="width:100%">
+              <option value="0">0 = 关闭</option><option value="1">1 = Mirostat</option><option value="2">2 = Mirostat 2.0</option>
+            </select></div>
+          <div><label>mirostat_tau</label><input type="number" id="sMirostatTau" step="0.1" min="0" max="20" placeholder="5"></div>
+          <div><label>mirostat_eta</label><input type="number" id="sMirostatEta" step="0.01" min="0" max="1" placeholder="0.1"></div>
+        </div>
+        <div class="hint">留空 = 用 llama.cpp 默认值；mirostat ≠ 0 时 top_k / top_p 不生效。全部是启动参数，改完要点「应用并重启模型」。</div>
+      </details>
     </div>
   </section>
 

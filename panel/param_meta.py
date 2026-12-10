@@ -36,6 +36,18 @@ PARAM_APPLIES = {
     "repeat_penalty": RESTART,
     "repeat_last_n": RESTART,
     "dry_multiplier": RESTART,
+    "seed": RESTART,
+    "typical_p": RESTART,
+    "n_predict": RESTART,
+    "xtc_probability": RESTART,
+    "xtc_threshold": RESTART,
+    "mirostat": RESTART,
+    "mirostat_tau": RESTART,
+    "mirostat_eta": RESTART,
+    "dry_base": RESTART,
+    "dry_allowed_length": RESTART,
+    "dry_penalty_last_n": RESTART,
+
     # ---- 请求参数：前端每次请求带上 / 下次请求生效 ----
     "max_tokens": REQUEST,
     "tools_level": REQUEST,

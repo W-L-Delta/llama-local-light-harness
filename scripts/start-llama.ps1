@@ -439,7 +439,19 @@ try {
         @{ key = 'frequency_penalty'; flag = '--frequency-penalty' },
         @{ key = 'repeat_penalty';    flag = '--repeat-penalty' },
         @{ key = 'repeat_last_n';     flag = '--repeat-last-n' },
-        @{ key = 'dry_multiplier';    flag = '--dry-multiplier' }
+        @{ key = 'dry_multiplier';    flag = '--dry-multiplier' },
+        @{ key = 'seed';              flag = '--seed' },
+        @{ key = 'typical_p';         flag = '--typical' },
+        @{ key = 'n_predict';         flag = '--n-predict' },
+        @{ key = 'xtc_probability';   flag = '--xtc-probability' },
+        @{ key = 'xtc_threshold';     flag = '--xtc-threshold' },
+        @{ key = 'mirostat';          flag = '--mirostat' },
+        @{ key = 'mirostat_tau';      flag = '--mirostat-tau' },
+        @{ key = 'mirostat_eta';      flag = '--mirostat-eta' },
+        @{ key = 'dry_base';          flag = '--dry-base' },
+        @{ key = 'dry_allowed_length'; flag = '--dry-allowed-length' },
+        @{ key = 'dry_penalty_last_n'; flag = '--dry-penalty-last-n' }
+
     )
     foreach ($sf in $samplingFlags) {
         # 先看当前模型自己的段，没有再用全局 [sampling] 兜底

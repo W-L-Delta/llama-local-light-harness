@@ -24,6 +24,18 @@ SAMPLING_KEYS = (
     "temp", "top_p", "top_k", "min_p",
     "presence_penalty", "frequency_penalty",
     "repeat_penalty", "repeat_last_n", "dry_multiplier",
+    "seed",
+    "typical_p",
+    "n_predict",
+    "xtc_probability",
+    "xtc_threshold",
+    "mirostat",
+    "mirostat_tau",
+    "mirostat_eta",
+    "dry_base",
+    "dry_allowed_length",
+    "dry_penalty_last_n",
+
 )
 
 TOOL_LEVELS = ("off", "read", "write", "full")

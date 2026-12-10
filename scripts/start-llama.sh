@@ -336,6 +336,17 @@ frequency_penalty --frequency-penalty
 repeat_penalty --repeat-penalty
 repeat_last_n --repeat-last-n
 dry_multiplier --dry-multiplier
+seed --seed
+typical_p --typical
+n_predict --n-predict
+xtc_probability --xtc-probability
+xtc_threshold --xtc-threshold
+mirostat --mirostat
+mirostat_tau --mirostat-tau
+mirostat_eta --mirostat-eta
+dry_base --dry-base
+dry_allowed_length --dry-allowed-length
+dry_penalty_last_n --dry-penalty-last-n
 EOF
 
   # 角色段自己的 extra_args（比如 --cpu-moe），再拼 [extra] args
