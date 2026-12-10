@@ -22,6 +22,25 @@ def _split(text: str) -> list[str]:
     return text.split("\n")
 
 
+
+def is_create_patch(diff: str) -> bool:
+    """是否是"纯新增"补丁：只有 + 行，且 hunk 从 -0,0 开始（可用来新建文件）。"""
+    seen_hunk = False
+    seen_add = False
+    for line in diff.replace("\r\n", "\n").split("\n"):
+        if not line.strip() or line.startswith(("--- ", "+++ ", "\\")):
+            continue
+        m = HUNK_RE.match(line)
+        if m:
+            if int(m.group(1)) != 0:
+                return False
+            seen_hunk = True
+            continue
+        if not seen_hunk or not line.startswith("+"):
+            return False
+        seen_add = True
+    return seen_hunk and seen_add
+
 def apply_unified(text: str, diff: str) -> str:
     """把 unified diff 应用到 text，返回新文本；失败抛 PatchError。"""
     if not isinstance(diff, str) or not diff.strip():

@@ -239,6 +239,23 @@ def _tool_available(t: dict) -> bool:
     return True
 
 
+
+# 英文一句话描述（控制台英文界面用；模型看到的仍是上面的 desc）
+DESC_EN = {
+    "list": "List a directory",
+    "read": "Read a text file (offset/limit supported)",
+    "glob": "Find files by glob pattern",
+    "grep": "Search file contents by regex",
+    "todo": "Per-conversation checklist (set/list); not written to the workspace",
+    "write": "Write a file (overwrite, or append with append=true)",
+    "edit": "Replace a snippet in a file",
+    "apply_patch": "Apply a unified diff atomically to an existing file",
+    "delete": "Delete a file or directory",
+    "shell": "Run a shell command",
+    "web_search": "Search the web",
+    "web_fetch": "Fetch a web page or PDF text",
+}
+
 def level_of(name: str) -> int:
     return LEVELS.get((name or "").strip().lower(), 0)
 
@@ -270,6 +287,7 @@ def catalog(level: str) -> list[dict]:
         "level": t["level"],
         "approval": t["approval"],
         "desc": t["desc"],
+        "desc_en": DESC_EN.get(t["name"], ""),
         "parameters": t["params"],
         "enabled": _tool_available(t) and level_of(t["level"]) <= cur,
     } for t in TOOLS]
@@ -488,14 +506,16 @@ def run(name: str, args: dict, level: str, workspace: str, web_ok: bool | None =
                 out = f"已写入 {target}（{len(content)} 字符）"
 
         elif name == "apply_patch":
-            from core.patch import PatchError, apply_unified
+            from core.patch import PatchError, apply_unified, is_create_patch
             target = _resolve(workspace, args.get("path") or "", level)
-            if not target.is_file():
-                return _err(name, f"文件不存在：{target}", "新建文件用 write；apply_patch 只改已有文件")
-            if target.stat().st_size > MAX_READ_BYTES:
+            creating = not target.is_file()
+            if creating and not is_create_patch(args.get("patch") or ""):
+                return _err(name, f"文件不存在：{target}",
+                            "新建空文件用 write；apply_patch 只在纯新增补丁（@@ -0,0 且只有 + 行）时建文件")
+            if not creating and target.stat().st_size > MAX_READ_BYTES:
                 return _err(name, "文件太大，apply_patch 只适合改文本", "用 write 或分段 edit")
-            raw = target.read_bytes()
-            bom = raw.startswith(b"\xef\xbb\xbf")
+            raw = target.read_bytes() if not creating else b""
+            bom = (not creating) and raw.startswith(b"\xef\xbb\xbf")
             try:
                 old = raw.decode("utf-8-sig")
             except UnicodeDecodeError:
@@ -512,6 +532,8 @@ def run(name: str, args: dict, level: str, workspace: str, web_ok: bool | None =
                 # 按字节写：write_text 会把 \n 翻成 \r\n，而补丁结果可能已是 CRLF，
                 # 翻译一次就会变成 \r\r\n（真实踩过，表现为每行后面多一个空行）。
                 data = new.encode("utf-8")
+                if creating and data and not data.endswith(b"\n"):
+                    data += b"\n"
                 if bom:
                     data = b"\xef\xbb\xbf" + data
                 target.write_bytes(data)
