@@ -200,7 +200,36 @@ function estimateTokens(convRef, from) {
   }
 
   window.thinkingKwargs = thinkingKwargs;
+  // 解析一行 SSE（chat/completions 流）；非 data: 行、[DONE]、坏 JSON 都返回 null。
+  function parseSseLine(raw) {
+    const line = String(raw || "").trim();
+    if (!line.startsWith("data:")) return null;
+    const data = line.slice(5).trim();
+    if (!data || data === "[DONE]") return null;
+    let j;
+    try { j = JSON.parse(data); } catch (e) { return null; }
+    const choice = (j.choices || [])[0] || {};
+    return { usage: j.usage || null, finish: choice.finish_reason || null,
+             delta: choice.delta || {} };
+  }
+
+  // 把流式的 tool_calls 增量按 index 拼起来（name/arguments 都可能跨 chunk 断开）。
+  function mergeToolCalls(calls, deltas) {
+    (deltas || []).forEach((tc) => {
+      const i = typeof tc.index === "number" ? tc.index : calls.length;
+      if (!calls[i]) calls[i] = { id: "", type: "function", function: { name: "", arguments: "" } };
+      if (tc.id) calls[i].id = tc.id;
+      if (tc.function) {
+        if (tc.function.name) calls[i].function.name += tc.function.name;
+        if (tc.function.arguments) calls[i].function.arguments += tc.function.arguments;
+      }
+    });
+    return calls;
+  }
+
   window.permissionNotice = permissionNotice;
+  window.parseSseLine = parseSseLine;
+  window.mergeToolCalls = mergeToolCalls;
   window.capReasoning = capReasoning;
   window.fmtTok = fmtTok;
   window.fmtClock = fmtClock;

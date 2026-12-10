@@ -129,31 +129,17 @@
       const lines = buf.split("\n");
       buf = lines.pop();
       for (const raw of lines) {
-        const line = raw.trim();
-        if (!line.startsWith("data:")) continue;
-        const data = line.slice(5).trim();
-        if (data === "[DONE]") continue;
-        let j; try { j = JSON.parse(data); } catch (e) { continue; }
-        if (j.usage) usage = j.usage;
-        const choice = (j.choices || [])[0] || {};
-        if (choice.finish_reason) finishReason = choice.finish_reason;
-        const d = choice.delta || {};
+        const ev = parseSseLine(raw);
+        if (!ev) continue;
+        if (ev.usage) usage = ev.usage;
+        if (ev.finish) finishReason = ev.finish;
+        const d = ev.delta;
         // 首 token 时间：解码速度的分母从这里开始，不把 prompt 预填充算进去
         if (!firstTokAt && (d.content || d.reasoning_content || d.tool_calls)) {
           firstTokAt = performance.now();
         }
 
-        if (d.tool_calls) {
-          for (const tc of d.tool_calls) {
-            const i = typeof tc.index === "number" ? tc.index : calls.length;
-            if (!calls[i]) calls[i] = { id: "", type: "function", function: { name: "", arguments: "" } };
-            if (tc.id) calls[i].id = tc.id;
-            if (tc.function) {
-              if (tc.function.name) calls[i].function.name += tc.function.name;
-              if (tc.function.arguments) calls[i].function.arguments += tc.function.arguments;
-            }
-          }
-        }
+        if (d.tool_calls) mergeToolCalls(calls, d.tool_calls);
         if (d.reasoning_content) {
           reasoning += d.reasoning_content;
           schedulePaint();
