@@ -315,4 +315,5 @@ I18N.register({
   "会话：{name}": "Conversation: {name}",
   "这条排队消息没有发出去，已放回队列":
     "This queued message was not sent; it has been put back in the queue.",
+  "工具权限已更新，已提醒模型": "Tool permissions updated; the model has been told",
 });

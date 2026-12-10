@@ -16,6 +16,24 @@
     return j;
   }
 
+  // 上一轮发给模型的「权限 + 工具名单」签名：变了才提醒（每会话独立，不污染历史）
+  let lastPermSig = "";
+  function permissionSignature() {
+    try {
+      return JSON.stringify([String(effectivePerm() || ""),
+        (permTools() || []).map((t) => t.function.name).slice().sort()]);
+    } catch (e) { return ""; }
+  }
+  function permissionNoticeForTurn() {
+    const sig = permissionSignature();
+    if (!sig) return "";
+    const prev = lastPermSig;
+    lastPermSig = sig;
+    if (!prev || prev === sig) return "";
+    try {
+      return permissionNotice(JSON.parse(prev), JSON.parse(sig));
+    } catch (e) { return ""; }
+  }
   let streamBub = null;
 
   async function streamRound(messages, bub, tools, signal) {
@@ -425,7 +443,12 @@
         // 第二条 system 会直接抛 "System message must be at the beginning"
         const sysText = [sys, summaryText ? "【较早对话的摘要】\n" + summaryText : ""]
           .filter(Boolean).join("\n\n");
-        const sysParts = sysText ? [{ role: "system", content: sysText }] : [];
+        const permNote = permissionNoticeForTurn();
+        if (permNote) {
+          try { toast(I18N.t("工具权限已更新，已提醒模型")); } catch (e) {}
+        }
+        const sysContent = [sysText, permNote].filter(Boolean).join("\n\n");
+        const sysParts = sysContent ? [{ role: "system", content: sysContent }] : [];
         // 提醒必须追加在历史之后（模型才看得到“刚刚超预算了”）；
         // 且 role 用 user：llama.cpp 模板要求 system 只能在最开头，中途插 system 会直接报错
         const msgs = sysParts
