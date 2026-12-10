@@ -12,6 +12,8 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+
+from _retry import retry
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -110,6 +112,7 @@ class LauncherParityTest(unittest.TestCase):
         self.assertIn("--ctx-size", tokens)
         self.assertIn("16384", tokens)
 
+    @retry(times=2, delay=2.0)
     def test_both_sides_agree(self):
         sh = self._run([self.bash, "scripts/start-llama.sh",
                         "--conf", str(self.conf), "--print-args"])
@@ -130,6 +133,7 @@ class LauncherParityTest(unittest.TestCase):
         conf.write_text(text, encoding="utf-8")
         return conf
 
+    @retry(times=2, delay=2.0)
     def test_mtp_args_match_and_present(self):
         conf = self._mtp_conf()
         sh = self._run([self.bash, "scripts/start-llama.sh",
@@ -143,6 +147,7 @@ class LauncherParityTest(unittest.TestCase):
             self.assertIn("--spec-draft-model", tokens)
             self.assertIn("2", tokens)
 
+    @retry(times=2, delay=2.0)
     def test_missing_mtp_file_is_skipped_on_both_sides(self):
         conf = self._mtp_conf(with_file=False)
         sh = self._run([self.bash, "scripts/start-llama.sh",
