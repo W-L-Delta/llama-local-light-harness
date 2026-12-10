@@ -190,7 +190,13 @@ def exec_tool(payload: dict) -> dict:
     if name == "todo":
         # 会话 id 由面板注入，模型不能自己指定，避免串会话
         args = dict(args, _conv=str(payload.get("conv") or ""))
-    result = local_tools.run(name, args, level, workspace, web_ok=web_ok)
+    try:
+        result = local_tools.run(name, args, level, workspace, web_ok=web_ok)
+    except (PermissionError, ValueError, OSError) as exc:
+        # paths.resolve_path 会因越界/符号链接逃逸抛错；未捕获就会变成 HTTP 500。
+        # 这里转成结构化工具错误，模型能看懂并换路径，用户也能看到原因。
+        result = {"ok": False, "tool": name, "error": str(exc),
+                  "hint": "路径必须在工作区内；需要越界请用 full 权限并按提示确认"}
     result = local_i18n.localize_tool_result(
         name, result, local_i18n.normalize_lang(payload.get("lang")))
     if name == "shell":
