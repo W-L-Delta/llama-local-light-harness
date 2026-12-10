@@ -56,6 +56,7 @@ TOOL_KIND = {
     "web_search": "web", "web_fetch": "web",
     "shell": "exec",
     "apply_patch": "write",
+    "todo": "read",
 }
 
 # name, required level, approval, description, JSON schema
@@ -138,6 +139,27 @@ TOOLS = [
                 "patch": {"type": "string", "description": "@@ -a,b +c,d @@ 开头的 unified diff"},
             },
             "required": ["path", "patch"],
+        },
+    },
+    {
+        "name": "todo",
+        "level": "read",
+        "approval": False,
+        "desc": "会话待办清单：set 覆盖整表、list 查看（长任务用，不写工作区）",
+        "params": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["set", "list"]},
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {"text": {"type": "string"}, "done": {"type": "boolean"}},
+                        "required": ["text"],
+                    },
+                },
+            },
+            "required": ["action"],
         },
     },
     {
@@ -484,6 +506,15 @@ def run(name: str, args: dict, level: str, workspace: str, web_ok: bool | None =
                 # 翻译一次就会变成 \r\r\n（真实踩过，表现为每行后面多一个空行）。
                 target.write_bytes(new.encode("utf-8"))
                 out = f"已应用补丁：{target}（{len(new.splitlines())} 行）"
+
+        elif name == "todo":
+            from core.todo import TodoError, apply_action
+            try:
+                out = apply_action(str(args.get("_conv") or ""),
+                               args.get("action") or "list", args.get("items"))
+            except TodoError as exc:
+                return _err(name, str(exc), "items 形如 [{text, done}]；action=set 覆盖、list 查看")
+            return out
 
         elif name == "edit":
             target = _resolve(workspace, args.get("path") or "", level)

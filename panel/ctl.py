@@ -187,6 +187,9 @@ def exec_tool(payload: dict) -> dict:
                     "hint": "检查 panel/data 目录的写权限与磁盘空间；审计恢复后重试",
                     "audit_error": started.get("error")}
 
+    if name == "todo":
+        # 会话 id 由面板注入，模型不能自己指定，避免串会话
+        args = dict(args, _conv=str(payload.get("conv") or ""))
     result = local_tools.run(name, args, level, workspace, web_ok=web_ok)
     result = local_i18n.localize_tool_result(
         name, result, local_i18n.normalize_lang(payload.get("lang")))
