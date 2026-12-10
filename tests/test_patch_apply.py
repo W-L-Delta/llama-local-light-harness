@@ -45,6 +45,11 @@ class ApplyUnifiedTest(unittest.TestCase):
         self.assertTrue(apply_unified(BASE, diff).endswith("\n"))
         self.assertFalse(apply_unified(BASE.rstrip("\n"), diff).endswith("\n"))
 
+    def test_crlf_file_is_matched_and_preserved(self):
+        crlf = "alpha\r\nbeta\r\ngamma\r\n"
+        out = apply_unified(crlf, "@@ -2,1 +2,1 @@\n-beta\n+BETA\n")
+        self.assertEqual(out, "alpha\r\nBETA\r\ngamma\r\n")
+
 
 if __name__ == "__main__":
     unittest.main()
