@@ -219,6 +219,25 @@ def _outside(path_text, workspace: str) -> bool:
         return True
 
 
+def _outside_paths(name: str, args: dict, workspace: str) -> list[str]:
+    """越界目标的真实路径（给确认弹窗看）：resolve 后才是软链/相对穿越的真正落点。"""
+    if _kind(name) not in ("write", "delete") or not isinstance(args, dict):
+        return []
+    out = []
+    for key in ("path", "file", "dir", "rel"):
+        raw = args.get(key)
+        if not _outside(raw, workspace):
+            continue
+        try:
+            target = Path(str(raw)).expanduser()
+            if not target.is_absolute():
+                target = Path(workspace).expanduser() / target
+            out.append(str(target.resolve()))
+        except (OSError, RuntimeError, ValueError):
+            out.append(str(raw))
+    return out
+
+
 def _outside_target(name: str, args: dict, workspace: str) -> bool:
     """这次调用的目标路径是否越出工作区（只对 write / delete 有意义）。
 
@@ -289,11 +308,14 @@ def check(conv: str, name: str, args: dict, level: str, role: str,
     # 越界写 / 删除：每次确认一次，**且不受「始终允许」豁免**。
     # grant 是按工具名记的，无法表达「只允许工作区内」；而越界的目标文件是这一次
     # 上下文决定的，不能沿用上次的批准。放在 grant 判断之前才有效。
-    outside = _outside_target(name, args, workspace)
+    outside_paths = _outside_paths(name, args, workspace)
+    outside = bool(outside_paths)
     info["outside"] = outside
     if outside:
+        info["outside_paths"] = outside_paths
         info.update(needs_confirm=True,
-                    reason="越出工作区：每次都需要确认一次（「始终允许」不覆盖越界操作）")
+                    reason=("越出工作区：" + "、".join(outside_paths)
+                            + "（每次都需要确认一次；「始终允许」不覆盖越界操作）"))
         return info
 
     if name in (rec.get("grants") or []):
