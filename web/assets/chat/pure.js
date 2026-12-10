@@ -175,7 +175,28 @@ function estimateTokens(convRef, from) {
     return out;
   }
 
+  // 工具权限/可用工具变化时，给模型的一句系统提示（W2 权限提醒）。
+  // prev/next = { perm: "off|read|write|full", tools: ["read", ...] }
+  function permissionNotice(prev, next) {
+    const p = prev || {}, n = next || {};
+    const rank = { off: 0, read: 1, write: 2, full: 3 };
+    const label = { off: "关闭", read: "只读", write: "可写", full: "完全" };
+    const pPerm = String(p.perm || ""), nPerm = String(n.perm || "");
+    const pTools = Array.isArray(p.tools) ? p.tools : [];
+    const nTools = Array.isArray(n.tools) ? n.tools : [];
+    const permChanged = pPerm !== nPerm;
+    const toolsChanged = JSON.stringify(pTools) !== JSON.stringify(nTools);
+    if (!permChanged && !toolsChanged) return "";
+    const up = (rank[nPerm] || 0) > (rank[pPerm] || 0);
+    const dir = toolsChanged && !permChanged ? "已更新" : (up ? "已提升" : "已降低");
+    let text = "（系统提示：本会话工具权限" + dir + "为「" + (label[nPerm] || nPerm || "未知") + "」。";
+    text += nTools.length ? "当前可用工具：" + nTools.join("、") + "。" : "当前没有可用工具。";
+    text += "请只使用当前可用的工具；此前不可用的工具现在可能可用，反之亦然。）";
+    return text;
+  }
+
   window.thinkingKwargs = thinkingKwargs;
+  window.permissionNotice = permissionNotice;
   window.capReasoning = capReasoning;
   window.fmtTok = fmtTok;
   window.fmtClock = fmtClock;

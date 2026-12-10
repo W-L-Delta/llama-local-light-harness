@@ -257,6 +257,7 @@ window.UI_I18N_EN = {
   "0 = 不限（默认）；写进启动器 --reasoning-budget": "0 = unlimited (default); passed to --reasoning-budget",
   "保存上限": "Save limit",
   "该模型模板不支持思考开关": "This model's template has no thinking switch",
+  "工具权限已更新，已提醒模型": "Tool permissions updated; the model has been told",
   "已保存：应用并重启模型后生效（思考上限是启动参数）": "Saved: takes effect after applying and restarting the model (thinking limit is a launch flag)",
   "已保存：下一条消息生效（无需重启）": "Saved: takes effect on the next message (no restart needed)",
   "正在启停常驻实例…": "Starting/stopping resident instance…",
