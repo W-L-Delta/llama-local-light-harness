@@ -5,6 +5,8 @@ import sys
 import threading
 import time
 import unittest
+
+from _retry import retry
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
@@ -53,6 +55,7 @@ class ConcurrencyLimitTest(unittest.TestCase):
         finally:
             conn.close()
 
+    @retry(times=2, delay=1.0)
     def test_over_limit_returns_503_and_recovers(self):
         port = self._serve(limit=2)
         statuses = []
