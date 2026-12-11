@@ -82,6 +82,7 @@
     $("sSystem").value = s.system;
     $("sSysOverride").checked = !!s.sysOverride;
     $("sSysOverrideText").value = s.sysOverrideText || "";
+    delete $("sSysOverrideText").dataset.dirty;
     $("sUserName").value = s.userName || "";
     $("sUserAvatarImg").src = s.userAvatar || "/assets/avatars/user.png";
     userAvatarDraft = s.userAvatar || "";

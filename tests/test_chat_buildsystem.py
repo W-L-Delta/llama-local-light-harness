@@ -35,10 +35,12 @@ class BuildSystemOverrideTest(unittest.TestCase):
     def test_settings_dialog_fields(self):
         for el in ("sSysAdv", "sSysOverride", "sSysOverrideText", "sSysFill"):
             self.assertIn('id="%s"' % el, SETTINGS, el)
-        # 默认展开，避免用户找不到入口（用户反馈）
-        self.assertIn('id="sSysAdv" open', SETTINGS)
+        # 默认折叠；展开时文本框里给当前 buildSystem 预览（用户要求）
+        self.assertNotIn('id="sSysAdv" open', SETTINGS)
+        self.assertIn('id="sSysAdv">', SETTINGS)
         self.assertIn("buildSystem（高级）", SETTINGS)
         self.assertIn("警告：开启接管后", SETTINGS)
+        self.assertIn("未勾选时这里显示的是当前 buildSystem 预览", SETTINGS)
 
     def test_save_warns_and_aborts(self):
         # 警告必须在真正写盘之前；取消 = 直接 return，不关闭、不保存
@@ -46,8 +48,20 @@ class BuildSystemOverrideTest(unittest.TestCase):
         save = SETTINGS.index("save(); syncSkinCfg()")
         self.assertLess(warn, save)
         self.assertIn("if (!ok) return;", SETTINGS)
+        # 未勾选时文本框只是预览：不弹警告，也不把预览写进配置
+        self.assertIn("if (nextOn && (!prevOn || nextText !== prevText)) {", SETTINGS)
+        self.assertIn("sysOverrideText: nextOn ? nextText : prevText,", SETTINGS)
         self.assertIn("s.sysOverride = draft.sysOverride;", SETTINGS)
         self.assertIn("s.sysOverrideText = draft.sysOverrideText;", SETTINGS)
+
+    def test_section_prefills_current_build_system(self):
+        # 展开 / 打开设置时异步填入当前 buildSystem，便于少量修改；用户改过就不覆盖
+        self.assertIn("async function fillSysPreview()", SETTINGS)
+        self.assertIn("if (!el || !state.settings || state.settings.sysOverride) return;", SETTINGS)
+        self.assertIn('if (el.dataset.dirty === "1") return;', SETTINGS)
+        self.assertIn("const text = await buildSystem(true);", SETTINGS)
+        self.assertIn("fillSysPreview();", SETTINGS)
+        self.assertIn('sSysAdv.addEventListener("toggle"', SETTINGS)
 
     def test_fill_button_previews_the_built_prompt(self):
         self.assertIn('const sSysFillBtn = $("sSysFill")', SETTINGS)
@@ -67,6 +81,7 @@ class BuildSystemOverrideTest(unittest.TestCase):
     def test_i18n_strings_exist(self):
         for zh in ("buildSystem（高级）", "完全接管 buildSystem",
                    "填入当前 buildSystem 输出", "当前 buildSystem 输出为空",
+                   "未勾选时这里显示的是当前 buildSystem 预览，修改不会生效；勾选「完全接管」后以它为基础改写。",
                    "警告：接管 buildSystem 会跳过工作区、工具和长文分章等内置提示，文件工具可能找不到路径或行为异常。\\n\\n确定保存？"):
             self.assertIn('"%s"' % zh, I18N, zh)
 

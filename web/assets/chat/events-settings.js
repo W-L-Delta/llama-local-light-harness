@@ -54,12 +54,13 @@
         <input type="checkbox" id="sWsListing"> <span data-i18n="把目录清单放进上下文">把目录清单放进上下文</span>
       </label>
       <div class="fld"><label data-i18n="系统提示词">系统提示词</label><textarea id="sSystem" rows="3" style="width:100%"></textarea></div>
-      <details class="sys-adv" id="sSysAdv" open>
+      <details class="sys-adv" id="sSysAdv">
         <summary><b data-i18n="buildSystem（高级）">buildSystem（高级）</b></summary>
         <div class="hintx" data-i18n="警告：开启接管后，工作区说明、目录清单、工具与长文分章等内置提示都会被替换；文件工具可能找不到路径或行为异常。">警告：开启接管后，工作区说明、目录清单、工具与长文分章等内置提示都会被替换；文件工具可能找不到路径或行为异常。</div>
         <label class="dlg-tip" style="display:flex;align-items:center;gap:7px;margin:6px 0">
           <input type="checkbox" id="sSysOverride"> <span data-i18n="完全接管 buildSystem">完全接管 buildSystem</span>
         </label>
+        <div class="hintx" data-i18n="未勾选时这里显示的是当前 buildSystem 预览，修改不会生效；勾选「完全接管」后以它为基础改写。">未勾选时这里显示的是当前 buildSystem 预览，修改不会生效；勾选「完全接管」后以它为基础改写。</div>
         <div class="fld"><textarea id="sSysOverrideText" rows="6" style="width:100%" data-i18n-placeholder="在这里写完整的系统提示词…" placeholder="在这里写完整的系统提示词…"></textarea></div>
         <div class="rowline"><button type="button" id="sSysFill" data-i18n="填入当前 buildSystem 输出">填入当前 buildSystem 输出</button></div>
       </details>
@@ -147,6 +148,7 @@
     fillSettings();
     updateConsoleEntry();
     setMask.style.display = "flex";
+    fillSysPreview();
   });
 
   // 旧路径工作区迁入入口：复用 migrateDialog，正常保存流程不受影响
@@ -169,6 +171,25 @@
     }
   };
 
+  // 折叠区展开 / 设置打开时，把当前 buildSystem 填进文本框作为预览：
+  // 用户要求「给出当前内容，便于做少量修改」，而不是面对一个空框。
+  let sysPreviewSeq = 0;
+  async function fillSysPreview() {
+    const el = $("sSysOverrideText");
+    if (!el || !state.settings || state.settings.sysOverride) return;  // 已接管：显示用户自己的文本
+    if (el.dataset.dirty === "1") return;                              // 用户改过，不要覆盖
+    const seq = ++sysPreviewSeq;
+    try {
+      const text = await buildSystem(true);
+      if (seq !== sysPreviewSeq || el.dataset.dirty === "1") return;
+      el.value = text || "";
+    } catch (e) { /* 预览失败就留空，用户可手动点「填入当前输出」 */ }
+  }
+  const sysTextEl = $("sSysOverrideText");
+  if (sysTextEl) sysTextEl.addEventListener("input", () => { sysTextEl.dataset.dirty = "1"; });
+  const sSysAdv = $("sSysAdv");
+  if (sSysAdv) sSysAdv.addEventListener("toggle", () => { if (sSysAdv.open) fillSysPreview(); });
+
   // buildSystem 高级接管：把当前内置组装结果填进文本框，方便在它基础上改
   const sSysFillBtn = $("sSysFill");
   if (sSysFillBtn) {
@@ -176,6 +197,7 @@
       try {
         const text = await buildSystem(true);
         $("sSysOverrideText").value = text || "";
+        delete $("sSysOverrideText").dataset.dirty;
         if (!text) toast(I18N.t("当前 buildSystem 输出为空"));
       } catch (e) {
         toast(I18N.t("生成失败：{msg}", { msg: e && e.message ? e.message : String(e) }));
@@ -192,13 +214,14 @@
     if (!/^([a-zA-Z]:[\\/]|\\\\|\/)/.test(root)) { toast("总工作区需要绝对路径"); return; }
     if (isFilesystemRoot(root)) { toast("总工作区不能是盘符根/文件系统根，请选一个子目录"); return; }
 
-    // buildSystem 高级接管：只要用户动了这块且新状态仍带接管内容，就先警告一次
+    // buildSystem 高级接管：只在「接管生效且内容有变」时警告；
+    // 未勾选时文本框是当前 buildSystem 预览，保存不写入、也不该每次弹警告。
     const prevSys = state.settings || {};
-    const nextOverride = !!$("sSysOverride").checked;
+    const prevOn = !!prevSys.sysOverride;
+    const prevText = prevSys.sysOverrideText || "";
+    const nextOn = !!$("sSysOverride").checked;
     const nextText = ($("sSysOverrideText").value || "");
-    const sysChanged = nextOverride !== !!prevSys.sysOverride ||
-      nextText !== (prevSys.sysOverrideText || "");
-    if (sysChanged && (nextOverride || nextText.trim())) {
+    if (nextOn && (!prevOn || nextText !== prevText)) {
       const ok = confirm(I18N.t("警告：接管 buildSystem 会跳过工作区、工具和长文分章等内置提示，文件工具可能找不到路径或行为异常。\n\n确定保存？"));
       if (!ok) return;
     }
@@ -213,8 +236,9 @@
       // 尚未保存的 system/skin/头像等编辑覆盖掉。
       const draft = {
         system: $("sSystem").value,
-        sysOverride: !!$("sSysOverride").checked,
-        sysOverrideText: $("sSysOverrideText").value || "",
+        sysOverride: nextOn,
+        // 未接管时文本框只是当前 buildSystem 预览：保留上一次保存的接管文本，不把预览写进配置
+        sysOverrideText: nextOn ? nextText : prevText,
         userName: ($("sUserName").value || "").trim(),
         userAvatar: userAvatarDraft || "",
         showSpaces: $("sShowSpaces").checked,
