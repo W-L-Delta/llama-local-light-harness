@@ -15,6 +15,7 @@ SEND = (ROOT / "web" / "assets" / "chat" / "send.js").read_text(encoding="utf-8"
 SETTINGS = (ROOT / "web" / "assets" / "chat" / "events-settings.js").read_text(encoding="utf-8")
 FILL = (ROOT / "web" / "assets" / "chat" / "settings.js").read_text(encoding="utf-8")
 I18N = (ROOT / "web" / "assets" / "chat" / "i18n.js").read_text(encoding="utf-8")
+CSS = (ROOT / "web" / "assets" / "chat.css").read_text(encoding="utf-8")
 
 
 class BuildSystemOverrideTest(unittest.TestCase):
@@ -57,6 +58,11 @@ class BuildSystemOverrideTest(unittest.TestCase):
     def test_fill_settings_restores_saved_values(self):
         self.assertIn('$("sSysOverride").checked = !!s.sysOverride;', FILL)
         self.assertIn('$("sSysOverrideText").value = s.sysOverrideText || "";', FILL)
+
+    def test_section_has_breathing_room(self):
+        # 用户反馈：按钮和下面「显示行首缩进」贴太紧；默认展开后要和上下字段分开
+        self.assertIn("#sSysAdv{margin:8px 0 18px}", CSS)
+        self.assertIn("#sSysAdv .rowline{margin-top:10px}", CSS)
 
     def test_i18n_strings_exist(self):
         for zh in ("buildSystem（高级）", "完全接管 buildSystem",
