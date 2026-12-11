@@ -19,6 +19,7 @@ PARAM_APPLIES = {
     "n_gpu_layers": RESTART,
     "ctx_size": RESTART,
     "threads": RESTART,
+    "threads_batch": RESTART,   # -tb：留空 = 跟随 --threads（llama.cpp 默认）
     "parallel": RESTART,
     "cache_type_k": RESTART,
     "cache_type_v": RESTART,

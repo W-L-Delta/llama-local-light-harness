@@ -62,6 +62,9 @@ function fillForm() {
     paintRange();
     $("#ctx").value = m.ctx;
     $("#threads").value = d.settings.threads;
+    // 批处理线程（-tb）按卡：空 = 跟随上面的线程数（llama.cpp 默认）
+    const tbEl = $("#threadsBatch");
+    if (tbEl && document.activeElement !== tbEl) tbEl.value = m.threads_batch || "";
     $("#parallel").value = m.parallel || 1;      // 并发槽按卡
     $("#ctk").value = m.ctk;
     $("#ctv").value = m.ctv;

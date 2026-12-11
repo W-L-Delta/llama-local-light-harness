@@ -414,6 +414,10 @@ try {
     $argList.Add('--n-gpu-layers');  $argList.Add("$ngl")
     $argList.Add('--threads');       $argList.Add("$threads")
     $argList.Add('--parallel');      $argList.Add("$parallel")
+    # 批处理线程（-tb）：卡段优先、回落 [server]；空 = 不传，llama.cpp 自动跟随 --threads
+    $threadsBatch = (Get-Val $conf $section 'threads_batch' '').Trim()
+    if ($threadsBatch -eq '') { $threadsBatch = (Get-Val $conf 'server' 'threads_batch' '').Trim() }
+    if ($threadsBatch -ne '') { $argList.Add('--threads-batch'); $argList.Add("$threadsBatch") }
     # 只有设了上限才发：默认不限是 llama.cpp 自己的默认值，不传可兼容不认识该 flag 的旧 bin
     if ($thinkMax -gt 0) { $argList.Add('--reasoning-budget'); $argList.Add("$thinkMax") }
     if ($fa -in @('on', 'off', 'auto')) { $argList.Add('-fa'); $argList.Add($fa) }

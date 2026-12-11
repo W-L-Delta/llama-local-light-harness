@@ -158,6 +158,43 @@ class LauncherParityTest(unittest.TestCase):
         self.assertEqual(sh, ps)
         self.assertNotIn("draft-mtp", sh, "草稿文件不存在时应跳过 MTP")
 
+    def _tb_conf(self, server="", card=""):
+        text = CONF.format(model=str(self.tmp / "m.gguf").replace("\\", "/"))
+        if server:
+            text = text.replace("[server]\n", "[server]\nthreads_batch = %s\n" % server)
+        if card:
+            text = text.replace("[gpu]\n", "[gpu]\nthreads_batch = %s\n" % card)
+        conf = self.tmp / ("tb-%s-%s.ini" % (server or "0", card or "0"))
+        conf.write_text(text, encoding="utf-8")
+        return conf
+
+    def _both(self, conf):
+        sh = self._run([self.bash, "scripts/start-llama.sh",
+                        "--conf", str(conf), "--print-args"])
+        ps = self._run([self.pwsh, "-NoProfile", "-ExecutionPolicy", "Bypass",
+                        "-File", "scripts/start-llama.ps1",
+                        "-PrintArgs", "-ConfOverride", str(conf)])
+        return sh, ps
+
+    @retry(times=2, delay=2.0)
+    def test_threads_batch_from_server_matches(self):
+        sh, ps = self._both(self._tb_conf(server="6"))
+        self.assertEqual(sh, ps, "threads_batch 两端必须逐字一致")
+        for tokens in (sh, ps):
+            self.assertEqual(tokens[tokens.index("--threads-batch") + 1], "6")
+
+    @retry(times=2, delay=2.0)
+    def test_card_threads_batch_overrides_server(self):
+        sh, ps = self._both(self._tb_conf(server="6", card="3"))
+        self.assertEqual(sh, ps, "卡段覆盖时两端也必须一致")
+        self.assertEqual(sh.count("--threads-batch"), 1)
+        self.assertEqual(sh[sh.index("--threads-batch") + 1], "3")
+
+    def test_empty_threads_batch_is_not_emitted(self):
+        sh, ps = self._both(self._tb_conf())
+        self.assertNotIn("--threads-batch", sh)
+        self.assertNotIn("--threads-batch", ps)
+
     def test_shared_expectations(self):
         """把两年踩过的坑固化成断言：KV+fa 联动、q4_0 小写、extra 在后。"""
         for tokens in (

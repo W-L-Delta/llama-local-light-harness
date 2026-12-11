@@ -32,6 +32,7 @@
       ngl: Number($("#ngl").value),
       ctx: Number($("#ctx").value),
       threads: Number($("#threads").value),
+      threads_batch: $("#threadsBatch").value.trim(),
       parallel: Number($("#parallel").value),
       ctk: $("#ctk").value,
       ctv: $("#ctv").value,
