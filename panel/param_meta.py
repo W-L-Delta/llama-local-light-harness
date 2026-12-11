@@ -23,6 +23,12 @@ PARAM_APPLIES = {
     "batch_size": RESTART,      # -b：留空 = llama.cpp 默认 2048
     "ubatch_size": RESTART,     # -ub：留空 = llama.cpp 默认 512；必须 <= batch
     "cont_batching": RESTART,   # 默认开；关掉才发 --no-cont-batching
+    "no_kv_offload": RESTART,   # KV 留在内存
+    "no_op_offload": RESTART,   # 输出层不上卡
+    "mlock": RESTART,
+    "no_mmap": RESTART,
+    "cpu_moe": RESTART,
+    "n_cpu_moe": RESTART,
     "parallel": RESTART,
     "cache_type_k": RESTART,
     "cache_type_v": RESTART,

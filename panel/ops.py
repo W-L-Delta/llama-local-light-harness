@@ -81,6 +81,28 @@ class OpsMixin:
             cont_batching = str(cont_raw or "").strip().lower()
         if cont_batching and cont_batching not in ("true", "false", "1", "0", "yes", "no", "on", "off"):
             return self._error("连续批处理只能是 true / false")
+        # 卸载 / 内存（W7-07）：布尔 + 0..256；--cpu-moe 与 --n-cpu-moe 二选一
+        offload_flags: dict[str, bool] = {}
+        for key in ("no_kv_offload", "no_op_offload", "mlock", "no_mmap", "cpu_moe"):
+            if key not in payload:
+                continue
+            raw = payload.get(key)
+            if isinstance(raw, bool):
+                offload_flags[key] = raw
+                continue
+            text = str(raw or "").strip().lower()
+            if text not in ("", "true", "false", "1", "0", "yes", "no", "on", "off"):
+                return self._error(f"{key} 只能是 true / false")
+            offload_flags[key] = text in ("true", "1", "yes", "on")
+        n_cpu_moe = 0
+        if "n_cpu_moe" in payload:
+            raw = str(payload.get("n_cpu_moe") or "").strip()
+            if raw:
+                if not raw.isdigit() or not 0 <= int(raw) <= 256:
+                    return self._error("--n-cpu-moe 需在 0..256 之间（0 = 不启用）")
+                n_cpu_moe = int(raw)
+        if offload_flags.get("cpu_moe") and n_cpu_moe:
+            return self._error("--cpu-moe 与 --n-cpu-moe 只能二选一")
         if ctk not in CACHE_TYPES or ctv not in CACHE_TYPES:
             return self._error("KV cache 类型不支持")
 
@@ -107,6 +129,10 @@ class OpsMixin:
         if "cont_batching" in payload:
             updates[section]["cont_batching"] = (
                 "false" if cont_batching in ("false", "0", "no", "off") else "true")
+        for key, on in offload_flags.items():
+            updates[section][key] = "true" if on else "false"
+        if "n_cpu_moe" in payload:
+            updates[section]["n_cpu_moe"] = str(n_cpu_moe)
         # 记住这个模型对视觉投影的意愿（换模型再切回来时恢复）
         try:
             save_vision(role, vision)

@@ -351,6 +351,14 @@ def thinking_fields(values: dict, section: str, path) -> dict:
     }
 
 
+def _offload_bool(values: dict, section: str, key: str) -> bool:
+    """卡段布尔项（W7-07）：卡段没写/留空时回落 `[server]`，再默认 false。"""
+    raw = str(cfg_get(values, section, key, "") or "").strip().lower()
+    if not raw:
+        raw = str(cfg_get(values, "server", key, "false") or "false").strip().lower()
+    return raw in ("true", "1", "yes", "on")
+
+
 def build_models(values: dict) -> dict:
     gpu_defaults = {
         "ngl": as_int(cfg_get(values, "gpu", "n_gpu_layers", "99"), 99),
@@ -430,6 +438,12 @@ def build_models(values: dict) -> dict:
             tlevel = cfg_get(values, "tools", "ceiling", "full").strip().lower()
         if tlevel not in TOOL_LEVELS:
             tlevel = "full"
+        # 卸载 / 内存（W7-07）：卡段优先、回落 [server]；--cpu-moe 与 --n-cpu-moe 二选一
+        n_cpu_moe = max(0, min(256, as_int(
+            cfg_get(values, section, "n_cpu_moe",
+                    cfg_get(values, "server", "n_cpu_moe", "0")), 0)))
+        offload_flags = {key: _offload_bool(values, section, key) for key in
+                         ("no_kv_offload", "no_op_offload", "mlock", "no_mmap", "cpu_moe")}
         # 线程（-t）：卡段优先、回落 [server]（W7-04；启动器同口径）
         thr_card = max(1, min(64, as_int(
             cfg_get(values, section, "threads", cfg_get(values, "server", "threads", "8")), 8)))
@@ -556,6 +570,13 @@ def build_models(values: dict) -> dict:
             "tools_level": tlevel,
             "threads": thr_card,
             "parallel": par_card,
+            # 卸载 / 内存（W7-07）：下发 effective 值给控制台回显；启动器直接读 conf
+            "no_kv_offload": offload_flags["no_kv_offload"],
+            "no_op_offload": offload_flags["no_op_offload"],
+            "mlock": offload_flags["mlock"],
+            "no_mmap": offload_flags["no_mmap"],
+            "cpu_moe": offload_flags["cpu_moe"],
+            "n_cpu_moe": n_cpu_moe,
             "threads_batch": tb_card,
             "batch_size": batch_card,
             "ubatch_size": ubatch_card,

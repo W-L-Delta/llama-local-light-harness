@@ -113,6 +113,17 @@ gvr() {  # gvr <role-section> <fallback-section> <key> <default>
   gv "$fb" "$key" "$def"
 }
 
+# conf 布尔（W7-07）：卡段优先、回落 [server]；写成 true/1/yes/on 才算开
+conf_bool() {  # conf_bool <role-section> <key>
+  local v; v="$(gvr "$1" server "$2" 'false')"
+  case "${v,,}" in true|1|yes|on) return 0 ;; *) return 1 ;; esac
+}
+
+# extra_args 里是否已经手写了某个 flag（W3-06 / W7-10：手写优先，不再重复生成）
+extra_has() {  # extra_has <combined-extra> <extended-regex>
+  printf '%s' "$1" | grep -Eq "$2"
+}
+
 # ------------------------------------------------------------ 运行态判断
 health_ok() {
   local port; port="${INSTANCE_PORT:-$(gv server port 8080)}"
@@ -280,6 +291,17 @@ build_args() {
     fa="on"
   fi
 
+  # 角色段自己的 extra_args 与全局 [extra] args：先读出来，用于「手写参数优先」判断（W3-06/W7-10）
+  local role_extra extra
+  role_extra="$(gvr "$section" gpu extra_args '')"
+  extra="$(gv extra args '')"
+  # 卡片上的 think_max_tok 优先：extra 里旧的 --reasoning-budget 会覆盖卡片设置，先剔掉
+  if [ "$think_max" -gt 0 ]; then
+    role_extra="$(printf '%s' "$role_extra" | sed -E 's/--reasoning-budget(=[0-9]+| [0-9]+)?//g')"
+    extra="$(printf '%s' "$extra" | sed -E 's/--reasoning-budget(=[0-9]+| [0-9]+)?//g')"
+  fi
+  local extra_all=" $extra $role_extra "
+
   # 参数顺序与 scripts/start-llama.ps1 逐项一致：同一份 conf 必须产出同一串 argv
   # （两端漂移过：ctx 默认 8192 vs 32768、cache-type 默认 q8_0 vs 不传、extra 顺序相反）
   ARGS=(--model "$model" --alias "$alias" --host "$host" --port "$port"
@@ -291,6 +313,59 @@ build_args() {
   [ -n "$ubatch_size" ] && ARGS+=(--ubatch-size "$ubatch_size")
   # 连续批处理：默认开，只有显式 false 才关
   case "${cont_batching,,}" in false|0|no|off) ARGS+=(--no-cont-batching) ;; esac
+  # ---- 卸载 / 内存（W7-07）与 Engram（W3-06）：extra_args 里手写的同名 flag 优先 ----
+  handled_nokv=0; handled_noop=0; handled_mlock=0; handled_mmap=0
+  handled_moe=0; handled_load=0; handled_lazy=0; handled_ot=0; handled_ple=0
+  if extra_has "$extra_all" '(^|[[:space:]])--no-kv-offload([[:space:]]|=|$)'; then
+    handled_nokv=1; warn "extra_args 里已手写 --no-kv-offload：字段不再重复生成"; fi
+  if extra_has "$extra_all" '(^|[[:space:]])--no-op-offload([[:space:]]|=|$)'; then
+    handled_noop=1; warn "extra_args 里已手写 --no-op-offload：字段不再重复生成"; fi
+  if extra_has "$extra_all" '(^|[[:space:]])--mlock([[:space:]]|=|$)'; then
+    handled_mlock=1; warn "extra_args 里已手写 --mlock：字段不再重复生成"; fi
+  if extra_has "$extra_all" '(^|[[:space:]])--(no-)?mmap([[:space:]]|=|$)'; then
+    handled_mmap=1; warn "extra_args 里已手写 mmap 参数：字段不再重复生成"; fi
+  if extra_has "$extra_all" '(^|[[:space:]])--(n-cpu-moe|cpu-moe)([[:space:]]|=|$)'; then
+    handled_moe=1; warn "extra_args 里已手写 MoE 卸载参数：字段不再重复生成"; fi
+  if extra_has "$extra_all" '(^|[[:space:]])--load-mode([[:space:]]|=|$)'; then
+    handled_load=1; warn "extra_args 里已手写 --load-mode：字段不再重复生成"; fi
+  if extra_has "$extra_all" '(^|[[:space:]])--lazy-mode([[:space:]]|=|$)'; then
+    handled_lazy=1; warn "extra_args 里已手写 --lazy-mode：字段不再重复生成"; fi
+  if extra_has "$extra_all" '(^|[[:space:]])(--override-tensor|-ot)([[:space:]]|=|$)'; then
+    handled_ot=1; warn "extra_args 里已手写 -ot/--override-tensor：Engram 目标不再重复生成"; fi
+  if extra_has "$extra_all" '(^|[[:space:]])--ple([[:space:]]|=|$)'; then
+    handled_ple=1; warn "extra_args 里已手写 --ple：外置表参数不再重复生成"; fi
+  # 布尔项：卡段优先、回落 [server]
+  if [ "$handled_nokv" = 0 ] && conf_bool "$section" no_kv_offload; then ARGS+=(--no-kv-offload); fi
+  if [ "$handled_noop" = 0 ] && conf_bool "$section" no_op_offload; then ARGS+=(--no-op-offload); fi
+  if [ "$handled_mlock" = 0 ] && conf_bool "$section" mlock; then ARGS+=(--mlock); fi
+  if [ "$handled_mmap" = 0 ] && conf_bool "$section" no_mmap; then ARGS+=(--no-mmap); fi
+  if [ "$handled_moe" = 0 ]; then
+    n_cpu_moe="$(gvr "$section" server n_cpu_moe 0)"
+    case "$n_cpu_moe" in ''|*[!0-9]*) n_cpu_moe=0 ;; esac
+    [ "$n_cpu_moe" -gt 256 ] && n_cpu_moe=256
+    if [ "$n_cpu_moe" -gt 0 ]; then ARGS+=(--n-cpu-moe "$n_cpu_moe")
+    elif conf_bool "$section" cpu_moe; then ARGS+=(--cpu-moe); fi
+  fi
+  # Engram：ssd=mmap+lazy on，ram=mmap+lazy off，vram 只指定 -ot 目标；外置表才加 --ple
+  engram_mode="$(gv "$section" engram_mode '')"; engram_mode="${engram_mode,,}"
+  engram_path="$(gv "$section" engram_path '')"
+  case "$engram_mode" in
+    ssd|ram)
+      [ "$handled_load" = 0 ] && ARGS+=(--load-mode mmap)
+      if [ "$handled_lazy" = 0 ]; then
+        if [ "$engram_mode" = "ssd" ]; then ARGS+=(--lazy-mode on); else ARGS+=(--lazy-mode off); fi
+      fi
+      [ "$handled_ot" = 0 ] && ARGS+=(-ot per_layer_token_embd=CPU) ;;
+    vram)
+      [ "$handled_ot" = 0 ] && ARGS+=(-ot per_layer_token_embd=CUDA0) ;;
+  esac
+  if [ -n "$engram_path" ] && [ "$handled_ple" = 0 ]; then
+    if ple="$(resolve_model "$engram_path")"; then
+      ARGS+=(--ple "$ple")
+    else
+      warn "外置 Engram 表不存在，已跳过 --ple：$engram_path"
+    fi
+  fi
   # 只有设了上限才发（默认不限 = llama.cpp 默认，兼容老 bin）
   [ "$think_max" -gt 0 ] && ARGS+=(--reasoning-budget "$think_max")
   case "$fa" in on|off|auto) ARGS+=(-fa "$fa") ;; esac
@@ -361,15 +436,6 @@ dry_allowed_length --dry-allowed-length
 dry_penalty_last_n --dry-penalty-last-n
 EOF
 
-  # 角色段自己的 extra_args（比如 --cpu-moe），再拼 [extra] args
-  local role_extra extra
-  role_extra="$(gvr "$section" gpu extra_args '')"
-  extra="$(gv extra args '')"
-  # 卡片上的 think_max_tok 优先：extra 里旧的 --reasoning-budget 会覆盖卡片设置，先剔掉
-  if [ "$think_max" -gt 0 ]; then
-    role_extra="$(printf '%s' "$role_extra" | sed -E 's/--reasoning-budget(=[0-9]+| [0-9]+)?//g')"
-    extra="$(printf '%s' "$extra" | sed -E 's/--reasoning-budget(=[0-9]+| [0-9]+)?//g')"
-  fi
   # 顺序与 Windows 一致：先 [extra] args，再角色段 extra_args（后面的覆盖前面的）
   if [ -n "$extra" ];      then read -r -a _tmp <<< "$extra";      ARGS+=("${_tmp[@]}"); fi
   if [ -n "$role_extra" ]; then read -r -a _tmp <<< "$role_extra"; ARGS+=("${_tmp[@]}"); fi
