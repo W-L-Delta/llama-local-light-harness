@@ -20,7 +20,9 @@ import param_meta  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 PS1 = (ROOT / "scripts" / "start-llama.ps1").read_text(encoding="utf-8-sig")
-SH = (ROOT / "scripts" / "start-llama.sh").read_text(encoding="utf-8")
+# main 分支按设计没有 Linux 启动器（7 个 Linux-only 文件之一）：没有就跳过 sh 相关断言
+SH_PATH = ROOT / "scripts" / "start-llama.sh"
+SH = SH_PATH.read_text(encoding="utf-8") if SH_PATH.exists() else ""
 UI = (ROOT / "panel" / "ui.html").read_text(encoding="utf-8")
 ACTIONS = (ROOT / "panel" / "assets" / "ui" / "actions.js").read_text(encoding="utf-8")
 FORM = (ROOT / "panel" / "assets" / "ui" / "render-form.js").read_text(encoding="utf-8")
@@ -60,6 +62,8 @@ class ThreadsBatchModelTest(unittest.TestCase):
 class ThreadsBatchWiringTest(unittest.TestCase):
     def test_both_launchers_emit_the_flag_and_read_both_sections(self):
         for text, name in ((PS1, "ps1"), (SH, "sh")):
+            if not text:
+                continue        # main 分支没有 Linux 启动器
             self.assertIn("--threads-batch", text, name)
             self.assertIn("threads_batch", text, name)
 
@@ -68,6 +72,8 @@ class ThreadsBatchWiringTest(unittest.TestCase):
         self.assertIn("Get-Val $conf $section 'threads_batch'", PS1)
 
     def test_sh_falls_back_to_server(self):
+        if not SH:
+            self.skipTest("main 分支没有 scripts/start-llama.sh")
         self.assertIn('gvr "$section" server threads_batch', SH)
 
     def test_console_has_the_field(self):
