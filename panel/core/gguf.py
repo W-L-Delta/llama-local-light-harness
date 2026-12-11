@@ -9,57 +9,10 @@ from __future__ import annotations
 import struct
 from pathlib import Path
 
-from modelnames import split_files, split_of
+from core.ggml import tensor_bytes, type_name
 
 GGUF_TYPES = {0: "B", 1: "b", 2: "H", 3: "h", 4: "I", 5: "i",
               6: "f", 7: "?", 10: "Q", 11: "q", 12: "d"}
-
-# GGML tensor 类型表：id -> (名字, 每个 block 的元素数, 每个 block 的字节数)。
-# 只凭 tensor 头里的 dims + type 算字节数，**不靠文件名猜量化**（W3-01）。
-# 覆盖 F16/F32/BF16、Q4_0/Q5_0/Q8_0、K-quant、IQ 系列以及交错布局；
-# 不认识的 id 返回 None（调用方退回文件大小，不要瞎猜）。
-GGML_TYPE_INFO = {
-    0: ("F32", 1, 4),
-    1: ("F16", 1, 2),
-    2: ("Q4_0", 32, 18),
-    3: ("Q4_1", 32, 20),
-    6: ("Q5_0", 32, 22),
-    7: ("Q5_1", 32, 24),
-    8: ("Q8_0", 32, 34),
-    9: ("Q8_1", 32, 36),
-    10: ("Q2_K", 256, 84),
-    11: ("Q3_K", 256, 110),
-    12: ("Q4_K", 256, 144),
-    13: ("Q5_K", 256, 176),
-    14: ("Q6_K", 256, 210),
-    15: ("Q8_K", 256, 292),
-    16: ("IQ2_XXS", 256, 66),
-    17: ("IQ2_XS", 256, 74),
-    18: ("IQ3_XXS", 256, 98),
-    19: ("IQ1_S", 256, 50),
-    20: ("IQ4_NL", 32, 18),
-    21: ("IQ3_S", 256, 110),
-    22: ("IQ2_S", 256, 82),
-    23: ("IQ4_XS", 256, 136),
-    24: ("I8", 1, 1),
-    25: ("I16", 1, 2),
-    26: ("I32", 1, 4),
-    27: ("I64", 1, 8),
-    28: ("F64", 1, 8),
-    29: ("IQ1_M", 256, 56),
-    30: ("BF16", 1, 2),
-    31: ("Q4_0_4_4", 32, 18),
-    32: ("Q4_0_4_8", 32, 18),
-    33: ("Q4_0_8_8", 32, 18),
-    34: ("TQ1_0", 256, 54),
-    35: ("TQ2_0", 256, 66),
-    36: ("IQ4_NL_4_4", 32, 18),
-    37: ("IQ4_NL_4_8", 32, 18),
-    38: ("IQ4_NL_8_8", 32, 18),
-}
-
-# Engram 表的标准 tensor 名（P §9.1：Qwen4 把它放在 split 2/2，类型 IQ4_NL）
-ENGRAM_TENSOR = "per_layer_token_embd.weight"
 
 _CACHE: dict = {}
 _CACHE_MAX = 64      # 键含 mtime，只增不减会让长跑进程无界增长（审计 P3-7）
@@ -299,20 +252,6 @@ def gguf_meta(path_str: str) -> dict:
     return out
 
 
-def _tensor_bytes(dims, type_id):
-    """tensor 数据字节数 = 元素数 / block × 每 block 字节；类型未知返回 None。"""
-    info = GGML_TYPE_INFO.get(int(type_id))
-    if not info:
-        return None
-    _name, block, block_bytes = info
-    total = 1
-    for d in dims:
-        total *= int(d)
-    if total <= 0 or total % block:
-        return None
-    return total // block * block_bytes
-
-
 _EMPTY_TENSORS = {"ok": False, "error": "", "tensors": []}
 
 
@@ -353,14 +292,13 @@ def _parse_tensors(path_str: str) -> dict:
                     raise ValueError("bad tensor dims")
                 dims = list(struct.unpack("<" + "Q" * n_dims, fh.read(8 * n_dims)))
                 ttype, offset = struct.unpack("<IQ", fh.read(12))
-                info = GGML_TYPE_INFO.get(int(ttype))
                 tensors.append({
                     "name": name,
                     "dims": [int(d) for d in dims],
                     "type": int(ttype),
-                    "type_name": info[0] if info else "",
+                    "type_name": type_name(ttype),
                     "offset": int(offset),
-                    "size": _tensor_bytes(dims, int(ttype)),
+                    "size": tensor_bytes(dims, ttype),
                 })
         out = {"ok": True, "error": "", "tensors": tensors}
     except Exception as exc:  # noqa: BLE001  坏文件返回空结构，别让调用方崩
@@ -383,54 +321,3 @@ def gguf_tensors(path_str: str, names=None) -> dict:
     return {"ok": True, "error": parsed.get("error", ""),
             "tensors": [t for t in parsed["tensors"] if t["name"] in wanted]}
 
-
-_EMPTY_ENGRAM = {
-    "ok": False, "present": False, "embedded": False, "path": "", "file_size": 0,
-    "tensor": ENGRAM_TENSOR, "size": 0, "quant": "", "dims": [],
-    "split_no": 0, "split_total": 0, "error": "",
-}
-
-
-def engram_info(path_str: str) -> dict:
-    """在主模型的 split 组里找 Engram 表（`per_layer_token_embd.weight`）。
-
-    返回 `{ok,present,embedded,path,file_size,size,quant,dims,split_no,split_total,tensor,error}`：
-
-    - `size` 是 **tensor 数据字节数**（Qwen4 part2 = 11,520,258,048），不是文件大小；
-    - `embedded=True` 表示表就在主模型自己的分片里（Qwen4 是 split 2/2），不需要 `--ple`；
-      外置 `--ple` 表由 W3-04 按卡里的 `engram_path` 单独判定，这里不算；
-    - `ok` 只表示「GGUF 头读成功」，与 `present` 分开（没有表的模型也该是 ok）。
-    """
-    out = dict(_EMPTY_ENGRAM)
-    if not path_str:
-        return out
-    try:
-        files = split_files(Path(path_str))
-    except OSError as exc:
-        out["error"] = f"{type(exc).__name__}: {exc}"[:200]
-        return out
-    error = ""
-    for f in files:
-        parsed = gguf_tensors(str(f), names=[ENGRAM_TENSOR])
-        if not parsed["ok"]:
-            error = error or parsed["error"]
-            continue
-        out["ok"] = True
-        for t in parsed["tensors"]:
-            if t["name"] != ENGRAM_TENSOR:
-                continue
-            split = split_of(f.name)
-            out.update({
-                "present": True,
-                "embedded": bool(split),
-                "path": str(f),
-                "file_size": _file_size(f),
-                "size": int(t["size"] or 0),
-                "quant": t["type_name"],
-                "dims": list(t["dims"]),
-                "split_no": int(split[0]) if split else 0,
-                "split_total": int(split[1]) if split else 0,
-            })
-            return out
-    out["error"] = error
-    return out
