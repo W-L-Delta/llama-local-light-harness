@@ -190,12 +190,13 @@
     tab-size:4;-moz-tab-size:4;line-height:1.55}
   /* 代码块行首缩进的「空格点」：用背景画，不参与布局。
      以前是每个空格一个绝对定位 ::after，长代码里上千个点互相叠、字也发虚（F-04）。 */
-  .bub pre .ind{background-image:radial-gradient(circle at 50% 55%,var(--dim2) 0 .9px,transparent 1.4px);
+  .bub pre .ind{background-image:radial-gradient(circle at 50% 55%,#555 0 .9px,transparent 1.4px);
     background-size:1ch 1.55em;background-repeat:repeat-x;background-position:0 50%;opacity:.5}
-  .bub pre{background:var(--sunken);border:1px solid var(--line);border-radius:6px;padding:9px;overflow-x:auto;margin:8px 0}
+  /* 代码块固定 VS Code Dark+ 底色：不跟随主题色，否则关键词颜色会被主题背景吃掉 */
+  .bub pre{background:#1e1e1e;border:1px solid #3c3c3c;color:#d4d4d4;border-radius:6px;padding:9px;overflow-x:auto;margin:8px 0}
   code{font-family:ui-monospace,Consolas,monospace;font-size:12.5px}
   .bub code{background:var(--sunken);padding:1px 4px;border-radius:4px}
-  .bub pre code{background:none;padding:0}
+  .bub pre code{background:none;padding:0;color:#d4d4d4}
   /* 工具审批弹窗里的参数/命令：浅色主题下原来是写死的深色背景，黑底黑字（用户反馈） */
   .approve-args{white-space:pre-wrap;word-break:break-all;background:var(--sunken);color:var(--text);
     border:1px solid var(--line);border-radius:8px;padding:10px;margin:8px 0 0;
@@ -261,10 +262,23 @@
   /* 代码块右上角的复制按钮（hover 才出现，不抢视线） */
   .bub pre{position:relative}
   .code-copy{position:absolute;top:6px;right:6px;font:11px/1 ui-monospace,Consolas,monospace;
-    color:var(--dim);background:var(--panel);border:1px solid var(--line2);border-radius:5px;
+    color:#ccc;background:rgba(30,30,30,.92);border:1px solid rgba(255,255,255,.18);border-radius:5px;
     padding:3px 7px;cursor:pointer;opacity:.35;transition:opacity .12s;z-index:2}
   .bub pre:hover .code-copy{opacity:1}
+  .code-copy:hover{color:#fff;border-color:rgba(255,255,255,.4)}
   .code-copy.ok{color:#2fbf8f;border-color:rgba(47,191,143,.55)}
+  /* 语法高亮：VS Code Dark+ 固定配色（与 .bub pre 的固定底色配套，不随主题变） */
+  .tok-com{color:#6a9955}
+  .tok-str{color:#ce9178}
+  .tok-num,.tok-hex{color:#b5cea8}
+  .tok-kw{color:#569cd6}
+  .tok-control{color:#c586c0}
+  .tok-fn{color:#dcdcaa}
+  .tok-type{color:#4ec9b0}
+  .tok-var,.tok-key,.tok-attr,.tok-prop{color:#9cdcfe}
+  .tok-tag{color:#569cd6}
+  .tok-at{color:#c586c0}
+  .tok-sel{color:#d7ba7d}
   .empty{margin:auto;text-align:center;color:var(--dim2);font-size:13px;padding:40px 20px}
   .empty b{display:block;color:var(--dim);font-size:15px;margin-bottom:8px}
 
