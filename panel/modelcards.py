@@ -559,6 +559,8 @@ def build_models(values: dict) -> dict:
             "engram_conflict": engram_conflict,
             "engram_error": engram_error,
             "engram_path": engram_path,
+            # 配置里原样写的路径（外置表输入框回显用；engram_path 是解析后的实际文件）
+            "engram_path_cfg": engram_rel,
             "engram_size": engram_size,
             "engram_quant": engram_quant,
             "engram_split": int(engram.get("split_no") or 0) if engram_embedded else 0,

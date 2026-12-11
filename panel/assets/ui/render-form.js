@@ -83,6 +83,11 @@ function fillForm() {
     if (nCpuMoeEl && document.activeElement !== nCpuMoeEl) {
       nCpuMoeEl.value = (m.n_cpu_moe || 0) > 0 ? String(m.n_cpu_moe) : "";
     }
+    // Engram（W3-07）：位置 + 外置表配置值（真正生效要「应用并重启」）
+    const emEl = $("#engramMode");
+    if (emEl && document.activeElement !== emEl) emEl.value = m.engram_mode || "";
+    const epEl = $("#engramPath");
+    if (epEl && document.activeElement !== epEl) epEl.value = m.engram_path_cfg || "";
     $("#parallel").value = m.parallel || 1;      // 并发槽按卡
     $("#ctk").value = m.ctk;
     $("#ctv").value = m.ctv;
@@ -169,6 +174,23 @@ function fillForm() {
       $("#mtpVramHint").textContent = mtpGb > 0
         ? T("草稿文件额外占约 {gb} GB 显存/内存；一键推荐未计入", { gb: mtpGb.toFixed(2) })
         : T("MTP 会额外占显存/内存（草稿文件大小）；一键推荐未计入");
+    }
+    // Engram（W3-07）：状态行 = 内置/外置 · 精度 · 体积；外置时给实际 --ple 路径
+    const esEl = $("#engramStatus");
+    if (esEl) {
+      const gb = (Number(m.engram_size) || 0) / 1024 ** 3;
+      const bits = [];
+      if (m.engram_present) {
+        bits.push(T(m.engram_embedded ? "内置 · {quant} · {gb} GB" : "外置 · {quant} · {gb} GB",
+          { quant: m.engram_quant || "?", gb: gb.toFixed(2) }));
+      } else {
+        bits.push(T("未检测到 Engram 表"));
+      }
+      if (m.engram_external && m.engram_path) bits.push(T("--ple：{path}", { path: m.engram_path }));
+      if (m.engram_conflict) bits.push(T("外置表与内置表只能二选一"));
+      else if (m.engram_error) bits.push(m.engram_error);
+      esEl.textContent = bits.join(" · ");
+      esEl.style.color = (m.engram_conflict || m.engram_error) ? "var(--amber)" : "";
     }
     const pool = d.pool || {};
     if ($("#poolOn")) {

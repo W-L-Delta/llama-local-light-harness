@@ -70,6 +70,9 @@ engram_path =           ; 空 = 用模型 split 里的内置表；非空 = 外�
 启动器生成的顺序固定在 `extra_args` **之前**；`extra_args` 里如果已经手写了
 `--lazy-mode` / `--load-mode` / `-ot` / `--ple` / MoE 或卸载 flag，同名字段会自动跳过并在日志里提示。
 
+控制台「Engram」卡可以直接选位置、填外置表路径（`POST /api/model/engram`），
+保存只写 conf，点「应用并重启」后生效；外置表在保存时就会校验（存在、是 GGUF、有表、不与内置表同时）。
+
 ## 三级回退
 
 同一个键可以出现在三个地方，优先级：
