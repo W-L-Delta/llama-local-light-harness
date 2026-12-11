@@ -253,7 +253,7 @@ build_args() {
   host="$(gv server host 127.0.0.1)"
   port="$(gv server port 8080)"
   if [ -n "$INSTANCE_PORT" ]; then port="$INSTANCE_PORT"; fi
-  threads="$(gv server threads 8)"
+  threads="$(gvr "$section" server threads 8)"
   threads_batch="$(gvr "$section" server threads_batch '')"
   batch_size="$(gvr "$section" server batch_size '')"
   ubatch_size="$(gvr "$section" server ubatch_size '')"

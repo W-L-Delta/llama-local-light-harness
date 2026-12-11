@@ -28,7 +28,7 @@
 [server]
 port        = 8080
 alias       = qwen3.5-9b
-threads     = 8
+threads     = 8        ; 线程；卡段可覆盖（W7-04）
 threads_batch = 8     ; -tb 批处理线程；留空 = 跟随 threads（MoE/大模型 prefill 吃 CPU 时可单独调）
 batch_size  = 2048    ; -b；留空 = llama.cpp 默认
 ubatch_size = 512     ; -ub；必须 <= batch_size，留空 = 默认
