@@ -187,12 +187,13 @@
     if (c.custom) {
       c.custom.forEach(([group, src]) => parts.push("(?<" + group + ">" + src + ")"));
     }
-    if (c.block) parts.push("(?<com>" + c.block + ")");
-    if (c.comment) parts.push("(?<com>" + c.comment + ")");
-    if (c.triple) parts.push("(?<str>" + c.triple + ")");
-    if (c.template) parts.push("(?<str>" + c.template + ")");
+    // 同一类只能出现一个命名组（Node 20 / 老 V8 不允许两个同名组，
+    // 即使它们在互斥分支里）：注释/字符串各自合并成一条。
     if (c.key) parts.push("(?<key>" + c.key + ")");
-    if (c.str) parts.push("(?<str>" + c.str + ")");
+    const com = [c.block, c.comment].filter(Boolean);
+    if (com.length) parts.push("(?<com>" + com.join("|") + ")");
+    const strs = [c.triple, c.template, c.str].filter(Boolean);
+    if (strs.length) parts.push("(?<str>" + strs.join("|") + ")");
     if (c.var) parts.push("(?<var>" + c.var + ")");
     if (c.hex) parts.push("(?<hex>" + c.hex + ")");
     if (c.num !== false) {
@@ -213,6 +214,16 @@
 
   const SYN_GROUPS = ["com", "key", "str", "var", "hex", "tag", "attr", "prop", "at", "sel",
     "num", "kw", "type", "fn"];
+
+  // 载入时就编译所有语言：老 V8 对「重复命名组」直接抛错，必须在这里暴露，
+  // 而不是等用户粘一段代码才静默不上色（Node 20 与 Node 22+ 行为不同）。
+  Object.keys(SYN_LANGS).forEach((key) => {
+    try {
+      SYN_LANGS[key].re = synBuild(SYN_LANGS[key]);
+    } catch (e) {
+      SYN_LANGS[key] = null;
+    }
+  });
 
   function synTokenize(code, c) {
     const re = c.re || (c.re = synBuild(c));

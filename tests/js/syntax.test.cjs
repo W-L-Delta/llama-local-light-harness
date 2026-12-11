@@ -104,6 +104,31 @@ check("末尾换行被去掉、tab 变 4 空格", () => {
   assert.ok(html.includes("    y"), html);
 });
 
+check("所有语言都能编译（老 V8 不允许重复命名组）", () => {
+  const samples = {
+    python: "def f(): pass",
+    javascript: "const x = 1;",
+    typescript: "interface X { a: string }",
+    json: '{"a": 1}',
+    bash: "echo $HOME",
+    powershell: "Write-Host $x",
+    c: "int main(void) { return 0; }",
+    csharp: "public class A { }",
+    java: "public class A { }",
+    go: "package main\nfunc main() {}",
+    rust: "fn main() { let x = 1; }",
+    html: "<div a=\"b\">x</div>",
+    css: ".a { color: #fff; }",
+    sql: "SELECT 1 FROM t",
+    yaml: "a: 1",
+    ini: "[s]\nk = v",
+  };
+  Object.keys(samples).forEach((lang) => {
+    const html = S.render(samples[lang], lang);
+    assert.ok(html && html.includes("lang-" + lang), lang + " 没编译/没上色：" + html);
+  });
+});
+
 check("超长代码直接放弃高亮（返回空，调用方退回纯文本）", () => {
   assert.strictEqual(S.render("x".repeat(200001), "python"), "");
 });
