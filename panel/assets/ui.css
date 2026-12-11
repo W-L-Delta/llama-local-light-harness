@@ -209,6 +209,8 @@
   input:not([type])::placeholder, textarea::placeholder {
     color: var(--dim); opacity: 1;
   }
+  /* 数字字段的默认值（1.75 / 2 / 64 …）也用正文色：灰字会让同一列数字看起来两种颜色（用户反馈） */
+  input[type="number"].ph-num::placeholder { color: var(--text); opacity: 1; }
   /* 数字框统一走灰度抗锯齿：Windows ClearType 的亚像素彩边会让数字看起来发红/发蓝，
      同一屏里有的黑有的红（用户反馈）。独立图层会关闭 LCD 文字，颜色就一致了。 */
   input[type="number"] { width: 92px; font-family: var(--mono); transform: translateZ(0); -webkit-font-smoothing: antialiased; }

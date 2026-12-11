@@ -75,6 +75,14 @@ class SamplingUiTest(unittest.TestCase):
         # 用户反馈：ClearType 彩边让部分数字发红；独立图层关掉 LCD 文字后统一黑色
         self.assertIn("input[type=\"number\"] { width: 92px; font-family: var(--mono); transform: translateZ(0);", CSS)
 
+    def test_numeric_defaults_use_the_same_color_as_values(self):
+        # 同一列里 1.75/64 是 placeholder（灰）、0.0 是值（白/黑），用户要求数字统一颜色
+        for el in ("sDryBase", "sDryAllowed", "sDryLastN", "sTypical",
+                   "sXtcP", "sXtcT", "sMirostatTau", "sMirostatEta"):
+            self.assertIn('class="ph-num" id="%s"' % el, UI, el)
+        self.assertIn(
+            'input[type="number"].ph-num::placeholder { color: var(--text); opacity: 1; }', CSS)
+
     def test_collected_and_refilled(self):
         for key, _ in NEW:
             self.assertIn("%s:" % key, ACT, key)
