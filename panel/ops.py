@@ -10,6 +10,7 @@ import time
 
 from config import backup_conf, cfg_get, parse_conf, resolve_path, update_conf
 from core.engram import validate_external
+from core.extra_args import conflicts as extra_conflicts
 from core.helpers import as_bool
 from core.jobrunner import JOB
 from core.panelpaths import log
@@ -182,6 +183,8 @@ class OpsMixin:
 
         # ---- Engram（W3-04）：位置 + 外置表；外置与内置只能二选一 ----
         # 只在 payload 带了这两个键时才写：老控制台没有它们，不能把手工配的值抹掉。
+        engram_mode_eff = str(_info.get("engram_mode") or "")
+        engram_path_eff = str(_info.get("engram_path_cfg") or "")
         if "engram_mode" in payload or "engram_path" in payload:
             engram_mode = str(payload.get("engram_mode") or "").strip().lower()
             if engram_mode not in ("", "ssd", "ram", "vram"):
@@ -193,6 +196,44 @@ class OpsMixin:
                     return self._error(err)
             updates.setdefault(section, {})["engram_mode"] = engram_mode
             updates[section]["engram_path"] = engram_rel.replace("/", os.sep).replace("\\", os.sep)
+            engram_mode_eff, engram_path_eff = engram_mode, engram_rel
+
+        # ---- extra_args 冲突检测（用户要求：额外启动参数优先，保存前确认）----
+        # 只列「卡片会传、extra_args 也传且值不同」的参数；确认后仍按 extra 传。
+        sampling_eff = dict(_info.get("sampling") or {})
+        sampling_eff.update(sampling)
+        effective = {
+            "model": str(_info.get("path") or ""),
+            "ctx": ctx, "ngl": ngl, "threads": threads, "parallel": parallel,
+            "threads_batch": (threads_batch if "threads_batch" in payload
+                              else str(_info.get("threads_batch") or "")),
+            "batch_size": (batch_size if "batch_size" in payload
+                           else str(_info.get("batch_size") or "")),
+            "ubatch_size": (ubatch_size if "ubatch_size" in payload
+                            else str(_info.get("ubatch_size") or "")),
+            "cont_batching": (cont_batching not in ("false", "0", "no", "off")
+                              if "cont_batching" in payload
+                              else bool(_info.get("cont_batching", True))),
+            "ctk": ctk, "ctv": ctv, "fa": bool(fa),
+            "sampling": sampling_eff,
+            "mtp": bool(mtp_on), "mtp_model": mtp_rel if mtp_on else "",
+            "thinking_budget": as_int(_info.get("think_max_tok"), 0),
+            "no_kv_offload": offload_flags.get("no_kv_offload", bool(_info.get("no_kv_offload"))),
+            "no_op_offload": offload_flags.get("no_op_offload", bool(_info.get("no_op_offload"))),
+            "mlock": offload_flags.get("mlock", bool(_info.get("mlock"))),
+            "no_mmap": offload_flags.get("no_mmap", bool(_info.get("no_mmap"))),
+            "cpu_moe": offload_flags.get("cpu_moe", bool(_info.get("cpu_moe"))),
+            "n_cpu_moe": (n_cpu_moe if "n_cpu_moe" in payload
+                          else as_int(_info.get("n_cpu_moe"), 0)),
+            "engram_mode": engram_mode_eff, "engram_path": engram_path_eff,
+        }
+        clashes = extra_conflicts(effective, extra_args)
+        if clashes and not as_bool(payload.get("force")):
+            return self._json({
+                "error": "额外启动参数与模型卡设置的参数冲突，将按额外启动参数传参",
+                "conflicts": clashes,
+                "need_confirm": True,
+            }, 409)
 
         max_tokens = as_int(payload.get("max_tokens"), -1)
         if max_tokens >= 0:

@@ -29,7 +29,13 @@
     const res = await fetch(path, opts);
     let body = {};
     try { body = await res.json(); } catch (e) { /* ignore */ }
-    if (!res.ok) throw new Error(body.error || (res.status + " " + res.statusText));
+    if (!res.ok) {
+      // 带上状态码和响应体：/api/apply 的 409 冲突确认要用 body.conflicts
+      const err = new Error(body.error || (res.status + " " + res.statusText));
+      err.status = res.status;
+      err.body = body;
+      throw err;
+    }
     return body;
   }
 
