@@ -169,19 +169,25 @@ async function loadModelLook() {
   function md(s, opts) {
     // 统一换行：CRLF 和单独的 CR 都归一成 LF，
     // 否则块级正则（如标题的 (.*)$）不命中，而段落循环又不消费该行 → 死循环
-    let h = esc(String(s || "").replace(/\r\n?/g, "\n"));
+    let raw = String(s || "").replace(/\r\n?/g, "\n");
     const store = [];
     const stash = (html) => { store.push(html); return "\u0000" + (store.length - 1) + "\u0000"; };
 
-    // 代码块（先抽出来，避免里面的 ** 被当成粗体）
-    h = h.replace(/```(\w*)\n([\s\S]*?)```/g, (_, l, code) => {
-      let body = code.replace(/\n$/, "").split("\t").join("    ");
+    // 代码块（先从原文抽出，避免里面的 ** 被当成粗体；交给语法高亮，
+    // 高亮器不可用/不认识语言时退回纯文本 + 缩进点）
+    raw = raw.replace(/```([\w+#.-]*)\n([\s\S]*?)```/g, (_, l, code) => {
       const showSp = !(state && state.settings && state.settings.showSpaces === false);
+      if (window.Syntax) {
+        const html = window.Syntax.render(code, l, { indent: showSp });
+        if (html) return stash(html);
+      }
+      let body = esc(code.replace(/\n$/, "").split("\t").join("    "));
       // 只标行首缩进：逐空格包 sp span 会让长代码生成上千个定位元素，
       // 点的位置互相重叠、字发虚（F-04）。点由 CSS 背景画，不参与布局。
       if (showSp && body.length < 20000) body = codeIndent(body);
       return stash("<pre><code>" + body + "</code></pre>");
     });
+    let h = esc(raw);
     // 行内代码
     h = h.replace(/`([^`\n]+)`/g, (_, c) => stash("<code>" + c + "</code>"));
     // 数学公式（代码块与行内代码已抽走，所以 $HOME / $1 不会被误伤）
