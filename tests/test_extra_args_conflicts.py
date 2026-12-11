@@ -8,11 +8,14 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "panel"))
 from _gguf import build  # noqa: E402
 import ops  # noqa: E402
+from api import post_sys  # noqa: E402
+from core import tuning  # noqa: E402
 from core.extra_args import card_flags, conflicts, parse_extra  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -158,6 +161,67 @@ class ApplyConflictTest(unittest.TestCase):
         self.assertEqual(result[0], "json", result)
         self.assertEqual(result[2], 202)
         self.assertEqual(self.updates[0]["gpu"]["extra_args"], "--ctx-size 8192")
+
+
+class RecommendApplyConflictTest(unittest.TestCase):
+    """一键推荐写入也走同一套确认（/api/recommend/apply）。"""
+
+    def setUp(self):
+        self.updates = []
+        self.info = {"path": "C:/models/m.gguf", "vision_ok": True, "sampling": {},
+                     "threads": 8, "parallel": 1, "batch_size": "", "ubatch_size": "",
+                     "threads_batch": "", "cont_batching": True, "mtp": False,
+                     "mtp_model": "", "engram_mode": "", "engram_path_cfg": ""}
+        patches = [
+            mock.patch.object(tuning, "parse_conf", lambda: {"models": {"active": "base"}}),
+            mock.patch.object(tuning, "all_roles", lambda v: {"base": {}}),
+            mock.patch.object(tuning, "build_models", lambda v: {"base": self.info}),
+            mock.patch.object(tuning, "backup_conf", lambda: None),
+            mock.patch.object(tuning, "update_conf", lambda upd: self.updates.append(upd)),
+            mock.patch.object(tuning, "log", lambda *a, **k: None),
+        ]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+
+    def _apply(self, extra, force=False):
+        payload = {"model": "base", "force": force, "apply": {
+            "n_gpu_layers": 40, "ctx_size": 8192, "parallel": 1,
+            "cache_type_k": "q8_0", "cache_type_v": "q8_0", "flash_attn": "on",
+            "extra_args": extra,
+        }}
+        return tuning.apply_recommend(payload)
+
+    def test_conflict_returns_need_confirm_without_writing(self):
+        result = self._apply("--ctx-size 32768")
+        self.assertTrue(result.get("need_confirm"), result)
+        self.assertEqual(result["conflicts"][0]["flag"], "--ctx-size")
+        self.assertEqual(self.updates, [])
+
+    def test_force_writes(self):
+        result = self._apply("--ctx-size 32768", force=True)
+        self.assertTrue(result.get("ok"), result)
+        self.assertEqual(self.updates[0]["gpu"]["extra_args"], "--ctx-size 32768")
+
+    def test_same_value_writes_directly(self):
+        result = self._apply("--ctx-size 8192")
+        self.assertTrue(result.get("ok"), result)
+        self.assertEqual(self.updates[0]["gpu"]["extra_args"], "--ctx-size 8192")
+
+    def test_route_maps_need_confirm_to_409(self):
+        class _H:
+            def __init__(self):
+                self.sent = None
+
+            def _json(self, body, code=200):
+                self.sent = ("json", body, code)
+                return self.sent
+
+        h = _H()
+        A = SimpleNamespace(apply_recommend=lambda p: {"need_confirm": True})
+        self.assertEqual(post_sys.post_18_recommend_apply(h, "", {}, A)[2], 409)
+        A2 = SimpleNamespace(apply_recommend=lambda p: {"ok": True})
+        self.assertEqual(post_sys.post_18_recommend_apply(h, "", {}, A2)[2], 200)
 
 
 class ConflictUiTest(unittest.TestCase):

@@ -16,6 +16,22 @@
   const fmtGB = (bytes) => bytes ? (bytes / 1073741824).toFixed(2) + " GB" : "—";
   const fmtNum = (n) => (n === null || n === undefined) ? "—" : Number(n).toLocaleString("zh-CN");
 
+  // 额外启动参数冲突（后端 core/extra_args.py 返回的 409）：统一成一句确认文案。
+  // 注意说明「按额外启动参数传参」——launcher 把 extra_args 放最后，同名参数以它为准。
+  function conflictLabel(c) {
+    const raw = String((c && c.label) || "");
+    if (raw.indexOf("采样 ") === 0) return T("采样 {key}", { key: raw.slice(3) });
+    return T(raw);
+  }
+
+  function confirmExtraArgsConflicts(conflicts) {
+    const rows = (conflicts || []).map((c) => T("{label}：卡片 {card} → 额外 {extra}", {
+      label: conflictLabel(c), card: c.card || T("（开）"), extra: c.extra || T("（开）"),
+    }));
+    return confirm(T("额外启动参数与模型卡设置的参数冲突，将按额外启动参数传参（也可用于对照调参）：\n\n{list}\n\n继续保存并重启？",
+      { list: rows.join("\n") }));
+  }
+
   function toast(msg, isError) {
     const el = $("#toast");
     el.textContent = msg;
