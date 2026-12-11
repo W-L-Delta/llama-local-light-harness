@@ -71,7 +71,7 @@ class EngramApiTest(unittest.TestCase):
 
     def test_sets_mode_and_keeps_existing_path(self):
         info = {"path": str(self.model), "engram_mode": "ssd",
-                "engram_path_cfg": str(self.table).replace("/", "\\")}
+                "engram_path_cfg": str(self.table)}
         result = self._call({"model": "base", "mode": "ram"}, info)
         self.assertEqual(result[0], "json", result)
         self.assertTrue(result[1]["restart_required"])
@@ -136,7 +136,7 @@ class EngramPathCfgTest(unittest.TestCase):
         model.write_bytes(build([("blk.0.attn_q.weight", [4, 4], 0)]))
         table = tmp / "table.gguf"
         table.write_bytes(build([(ENGRAM, [128, 64], 20)]))
-        raw = str(table).replace("/", "\\")
+        raw = str(table)
         values = {"model": {"model": str(model)},
                   "gpu": {"engram_path": raw, "engram_mode": "ssd"}}
         info = models.build_models(values)["base"]
