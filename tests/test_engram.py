@@ -6,13 +6,13 @@
 """
 import os
 import shutil
-import struct
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "panel"))
+from _gguf import build, kv_str, kv_u32  # noqa: E402
 from core import gguf  # noqa: E402
 from core.engram import ENGRAM_TENSOR, engram_info  # noqa: E402
 from core.gguf import gguf_meta  # noqa: E402
@@ -21,32 +21,6 @@ F16 = 1
 IQ4_NL = 20
 PART2_TENSOR_BYTES = 11_520_258_048      # [128, 160003584] × IQ4_NL
 PART2_FILE_BYTES = 11_520_258_240        # 上面 + 192 字节头（真实文件实测）
-
-
-def _kv(name, vtype, payload):
-    return struct.pack("<Q", len(name)) + name.encode() + struct.pack("<I", vtype) + payload
-
-
-def _kv_str(name, value):
-    raw = value.encode("utf-8")
-    return _kv(name, 8, struct.pack("<Q", len(raw)) + raw)
-
-
-def _kv_u32(name, value):
-    return _kv(name, 4, struct.pack("<I", value))
-
-
-def _tensor(name, dims, ttype, offset=0):
-    out = struct.pack("<Q", len(name)) + name.encode() + struct.pack("<I", len(dims))
-    for d in dims:
-        out += struct.pack("<Q", d)
-    return out + struct.pack("<I", ttype) + struct.pack("<Q", offset)
-
-
-def _build(tensors, pairs=()):
-    head = (b"GGUF" + struct.pack("<I", 3)
-            + struct.pack("<Q", len(tensors)) + struct.pack("<Q", len(pairs)))
-    return head + b"".join(pairs) + b"".join(_tensor(*t) for t in tensors)
 
 
 class EngramInfoTest(unittest.TestCase):
@@ -62,17 +36,17 @@ class EngramInfoTest(unittest.TestCase):
 
     def _write(self, name, tensors, pairs=()):
         path = self.tmp / name
-        path.write_bytes(_build(tensors, pairs))
+        path.write_bytes(build(tensors, pairs))
         return path
 
     def _model_pair(self, with_engram=True):
         part1 = self._write("Qwen4-UD-Q4_K_M-00001-of-00002.gguf",
                             [("blk.0.attn_q.weight", [8, 8], F16)],
-                            [_kv_str("general.architecture", "qwen4exp")])
+                            [kv_str("general.architecture", "qwen4exp")])
         tensors = ([(ENGRAM_TENSOR, [128, 160003584], IQ4_NL)] if with_engram
                    else [("blk.1.attn_q.weight", [8, 8], F16)])
         part2 = self._write("Qwen4-UD-Q4_K_M-00002-of-00002.gguf", tensors,
-                            [_kv_u32("split.no", 1), _kv_u32("split.count", 2)])
+                            [kv_u32("split.no", 1), kv_u32("split.count", 2)])
         return part1, part2
 
     def test_finds_engram_in_second_split(self):
@@ -95,6 +69,18 @@ class EngramInfoTest(unittest.TestCase):
         info = engram_info(str(part2))
         self.assertTrue(info["present"])
         self.assertEqual(Path(info["path"]), part2)
+
+    def test_single_file_model_with_embedded_table(self):
+        """单文件模型内嵌整张表：没有分片号，但仍然是「内置」。"""
+        path = self._write("Qwen4-Single-Q4_K_M.gguf",
+                           [(ENGRAM_TENSOR, [128, 160003584], IQ4_NL)],
+                           [kv_str("general.architecture", "qwen4exp")])
+        info = engram_info(str(path))
+        self.assertTrue(info["present"])
+        self.assertTrue(info["embedded"])
+        self.assertEqual(info["split_no"], 0)
+        self.assertEqual(info["split_total"], 0)
+        self.assertEqual(info["size"], PART2_TENSOR_BYTES)
 
     def test_model_without_engram_is_ok_but_absent(self):
         part1, _part2 = self._model_pair(with_engram=False)

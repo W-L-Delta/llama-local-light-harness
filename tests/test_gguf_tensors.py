@@ -12,41 +12,12 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "panel"))
+from _gguf import build, kv_str, kv_str_array  # noqa: E402
 from core import gguf  # noqa: E402
 from core.gguf import gguf_tensors  # noqa: E402
 
 F16 = 1
 Q6_K = 14
-
-
-def _kv(name, vtype, payload):
-    return struct.pack("<Q", len(name)) + name.encode() + struct.pack("<I", vtype) + payload
-
-
-def _kv_str(name, value):
-    raw = value.encode("utf-8")
-    return _kv(name, 8, struct.pack("<Q", len(raw)) + raw)
-
-
-def _kv_str_array(name, items):
-    out = _kv(name, 9, struct.pack("<I", 8) + struct.pack("<Q", len(items)))
-    for item in items:
-        raw = item.encode("utf-8")
-        out += struct.pack("<Q", len(raw)) + raw
-    return out
-
-
-def _tensor(name, dims, ttype, offset=0):
-    out = struct.pack("<Q", len(name)) + name.encode() + struct.pack("<I", len(dims))
-    for d in dims:
-        out += struct.pack("<Q", d)
-    return out + struct.pack("<I", ttype) + struct.pack("<Q", offset)
-
-
-def _build(tensors, pairs=()):
-    head = (b"GGUF" + struct.pack("<I", 3)
-            + struct.pack("<Q", len(tensors)) + struct.pack("<Q", len(pairs)))
-    return head + b"".join(pairs) + b"".join(_tensor(*t) for t in tensors)
 
 
 class GgufTensorsTest(unittest.TestCase):
@@ -63,14 +34,14 @@ class GgufTensorsTest(unittest.TestCase):
 
     def _write(self, name, tensors, pairs=(), data=b""):
         path = self.tmp / name
-        path.write_bytes(_build(tensors, pairs) + data)
+        path.write_bytes(build(tensors, pairs) + data)
         return path
 
     def test_reads_names_dims_types_offsets_and_sizes(self):
         path = self._write("m.gguf", [
             ("blk.0.attn_q.weight", [4096, 4096], F16),
             ("output.weight", [32000, 4096], Q6_K, 33_554_432),
-        ], [_kv_str("general.architecture", "qwen4exp")])
+        ], [kv_str("general.architecture", "qwen4exp")])
         got = gguf_tensors(str(path))
         self.assertTrue(got["ok"], got["error"])
         self.assertEqual([t["name"] for t in got["tensors"]],
@@ -90,8 +61,8 @@ class GgufTensorsTest(unittest.TestCase):
         path = self._write(
             "m.gguf",
             [("per_layer_token_embd.weight", [128, 160003584], 20)],
-            [_kv_str("general.architecture", "qwen4exp"),
-             _kv_str_array("tokenizer.ggml.tokens", ["a", "bc", "def", "四"])],
+            [kv_str("general.architecture", "qwen4exp"),
+             kv_str_array("tokenizer.ggml.tokens", ["a", "bc", "def", "四"])],
         )
         got = gguf_tensors(str(path))
         self.assertTrue(got["ok"], got["error"])
@@ -118,7 +89,7 @@ class GgufTensorsTest(unittest.TestCase):
         self.assertIsNone(odd["size"])
 
     def test_zero_tensors_is_ok(self):
-        path = self._write("m.gguf", [], [_kv_str("general.architecture", "qwen4exp")])
+        path = self._write("m.gguf", [], [kv_str("general.architecture", "qwen4exp")])
         got = gguf_tensors(str(path))
         self.assertTrue(got["ok"], got["error"])
         self.assertEqual(got["tensors"], [])

@@ -37,21 +37,24 @@ def engram_info(path_str: str) -> dict:
     返回 `{ok,present,embedded,path,file_size,size,quant,dims,split_no,split_total,tensor,error}`：
 
     - `size` 是 **tensor 数据字节数**（Qwen4 part2 = 11,520,258,048），不是文件大小；
-    - `embedded=True` 表示表就在主模型自己的分片里（Qwen4 是 split 2/2），不需要 `--ple`；
-      外置 `--ple` 表由 W3-04 按卡里的 `engram_path` 单独判定，这里不猜；
+    - `embedded=True` 表示表就在**模型自己的文件**里（分片的 2/2，或单文件模型本身），
+      不需要 `--ple`；外置 `--ple` 表由 W3-04 按卡里的 `engram_path` 单独判定，这里不猜；
     - `ok` 只表示「GGUF 头读成功」，与 `present` 分开：没有表的模型也该是 `ok=True`。
     """
     out = dict(_EMPTY)
     if not path_str:
         return out
     try:
-        files = split_files(Path(path_str))
+        model = Path(path_str)
+        files = split_files(model)
     except OSError as exc:
         out["error"] = f"{type(exc).__name__}: {exc}"[:200]
         return out
 
     error = ""
-    for f in files:
+    # 从最后一片往前扫：内置表通常就在主模型的末片（Qwen4 是 2/2），
+    # 命中即停，省掉对几十 GB 主文件头的解析；找不到才扫前面几片，语义不变。
+    for f in reversed(files):
         parsed = gguf_tensors(str(f), names=[ENGRAM_TENSOR])
         if not parsed["ok"]:
             error = error or parsed["error"]
@@ -63,7 +66,8 @@ def engram_info(path_str: str) -> dict:
             split = split_of(f.name)
             out.update({
                 "present": True,
-                "embedded": bool(split),
+                # 表在分片里，或者就是模型文件本身（单文件模型内嵌）
+                "embedded": bool(split) or Path(f) == model,
                 "path": str(f),
                 "file_size": _file_size(f),
                 "size": int(tensor["size"] or 0),
