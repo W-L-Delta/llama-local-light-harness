@@ -15,6 +15,7 @@ from pathlib import Path
 from config import (ROOT, parse_conf, cfg_get, backup_conf, update_conf,
                      resolve_path)
 from core.bench import load_bench, save_bench  # noqa: F401  re-export：app/ops 仍从 core.tuning 导入
+from core.engram import budget as engram_budget
 from core.gguf import gguf_meta
 from core.panelhwinfo import (gpu_info, gpu_process_mem, memory_channels, memory_info,
                               process_names)
@@ -302,6 +303,9 @@ def tuning_reference(role: str = "") -> dict:
     ctk = str(info.get("ctk") or "q8_0")
     ctv = str(info.get("ctv") or "q8_0")
     size_mb = (info.get("size") or 0) / (1024 * 1024)
+    # Engram（W3-05）：按 mode 拆主干/表；没配置位置时 budget() 保持旧口径（表当普通权重）
+    split = engram_budget(info)
+    weights_budget_mb = split["weights_mb"]
     share = min(1.0, (ngl / layers) if layers and ngl > 0 else 0.0)
     try:
         kv_mb = kv_cache_mb(meta, ctx, ctk, ctv) if ctx > 0 else 0.0
@@ -312,7 +316,7 @@ def tuning_reference(role: str = "") -> dict:
     if info.get("vision_ok") and info.get("mmproj") and cur.get("vision"):
         mp = resolve_path(info["mmproj"])
         mmproj_mb = image_size(mp) / (1024 * 1024) if mp.exists() else 0.0
-    peak_mb = size_mb * share + kv_mb * share + buffer_mb + mmproj_mb
+    peak_mb = weights_budget_mb * share + kv_mb * share + buffer_mb + mmproj_mb + split["gpu_mb"]
     total = int(hw.get("vram_total_mb") or 0)
     used = int(hw.get("vram_used_mb") or 0)
     used_pct = (used / total * 100.0) if total > 0 else 0.0
@@ -360,6 +364,17 @@ def tuning_reference(role: str = "") -> dict:
         bench = load_bench().get(role) or {}
         if bench.get("tps"):
             item("bench", "info", {"tps": round(float(bench["tps"]), 1), "ctx": bench.get("ctx") or "—"})
+    # Engram（W3-05）：位置决定预算去向；没选位置也提示一句，避免按普通权重白算
+    if split["engram_mb"] > 0:
+        size_gb = round(split["engram_mb"] / 1024.0, 1)
+        if split["mode"] == "ssd":
+            item("engram_ssd", "ok", {"size": size_gb, "cache": round(split["ram_mb"])})
+        elif split["mode"] == "ram":
+            item("engram_ram", "info", {"size": size_gb})
+        elif split["mode"] == "vram":
+            item("engram_vram", "warn", {"size": size_gb})
+        else:
+            item("engram_mode_unset", "info", {"size": size_gb})
     item("recommend_hint", "info")
 
     # 只保留最有信息量的前 8 条；warn 优先
@@ -389,7 +404,13 @@ def tuning_reference(role: str = "") -> dict:
             "ctv": ctv,
             "flash_attn": bool(cur.get("flash_attn")),
             "kv_mb": round(kv_mb),
-            "weights_mb": round(size_mb),
+            "weights_mb": round(weights_budget_mb),
+            "engram_mb": round(split["engram_mb"]),
+            "engram_mode": split["mode"],
+            "engram_gpu_mb": round(split["gpu_mb"]),
+            "engram_ram_mb": round(split["ram_mb"]),
+            "engram_vram_warning": bool(split["vram_warning"]),
+            "engram_note": split["note"],
             "peak_mb": round(peak_mb),
             "vram_pct": round(used_pct),
         },
@@ -467,6 +488,8 @@ def recommend_card(payload: dict) -> dict:
             "budget": {"vram_total_mb": 0, "vram_others_mb": 0, "reserve_mb": 400,
                        "available_mb": 0, "weights_mb": 0, "weights_gpu_mb": 0,
                        "kv_mb": 0, "kv_gpu_mb": 0, "buffer_mb": 0, "mmproj_mb": 0,
+                       "engram_mb": 0, "engram_mode": "", "engram_gpu_mb": 0,
+                       "engram_ram_mb": 0, "engram_note": "", "vram_warning": False,
                        "peak_mb": 0, "gpu_share": 1, "fits": False, "vram_fits": False},
             "estimate": {"tps": 0, "tps_src": "探测不到显存", "params_b": 0, "quality_tier": "未知"},
             "reasons": [],
@@ -475,7 +498,10 @@ def recommend_card(payload: dict) -> dict:
             "gpu_missing": True,
         }
     avail = hw["vram_free_mb"]
-    weights_mb = (info.get("size") or 0) / (1024 * 1024)
+    # Engram（W3-05）：主干权重与表分开；表放显存的部分不随 ngl 缩放
+    split = engram_budget(info)
+    weights_mb = split["weights_mb"]
+    engram_gpu_mb = split["gpu_mb"]
     layers = int(meta.get("layers") or 0) or 99
     experts = int(meta.get("experts") or 0)
     experts_used = int(meta.get("experts_used") or 0)
@@ -494,15 +520,16 @@ def recommend_card(payload: dict) -> dict:
     kv_total = kv_cache_mb(meta, ctx, ctk, ctv)
 
     def need_mb(ngl: int, nmoe: int) -> float:
-        """GPU 侧占用：权重（按上卡比例）+ 对应层 KV + 计算缓冲 + 投影。"""
+        """GPU 侧占用：权重（按上卡比例）+ 对应层 KV + 计算缓冲 + 投影 + 常驻表。"""
         return gpu_need_mb(weights_mb, kv_total, ngl, layers, nmoe=nmoe,
                            experts=experts, buffer_mb=compute_buffer_mb(ctx),
-                           mmproj_mb=mmproj_mb)
+                           mmproj_mb=mmproj_mb, extra_gpu_mb=engram_gpu_mb)
 
     config: dict = {}
     while True:
         config = pick_offload(weights_mb, kv_total, layers, experts, avail,
-                              compute_buffer_mb(ctx), mmproj_mb, offload_ok)
+                              compute_buffer_mb(ctx), mmproj_mb, offload_ok,
+                              extra_gpu_mb=engram_gpu_mb)
         if config:
             break
         if ctx_per > 2048:
@@ -527,6 +554,10 @@ def recommend_card(payload: dict) -> dict:
 
     if want_web and not web_cfg(values)["enabled"]:
         notes.append("全局联网默认是关的；这张卡会单独打开（全局只是默认值，卡上写了就按卡走）")
+    if split["note"]:
+        notes.append(split["note"])
+    if split["vram_warning"]:
+        notes.append("Engram 表放显存放不下时 llama-server 会启动失败；装不下就改 SSD 或内存。")
 
     extra = _extra_with_moe(cur.get("extra_args") or "", nmoe)
 
@@ -614,6 +645,12 @@ def recommend_card(payload: dict) -> dict:
             "reserve_mb": 400,
             "available_mb": round(avail),
             "weights_mb": round(weights_mb),
+            "engram_mb": round(split["engram_mb"]),
+            "engram_mode": split["mode"],
+            "engram_gpu_mb": round(split["gpu_mb"]),
+            "engram_ram_mb": round(split["ram_mb"]),
+            "engram_note": split["note"],
+            "vram_warning": bool(split["vram_warning"]),
             "weights_gpu_mb": round(weights_mb * share),
             "kv_mb": round(kv_total),
             "kv_gpu_mb": round(kv_total * share),

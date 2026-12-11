@@ -314,6 +314,7 @@ window.UI_I18N_EN = {
   "显存：<b>{total}</b> MiB 总 · 其它实例占 {others} · 预留 {reserve} → 可用 <b>{avail}</b> MiB": "VRAM: <b>{total}</b> MiB total · other instances {others} · reserved {reserve} → available <b>{avail}</b> MiB",
   "本次占用（GPU 侧）：权重 {weights}/{weightsAll} + KV {kv}/{kvAll} + 缓冲 {buffer}": "This run (GPU side): weights {weights}/{weightsAll} + KV {kv}/{kvAll} + buffer {buffer}",
   " + 投影 {mb}": " + projector {mb}",
+  " + Engram {mb}": " + Engram {mb}",
   "（GPU 份额 {pct}%）": "(GPU share {pct}%)",
   "超出 {mb} MiB": "Over by {mb} MiB",
   "预计速度：<b>{tps}</b>（{src}）· 质量档：<b>{tier}</b>（经验值）": "Estimated speed: <b>{tps}</b> ({src}) · quality tier: <b>{tier}</b> (heuristic)",

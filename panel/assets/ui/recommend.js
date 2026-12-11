@@ -206,7 +206,9 @@
       + T("本次占用（GPU 侧）：权重 {weights}/{weightsAll} + KV {kv}/{kvAll} + 缓冲 {buffer}", {
         weights: b.weights_gpu_mb, weightsAll: b.weights_mb, kv: b.kv_gpu_mb, kvAll: b.kv_mb, buffer: b.buffer_mb,
       })
-      + (b.mmproj_mb ? T(" + 投影 {mb}", { mb: b.mmproj_mb }) : "") + " = <b>" + b.peak_mb + "</b> MiB → " + fitsTxt
+      + (b.mmproj_mb ? T(" + 投影 {mb}", { mb: b.mmproj_mb }) : "")
+      + (b.engram_gpu_mb ? T(" + Engram {mb}", { mb: b.engram_gpu_mb }) : "")
+      + " = <b>" + b.peak_mb + "</b> MiB → " + fitsTxt
       + (b.gpu_share < 1 ? '<span style="color:var(--dim2)">' + esc(T("（GPU 份额 {pct}%）", { pct: Math.round(b.gpu_share * 100) })) + "</span>" : "")
       + (b.peak_mb > b.available_mb ? '<br><span style="color:var(--amber)">' + esc(T("超出 {mb} MiB", { mb: b.peak_mb - b.available_mb })) + "</span>" : "")
       + "<br>" + T("预计速度：<b>{tps}</b>（{src}）· 质量档：<b>{tier}</b>（经验值）", {
