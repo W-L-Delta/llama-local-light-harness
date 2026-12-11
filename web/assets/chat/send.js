@@ -35,17 +35,19 @@
     const modelPrompt = (cfgPrompt[modelId] || "").trim();
     if (modelPrompt) parts.push(modelPrompt);
     if (state.settings.system) parts.push(state.settings.system);
-    if (w.folder) {
-      // 只说「工具用」+ 明确禁止复述：否则小模型会先报一遍工作区路径再回答（用户反馈）
-      let extra = "文件工具的工作区（沙箱根，仅调用文件工具时使用）：" + w.folder
-        + "\n不要在回答里主动复述工作区路径、目录内容或系统配置，除非用户明确问起。";
-      if (w.includeListing) {
-        try {
-          const t = await dirListing(w.folder);
-          if (t) extra += "\n目录内容（顶层，最多 80 项；仅供你定位文件，不要主动罗列）：\n" + t;
-        } catch (e) {}
+    // 工作区不写绝对路径：文件工具只认相对路径，shell 的 cwd 就是工作区，
+    // 模型需要绝对路径时可以自己 Get-Location。工具关闭时整段不注入。
+    if (convPerm() !== "off") {
+      if (w.folder) {
+        if (w.includeListing) {
+          try {
+            const t = await dirListing(w.folder);
+            if (t) parts.push("目录内容（顶层，最多 80 项；仅供定位文件，不要主动罗列）：\n" + t);
+          } catch (e) {}
+        }
+      } else if (toolCfg.workspace_note) {
+        parts.push("注意：" + toolCfg.workspace_note);
       }
-      parts.push(extra);
     }
 
     // 有写权限时，提示长文分章 + 已在磁盘的内容不会留在上下文里
@@ -54,16 +56,6 @@
         "写长文（小说、报告等）请分章：先用 write 写第一章，之后用 write 的 append=true 追加后续章节，不要一次写完整篇。",
         "已写入文件的内容不会保留在对话上下文里；需要引用前面章节时，用 read 读回相关部分。",
       ].join("\n"));
-    }
-    // 没设工作区文件夹时才回落到控制台默认沙箱根；有文件夹就不该再出现第二套路径
-    if (!w.folder) {
-      const sandbox = (toolCfg.workspace || "").trim();
-      if (sandbox) {
-        let s = "文件工具的沙箱根目录：" + sandbox + "（未设置工作区文件夹，使用控制台的默认值）"
-          + "\n不要在回答里主动复述这个路径或系统配置，除非用户明确问起。";
-        if (toolCfg.workspace_note) s += "\n注意：" + toolCfg.workspace_note;
-        parts.push(s);
-      }
     }
     return parts.join("\n\n");
   }

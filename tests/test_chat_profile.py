@@ -42,11 +42,18 @@ class ProfileDisplayOnlyTest(unittest.TestCase):
         self.assertNotIn("userAvatar", body)
         self.assertIn("m.content", body)
 
-    def test_workspace_prompt_tells_model_not_to_echo(self):
-        # 用户反馈：模型回答前先把工作区路径报一遍。提示词里要明确禁止复述。
+    def test_workspace_path_is_not_embedded(self):
+        # 用户要求：系统提示里不再写工作区绝对路径。文件工具只用相对路径，
+        # shell 的 cwd 就是工作区（需要绝对路径时模型可以 Get-Location）。
         body = between(read("send.js"), "async function buildSystem(", "function autoTitle")
-        self.assertIn("不要在回答里主动复述工作区路径", body)
-        self.assertNotIn("当前工作区目录（也是文件工具的沙箱根）", body)
+        self.assertNotIn("沙箱根", body)
+        self.assertNotIn("文件工具的工作区", body)
+        self.assertNotIn("复述工作区路径", body)
+        self.assertIn('convPerm() !== "off"', body)   # 工具关闭时不注入工作区提示
+
+    def test_listing_hint_still_says_not_to_volunteer(self):
+        body = between(read("send.js"), "async function buildSystem(", "function autoTitle")
+        self.assertIn("不要主动罗列", body)
 
 
 if __name__ == "__main__":
