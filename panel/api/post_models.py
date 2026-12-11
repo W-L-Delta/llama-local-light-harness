@@ -1,9 +1,11 @@
 """模型卡类接口：扫描、删除、新建、分配、命名/提示词、外观（头像/主题色/背景）。"""
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
-from config import model_section
+from config import model_section, resolve_path
+from core.engram import validate_external
 
 def _mmproj_dim_error(model_path: Path, mm_path: Path, A) -> str:
     """投影的 projection_dim 必须等于模型 hidden size；读不到就不拦（返回空串）。"""
@@ -398,6 +400,41 @@ def post_24_model_thinking(h, path, payload, A):
                     "thinking_kwarg": info.get("thinking_kwarg") or ""})
 
 
+def post_25_model_engram(h, path, payload, A):
+    """设置某张卡的 Engram 位置 / 外置表（W3-07）。
+
+    - `mode`：`""`（不启用）/ `ssd` / `ram` / `vram`；
+    - `path` 非空时必须通过 `validate_external`（存在、是 GGUF、有表、不是主模型/分片、
+      不与模型 split 里的内置表同时）；`path` 不传时保留卡上已配置的值；
+    - 只写 conf，不自己重启：返回 `restart_required`，由控制台「应用并重启」生效。
+    """
+    role = str(payload.get("model") or payload.get("role") or "").strip().lower()
+    values = A.parse_conf()
+    if role not in A.all_roles(values):
+        return h._error("未知模型：" + role, 400)
+    info = (A.build_models(values) or {}).get(role) or {}
+    current_mode = str(info.get("engram_mode") or "")
+    mode = str(payload.get("mode", current_mode) or "").strip().lower()
+    if mode not in ("", "ssd", "ram", "vram"):
+        return h._error("Engram 位置只能是 ssd / ram / vram（留空 = 不启用）", 400)
+    if "path" in payload:
+        engram_rel = str(payload.get("path") or "").strip()
+    else:
+        engram_rel = str(info.get("engram_path_cfg") or "").strip()
+    if engram_rel:
+        err = validate_external(str(info.get("path") or ""), str(resolve_path(engram_rel)))
+        if err:
+            return h._error(err, 400)
+    section = model_section(role)
+    A.backup_conf()
+    A.update_conf({section: {
+        "engram_mode": mode,
+        "engram_path": engram_rel.replace("/", os.sep).replace("\\", os.sep),
+    }})
+    return h._json({"ok": True, "role": role, "engram_mode": mode,
+                    "engram_path": engram_rel, "restart_required": True})
+
+
 ROUTES = {
     "/api/models/scan": post_3_models_scan,
     "/api/models/remove": post_4_models_remove,
@@ -411,4 +448,5 @@ ROUTES = {
     "/api/model-prompt": post_13_model_prompt,
     "/api/model/request-params": post_22_model_request_params,
     "/api/model/thinking": post_24_model_thinking,
+    "/api/model/engram": post_25_model_engram,
 }

@@ -403,6 +403,39 @@
   }
 
   $("#vision").addEventListener("change", () => { $("#visionLbl").textContent = $("#vision").checked ? T("开启") : T("关闭"); });
+  // Engram（W3-07）：保存位置/外置表；只写 conf，重启交给「应用并重启」
+  async function saveEngram(path) {
+    const btn = $("#engramSave");
+    if (btn) btn.disabled = true;
+    try {
+      const r = await fetch("/api/model/engram", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model: state.selected, mode: $("#engramMode").value, path: path }),
+      });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
+      toast(T("Engram 设置已保存；点「应用并重启」后生效"));
+      const m = state.data && state.data.models && state.data.models[state.selected];
+      if (m) { m.engram_mode = j.engram_mode; m.engram_path_cfg = j.engram_path; }
+    } catch (e) {
+      toast(T("保存失败：{msg}", { msg: e.message }), true);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  const engramSaveBtn = $("#engramSave");
+  if (engramSaveBtn) {
+    engramSaveBtn.addEventListener("click", () => saveEngram($("#engramPath").value.trim()));
+  }
+  const engramClearBtn = $("#engramClear");
+  if (engramClearBtn) {
+    engramClearBtn.addEventListener("click", () => {
+      $("#engramPath").value = "";
+      saveEngram("");
+    });
+  }
+
   $("#mtp").addEventListener("change", () => { $("#mtpLbl").textContent = $("#mtp").checked ? T("开启") : T("关闭"); });
 
   $("#btnApply").addEventListener("click", doApply);

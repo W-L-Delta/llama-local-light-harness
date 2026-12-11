@@ -29,6 +29,8 @@ PARAM_APPLIES = {
     "no_mmap": RESTART,
     "cpu_moe": RESTART,
     "n_cpu_moe": RESTART,
+    "engram_mode": RESTART,     # ssd | ram | vram；空 = 不生成 Engram 参数
+    "engram_path": RESTART,     # 外置表（--ple）；空 = 用模型 split 里的内置表
     "parallel": RESTART,
     "cache_type_k": RESTART,
     "cache_type_v": RESTART,

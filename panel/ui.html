@@ -117,6 +117,23 @@
         </div>
       </div>
 
+      <div class="field">
+        <label><b data-i18n="Engram">Engram</b><span class="k">engram_mode / engram_path</span></label>
+        <div class="ctl" style="flex-wrap:wrap">
+          <select id="engramMode">
+            <option value="" data-i18n="不启用">不启用</option>
+            <option value="ssd" data-i18n="SSD 分页">SSD 分页</option>
+            <option value="ram" data-i18n="内存">内存</option>
+            <option value="vram" data-i18n="显存">显存</option>
+          </select>
+          <input type="text" id="engramPath" style="flex:1" placeholder="engram-*.gguf">
+          <button class="btn" id="engramClear" type="button" data-i18n="清空外置表">清空外置表</button>
+          <button class="btn" id="engramSave" type="button" data-i18n="保存 Engram">保存 Engram</button>
+        </div>
+        <div class="hint" id="engramStatus"></div>
+        <div class="hint" data-i18n="外置表留空 = 用模型 split 里的内置表；改完点「应用并重启」生效">外置表留空 = 用模型 split 里的内置表；改完点「应用并重启」生效</div>
+      </div>
+
       <details class="advanced" id="offloadAdvanced">
         <summary data-i18n="卸载 / 内存">卸载 / 内存</summary>
         <div class="ctl" style="flex-wrap:wrap;margin-top:8px">
