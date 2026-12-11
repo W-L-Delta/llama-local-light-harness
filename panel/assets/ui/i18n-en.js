@@ -315,6 +315,7 @@ window.UI_I18N_EN = {
   "已清空 · 对话里用模型 id（{id}）": "Cleared · chat uses model id ({id})",
   "未保存…（停手一会儿会自动存）": "Unsaved… (saves automatically when you pause)",
   "采样参数": "Sampling parameters",
+  "高级采样": "Advanced sampling",
   "该模型自己的段": "This model's own section",
   "空=关闭": "Empty = off",
   "Qwen 官方：temp 1.0 / top_p 0.95 / top_k 20 / presence 1.5 / repeat 1.0；代码任务把 presence 改 0、temp 改 0.6": "Qwen official: temp 1.0 / top_p 0.95 / top_k 20 / presence 1.5 / repeat 1.0; for coding tasks set presence to 0 and temp to 0.6",
