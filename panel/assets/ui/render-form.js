@@ -65,6 +65,13 @@ function fillForm() {
     // 批处理线程（-tb）按卡：空 = 跟随上面的线程数（llama.cpp 默认）
     const tbEl = $("#threadsBatch");
     if (tbEl && document.activeElement !== tbEl) tbEl.value = m.threads_batch || "";
+    // 批大小（-b / -ub）留空 = llama.cpp 默认；连续批处理默认开
+    const bsEl = $("#batchSize");
+    if (bsEl && document.activeElement !== bsEl) bsEl.value = m.batch_size || "";
+    const ubEl = $("#ubatchSize");
+    if (ubEl && document.activeElement !== ubEl) ubEl.value = m.ubatch_size || "";
+    const cbEl = $("#contBatching");
+    if (cbEl && document.activeElement !== cbEl) cbEl.checked = m.cont_batching !== false;
     $("#parallel").value = m.parallel || 1;      // 并发槽按卡
     $("#ctk").value = m.ctk;
     $("#ctv").value = m.ctv;

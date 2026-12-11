@@ -436,6 +436,18 @@ def build_models(values: dict) -> dict:
         tb_card = str(cfg_get(values, section, "threads_batch", "") or "").strip()
         if not tb_card:
             tb_card = str(cfg_get(values, "server", "threads_batch", "") or "").strip()
+        # 批大小（-b / -ub）：同样是卡段 → [server]；空 = 不传（llama.cpp 默认 2048 / 512）
+        batch_card = str(cfg_get(values, section, "batch_size", "") or "").strip()
+        if not batch_card:
+            batch_card = str(cfg_get(values, "server", "batch_size", "") or "").strip()
+        ubatch_card = str(cfg_get(values, section, "ubatch_size", "") or "").strip()
+        if not ubatch_card:
+            ubatch_card = str(cfg_get(values, "server", "ubatch_size", "") or "").strip()
+        # 连续批处理：默认开，只有显式 false 才关（关掉才发 --no-cont-batching）
+        cont_raw = str(cfg_get(values, section, "cont_batching", "") or "").strip().lower()
+        if not cont_raw:
+            cont_raw = str(cfg_get(values, "server", "cont_batching", "true") or "true").strip().lower()
+        cont_on = cont_raw not in ("false", "0", "no", "off")
         fa_card = cfg_get(values, section, "flash_attn",
                           cfg_get(values, "gpu", "flash_attn", "on")).strip().lower()
         tp = trust_policy(values, role)
@@ -541,6 +553,9 @@ def build_models(values: dict) -> dict:
             "tools_level": tlevel,
             "parallel": par_card,
             "threads_batch": tb_card,
+            "batch_size": batch_card,
+            "ubatch_size": ubatch_card,
+            "cont_batching": cont_on,
             "flash_attn": fa_card in ("on", "true", "1", "yes"),
             "extra_args": cfg_get(values, section, "extra_args", ""),
             # 信任等级：问不问 / 问多细 / 能连用几步
