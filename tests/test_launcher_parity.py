@@ -195,6 +195,50 @@ class LauncherParityTest(unittest.TestCase):
         self.assertNotIn("--threads-batch", sh)
         self.assertNotIn("--threads-batch", ps)
 
+    def _conf_with(self, name, server_lines="", card_lines=""):
+        text = CONF.format(model=str(self.tmp / "m.gguf").replace("\\", "/"))
+        if server_lines:
+            text = text.replace("[server]\n", "[server]\n" + server_lines)
+        if card_lines:
+            text = text.replace("[gpu]\n", "[gpu]\n" + card_lines)
+        conf = self.tmp / (name + ".ini")
+        conf.write_text(text, encoding="utf-8")
+        return conf
+
+    @retry(times=2, delay=2.0)
+    def test_batch_and_ubatch_flags_match(self):
+        conf = self._conf_with("batch", server_lines="batch_size = 1024\nubatch_size = 256\n")
+        sh, ps = self._both(conf)
+        self.assertEqual(sh, ps, "-b/-ub 两端必须逐字一致")
+        for tokens in (sh, ps):
+            self.assertEqual(tokens[tokens.index("--batch-size") + 1], "1024")
+            self.assertEqual(tokens[tokens.index("--ubatch-size") + 1], "256")
+
+    @retry(times=2, delay=2.0)
+    def test_card_batch_overrides_server(self):
+        conf = self._conf_with("batch-card",
+                               server_lines="batch_size = 1024\nubatch_size = 256\n",
+                               card_lines="batch_size = 512\nubatch_size = 128\n")
+        sh, ps = self._both(conf)
+        self.assertEqual(sh, ps, "卡段覆盖 -b/-ub 时两端也必须一致")
+        for tokens in (sh, ps):
+            self.assertEqual(tokens[tokens.index("--batch-size") + 1], "512")
+            self.assertEqual(tokens[tokens.index("--ubatch-size") + 1], "128")
+
+    @retry(times=2, delay=2.0)
+    def test_cont_batching_off_matches(self):
+        conf = self._conf_with("cont-off", server_lines="cont_batching = false\n")
+        sh, ps = self._both(conf)
+        self.assertEqual(sh, ps, "连续批处理关闭时两端必须一致")
+        self.assertIn("--no-cont-batching", sh)
+        self.assertIn("--no-cont-batching", ps)
+
+    def test_batch_defaults_are_absent(self):
+        sh, ps = self._both(self._conf_with("batch-default"))
+        for flag in ("--batch-size", "--ubatch-size", "--no-cont-batching"):
+            self.assertNotIn(flag, sh, flag)
+            self.assertNotIn(flag, ps, flag)
+
     def test_shared_expectations(self):
         """把两年踩过的坑固化成断言：KV+fa 联动、q4_0 小写、extra 在后。"""
         for tokens in (

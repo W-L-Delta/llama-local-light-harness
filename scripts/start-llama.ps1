@@ -418,6 +418,17 @@ try {
     $threadsBatch = (Get-Val $conf $section 'threads_batch' '').Trim()
     if ($threadsBatch -eq '') { $threadsBatch = (Get-Val $conf 'server' 'threads_batch' '').Trim() }
     if ($threadsBatch -ne '') { $argList.Add('--threads-batch'); $argList.Add("$threadsBatch") }
+    # 批大小（-b / -ub）：空 = 不传，llama.cpp 默认 2048 / 512
+    $batchSize = (Get-Val $conf $section 'batch_size' '').Trim()
+    if ($batchSize -eq '') { $batchSize = (Get-Val $conf 'server' 'batch_size' '').Trim() }
+    $ubatchSize = (Get-Val $conf $section 'ubatch_size' '').Trim()
+    if ($ubatchSize -eq '') { $ubatchSize = (Get-Val $conf 'server' 'ubatch_size' '').Trim() }
+    if ($batchSize -ne '') { $argList.Add('--batch-size'); $argList.Add("$batchSize") }
+    if ($ubatchSize -ne '') { $argList.Add('--ubatch-size'); $argList.Add("$ubatchSize") }
+    # 连续批处理：默认开，只有显式 false 才发 --no-cont-batching
+    $contBatching = (Get-Val $conf $section 'cont_batching' '').Trim().ToLowerInvariant()
+    if ($contBatching -eq '') { $contBatching = (Get-Val $conf 'server' 'cont_batching' 'true').Trim().ToLowerInvariant() }
+    if ($contBatching -in @('false', '0', 'no', 'off')) { $argList.Add('--no-cont-batching') }
     # 只有设了上限才发：默认不限是 llama.cpp 自己的默认值，不传可兼容不认识该 flag 的旧 bin
     if ($thinkMax -gt 0) { $argList.Add('--reasoning-budget'); $argList.Add("$thinkMax") }
     if ($fa -in @('on', 'off', 'auto')) { $argList.Add('-fa'); $argList.Add($fa) }

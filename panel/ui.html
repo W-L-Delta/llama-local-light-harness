@@ -107,6 +107,17 @@
       </div>
 
       <div class="field">
+        <label><b data-i18n="批处理">批处理</b><span class="k">-b / -ub</span></label>
+        <div class="ctl">
+          <input type="number" id="batchSize" min="1" max="8192" placeholder="2048">
+          <span class="hint" data-i18n="批">批</span>
+          <input type="number" id="ubatchSize" min="1" max="8192" placeholder="512">
+          <span class="hint" data-i18n="微批">微批</span>
+          <label class="switch"><input type="checkbox" id="contBatching"><span class="track"></span><span class="lbl" id="contBatchingLbl" data-i18n="连续批处理">连续批处理</span></label>
+        </div>
+      </div>
+
+      <div class="field">
         <label><b data-i18n="KV 缓存">KV 缓存</b><span class="k">cache-type-k / v</span></label>
         <div class="ctl">
           <select id="ctk"></select>

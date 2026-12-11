@@ -54,6 +54,33 @@ class OpsMixin:
         if threads_batch:
             if not threads_batch.isdigit() or not 1 <= int(threads_batch) <= 256:
                 return self._error("批处理线程需在 1..256 之间（留空 = 跟随线程）")
+        # 批大小（W7-02）：1..8192；ubatch 必须 <= batch（没改的那一侧按配置/默认值算）
+        batch_size = str(payload.get("batch_size") or "").strip()
+        ubatch_size = str(payload.get("ubatch_size") or "").strip()
+        for label, raw in (("批大小", batch_size), ("微批大小", ubatch_size)):
+            if raw and (not raw.isdigit() or not 1 <= int(raw) <= 8192):
+                return self._error(f"{label}需在 1..8192 之间（留空 = llama.cpp 默认）")
+        eff_batch = (batch_size
+                     or str(cfg_get(values, section, "batch_size", "") or "").strip()
+                     or str(cfg_get(values, "server", "batch_size", "") or "").strip())
+        eff_ubatch = (ubatch_size
+                      or str(cfg_get(values, section, "ubatch_size", "") or "").strip()
+                      or str(cfg_get(values, "server", "ubatch_size", "") or "").strip())
+        if eff_batch or eff_ubatch:
+            batch_num = int(eff_batch) if eff_batch.isdigit() else 2048
+            ubatch_num = int(eff_ubatch) if eff_ubatch.isdigit() else 512
+            if ubatch_num > batch_num:
+                if not eff_ubatch:
+                    return self._error("批大小（-b）不能小于微批默认值 512：请同时设置微批（-ub）")
+                return self._error("微批（-ub）不能大于批大小（-b）：%d > %d" % (ubatch_num, batch_num))
+        # 连续批处理（W7-03）：默认开；显式关闭才写 false。前端传的是布尔，别用 `or ""` 把 False 吞掉
+        cont_raw = payload.get("cont_batching")
+        if isinstance(cont_raw, bool):
+            cont_batching = "true" if cont_raw else "false"
+        else:
+            cont_batching = str(cont_raw or "").strip().lower()
+        if cont_batching and cont_batching not in ("true", "false", "1", "0", "yes", "no", "on", "off"):
+            return self._error("连续批处理只能是 true / false")
         if ctk not in CACHE_TYPES or ctv not in CACHE_TYPES:
             return self._error("KV cache 类型不支持")
 
@@ -73,6 +100,13 @@ class OpsMixin:
         if "threads_batch" in payload:
             # 空串 = 显式清空（跟随 threads），所以这里按 payload 是否带键决定写不写
             updates[section]["threads_batch"] = threads_batch
+        if "batch_size" in payload:
+            updates[section]["batch_size"] = batch_size
+        if "ubatch_size" in payload:
+            updates[section]["ubatch_size"] = ubatch_size
+        if "cont_batching" in payload:
+            updates[section]["cont_batching"] = (
+                "false" if cont_batching in ("false", "0", "no", "off") else "true")
         # 记住这个模型对视觉投影的意愿（换模型再切回来时恢复）
         try:
             save_vision(role, vision)

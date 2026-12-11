@@ -20,6 +20,9 @@ PARAM_APPLIES = {
     "ctx_size": RESTART,
     "threads": RESTART,
     "threads_batch": RESTART,   # -tb：留空 = 跟随 --threads（llama.cpp 默认）
+    "batch_size": RESTART,      # -b：留空 = llama.cpp 默认 2048
+    "ubatch_size": RESTART,     # -ub：留空 = llama.cpp 默认 512；必须 <= batch
+    "cont_batching": RESTART,   # 默认开；关掉才发 --no-cont-batching
     "parallel": RESTART,
     "cache_type_k": RESTART,
     "cache_type_v": RESTART,
