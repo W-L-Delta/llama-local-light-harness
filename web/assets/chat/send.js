@@ -23,7 +23,11 @@
     listingCache = { path, at: now, text };
     return text;
   }
-  async function buildSystem() {
+  async function buildSystem(ignoreOverride) {
+    // 高级接管：设置里显式开启后，完全替换下面的内置组装（保存时控制台会弹警告）。
+    // ignoreOverride=true 用于设置页「填入当前 buildSystem 输出」，避免填进去的是自己。
+    const forced = ignoreOverride ? null : systemOverride(state.settings);
+    if (forced !== null) return forced;
     // 注意：userName / userAvatar 是纯显示字段，绝不能拼进系统提示词或消息里
     const w = ws();
     const parts = [];

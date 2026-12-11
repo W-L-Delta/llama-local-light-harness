@@ -80,6 +80,8 @@
     $("accentColorHint").textContent = s.accentColor ? I18N.t("自定义颜色") : I18N.t("默认蓝色");
     $("accentHint").textContent = s.accent ? I18N.t("自定义颜色") : I18N.t("未设置（白）");
     $("sSystem").value = s.system;
+    $("sSysOverride").checked = !!s.sysOverride;
+    $("sSysOverrideText").value = s.sysOverrideText || "";
     $("sUserName").value = s.userName || "";
     $("sUserAvatarImg").src = s.userAvatar || "/assets/avatars/user.png";
     userAvatarDraft = s.userAvatar || "";
