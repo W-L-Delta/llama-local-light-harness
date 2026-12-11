@@ -68,7 +68,12 @@ class PanelHTTPBase(BaseHTTPRequestHandler):
 
     def handle_one_request(self):
         """每个请求占一个并发槽位；拿不到就回最小 503（审计 Q6）。"""
-        if not _SLOTS.acquire(blocking=False):
+        # 记住「本次 acquire 的是哪个信号量」再释放，不要到 finally 里重新读全局：
+        # 测试会把 _SLOTS 换成更小的 BoundedSemaphore 来验证上限，如果在 finally 里
+        # 重新读，释放的可能是另一个对象 → "Semaphore released too many times"
+        # （CI 日志里出现过：上一次重试留下的服务线程仍在收尾）。
+        slots = _SLOTS
+        if not slots.acquire(blocking=False):
             self.close_connection = True
             try:
                 # 还没解析请求行，不能走 _send（send_response 会读 self.requestline）。
@@ -84,7 +89,7 @@ class PanelHTTPBase(BaseHTTPRequestHandler):
         try:
             super().handle_one_request()
         finally:
-            _SLOTS.release()
+            slots.release()
 
     def log_message(self, fmt, *args):  # 安静一点
         return
