@@ -50,6 +50,10 @@ extra_args   = --cpu-moe   ; MoE 专家放内存，8G 卡也能跑 35B
 args = --reasoning-budget 512 --cache-reuse 256 --keep 256
 ```
 
+`extra_args` 与卡上字段同名时**以 `extra_args` 为准**：启动器把 `extra_args` 拼在命令行末尾
+（llama.cpp 取最后一次），Engram/MoE 这类由卡片生成的参数在检测到手写同名 flag 时会直接跳过生成。
+控制台保存并重启时如果发现两边值不同，会先弹窗列出冲突，确认后才写入并重启；取消则配置和服务都不动。
+
 ## 卸载 / Engram（按卡）
 
 ```ini
