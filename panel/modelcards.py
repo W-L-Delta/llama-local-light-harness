@@ -16,7 +16,7 @@ from trust import trust_policy
 from core.gguf import gguf_meta
 from core.engram import engram_info
 from modelnames import (base_family_of, family_of, image_size, mmproj_dim_ok, mmproj_matches,
-                        quant_of, strip_quant, split_of, split_files)
+                        quant_of, strip_quant, strip_split, split_of, split_files)
 # DATA_DIR 定义在 modelsidecar（文件路径常量在那里生成），这里导入保持 modelcards.DATA_DIR 可导出
 from modelsidecar import (DATA_DIR, load_avatars, load_names, load_prompts,  # noqa: F401
                           load_vision)
@@ -273,12 +273,34 @@ def scan_models(values: dict, extra_dirs=None) -> dict:
             size = image_size(item)
             if sp and sp[0] == 1:
                 size = sum(image_size(p) for p in split_files(item))
+            # Engram 附件（W3-03）：只检测「非首片」和名字像表（engram-*）的文件。
+            # 首片/单文件模型不读 tensor 段——每文件 0.1–0.2s，扫描页会被拖慢；
+            # 单文件模型即使内嵌表，它本身就是模型（卡上仍会按 W3-02 扣 weights_size）。
+            engram_name = "engram" in low
+            engram = {}
+            if engram_name or (sp and sp[0] > 1):
+                engram = engram_info(str(item))
+            is_engram = engram_name or bool(engram.get("present"))
+            engram_of = ""
+            if is_engram and sp and sp[0] > 1:
+                # 分片表指回同一组的首片（主模型卡），扫描页据此把附件归到模型名下
+                primary = item.with_name("%s-00001-of-%05d.gguf" % (strip_split(item.name), sp[1]))
+                try:
+                    engram_of = str(primary.relative_to(ROOT)).replace("\\", "/")
+                except (OSError, ValueError):
+                    engram_of = str(primary)
             files.append({
                 "name": item.name,
                 "rel": rel,
                 "size": size,
                 "mmproj": is_mm,
                 "mtp": is_mtp,
+                # Engram 是附件，不是模型：前端按 engram=true 隐藏（W3-03）
+                "engram": bool(is_engram),
+                "engram_confirmed": bool(engram.get("present")),
+                "engram_size": int(engram.get("size") or 0),
+                "engram_quant": str(engram.get("quant") or ""),
+                "engram_of": engram_of,
                 # 分片：llama.cpp 只认第一片（其余按命名自动加载），前端据此只展示第一片
                 "split_no": sp[0] if sp else 0,
                 "split_total": sp[1] if sp else 0,

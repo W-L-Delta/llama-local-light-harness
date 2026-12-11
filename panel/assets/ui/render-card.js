@@ -13,19 +13,24 @@
       if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
       scanCache = j;
       renderScan(j);
-      const un = (j.files || []).filter((f) => !f.configured_as).length;
-      $("#scanHint").textContent = T("扫描到 {n} 个 gguf，其中 {u} 个未配置", { n: (j.files || []).length, u: un });
+      const shown = scanVisible(j.files);
+      const un = shown.filter((f) => !f.configured_as).length;
+      $("#scanHint").textContent = T("扫描到 {n} 个 gguf，其中 {u} 个未配置", { n: shown.length, u: un });
     } catch (e) {
       $("#scanHint").style.color = "var(--red)";
       $("#scanHint").textContent = T("扫描失败：{msg}", { msg: e.message });
     }
   }
 
+  // 只列主模型：视觉投影 / MTP / Engram 都是附件，不在这里出现（W3-03）
+  function scanVisible(files) {
+    return (files || []).filter((f) => !f.mmproj && !f.mtp && !f.engram && f.split_primary !== false);
+  }
+
   function renderScan(j) {
     const box = $("#scanBox");
     const slots = (j.slots || []).map((s) => `<option value="${esc(s.role)}">${esc(s.label)}</option>`).join("");
-    // 只列主模型；投影文件由「新建模型卡」自动配对，不在这里出现
-    const files = (j.files || []).filter((f) => !f.mmproj && !f.mtp && f.split_primary !== false)
+    const files = scanVisible(j.files)
       .slice().sort((a, b) => (a.configured_as ? 1 : 0) - (b.configured_as ? 1 : 0) || b.size - a.size);
     if (!files.length) {
       box.innerHTML = '<div class="hint">' + esc(T("目录里没有 gguf 文件")) + "</div>";
