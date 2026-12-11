@@ -56,29 +56,33 @@ def gpu_share(ngl: int, layers: int, *, nmoe: int = 0, experts: int = 0) -> floa
 
 def need_mb(weights_mb: float, kv_total_mb: float, ngl: int, layers: int, *,
             nmoe: int = 0, experts: int = 0, buffer_mb: float = 0.0,
-            mmproj_mb: float = 0.0) -> float:
-    """GPU 侧占用：权重（按上卡比例）+ 留在 GPU 的 KV + 计算缓冲 + 投影。
+            mmproj_mb: float = 0.0, extra_gpu_mb: float = 0.0) -> float:
+    """GPU 侧占用：权重（按上卡比例）+ 留在 GPU 的 KV + 计算缓冲 + 投影 + 额外常驻显存。
 
     KV **不能**跟着权重的 share 一起折（审计 P1-2）：`--n-cpu-moe` 只把专家权重
     挪到 CPU，注意力层仍全留在 GPU，KV 几乎应全额计入；旧实现复用权重的 share，
     nmoe=layers/2 时把 KV 砍掉 45%，一键推荐因此低估显存。
     普通模型部分上卡时，只有上卡的层把 KV 放显存，所以按 ngl/layers 折。
+
+    `extra_gpu_mb` 是**不随 ngl 缩放**的常驻占用（W3-05：Engram 表放显存时整张都在）。
     """
     share = gpu_share(ngl, layers, nmoe=nmoe, experts=experts)
     kv_share = min(1.0, ngl / layers) if layers else 1.0
-    return weights_mb * share + kv_total_mb * kv_share + buffer_mb + mmproj_mb
+    return (weights_mb * share + kv_total_mb * kv_share + buffer_mb + mmproj_mb
+            + extra_gpu_mb)
 
 
 def pick_offload(weights_mb: float, kv_total_mb: float, layers: int, experts: int,
                  avail_mb: float, buffer_mb: float, mmproj_mb: float,
-                 allow_offload: bool) -> dict | None:
+                 allow_offload: bool, extra_gpu_mb: float = 0.0) -> dict | None:
     """在给定预算下挑卸载方案：MoE 优先专家下 CPU，否则从满层往下降。
 
     返回 {"ngl": int, "nmoe": int}；装不下返回 None（调用方决定缩 ctx 还是放弃）。
     """
     def fits(ngl: int, nmoe: int) -> bool:
         return need_mb(weights_mb, kv_total_mb, ngl, layers, nmoe=nmoe,
-                       experts=experts, buffer_mb=buffer_mb, mmproj_mb=mmproj_mb) <= avail_mb
+                       experts=experts, buffer_mb=buffer_mb, mmproj_mb=mmproj_mb,
+                       extra_gpu_mb=extra_gpu_mb) <= avail_mb
 
     # MoE 优先「专家放 CPU」：注意力层全留 GPU 比砍 ngl 快得多
     if experts and allow_offload:

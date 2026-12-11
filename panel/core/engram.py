@@ -81,6 +81,51 @@ def engram_info(path_str: str) -> dict:
     return out
 
 
+# SSD 模式给表留的行缓存（MiB）；OS page cache 不计在内（W3-05）
+ENGRAM_ROW_CACHE_MB = 256
+_BYTES_PER_MB = 1024 * 1024
+
+
+def budget(info: dict) -> dict:
+    """按 `engram_mode` 把模型大小拆成预算分量（W3-05，单位 MiB）。
+
+    返回 `{weights_mb, engram_mb, gpu_mb, ram_mb, mode, note, vram_warning}`：
+
+    - 没有表 / 没选位置（`mode` 为空）→ `weights_mb` = 整组总大小，旧口径不变；
+    - `ssd`：主干权重之外只留 `ENGRAM_ROW_CACHE_MB` 行缓存到内存，显存不加；
+    - `ram`：`engram_mb` 全额加到内存；
+    - `vram`：`engram_mb` 全额加到显存，并置 `vram_warning`（放不下会启动失败）。
+
+    外置表（`engram_external`）同样按这三条走：`weights_size` 本来就是主干大小。
+    """
+    info = info or {}
+    total_mb = float(info.get("size") or 0) / _BYTES_PER_MB
+    out = {"weights_mb": total_mb, "engram_mb": 0.0, "gpu_mb": 0.0, "ram_mb": 0.0,
+           "mode": "", "note": "", "vram_warning": False}
+    if not info.get("engram_present"):
+        return out
+    engram_mb = float(info.get("engram_size") or 0) / _BYTES_PER_MB
+    mode = str(info.get("engram_mode") or "").strip().lower()
+    out["engram_mb"] = engram_mb
+    if not engram_mb or mode not in ("ssd", "ram", "vram"):
+        return out
+    out["weights_mb"] = float(info.get("weights_size") or 0) / _BYTES_PER_MB
+    out["mode"] = mode
+    if mode == "ssd":
+        out["ram_mb"] = min(float(ENGRAM_ROW_CACHE_MB), engram_mb)
+        out["note"] = ("Engram 表走 SSD 分页：显存/内存都不计整张表，"
+                       "只留 %.0f MiB 行缓存（OS page cache 另算）" % out["ram_mb"])
+    elif mode == "ram":
+        out["ram_mb"] = engram_mb
+        out["note"] = "Engram 表常驻内存：内存预算加 %.1f GiB" % (engram_mb / 1024.0)
+    else:
+        out["gpu_mb"] = engram_mb
+        out["vram_warning"] = True
+        out["note"] = ("Engram 表常驻显存：显存预算加 %.1f GiB，可能放不下"
+                       % (engram_mb / 1024.0))
+    return out
+
+
 def external_table_info(path_str: str) -> dict:
     """单个「外置表」文件的检测（`--ple` 用，W3-04）。
 

@@ -293,6 +293,10 @@
     moe_hint: "检测到 MoE（{experts} experts）；可试 --n-cpu-moe 把专家放内存，显存降、速度也会降。",
     moe_active: "已使用 --n-cpu-moe：专家在 CPU，优先保证注意力层在 GPU。",
     parallel: "并发 {parallel} × 每会话 ctx = 总上下文 {ctx}；并发越高总 KV 越大。",
+    engram_mode_unset: "检测到 Engram 表（{size} GB），但 `engram_mode` 没配：现在按普通权重估算；设为 ssd / ram / vram 后预算才分开。",
+    engram_ssd: "Engram 表按 SSD 分页（{size} GB）：显存/内存都不计整张表，只留 {cache} MiB 行缓存（OS page cache 另算）。",
+    engram_ram: "Engram 表常驻内存（{size} GB）：内存预算已加回。",
+    engram_vram: "Engram 表常驻显存（{size} GB）：显存预算已加回，可能放不下；放不下会启动失败，建议改 SSD / 内存。",
     bench: "最近一次测速：{tps} tok/s（记录于 ctx {ctx}）。",
     recommend_hint: "需要按用途 / 质量 / 并发重算一套具体数值：点右上角「一键推荐」。",
   };

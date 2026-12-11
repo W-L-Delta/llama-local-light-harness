@@ -16,6 +16,7 @@ from pathlib import Path
 
 from config import PANEL_DIR, cfg_get
 from core import atomicfile
+from core.engram import budget as engram_budget
 from core.gguf import gguf_meta
 from core.panelpaths import CREATE_NO_WINDOW, IS_WIN
 from core.recommend import kv_cache_mb
@@ -119,10 +120,11 @@ def estimate_vram_mb(values: dict, role: str, info: dict) -> int:
     kv_mb = kv_cache_mb(meta, ctx, ctk, ctv)
     if layers > 0 and ngl < layers:
         kv_mb *= ngl / layers
-    size_mb = (info.get("size") or 0) / (1024 * 1024)
     gpu_frac, _, _ = _moe_weights_split(values, role, info)
-    weights_mb = size_mb * gpu_frac
-    return int(weights_mb + kv_mb)
+    # Engram（W3-05）：按 ssd/ram/vram 拆预算；没配置时 budget() 退回「表当普通权重」的旧口径
+    split = engram_budget(info)
+    weights_mb = split["weights_mb"] * gpu_frac
+    return int(weights_mb + kv_mb + split["gpu_mb"])
 
 
 def estimate_ram_mb(values: dict, role: str, info: dict) -> int:
@@ -132,7 +134,8 @@ def estimate_ram_mb(values: dict, role: str, info: dict) -> int:
       （整块 90%）放在内存里，没上 GPU 的层 KV 也在内存里
     - 普通模型：权重走 mmap（页面缓存，可回收），只按 10% 计工作集
     """
-    size_mb = (info.get("size") or 0) / (1024 * 1024)
+    split = engram_budget(info)
+    size_mb = split["weights_mb"]
     ctx = float(info.get("ctx") or 0)
     ngl = float(info.get("ngl") or 0)
     _, ram_frac, kv_layers = _moe_weights_split(values, role, info)
@@ -142,7 +145,7 @@ def estimate_ram_mb(values: dict, role: str, info: dict) -> int:
     else:
         weights = size_mb * 0.1
         kv = 0.0
-    return int(weights + kv)
+    return int(weights + kv + split["ram_mb"])
 
 
 def load_vram_cache() -> dict:
