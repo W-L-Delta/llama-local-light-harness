@@ -252,6 +252,20 @@ class LauncherParityTest(unittest.TestCase):
         for tokens in (sh, ps):
             self.assertEqual(tokens[tokens.index("--threads") + 1], "8")
 
+    @retry(times=2, delay=2.0)
+    def test_utf8_bom_conf_is_parsed_the_same(self):
+        """Windows 编辑器可能把 conf 存成带 BOM 的 UTF-8：两端必须读到同一个角色。"""
+        model = str(self.tmp / "m.gguf").replace("\\", "/")
+        text = CONF.format(model=model)
+        text = text.replace("active = base", "active = qwen4")
+        text = text.replace("[model]\n", "[model]\nqwen4 = %s\n" % model)
+        text = text.replace("[gpu]\n", "[qwen4]\nctx_size = 8192\n[gpu]\n")
+        conf = self.tmp / "bom.ini"
+        conf.write_bytes(b"\xef\xbb\xbf" + text.encode("utf-8"))
+        sh, ps = self._both(conf)
+        self.assertEqual(sh, ps, "带 UTF-8 BOM 的 conf，两端必须一致")
+        self.assertEqual(sh[sh.index("--ctx-size") + 1], "8192")
+
     def test_shared_expectations(self):
         """把两年踩过的坑固化成断言：KV+fa 联动、q4_0 小写、extra 在后。"""
         for tokens in (
