@@ -34,6 +34,8 @@ class BuildSystemOverrideTest(unittest.TestCase):
     def test_settings_dialog_fields(self):
         for el in ("sSysAdv", "sSysOverride", "sSysOverrideText", "sSysFill"):
             self.assertIn('id="%s"' % el, SETTINGS, el)
+        # 默认展开，避免用户找不到入口（用户反馈）
+        self.assertIn('id="sSysAdv" open', SETTINGS)
         self.assertIn("buildSystem（高级）", SETTINGS)
         self.assertIn("警告：开启接管后", SETTINGS)
 
