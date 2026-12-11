@@ -209,7 +209,9 @@
   input:not([type])::placeholder, textarea::placeholder {
     color: var(--dim); opacity: 1;
   }
-  input[type="number"] { width: 92px; font-family: var(--mono); }
+  /* 数字框统一走灰度抗锯齿：Windows ClearType 的亚像素彩边会让数字看起来发红/发蓝，
+     同一屏里有的黑有的红（用户反馈）。独立图层会关闭 LCD 文字，颜色就一致了。 */
+  input[type="number"] { width: 92px; font-family: var(--mono); transform: translateZ(0); -webkit-font-smoothing: antialiased; }
   input[type="number"]:focus, select:focus, textarea:focus { border-color: var(--accent-border); }
   select { min-width: 92px; }
   input[type="range"] {

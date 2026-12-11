@@ -23,6 +23,7 @@ UI = (ROOT / "panel" / "ui.html").read_text(encoding="utf-8")
 ACT = (ROOT / "panel" / "assets" / "ui" / "actions.js").read_text(encoding="utf-8")
 FORM = (ROOT / "panel" / "assets" / "ui" / "render-form.js").read_text(encoding="utf-8")
 I18N_EN = (ROOT / "panel" / "assets" / "ui" / "i18n-en.js").read_text(encoding="utf-8")
+CSS = (ROOT / "panel" / "assets" / "ui.css").read_text(encoding="utf-8")
 
 
 class SamplingKeysTest(unittest.TestCase):
@@ -69,6 +70,10 @@ class SamplingUiTest(unittest.TestCase):
         # 和「采样参数」一样用粗体标题（用户要求）
         self.assertIn('<b data-i18n="高级采样">高级采样</b>', UI)
         self.assertIn('"高级采样": "Advanced sampling"', I18N_EN)
+
+    def test_number_values_are_uniformly_black(self):
+        # 用户反馈：ClearType 彩边让部分数字发红；独立图层关掉 LCD 文字后统一黑色
+        self.assertIn("input[type=\"number\"] { width: 92px; font-family: var(--mono); transform: translateZ(0);", CSS)
 
     def test_collected_and_refilled(self):
         for key, _ in NEW:
