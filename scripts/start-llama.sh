@@ -83,6 +83,7 @@ gv() {
   [ -f "$CONF" ] || { printf '%s' "$def"; return; }
   local v
   v="$(awk -v sect="$section" -v k="$key" '
+    { sub(/^\357\273\277/, "") }        # 容忍 UTF-8 BOM：Windows 编辑器带 BOM 保存时 [section] 会匹配不上
     /^[[:space:]]*[#;]/ { next }
     /^[[:space:]]*\[/ {
       gsub(/^[[:space:]]*\[|\][[:space:]]*$/, "", $0)
