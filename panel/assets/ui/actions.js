@@ -100,7 +100,28 @@
       state.jobNote = "";
       logEl.classList.remove("empty");
       logEl.textContent = T("正在写入配置…");
-      const r = await api("/api/apply", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+      let r;
+      try {
+        r = await api("/api/apply", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+      } catch (e) {
+        // 额外启动参数与卡片参数冲突：后端先给 409 + 冲突列表，确认后带 force 重发
+        if (!(e && e.status === 409 && e.body && e.body.need_confirm)) throw e;
+        const labelOf = (c) => {
+          const raw = String(c.label || "");
+          if (raw.indexOf("采样 ") === 0) return T("采样 {key}", { key: raw.slice(3) });
+          return T(raw);
+        };
+        const rows = (e.body.conflicts || []).map((c) => T("{label}：卡片 {card} → 额外 {extra}", {
+          label: labelOf(c), card: c.card || T("（开）"), extra: c.extra || T("（开）"),
+        }));
+        const tip = T("额外启动参数与模型卡设置的参数冲突，将按额外启动参数传参（也可用于对照调参）：\n\n{list}\n\n继续保存并重启？", { list: rows.join("\n") });
+        if (!confirm(tip)) {
+          logEl.classList.remove("empty");
+          logEl.textContent = T("已取消：没有写入配置，也没有重启。");
+          return;
+        }
+        r = await api("/api/apply", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...payload, force: true }) });
+      }
       if (r && r.message) toast(r.message);
       if (r && r.job && r.job.running) {
         state.data.job = { running: true, kind: r.job.kind || "apply", elapsed: 0, output: [T("正在写入配置…"), T("启动 llama-server…")] };
