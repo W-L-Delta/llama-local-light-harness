@@ -41,7 +41,11 @@ class SamplingKeysTest(unittest.TestCase):
                 self.assertIn("%s %s" % (key, flag), SH_TXT, key)
 
     def test_flag_order_matches(self):
-        # parity 测试比的是 argv；这里再保证两端声明顺序一致，减少踩坑
+        # parity 测试比的是 argv；这里再保证两端声明顺序一致，减少踩坑。
+        # 注意：main 分支按设计没有 scripts/start-llama.sh（7 个 Linux-only 文件之一），
+        # 此时没有「两端」可比，跳过而不是断言 [] == 11 个 flag。
+        if not SH.exists():
+            self.skipTest("main 分支没有 scripts/start-llama.sh，无法比较两端顺序")
         wanted = [flag for _, flag in NEW]
         ps_flags = [line.split("flag = '")[1].rstrip("' },\r\n")
                     for line in PS1.splitlines() if "flag = '" in line]

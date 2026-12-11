@@ -42,7 +42,11 @@ class JobRunnerTimeoutTest(unittest.TestCase):
                 mock.patch.object(jobrunner, "JOB_TIMEOUT", 0.01), \
                 mock.patch.object(jobrunner.subprocess, "Popen", return_value=fake):
             runner = jobrunner.JobRunner()
-            self.assertTrue(runner.start("restart"))
+            # 显式给 steps，别走 _plan()：这条用例只想测 _exec() 的超时分支。
+            # 走 _plan() 的话，Linux 的 control_cmd() 会先调 unit_state()，那里用
+            # subprocess.run()，而 run() 内部调用的 Popen 已经被上面这行补丁换成了
+            # _FakeProc → TypeError（patch 打在全局 subprocess 模块上会漏出去）。
+            self.assertTrue(runner.start("restart", steps=[["fake-launcher"]]))
             deadline = time.time() + 10
             while runner.running and time.time() < deadline:
                 time.sleep(0.05)
