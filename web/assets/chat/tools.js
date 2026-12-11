@@ -16,23 +16,24 @@
     return j;
   }
 
-  // 上一轮发给模型的「权限 + 工具名单」签名：变了才提醒（每会话独立，不污染历史）
-  let lastPermSig = "";
+  // 每个会话上一轮发给模型的「权限 + 工具名单」签名：变了才提醒。
+  // 用 Map 按会话隔离：换会话不能拿 A 的签名去和 B 比，否则会误报/漏报。
+  const permSigs = new Map();
   function permissionSignature() {
     try {
-      return JSON.stringify([String(effectivePerm() || ""),
-        (permTools() || []).map((t) => t.function.name).slice().sort()]);
+      return JSON.stringify({ perm: String(effectivePerm() || ""),
+        tools: (permTools() || []).map((t) => t.function.name).slice().sort() });
     } catch (e) { return ""; }
   }
-  function permissionNoticeForTurn() {
+  function permissionNoticeForTurn(convId) {
+    const key = String(convId || "");
     const sig = permissionSignature();
     if (!sig) return "";
-    const prev = lastPermSig;
-    lastPermSig = sig;
+    const prev = permSigs.get(key) || "";
+    permSigs.set(key, sig);
+    if (permSigs.size > 200) permSigs.delete(permSigs.keys().next().value);
     if (!prev || prev === sig) return "";
-    try {
-      return permissionNotice(JSON.parse(prev), JSON.parse(sig));
-    } catch (e) { return ""; }
+    return permissionNoticeFromSignatures(prev, sig);
   }
   let streamBub = null;
 
@@ -429,7 +430,7 @@
         // 第二条 system 会直接抛 "System message must be at the beginning"
         const sysText = [sys, summaryText ? "【较早对话的摘要】\n" + summaryText : ""]
           .filter(Boolean).join("\n\n");
-        const permNote = permissionNoticeForTurn();
+        const permNote = permissionNoticeForTurn(convRef.id);
         if (permNote) {
           try { toast(I18N.t("工具权限已更新，已提醒模型")); } catch (e) {}
         }
