@@ -50,6 +50,26 @@ extra_args   = --cpu-moe   ; MoE 专家放内存，8G 卡也能跑 35B
 args = --reasoning-budget 512 --cache-reuse 256 --keep 256
 ```
 
+## 卸载 / Engram（按卡）
+
+```ini
+[qwen4]
+; 卸载 / 内存（W7-07）：卡段可写，留空回落 [server]，再默认关
+no_kv_offload = false   ; true = KV 留在内存（--no-kv-offload）
+no_op_offload = false   ; true = 输出层不上卡（--no-op-offload）
+mlock         = false   ; true = 锁定内存（--mlock）
+no_mmap       = false   ; true = 不用 mmap（--no-mmap）
+cpu_moe       = false   ; true = 专家全放内存（--cpu-moe）
+n_cpu_moe     = 0       ; 前 N 层专家放内存（--n-cpu-moe N）；与 cpu_moe 二选一
+
+; Engram（W3-06）：表放哪里；留空 = 不生成 Engram 参数（按普通权重处理）
+engram_mode = ssd       ; ssd | ram | vram
+engram_path =           ; 空 = 用模型 split 里的内置表；非空 = 外置 --ple 文件
+```
+
+启动器生成的顺序固定在 `extra_args` **之前**；`extra_args` 里如果已经手写了
+`--lazy-mode` / `--load-mode` / `-ot` / `--ple` / MoE 或卸载 flag，同名字段会自动跳过并在日志里提示。
+
 ## 三级回退
 
 同一个键可以出现在三个地方，优先级：

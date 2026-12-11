@@ -14,6 +14,7 @@ import tempfile
 import unittest
 
 from _retry import retry
+from _gguf import build
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -265,6 +266,90 @@ class LauncherParityTest(unittest.TestCase):
         sh, ps = self._both(conf)
         self.assertEqual(sh, ps, "带 UTF-8 BOM 的 conf，两端必须一致")
         self.assertEqual(sh[sh.index("--ctx-size") + 1], "8192")
+
+    @retry(times=2, delay=2.0)
+    def test_engram_ssd_flags_match(self):
+        conf = self._conf_with("engram-ssd", card_lines="engram_mode = ssd\n")
+        sh, ps = self._both(conf)
+        self.assertEqual(sh, ps, "Engram ssd 参数两端必须一致")
+        for tokens in (sh, ps):
+            i = tokens.index("--load-mode")
+            self.assertEqual(tokens[i + 1], "mmap")
+            i = tokens.index("--lazy-mode")
+            self.assertEqual(tokens[i + 1], "on")
+            self.assertIn("per_layer_token_embd=CPU", tokens)
+
+    @retry(times=2, delay=2.0)
+    def test_engram_ram_flags_match(self):
+        conf = self._conf_with("engram-ram", card_lines="engram_mode = ram\n")
+        sh, ps = self._both(conf)
+        self.assertEqual(sh, ps, "Engram ram 参数两端必须一致")
+        for tokens in (sh, ps):
+            self.assertEqual(tokens[tokens.index("--lazy-mode") + 1], "off")
+            self.assertIn("per_layer_token_embd=CPU", tokens)
+
+    @retry(times=2, delay=2.0)
+    def test_engram_vram_uses_cuda_target_only(self):
+        conf = self._conf_with("engram-vram", card_lines="engram_mode = vram\n")
+        sh, ps = self._both(conf)
+        self.assertEqual(sh, ps, "Engram vram 参数两端必须一致")
+        for tokens in (sh, ps):
+            self.assertIn("per_layer_token_embd=CUDA0", tokens)
+            self.assertNotIn("--load-mode", tokens)
+            self.assertNotIn("--lazy-mode", tokens)
+
+    @retry(times=2, delay=2.0)
+    def test_engram_external_table_adds_ple(self):
+        table = self.tmp / "external-engram.gguf"
+        table.write_bytes(build([("per_layer_token_embd.weight", [128, 64], 20)]))
+        conf = self._conf_with(
+            "engram-ple",
+            card_lines="engram_mode = ssd\nengram_path = %s\n" % str(table).replace("\\", "/"))
+        sh, ps = self._both(conf)
+        self.assertEqual(sh, ps, "外置表 --ple 两端必须一致")
+        for tokens in (sh, ps):
+            self.assertIn("--ple", tokens)
+            self.assertEqual(tokens[tokens.index("--ple") + 1], str(table).replace("\\", "/"))
+
+    @retry(times=2, delay=2.0)
+    def test_extra_args_keeps_handwritten_engram_flags(self):
+        conf = self._conf_with(
+            "engram-dup",
+            card_lines="engram_mode = ssd\n"
+                       "extra_args = --lazy-mode off -ot per_layer_token_embd=CUDA0\n")
+        sh, ps = self._both(conf)
+        self.assertEqual(sh, ps, "手写优先时两端必须一致")
+        for tokens in (sh, ps):
+            self.assertEqual(tokens.count("--lazy-mode"), 1)
+            self.assertEqual(tokens.count("-ot"), 1)
+            self.assertIn("per_layer_token_embd=CUDA0", tokens)
+            self.assertNotIn("per_layer_token_embd=CPU", tokens)
+            self.assertIn("--load-mode", tokens)      # 没手写的仍然生成
+
+    @retry(times=2, delay=2.0)
+    def test_offload_flags_match(self):
+        conf = self._conf_with(
+            "offload",
+            card_lines="no_kv_offload = true\nmlock = true\nno_mmap = true\nn_cpu_moe = 7\n")
+        sh, ps = self._both(conf)
+        self.assertEqual(sh, ps, "卸载参数两端必须一致")
+        for tokens in (sh, ps):
+            for flag in ("--no-kv-offload", "--mlock", "--no-mmap"):
+                self.assertIn(flag, tokens)
+            self.assertEqual(tokens[tokens.index("--n-cpu-moe") + 1], "7")
+            self.assertNotIn("--cpu-moe", tokens)
+
+    @retry(times=2, delay=2.0)
+    def test_handwritten_n_cpu_moe_wins(self):
+        conf = self._conf_with(
+            "offload-dup",
+            card_lines="n_cpu_moe = 7\n"
+                       "extra_args = --n-cpu-moe 3\n")
+        sh, ps = self._both(conf)
+        self.assertEqual(sh, ps)
+        for tokens in (sh, ps):
+            self.assertEqual(tokens.count("--n-cpu-moe"), 1)
+            self.assertEqual(tokens[tokens.index("--n-cpu-moe") + 1], "3")
 
     def test_shared_expectations(self):
         """把两年踩过的坑固化成断言：KV+fa 联动、q4_0 小写、extra 在后。"""

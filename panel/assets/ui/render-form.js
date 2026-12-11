@@ -73,6 +73,16 @@ function fillForm() {
     if (ubEl && document.activeElement !== ubEl) ubEl.value = m.ubatch_size || "";
     const cbEl = $("#contBatching");
     if (cbEl && document.activeElement !== cbEl) cbEl.checked = m.cont_batching !== false;
+    // 卸载 / 内存（W7-07）：开关按卡回显；n_cpu_moe 空 = 不启用
+    [["#noKvOffload", "no_kv_offload"], ["#noOpOffload", "no_op_offload"],
+     ["#mlock", "mlock"], ["#noMmap", "no_mmap"], ["#cpuMoe", "cpu_moe"]].forEach(([sel, key]) => {
+      const el = $(sel);
+      if (el && document.activeElement !== el) el.checked = !!m[key];
+    });
+    const nCpuMoeEl = $("#nCpuMoe");
+    if (nCpuMoeEl && document.activeElement !== nCpuMoeEl) {
+      nCpuMoeEl.value = (m.n_cpu_moe || 0) > 0 ? String(m.n_cpu_moe) : "";
+    }
     $("#parallel").value = m.parallel || 1;      // 并发槽按卡
     $("#ctk").value = m.ctk;
     $("#ctv").value = m.ctv;

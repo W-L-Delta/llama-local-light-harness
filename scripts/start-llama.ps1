@@ -431,6 +431,60 @@ try {
     $contBatching = (Get-Val $conf $section 'cont_batching' '').Trim().ToLowerInvariant()
     if ($contBatching -eq '') { $contBatching = (Get-Val $conf 'server' 'cont_batching' 'true').Trim().ToLowerInvariant() }
     if ($contBatching -in @('false', '0', 'no', 'off')) { $argList.Add('--no-cont-batching') }
+    # ---- 卸载 / 内存（W7-07）与 Engram（W3-06）：extra_args 里手写的同名 flag 优先 ----
+    $extraAll = ("$extra $extraRole").ToLowerInvariant()
+    $handled = @{}
+    foreach ($probe in @(
+        @{ n = 'no-kv-offload'; re = '(?:^|\s)--no-kv-offload(?:\s|=|$)' },
+        @{ n = 'no-op-offload'; re = '(?:^|\s)--no-op-offload(?:\s|=|$)' },
+        @{ n = 'mlock';         re = '(?:^|\s)--mlock(?:\s|=|$)' },
+        @{ n = 'mmap';          re = '(?:^|\s)--(?:no-)?mmap(?:\s|=|$)' },
+        @{ n = 'moe';           re = '(?:^|\s)--(?:n-cpu-moe|cpu-moe)(?:\s|=|$)' },
+        @{ n = 'load-mode';     re = '(?:^|\s)--load-mode(?:\s|=|$)' },
+        @{ n = 'lazy-mode';     re = '(?:^|\s)--lazy-mode(?:\s|=|$)' },
+        @{ n = 'ot';            re = '(?:^|\s)(?:--override-tensor|-ot)(?:\s|=|$)' },
+        @{ n = 'ple';           re = '(?:^|\s)--ple(?:\s|=|$)' }
+    )) { if ($extraAll -match $probe.re) { $handled[$probe.n] = $true } }
+    if ($handled.Count -gt 0) {
+        Say ("提示：extra_args 里已手写 " + (($handled.Keys | Sort-Object) -join ' / ') + "，同名字段不再重复生成")
+    }
+    $noKv = (Get-Val $conf $section 'no_kv_offload' (Get-Val $conf 'server' 'no_kv_offload' 'false')).Trim().ToLowerInvariant() -in @('true', '1', 'yes', 'on')
+    $noOp = (Get-Val $conf $section 'no_op_offload' (Get-Val $conf 'server' 'no_op_offload' 'false')).Trim().ToLowerInvariant() -in @('true', '1', 'yes', 'on')
+    $mlock = (Get-Val $conf $section 'mlock' (Get-Val $conf 'server' 'mlock' 'false')).Trim().ToLowerInvariant() -in @('true', '1', 'yes', 'on')
+    $noMmap = (Get-Val $conf $section 'no_mmap' (Get-Val $conf 'server' 'no_mmap' 'false')).Trim().ToLowerInvariant() -in @('true', '1', 'yes', 'on')
+    $cpuMoe = (Get-Val $conf $section 'cpu_moe' (Get-Val $conf 'server' 'cpu_moe' 'false')).Trim().ToLowerInvariant() -in @('true', '1', 'yes', 'on')
+    $nCpuMoe = To-Int (Get-Val $conf $section 'n_cpu_moe' (Get-Val $conf 'server' 'n_cpu_moe' '0')) 0
+    if ($nCpuMoe -lt 0) { $nCpuMoe = 0 }
+    if ($nCpuMoe -gt 256) { $nCpuMoe = 256 }
+    if ($noKv -and -not $handled['no-kv-offload']) { $argList.Add('--no-kv-offload') }
+    if ($noOp -and -not $handled['no-op-offload']) { $argList.Add('--no-op-offload') }
+    if ($mlock -and -not $handled['mlock']) { $argList.Add('--mlock') }
+    if ($noMmap -and -not $handled['mmap']) { $argList.Add('--no-mmap') }
+    if (-not $handled['moe']) {
+        if ($nCpuMoe -gt 0) { $argList.Add('--n-cpu-moe'); $argList.Add("$nCpuMoe") }
+        elseif ($cpuMoe) { $argList.Add('--cpu-moe') }
+    }
+    # Engram：ssd=mmap+lazy on，ram=mmap+lazy off，vram 只指定 -ot 目标；外置表才加 --ple
+    $engramMode = (Get-Val $conf $section 'engram_mode' '').Trim().ToLowerInvariant()
+    $engramPath = (Get-Val $conf $section 'engram_path' '').Trim()
+    if ($engramMode -in @('ssd', 'ram')) {
+        if (-not $handled['load-mode']) { $argList.Add('--load-mode'); $argList.Add('mmap') }
+        if (-not $handled['lazy-mode']) {
+            $argList.Add('--lazy-mode')
+            $argList.Add($(if ($engramMode -eq 'ssd') { 'on' } else { 'off' }))
+        }
+        if (-not $handled['ot']) { $argList.Add('-ot'); $argList.Add('per_layer_token_embd=CPU') }
+    } elseif ($engramMode -eq 'vram') {
+        if (-not $handled['ot']) { $argList.Add('-ot'); $argList.Add('per_layer_token_embd=CUDA0') }
+    }
+    if ($engramPath -and -not $handled['ple']) {
+        $plePath = Resolve-Rel $engramPath
+        if (Test-Path -LiteralPath $plePath -PathType Leaf) {
+            $argList.Add('--ple'); $argList.Add($plePath)
+        } else {
+            Say ("提示：外置 Engram 表不存在，已跳过 --ple：" + $engramPath)
+        }
+    }
     # 只有设了上限才发：默认不限是 llama.cpp 自己的默认值，不传可兼容不认识该 flag 的旧 bin
     if ($thinkMax -gt 0) { $argList.Add('--reasoning-budget'); $argList.Add("$thinkMax") }
     if ($fa -in @('on', 'off', 'auto')) { $argList.Add('-fa'); $argList.Add($fa) }
