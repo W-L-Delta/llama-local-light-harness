@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """新增采样/启动参数：清单、两端 flag、UI、回填、收集必须保持一致。"""
 import sys
 import unittest
@@ -22,6 +22,7 @@ SH_TXT = SH.read_text(encoding="utf-8") if SH.exists() else ""
 UI = (ROOT / "panel" / "ui.html").read_text(encoding="utf-8")
 ACT = (ROOT / "panel" / "assets" / "ui" / "actions.js").read_text(encoding="utf-8")
 FORM = (ROOT / "panel" / "assets" / "ui" / "render-form.js").read_text(encoding="utf-8")
+I18N_EN = (ROOT / "panel" / "assets" / "ui" / "i18n-en.js").read_text(encoding="utf-8")
 
 
 class SamplingKeysTest(unittest.TestCase):
@@ -65,6 +66,9 @@ class SamplingUiTest(unittest.TestCase):
     def test_advanced_is_collapsed_by_default(self):
         self.assertIn('<details class="advanced"', UI)
         self.assertIn("高级采样", UI)
+        # 和「采样参数」一样用粗体标题（用户要求）
+        self.assertIn('<b data-i18n="高级采样">高级采样</b>', UI)
+        self.assertIn('"高级采样": "Advanced sampling"', I18N_EN)
 
     def test_collected_and_refilled(self):
         for key, _ in NEW:
