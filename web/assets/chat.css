@@ -386,6 +386,12 @@
   .fld .rowline{display:flex;gap:8px}
   .fld .rowline input{flex:1}
   .hintx{font-size:11px;color:var(--dim2);margin-top:5px;line-height:1.5}
+  /* buildSystem 高级区（设置弹窗）：默认展开后与上下字段拉开距离（用户反馈太挤） */
+  #sSysAdv{margin:8px 0 18px}
+  #sSysAdv>summary{margin-bottom:8px}
+  #sSysAdv .hintx{margin:0 0 10px}
+  #sSysAdv .fld{margin:8px 0}
+  #sSysAdv .rowline{margin-top:10px}
 
   /* 文件夹选择器 */
   .pick-path{display:flex;gap:8px;margin-bottom:10px}
