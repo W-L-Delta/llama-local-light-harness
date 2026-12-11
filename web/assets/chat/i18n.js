@@ -48,6 +48,7 @@ I18N.register({
   "buildSystem（高级）": "buildSystem (advanced)",
   "完全接管 buildSystem": "Fully override buildSystem",
   "在这里写完整的系统提示词…": "Write the complete system prompt here…",
+  "未勾选时这里显示的是当前 buildSystem 预览，修改不会生效；勾选「完全接管」后以它为基础改写。": "When unchecked this shows a preview of the current buildSystem and edits are ignored; tick the override to start from it.",
   "填入当前 buildSystem 输出": "Fill with current buildSystem output",
   "当前 buildSystem 输出为空": "Current buildSystem output is empty",
   "生成失败：{msg}": "Failed to generate: {msg}",
