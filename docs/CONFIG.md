@@ -29,6 +29,7 @@
 port        = 8080
 alias       = qwen3.5-9b
 threads     = 8
+threads_batch = 8     ; -tb 批处理线程；留空 = 跟随 threads（MoE/大模型 prefill 吃 CPU 时可单独调）
 parallel    = 1        ; 并发槽位，1 = 满上下文给单会话
 
 [gpu]

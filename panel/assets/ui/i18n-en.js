@@ -112,6 +112,7 @@ window.UI_I18N_EN = {
   "线程 / 并发": "Threads / concurrency",
   "线程": "Threads",
   "槽位": "Slots",
+  "批处理（留空=跟随）": "Batch (empty = follow threads)",
   "KV 缓存": "KV cache",
   "开启": "On",
   "关闭": "Off",

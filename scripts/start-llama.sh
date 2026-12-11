@@ -249,11 +249,12 @@ build_args() {
     die "模型文件不存在（当前角色 $role）"
   }
 
-  local host port threads parallel ngl ctx ctk ctv fa reason mmproj
+  local host port threads threads_batch parallel ngl ctx ctk ctv fa reason mmproj
   host="$(gv server host 127.0.0.1)"
   port="$(gv server port 8080)"
   if [ -n "$INSTANCE_PORT" ]; then port="$INSTANCE_PORT"; fi
   threads="$(gv server threads 8)"
+  threads_batch="$(gvr "$section" server threads_batch '')"
   parallel="$(gvr "$section" server parallel 1)"
   ngl="$(gvr "$section" gpu n_gpu_layers 99)"
   ctx="$(gvr "$section" gpu ctx_size 8192)"
@@ -279,6 +280,8 @@ build_args() {
   # （两端漂移过：ctx 默认 8192 vs 32768、cache-type 默认 q8_0 vs 不传、extra 顺序相反）
   ARGS=(--model "$model" --alias "$alias" --host "$host" --port "$port"
         --ctx-size "$ctx" --n-gpu-layers "$ngl" --threads "$threads" --parallel "$parallel")
+  # 批处理线程（-tb）：留空 = 不传，llama.cpp 自动跟随 --threads
+  [ -n "$threads_batch" ] && ARGS+=(--threads-batch "$threads_batch")
   # 只有设了上限才发（默认不限 = llama.cpp 默认，兼容老 bin）
   [ "$think_max" -gt 0 ] && ARGS+=(--reasoning-budget "$think_max")
   case "$fa" in on|off|auto) ARGS+=(-fa "$fa") ;; esac

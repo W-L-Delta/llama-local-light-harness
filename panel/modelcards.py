@@ -432,6 +432,10 @@ def build_models(values: dict) -> dict:
             tlevel = "full"
         par_card = max(1, min(16, as_int(
             cfg_get(values, section, "parallel", cfg_get(values, "server", "parallel", "1")), 1)))
+        # 批处理线程（-tb）：卡段优先、回落 [server]；空 = 不传，llama.cpp 跟随 --threads
+        tb_card = str(cfg_get(values, section, "threads_batch", "") or "").strip()
+        if not tb_card:
+            tb_card = str(cfg_get(values, "server", "threads_batch", "") or "").strip()
         fa_card = cfg_get(values, section, "flash_attn",
                           cfg_get(values, "gpu", "flash_attn", "on")).strip().lower()
         tp = trust_policy(values, role)
@@ -536,6 +540,7 @@ def build_models(values: dict) -> dict:
             "web": bool(web_on),
             "tools_level": tlevel,
             "parallel": par_card,
+            "threads_batch": tb_card,
             "flash_attn": fa_card in ("on", "true", "1", "yes"),
             "extra_args": cfg_get(values, section, "extra_args", ""),
             # 信任等级：问不问 / 问多细 / 能连用几步

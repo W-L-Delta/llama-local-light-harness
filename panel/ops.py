@@ -49,6 +49,11 @@ class OpsMixin:
             return self._error("线程数需在 1..64 之间")
         if not 1 <= parallel <= 16:
             return self._error("并发槽需在 1..16 之间")
+        # 批处理线程（W7-01）：留空 = 跟随 --threads；只在该键出现时写，避免老客户端抹掉配置
+        threads_batch = str(payload.get("threads_batch") or "").strip()
+        if threads_batch:
+            if not threads_batch.isdigit() or not 1 <= int(threads_batch) <= 256:
+                return self._error("批处理线程需在 1..256 之间（留空 = 跟随线程）")
         if ctk not in CACHE_TYPES or ctv not in CACHE_TYPES:
             return self._error("KV cache 类型不支持")
 
@@ -65,6 +70,9 @@ class OpsMixin:
             },
             "server": {"threads": str(threads)},
         }
+        if "threads_batch" in payload:
+            # 空串 = 显式清空（跟随 threads），所以这里按 payload 是否带键决定写不写
+            updates[section]["threads_batch"] = threads_batch
         # 记住这个模型对视觉投影的意愿（换模型再切回来时恢复）
         try:
             save_vision(role, vision)
