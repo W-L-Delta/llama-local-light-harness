@@ -111,6 +111,7 @@ window.UI_I18N_EN = {
   "上下文": "Context",
   "线程 / 并发": "Threads / concurrency",
   "线程": "Threads",
+  "线程（按卡）": "Threads (per card)",
   "槽位": "Slots",
   "批处理（留空=跟随）": "Batch (empty = follow threads)",
   "批处理": "Batching",

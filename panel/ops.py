@@ -91,11 +91,11 @@ class OpsMixin:
                 "cache_type_k": ctk,
                 "cache_type_v": ctv,
                 "flash_attn": "on" if fa else "off",
-                # 并发槽和视觉改成按卡写（启动器按卡读、回落全局）
+                # 线程/并发/视觉都按卡写（启动器按卡读、回落 [server]/[gpu]；W7-04）
+                "threads": str(threads),
                 "parallel": str(parallel),
                 "vision": "true" if vision else "false",
             },
-            "server": {"threads": str(threads)},
         }
         if "threads_batch" in payload:
             # 空串 = 显式清空（跟随 threads），所以这里按 payload 是否带键决定写不写
@@ -174,10 +174,7 @@ class OpsMixin:
                 return self._error("max_tokens 需在 16..32768 之间")
             updates.setdefault(section, {})["max_tokens"] = str(max_tokens)
 
-        # threads 是 [server] 里的全局项；并发/视觉已经按卡写，不再算全局变更
-        old_threads = as_int(cfg_get(values, "server", "threads", "0"), 0)
-        global_changed = (old_threads != threads)
-
+        # threads 现在也按卡写（W7-04），改一张卡不影响别的卡，常驻模式只重启这一张
         backup_conf()
         try:
             update_conf(updates)
@@ -186,17 +183,18 @@ class OpsMixin:
 
         pool = pool_cfg(parse_conf())
         if pool["enabled"]:
-            return self._apply_pool(role, updates, pool, global_changed)
+            return self._apply_pool(role, updates, pool)
 
         if not JOB.start("apply", [_ri.get("switch") or role]):
             return self._error("启动任务失败", 409)
         return self._json({"ok": True, "written": updates, "job": JOB.snapshot()}, 202)
 
-    def _apply_pool(self, role: str, updates: dict, pool: dict, global_changed: bool):
+    def _apply_pool(self, role: str, updates: dict, pool: dict):
         """常驻模式下的「应用并重启」：只动实例，绝不碰 8080。
 
         8080 在常驻模式下本来就是停的，以前这里会拉起单实例去抢显存；
         而且对运行中的实例写配置也不生效（实例只在启动时读配置）。
+        线程/并发/视觉都按卡写，所以只重启这张卡的实例（W7-04 之后不再有「全局项」分支）。
         """
         values = parse_conf()
         ports = pool_port_map(values)
@@ -205,15 +203,7 @@ class OpsMixin:
         running = [r for r in pool["models"] if ports.get(r) and health(ports[r])]
         steps: list[list[str]] = []
         targets: list[str] = []
-        if global_changed and running:
-            # 全局项变了：所有运行中的实例都得重启，只重启一个会留下参数不一致
-            for r in running:
-                steps.append(pool_instance_cmd(r, "stop"))
-                steps.append(pool_instance_cmd(r, "start"))
-                targets.append(f"{labels.get(r, r)}:{ports[r]}")
-            message = ("配置已写入。threads 是全局项，正在重启全部 "
-                       + str(len(targets)) + " 个运行中的实例：" + "、".join(targets))
-        elif role in ports and role in running:
+        if role in ports and role in running:
             steps = [pool_instance_cmd(role, "stop"), pool_instance_cmd(role, "start")]
             targets = [f"{labels.get(role, role)}:{ports[role]}"]
             message = ("配置已写入，正在重启 " + targets[0] + "；8080 单实例不受影响。")

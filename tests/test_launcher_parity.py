@@ -239,6 +239,19 @@ class LauncherParityTest(unittest.TestCase):
             self.assertNotIn(flag, sh, flag)
             self.assertNotIn(flag, ps, flag)
 
+    @retry(times=2, delay=2.0)
+    def test_card_threads_override(self):
+        conf = self._conf_with("threads-card", card_lines="threads = 3\n")
+        sh, ps = self._both(conf)
+        self.assertEqual(sh, ps, "按卡 threads 两端必须一致")
+        for tokens in (sh, ps):
+            self.assertEqual(tokens[tokens.index("--threads") + 1], "3")
+
+    def test_server_threads_used_without_override(self):
+        sh, ps = self._both(self._conf_with("threads-default"))
+        for tokens in (sh, ps):
+            self.assertEqual(tokens[tokens.index("--threads") + 1], "8")
+
     def test_shared_expectations(self):
         """把两年踩过的坑固化成断言：KV+fa 联动、q4_0 小写、extra 在后。"""
         for tokens in (

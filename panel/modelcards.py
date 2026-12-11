@@ -430,6 +430,9 @@ def build_models(values: dict) -> dict:
             tlevel = cfg_get(values, "tools", "ceiling", "full").strip().lower()
         if tlevel not in TOOL_LEVELS:
             tlevel = "full"
+        # 线程（-t）：卡段优先、回落 [server]（W7-04；启动器同口径）
+        thr_card = max(1, min(64, as_int(
+            cfg_get(values, section, "threads", cfg_get(values, "server", "threads", "8")), 8)))
         par_card = max(1, min(16, as_int(
             cfg_get(values, section, "parallel", cfg_get(values, "server", "parallel", "1")), 1)))
         # 批处理线程（-tb）：卡段优先、回落 [server]；空 = 不传，llama.cpp 跟随 --threads
@@ -551,6 +554,7 @@ def build_models(values: dict) -> dict:
             "vision": bool(vision_on and vision_ok),
             "web": bool(web_on),
             "tools_level": tlevel,
+            "threads": thr_card,
             "parallel": par_card,
             "threads_batch": tb_card,
             "batch_size": batch_card,

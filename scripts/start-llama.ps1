@@ -366,6 +366,8 @@ try {
     $visionFlag = (Get-Val $conf $section 'vision' (Get-Val $conf 'vision' 'enabled' 'false')).ToLowerInvariant()
     $vision  = $visionFlag -in @('true', '1', 'yes', 'on')
     $parallel = To-Int (Get-Val $conf $section 'parallel' (Get-Val $conf 'server' 'parallel' '1')) 1
+    # 线程（-t）：卡段优先、回落 [server]（W7-04；两端顺序一致）
+    $threads  = To-Int (Get-Val $conf $section 'threads' (Get-Val $conf 'server' 'threads' '8')) 8
     $mmprojRel = Get-Val $conf $section 'mmproj' (Get-Val $conf 'model' 'mmproj' '')
     # 空路径不要走 Resolve-Rel（Join-Path $Root '' 会得到仓库根目录，Test-Path 恒真）
     $mmproj = if ($mmprojRel) { Resolve-Rel $mmprojRel } else { '' }

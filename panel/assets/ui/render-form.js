@@ -61,7 +61,8 @@ function fillForm() {
     $("#nglRange").value = Math.min(128, m.ngl);
     paintRange();
     $("#ctx").value = m.ctx;
-    $("#threads").value = d.settings.threads;
+    // 线程（-t）也按卡：卡上没写就回落 [server]（build_models 已算好有效值）
+    $("#threads").value = m.threads || d.settings.threads;
     // 批处理线程（-tb）按卡：空 = 跟随上面的线程数（llama.cpp 默认）
     const tbEl = $("#threadsBatch");
     if (tbEl && document.activeElement !== tbEl) tbEl.value = m.threads_batch || "";
