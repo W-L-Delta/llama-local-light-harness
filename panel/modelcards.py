@@ -14,6 +14,7 @@ from config import (CONF, CONF_LOCK, HEADER_RE, KV_RE, ROOT, cfg_get,
 from trust import trust_policy
 
 from core.gguf import gguf_meta
+from core.engram import engram_info
 from modelnames import (base_family_of, family_of, image_size, mmproj_dim_ok, mmproj_matches,
                         quant_of, strip_quant, split_of, split_files)
 # DATA_DIR 定义在 modelsidecar（文件路径常量在那里生成），这里导入保持 modelcards.DATA_DIR 可导出
@@ -418,6 +419,19 @@ def build_models(values: dict) -> dict:
         sp = split_of(rel) if rel else None
         if sp and sp[0] == 1 and path:
             size = sum(image_size(p) for p in split_files(path))
+        # Engram（W3-02）：Qwen4 把表放在 split 2/2，所以 `size`（整组总量）里含表。
+        # 检测只能读 tensor 段（part2 没有 arch）；gguf 层按 mtime 缓存，冷启动每张卡约 0.2s。
+        engram = engram_info(str(path)) if (path and path.exists()) else {}
+        engram_size = int(engram.get("size") or 0)
+        engram_embedded = bool(engram.get("embedded"))
+        engram_present = bool(engram.get("present"))
+        # 内置表已经算进 size，主干权重要减掉；外置表不在模型文件里，不参与这个减法
+        weights_size = size - engram_size if (engram_present and engram_embedded) else size
+        if weights_size < 0:
+            weights_size = 0
+        engram_mode = str(cfg_get(values, section, "engram_mode", "") or "").strip().lower()
+        if engram_mode not in ("ssd", "ram", "vram"):
+            engram_mode = ""
         models[role] = {
             "role": role,
             "builtin": bool(_info.get("builtin", True)),
@@ -433,6 +447,9 @@ def build_models(values: dict) -> dict:
             "exists": bool(path and path.exists()),
             "empty": not str(rel or "").strip(),
             "size": size,
+            # 主干权重（整组总量 - 内置 Engram 表）：tuning/推荐必须用这个，
+            # `size` 保留总数只为前端兼容（W3-02；按 mode 分预算是 W3-05）
+            "weights_size": weights_size,
             # 量化格式（来自文件名，和扫描页/信任判定用同一个 quant_of 口径）：
             # tuning 按它反推参数量、算质量档和激活权重；缺了就只能按 Q4 的 0.58 bpp
             # 硬估，Q5/Q8/F16 的卡参数量/速度都会失真（审计 P2-22）。
@@ -459,6 +476,17 @@ def build_models(values: dict) -> dict:
             "mtp_model": mtp_rel,
             "mtp_ok": mtp_ok,
             "mtp_size": image_size(mtp_path) if mtp_ok else 0,
+            # Engram（W3-02）：present/embedded/path/size/quant/split/mode/ok。
+            # `engram_size` 是 tensor 数据字节数（不是文件大小）；`engram_mode` 留给
+            # W3-06/07 生成启动参数，这里只原样下发（非法值归一成空，不猜默认）。
+            "engram_present": engram_present,
+            "engram_embedded": engram_embedded,
+            "engram_path": str(engram.get("path") or ""),
+            "engram_size": engram_size,
+            "engram_quant": str(engram.get("quant") or ""),
+            "engram_split": int(engram.get("split_no") or 0),
+            "engram_mode": engram_mode,
+            "engram_ok": bool(engram.get("ok")),
             # 按卡策略：视觉/联网/工具上限/并发/FA（回落全局）
             "vision": bool(vision_on and vision_ok),
             "web": bool(web_on),
