@@ -307,10 +307,24 @@
     const proposed = (recData && recData.proposed) || {};
     Object.keys(proposed).forEach((k) => { if (apply[k] === undefined) apply[k] = proposed[k]; });
     try {
-      await api("/api/recommend/apply", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ model: state.selected, apply }),
-      });
+      let r;
+      try {
+        r = await api("/api/recommend/apply", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ model: state.selected, apply }),
+        });
+      } catch (e) {
+        // 推荐写入也走同一套冲突确认（额外启动参数优先）
+        if (!(e && e.status === 409 && e.body && e.body.need_confirm)) throw e;
+        if (!confirmExtraArgsConflicts(e.body.conflicts)) {
+          toast(T("已取消：没有写入配置，也没有重启。"));
+          return;
+        }
+        r = await api("/api/recommend/apply", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ model: state.selected, apply, force: true }),
+        });
+      }
       recClose();
       await refresh();
       if (state.data) fillForm();

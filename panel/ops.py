@@ -10,7 +10,7 @@ import time
 
 from config import backup_conf, cfg_get, parse_conf, resolve_path, update_conf
 from core.engram import validate_external
-from core.extra_args import conflicts as extra_conflicts
+from core.extra_args import apply_guard
 from core.helpers import as_bool
 from core.jobrunner import JOB
 from core.panelpaths import log
@@ -227,13 +227,9 @@ class OpsMixin:
                           else as_int(_info.get("n_cpu_moe"), 0)),
             "engram_mode": engram_mode_eff, "engram_path": engram_path_eff,
         }
-        clashes = extra_conflicts(effective, extra_args)
-        if clashes and not as_bool(payload.get("force")):
-            return self._json({
-                "error": "额外启动参数与模型卡设置的参数冲突，将按额外启动参数传参",
-                "conflicts": clashes,
-                "need_confirm": True,
-            }, 409)
+        guard = apply_guard(effective, extra_args, as_bool(payload.get("force")))
+        if guard:
+            return self._json(guard, 409)
 
         max_tokens = as_int(payload.get("max_tokens"), -1)
         if max_tokens >= 0:

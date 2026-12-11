@@ -180,3 +180,18 @@ def conflicts(effective: dict, extra_text: str) -> list[dict]:
             "extra": "" if extra_value is None else str(extra_value),
         })
     return out
+
+
+def apply_guard(effective: dict, extra_text: str, force: bool) -> dict | None:
+    """有冲突且用户还没确认时，返回给前端的 409 响应体；可以继续则返回 None。
+
+    `ops._apply` 和 `tuning.apply_recommend` 共用同一口径：确认后带 force 重发。
+    """
+    rows = conflicts(effective, extra_text)
+    if not rows or force:
+        return None
+    return {
+        "error": "额外启动参数与模型卡设置的参数冲突，将按额外启动参数传参",
+        "conflicts": rows,
+        "need_confirm": True,
+    }

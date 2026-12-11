@@ -176,9 +176,12 @@ def post_17_trust(h, path, payload, A):
 
 def post_18_recommend_apply(h, path, payload, A):
     try:
-        return h._json(A.apply_recommend(payload))
+        result = A.apply_recommend(payload)
     except ValueError as exc:
         return h._error(str(exc), 400)
+    if isinstance(result, dict) and result.get("need_confirm"):
+        return h._json(result, 409)
+    return h._json(result)
 
 
 def post_19_apply(h, path, payload, A):

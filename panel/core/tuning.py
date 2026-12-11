@@ -16,7 +16,9 @@ from config import (ROOT, parse_conf, cfg_get, backup_conf, update_conf,
                      resolve_path)
 from core.bench import load_bench, save_bench  # noqa: F401  re-export：app/ops 仍从 core.tuning 导入
 from core.engram import budget as engram_budget
+from core.extra_args import apply_guard
 from core.gguf import gguf_meta
+from core.helpers import as_bool
 from core.panelhwinfo import (gpu_info, gpu_process_mem, memory_channels, memory_info,
                               process_names)
 from core.panelpaths import IS_WIN, PID_FILE, log
@@ -695,8 +697,10 @@ def apply_recommend(payload: dict) -> dict:
     fa = "on" if str(p.get("flash_attn") or "on").lower() in ("on", "true", "1", "yes") else "off"
     vision = "true" if str(p.get("vision") or "false").lower() in ("true", "1", "yes", "on") else "false"
     web = "true" if str(p.get("web") or "false").lower() in ("true", "1", "yes", "on") else "false"
-    if vision == "true" and not (build_models(values).get(role) or {}).get("vision_ok"):
+    info = build_models(values).get(role) or {}
+    if vision == "true" and not info.get("vision_ok"):
         raise ValueError("这张卡没有可用的 mmproj，不能开视觉")
+    extra_args = str(p.get("extra_args") or "").replace("\n", " ").strip()
 
     updates = {section: {
         "n_gpu_layers": str(ngl),
@@ -708,7 +712,7 @@ def apply_recommend(payload: dict) -> dict:
         "parallel": str(parallel),
         "vision": vision,
         "web": web,
-        "extra_args": str(p.get("extra_args") or "").replace("\n", " ").strip(),
+        "extra_args": extra_args,
     }}
     for key in SAMPLING_KEYS:
         raw = p.get(key)
@@ -719,6 +723,36 @@ def apply_recommend(payload: dict) -> dict:
         except ValueError:
             raise ValueError(f"采样参数 {key} 不是数字：{raw}") from None
         updates[section][key] = str(raw).strip()
+
+    # 额外启动参数优先：与 /api/apply 同一口径，有冲突先让用户确认（确认后带 force 重发）
+    sampling_eff = dict(info.get("sampling") or {})
+    sampling_eff.update({k: updates[section][k] for k in SAMPLING_KEYS if k in updates[section]})
+    effective = {
+        "model": str(info.get("path") or ""),
+        "ctx": ctx, "ngl": ngl,
+        "threads": info.get("threads") or 8,
+        "parallel": parallel,
+        "threads_batch": str(info.get("threads_batch") or ""),
+        "batch_size": str(info.get("batch_size") or ""),
+        "ubatch_size": str(info.get("ubatch_size") or ""),
+        "cont_batching": bool(info.get("cont_batching", True)),
+        "ctk": ctk, "ctv": ctv, "fa": fa == "on",
+        "sampling": sampling_eff,
+        "mtp": bool(info.get("mtp")),
+        "mtp_model": str(info.get("mtp_model") or ""),
+        "thinking_budget": as_int(info.get("think_max_tok"), 0),
+        "no_kv_offload": bool(info.get("no_kv_offload")),
+        "no_op_offload": bool(info.get("no_op_offload")),
+        "mlock": bool(info.get("mlock")),
+        "no_mmap": bool(info.get("no_mmap")),
+        "cpu_moe": bool(info.get("cpu_moe")),
+        "n_cpu_moe": as_int(info.get("n_cpu_moe"), 0),
+        "engram_mode": str(info.get("engram_mode") or ""),
+        "engram_path": str(info.get("engram_path_cfg") or ""),
+    }
+    guard = apply_guard(effective, extra_args, as_bool(payload.get("force")))
+    if guard:
+        return guard
     backup_conf()
     update_conf(updates)
     log(f"recommend applied: {role} ngl={ngl} ctx={ctx} parallel={parallel} kv={ctk}/{ctv} ")
