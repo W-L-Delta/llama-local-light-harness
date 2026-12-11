@@ -79,3 +79,69 @@ def engram_info(path_str: str) -> dict:
             return out
     out["error"] = error
     return out
+
+
+def external_table_info(path_str: str) -> dict:
+    """单个「外置表」文件的检测（`--ple` 用，W3-04）。
+
+    只认这一个文件，不扫 split 组；返回 `{ok,present,size,quant,dims,error}`。
+    `ok` = 头读成功；`present` = 找到了 `per_layer_token_embd.weight`。
+    """
+    out = {"ok": False, "present": False, "size": 0, "quant": "", "dims": [], "error": ""}
+    if not path_str:
+        return out
+    parsed = gguf_tensors(str(path_str), names=[ENGRAM_TENSOR])
+    out["ok"] = bool(parsed["ok"])
+    out["error"] = parsed.get("error") or ""
+    for tensor in parsed.get("tensors") or []:
+        if tensor["name"] != ENGRAM_TENSOR:
+            continue
+        out.update({"present": True, "size": int(tensor["size"] or 0),
+                    "quant": tensor["type_name"], "dims": list(tensor["dims"])})
+        break
+    return out
+
+
+def validate_external(model_path: str, table_path: str) -> str:
+    """校验外置 Engram 表；返回错误文案，空串 = 通过（W3-04）。
+
+    规则（与 `P §9.4` 一致）：
+    - 文件必须存在、是 `.gguf`、能解析出 `per_layer_token_embd.weight`；
+    - 路径不能含引号/逗号/空格（`--ple` 会被命令行拆开）；
+    - 不能是主模型文件本身，也不能是主模型的分片；
+    - 主模型分片里已有内置表时，**不允许**再配外置表（A+B 二选一）。
+    """
+    if not table_path:
+        return ""
+    raw = str(table_path).strip()
+    if not raw:
+        return ""
+    if '"' in raw or "," in raw:
+        return "外置 Engram 表路径不能包含引号或逗号：" + raw
+    if " " in raw:
+        return "外置 Engram 表路径不能包含空格（--ple 会解析失败）：" + raw
+    path = Path(raw)
+    try:
+        if not path.is_file():
+            return "外置 Engram 表不存在：" + raw
+    except OSError as exc:
+        return f"外置 Engram 表不可访问（{type(exc).__name__}）：{raw}"
+    if path.suffix.lower() != ".gguf":
+        return "外置 Engram 表必须是 .gguf 文件：" + raw
+    if model_path:
+        try:
+            model = Path(str(model_path))
+            if path.resolve() == model.resolve():
+                return "外置 Engram 表不能是主模型文件本身：" + raw
+            if any(path.resolve() == f.resolve() for f in split_files(model)):
+                return "外置 Engram 表不能是主模型的分片：" + raw
+        except OSError:
+            pass
+        if engram_info(str(model_path)).get("present"):
+            return "主模型分片里已有内置 Engram 表，外置表与内置表只能二选一：" + raw
+    info = external_table_info(raw)
+    if not info["ok"]:
+        return "外置 Engram 表读不出来（不是有效 GGUF）：" + raw
+    if not info["present"]:
+        return "文件里没有 Engram 表（per_layer_token_embd.weight）：" + raw
+    return ""

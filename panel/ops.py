@@ -9,6 +9,7 @@ import os
 import time
 
 from config import backup_conf, cfg_get, parse_conf, resolve_path, update_conf
+from core.engram import validate_external
 from core.helpers import as_bool
 from core.jobrunner import JOB
 from core.panelpaths import log
@@ -110,6 +111,20 @@ class OpsMixin:
         updates.setdefault(section, {})["extra_args"] = extra_args
         updates[section]["mtp"] = "true" if mtp_on else "false"
         updates[section]["mtp_model"] = mtp_rel.replace("/", os.sep).replace("\\", os.sep)
+
+        # ---- Engram（W3-04）：位置 + 外置表；外置与内置只能二选一 ----
+        # 只在 payload 带了这两个键时才写：老控制台没有它们，不能把手工配的值抹掉。
+        if "engram_mode" in payload or "engram_path" in payload:
+            engram_mode = str(payload.get("engram_mode") or "").strip().lower()
+            if engram_mode not in ("", "ssd", "ram", "vram"):
+                return self._error("Engram 位置只能是 ssd / ram / vram：" + engram_mode)
+            engram_rel = str(payload.get("engram_path") or "").strip()
+            if engram_rel:
+                err = validate_external(str(_info.get("path") or ""), str(resolve_path(engram_rel)))
+                if err:
+                    return self._error(err)
+            updates.setdefault(section, {})["engram_mode"] = engram_mode
+            updates[section]["engram_path"] = engram_rel.replace("/", os.sep).replace("\\", os.sep)
 
         max_tokens = as_int(payload.get("max_tokens"), -1)
         if max_tokens >= 0:
