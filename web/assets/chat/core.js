@@ -10,7 +10,9 @@ const DEFAULT_THEME = "#ffffff";
 const DEFAULT_ACCENT = "#4d6aff";
 
 const DEF_SETTINGS = { base: "http://127.0.0.1:8080",
-                         system: "", temp: 0.7, topp: 0.8, showSpaces: true, skin: "auto", accent: "", accentColor: "", trustSig: "", userName: "", userAvatar: "", rootWorkspace: "", language: "zh" };
+                         system: "", temp: 0.7, topp: 0.8, showSpaces: true, skin: "auto", accent: "", accentColor: "", trustSig: "", userName: "", userAvatar: "", rootWorkspace: "", language: "zh",
+                         // buildSystem 显式接管（高级）：开启后完全替换内置组装，保存时会弹警告
+                         sysOverride: false, sysOverrideText: "" };
 
   const uid = () => Math.random().toString(36).slice(2, 10);
   let state = null, modelId = "", busy = false, ctrl = null;

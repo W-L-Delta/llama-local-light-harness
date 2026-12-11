@@ -29,7 +29,21 @@ function check(name, fn) {
   }
 }
 
+// ---- buildSystem 显式接管（高级）----
+check("systemOverride 未开启返回 null（用内置组装）", () => {
+  assert.strictEqual(P.systemOverride({}), null);
+  assert.strictEqual(P.systemOverride({ sysOverride: false, sysOverrideText: "x" }), null);
+});
+check("systemOverride 开启返回自定义文本（trim）", () => {
+  assert.strictEqual(P.systemOverride({ sysOverride: true, sysOverrideText: "  你是猫娘  " }), "你是猫娘");
+});
+check("systemOverride 开启但空文本返回空串（接管为空）", () => {
+  assert.strictEqual(P.systemOverride({ sysOverride: true, sysOverrideText: "" }), "");
+  assert.strictEqual(P.systemOverride({ sysOverride: true }), "");
+});
+
 // ---- fmtTok：token 数的紧凑显示 ----
+
 check("fmtTok 小于 1000 原样输出", () => {
   assert.strictEqual(P.fmtTok(0), "0");
   assert.strictEqual(P.fmtTok(999), "999");

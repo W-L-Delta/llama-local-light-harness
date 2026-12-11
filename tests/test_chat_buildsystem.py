@@ -1,0 +1,68 @@
+# -*- coding: utf-8 -*-
+"""buildSystem 显式可调（高级接管）+ 控制台「高级采样」粗体。
+
+用户要求：
+- buildSystem 可以显式调整（设置里完全接管），但用户**一改就要弹警告**；
+- 控制台「高级采样」要和「采样参数」一样是粗体。
+"""
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+CORE = (ROOT / "web" / "assets" / "chat" / "core.js").read_text(encoding="utf-8")
+PURE = (ROOT / "web" / "assets" / "chat" / "pure.js").read_text(encoding="utf-8")
+SEND = (ROOT / "web" / "assets" / "chat" / "send.js").read_text(encoding="utf-8")
+SETTINGS = (ROOT / "web" / "assets" / "chat" / "events-settings.js").read_text(encoding="utf-8")
+FILL = (ROOT / "web" / "assets" / "chat" / "settings.js").read_text(encoding="utf-8")
+I18N = (ROOT / "web" / "assets" / "chat" / "i18n.js").read_text(encoding="utf-8")
+
+
+class BuildSystemOverrideTest(unittest.TestCase):
+    def test_defaults_exist_and_default_off(self):
+        self.assertIn("sysOverride: false", CORE)
+        self.assertIn('sysOverrideText: ""', CORE)
+
+    def test_pure_helper_and_export(self):
+        self.assertIn("function systemOverride(settings)", PURE)
+        self.assertIn("window.systemOverride = systemOverride;", PURE)
+
+    def test_build_system_uses_the_override(self):
+        self.assertIn("async function buildSystem(ignoreOverride)", SEND)
+        self.assertIn("systemOverride(state.settings)", SEND)
+        self.assertIn("if (forced !== null) return forced;", SEND)
+
+    def test_settings_dialog_fields(self):
+        for el in ("sSysAdv", "sSysOverride", "sSysOverrideText", "sSysFill"):
+            self.assertIn('id="%s"' % el, SETTINGS, el)
+        self.assertIn("buildSystem（高级）", SETTINGS)
+        self.assertIn("警告：开启接管后", SETTINGS)
+
+    def test_save_warns_and_aborts(self):
+        # 警告必须在真正写盘之前；取消 = 直接 return，不关闭、不保存
+        warn = SETTINGS.index("警告：接管 buildSystem")
+        save = SETTINGS.index("save(); syncSkinCfg()")
+        self.assertLess(warn, save)
+        self.assertIn("if (!ok) return;", SETTINGS)
+        self.assertIn("s.sysOverride = draft.sysOverride;", SETTINGS)
+        self.assertIn("s.sysOverrideText = draft.sysOverrideText;", SETTINGS)
+
+    def test_fill_button_previews_the_built_prompt(self):
+        self.assertIn('const sSysFillBtn = $("sSysFill")', SETTINGS)
+        self.assertIn("sSysFillBtn.onclick", SETTINGS)
+        self.assertIn("buildSystem(true)", SETTINGS)
+        self.assertIn('$("sSysOverrideText").value = text', SETTINGS)
+
+    def test_fill_settings_restores_saved_values(self):
+        self.assertIn('$("sSysOverride").checked = !!s.sysOverride;', FILL)
+        self.assertIn('$("sSysOverrideText").value = s.sysOverrideText || "";', FILL)
+
+    def test_i18n_strings_exist(self):
+        for zh in ("buildSystem（高级）", "完全接管 buildSystem",
+                   "填入当前 buildSystem 输出", "当前 buildSystem 输出为空",
+                   "警告：接管 buildSystem 会跳过工作区、工具和长文分章等内置提示，文件工具可能找不到路径或行为异常。\\n\\n确定保存？"):
+            self.assertIn('"%s"' % zh, I18N, zh)
+
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -30,7 +30,7 @@ class ProfileDisplayOnlyTest(unittest.TestCase):
 
     def test_build_system_has_no_profile(self):
         # 摘要整块已拆到 summarize.js，buildSystem 的结束边界改用下面的 autoTitle
-        body = between(read("send.js"), "async function buildSystem()", "function autoTitle")
+        body = between(read("send.js"), "async function buildSystem(", "function autoTitle")
         self.assertNotIn("settings.userName", body)
         self.assertNotIn("settings.userAvatar", body)
         self.assertIn("state.settings.system", body)
@@ -44,7 +44,7 @@ class ProfileDisplayOnlyTest(unittest.TestCase):
 
     def test_workspace_prompt_tells_model_not_to_echo(self):
         # 用户反馈：模型回答前先把工作区路径报一遍。提示词里要明确禁止复述。
-        body = between(read("send.js"), "async function buildSystem()", "function autoTitle")
+        body = between(read("send.js"), "async function buildSystem(", "function autoTitle")
         self.assertIn("不要在回答里主动复述工作区路径", body)
         self.assertNotIn("当前工作区目录（也是文件工具的沙箱根）", body)
 
