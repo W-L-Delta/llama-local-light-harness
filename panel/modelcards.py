@@ -14,7 +14,7 @@ from config import (CONF, CONF_LOCK, HEADER_RE, KV_RE, ROOT, cfg_get,
 from trust import trust_policy
 
 from core.gguf import gguf_meta
-from core.engram import engram_info
+from core.engram import engram_info, external_table_info, validate_external
 from modelnames import (base_family_of, family_of, image_size, mmproj_dim_ok, mmproj_matches,
                         quant_of, strip_quant, strip_split, split_of, split_files)
 # DATA_DIR 定义在 modelsidecar（文件路径常量在那里生成），这里导入保持 modelcards.DATA_DIR 可导出
@@ -441,12 +441,31 @@ def build_models(values: dict) -> dict:
         sp = split_of(rel) if rel else None
         if sp and sp[0] == 1 and path:
             size = sum(image_size(p) for p in split_files(path))
-        # Engram（W3-02）：Qwen4 把表放在 split 2/2，所以 `size`（整组总量）里含表。
+        # Engram（W3-02/W3-04）：Qwen4 把表放在 split 2/2，所以 `size`（整组总量）里含表。
         # 检测只能读 tensor 段（part2 没有 arch）；gguf 层按 mtime 缓存，冷启动每张卡约 0.2s。
         engram = engram_info(str(path)) if (path and path.exists()) else {}
-        engram_size = int(engram.get("size") or 0)
-        engram_embedded = bool(engram.get("embedded"))
-        engram_present = bool(engram.get("present"))
+        embedded_present = bool(engram.get("present"))
+        engram_rel = str(cfg_get(values, section, "engram_path", "") or "").strip()
+        engram_abs = resolve_path(engram_rel) if engram_rel else None
+        ext = external_table_info(str(engram_abs)) if engram_abs else {}
+        # 外置表校验错误（保存时会被拒；手改 conf 时读侧也要能看见原因）
+        engram_error = validate_external(str(path or ""), str(engram_abs or "")) if engram_rel else ""
+        engram_conflict = embedded_present and bool(engram_rel)
+        if embedded_present or not engram_rel:
+            # 内置表优先；A+B 同时存在时以内置为准，冲突由 engram_error 标出（保存路径拒绝）
+            engram_present = embedded_present
+            engram_size = int(engram.get("size") or 0)
+            engram_quant = str(engram.get("quant") or "")
+            engram_path = str(engram.get("path") or "")
+            engram_ok = bool(engram.get("ok"))
+            engram_embedded = embedded_present
+        else:
+            engram_present = bool(ext.get("present"))
+            engram_size = int(ext.get("size") or 0)
+            engram_quant = str(ext.get("quant") or "")
+            engram_path = str(engram_abs)
+            engram_ok = bool(ext.get("ok"))
+            engram_embedded = False
         # 内置表已经算进 size，主干权重要减掉；外置表不在模型文件里，不参与这个减法
         weights_size = size - engram_size if (engram_present and engram_embedded) else size
         if weights_size < 0:
@@ -503,12 +522,15 @@ def build_models(values: dict) -> dict:
             # W3-06/07 生成启动参数，这里只原样下发（非法值归一成空，不猜默认）。
             "engram_present": engram_present,
             "engram_embedded": engram_embedded,
-            "engram_path": str(engram.get("path") or ""),
+            "engram_external": bool(engram_rel),
+            "engram_conflict": engram_conflict,
+            "engram_error": engram_error,
+            "engram_path": engram_path,
             "engram_size": engram_size,
-            "engram_quant": str(engram.get("quant") or ""),
-            "engram_split": int(engram.get("split_no") or 0),
+            "engram_quant": engram_quant,
+            "engram_split": int(engram.get("split_no") or 0) if engram_embedded else 0,
             "engram_mode": engram_mode,
-            "engram_ok": bool(engram.get("ok")),
+            "engram_ok": engram_ok,
             # 按卡策略：视觉/联网/工具上限/并发/FA（回落全局）
             "vision": bool(vision_on and vision_ok),
             "web": bool(web_on),

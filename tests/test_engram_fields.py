@@ -123,6 +123,49 @@ class EngramFieldsTest(unittest.TestCase):
         self.assertFalse(info["engram_ok"])
         self.assertEqual(info["weights_size"], info["size"])
 
+    # ---- 外置表（W3-04） ----
+    def _table(self, name="engram-IQ4_NL.gguf"):
+        path = self.models_dir / name
+        path.write_bytes(build([(ENGRAM_TENSOR, ENGRAM_DIMS, IQ4_NL)]))
+        return path
+
+    def test_external_table_fields(self):
+        model = self._pair(with_engram=False)[0]
+        table = self._table()
+        info = self._info(model, engram_path=str(table))
+        self.assertTrue(info["engram_present"])
+        self.assertFalse(info["engram_embedded"])
+        self.assertTrue(info["engram_external"])
+        self.assertFalse(info["engram_conflict"])
+        self.assertEqual(info["engram_error"], "")
+        self.assertEqual(info["engram_path"], str(table))
+        self.assertEqual(info["engram_size"], ENGRAM_BYTES)
+        self.assertEqual(info["engram_quant"], "IQ4_NL")
+        self.assertEqual(info["engram_split"], 0)
+        # 外置表不在模型文件里：weights_size 不扣
+        self.assertEqual(info["weights_size"], info["size"])
+
+    def test_conflict_between_external_and_embedded_table(self):
+        model, _p2 = self._pair(with_engram=True)
+        table = self._table()
+        info = self._info(model, engram_path=str(table))
+        self.assertTrue(info["engram_conflict"])
+        self.assertIn("二选一", info["engram_error"])
+        # 读侧以内置表为准：仍然按内置扣 weights_size
+        self.assertTrue(info["engram_embedded"])
+        self.assertEqual(info["engram_size"], ENGRAM_BYTES)
+        self.assertEqual(info["weights_size"], info["size"] - ENGRAM_BYTES)
+
+    def test_missing_external_table_is_reported_not_faked(self):
+        model = self._pair(with_engram=False)[0]
+        missing = self.models_dir / "nope-engram.gguf"
+        info = self._info(model, engram_path=str(missing))
+        self.assertFalse(info["engram_present"])
+        self.assertTrue(info["engram_external"])
+        self.assertIn("不存在", info["engram_error"])
+        self.assertEqual(info["engram_size"], 0)
+        self.assertEqual(info["weights_size"], info["size"])
+
 
 if __name__ == "__main__":
     unittest.main()
