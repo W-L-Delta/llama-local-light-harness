@@ -199,6 +199,25 @@ function estimateTokens(convRef, from) {
     return text;
   }
 
+  // 权限签名 → 提示的桥：签名是 JSON 的 {perm, tools}。
+  // 历史 bug：调用方直接把 [perm, tools] 数组传进 permissionNotice，函数按对象读
+  // `prev.perm` / `prev.tools` 全是 undefined，于是「无变化」→ 模型永远收不到权限变更。
+  // 这里兼容两种形状（数组/对象），坏 JSON 返回空串。
+  function permissionNoticeFromSignatures(prevSig, nextSig) {
+    let p, n;
+    try { p = JSON.parse(prevSig); n = JSON.parse(nextSig); } catch (e) { return ""; }
+    const obj = (v) => Array.isArray(v) ? { perm: v[0], tools: v[1] } : v;
+    p = obj(p); n = obj(n);
+    if (!p || !n || typeof p !== "object" || typeof n !== "object") return "";
+    return permissionNotice(p, n);
+  }
+
+  // buildSystem 显式接管（高级）：返回 null = 用内置组装；字符串 = 完全替换（可能是空串）。
+  function systemOverride(settings) {
+    const s = settings || {};
+    return s.sysOverride ? String(s.sysOverrideText || "").trim() : null;
+  }
+
   window.thinkingKwargs = thinkingKwargs;
   // 解析一行 SSE（chat/completions 流）；非 data: 行、[DONE]、坏 JSON 都返回 null。
   function parseSseLine(raw) {
@@ -228,6 +247,8 @@ function estimateTokens(convRef, from) {
   }
 
   window.permissionNotice = permissionNotice;
+  window.permissionNoticeFromSignatures = permissionNoticeFromSignatures;
+  window.systemOverride = systemOverride;
   window.parseSseLine = parseSseLine;
   window.mergeToolCalls = mergeToolCalls;
   window.capReasoning = capReasoning;
