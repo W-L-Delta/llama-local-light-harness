@@ -1,0 +1,85 @@
+// agent-client.js 的纯解析测试：node + vm，不碰 DOM、不联网。
+// 重点是把同一段 SSE 按 1/3/7/64 字节切开，结果必须一致——和上游解析那份测试同一个道理。
+const assert = require("assert");
+const fs = require("fs");
+const path = require("path");
+const vm = require("vm");
+
+const src = path.join(__dirname, "..", "..", "web", "assets", "chat", "agent-client.js");
+const sandbox = { window: {}, TextDecoder: TextDecoder };
+vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(src, "utf8"), sandbox, { filename: "agent-client.js" });
+const A = sandbox.window;
+
+let passed = 0;
+function ok(cond, message) {
+  assert.ok(cond, message);
+  passed += 1;
+}
+function eq(actual, expected, message) {
+  // 不能直接用 deepStrictEqual：对象来自 vm 沙箱，原型是沙箱里的 Object，
+  // 与宿主的不是同一个，深度严格比较会因为原型不同而失败（看起来一模一样）。
+  assert.strictEqual(JSON.stringify(actual), JSON.stringify(expected), message);
+  passed += 1;
+}
+
+// ---- 单帧解析 ----
+eq(A.parseAgentFrame("event: turn.started\ndata: {\"type\":\"turn.started\",\"proto\":1}"),
+  { type: "turn.started", data: { type: "turn.started", proto: 1 } }, "标准帧");
+eq(A.parseAgentFrame("data: {\"type\":\"usage\",\"prompt_tokens\":3}").type, "usage", "没有 event: 时退回 data.type");
+eq(A.parseAgentFrame(""), null, "空帧");
+eq(A.parseAgentFrame("   \n  "), null, "空白帧");
+eq(A.parseAgentFrame("event: message.delta\ndata: 坏JSON"), { type: "message.delta", data: {} }, "坏 JSON 也不崩");
+
+// ---- 一段完整的 SSE ----
+const FRAMES = [
+  "event: turn.started\ndata: {\"type\":\"turn.started\",\"turn_id\":\"t1\"}\n\n",
+  "event: message.delta\ndata: {\"type\":\"message.delta\",\"channel\":\"reasoning\",\"text\":\"想\"}\n\n",
+  "event: message.delta\ndata: {\"type\":\"message.delta\",\"channel\":\"content\",\"text\":\"你\"}\n\n",
+  "event: message.delta\ndata: {\"type\":\"message.delta\",\"channel\":\"content\",\"text\":\"好\"}\n\n",
+  "event: turn.finished\ndata: {\"type\":\"turn.finished\",\"finish_reason\":\"stop\"}\n\n",
+].join("");
+
+function collect(chunks) {
+  const events = [];
+  const reader = A.createAgentStreamReader((ev) => events.push(ev));
+  for (const chunk of chunks) reader.push(chunk);
+  reader.close();
+  return events;
+}
+
+const whole = collect([FRAMES]);
+eq(whole.map((e) => e.type),
+  ["turn.started", "message.delta", "message.delta", "message.delta", "turn.finished"], "整块喂");
+eq(whole.filter((e) => e.data.channel === "content").map((e) => e.data.text), ["你", "好"], "正文增量");
+
+for (const size of [1, 3, 7, 64]) {
+  const chunks = [];
+  for (let i = 0; i < FRAMES.length; i += size) chunks.push(FRAMES.slice(i, i + size));
+  const got = collect(chunks);
+  eq(got, whole, "按 " + size + " 字节切块结果必须一致");
+}
+
+// ---- 半帧不该被提前派发 ----
+{
+  const events = [];
+  const reader = A.createAgentStreamReader((ev) => events.push(ev));
+  reader.push("event: turn.started\ndata: {\"type\":\"turn.started\"}");
+  eq(events.length, 0, "没有空行结尾时不能派发");
+  assert.ok(reader.pending().length > 0, "半帧应该留在缓冲里");
+  passed += 1;
+  reader.push("\n\n");
+  eq(events.length, 1, "补齐空行后派发");
+}
+
+// ---- 开关默认关闭 ----
+eq(A.serverAgentEnabled(undefined), false, "没有 settings 时关闭");
+eq(A.serverAgentEnabled({}), false, "没写开关时关闭");
+eq(A.serverAgentEnabled({ serverAgent: true }), true, "显式开启");
+eq(A.serverAgentEnabled({ serverAgent: "yes" }), true, "真值都算开");
+
+if (process.exitCode) {
+  console.error("\n有断言失败（通过 " + passed + " 项）");
+} else {
+  console.log("agent-client.js: " + passed + " 项断言全部通过");
+}
