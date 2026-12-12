@@ -6,6 +6,7 @@ from pathlib import Path
 
 from config import model_section, resolve_path
 from core.engram import validate_external
+from trust import DEFAULT_LIMITS
 
 def _mmproj_dim_error(model_path: Path, mm_path: Path, A) -> str:
     """投影的 projection_dim 必须等于模型 hidden size；读不到就不拦（返回空串）。"""
@@ -122,7 +123,11 @@ def post_7_models_new(h, path, payload, A):
         if ask not in A.TRUST_ASK_MODES:
             ask = "kind"
         updates[key]["trust_ask"] = ask
-        updates[key]["trust_steps"] = str(max(1, min(50, A.as_int(payload.get("trust_steps"), 8))))
+        raw_limits = payload.get("trust_limits")
+        if isinstance(raw_limits, dict):
+            for name, default in DEFAULT_LIMITS.items():
+                value = A.as_int(raw_limits.get(name), default)
+                updates[key]["limit_" + name] = str(max(-1, min(999, value)))
     if mm_rel_in:
         mm_target = A.resolve_path(mm_rel_in)
         if not mm_target.is_file():

@@ -19,16 +19,17 @@
 
 不能丢的语义：
 
-- **步数**：`steps_left` 每真正执行一次工具扣 1；用完后不再执行，把"步数已用尽"当作工具结果
-  回给模型，并追加一条 `【系统提醒】…`（`role=user`，因为 Qwen 模板禁止中途插 system）。
-- **收尾轮**：轮数用尽仍在调工具时，强制再发一轮**不带 tools** 的请求，保证一定有回答。
+- **每工具限额**：本轮每个工具各自计数；达到上限后**不熔断**，而是每一次调用都发起审批
+  （上限 0 = 每次都问；-1 = 不限）。审批由执行面发票据、前端弹窗决定。
+- **收尾轮**：回合数（`max_rounds`，默认 50）用尽仍在调工具时，强制再发一轮**不带 tools**
+  的请求，保证一定有回答。
 - **中断**：用户取消 / 断流且已有内容 → 保留半截回答与思考，落一条 `interrupted: true` 的助手
   消息，`turn.finished(finish_reason="abort")`；已发出但没执行的工具调用要补 `tool.result` 占位，
   否则历史里会留下没有回执的 tool_calls。
 - **失败**：上游 HTTP 错误 / 一个字都没收到就断了 → 先发 `error`（只给编号），再发
   `turn.finished(finish_reason="error")`，落一条 `failed: true` 的助手消息。
-- **web 配额**：`web_search` 用满 3 次、`web_fetch` 用满 4 次就从本轮 tools 里摘掉，
-  但**不清空** tools（否则小模型会把 `<tool_call>` 当正文吐出来）。
+- **工具超限**：某个工具本轮调用次数超过上限（或上限为 0）时，不是拒绝，而是强制一次审批；
+  用户允许后照常执行，下次再调再问。审批不写 `asked`，避免一次批准绕过限额。
 """
 
 from __future__ import annotations
@@ -45,21 +46,13 @@ from agent.prompt import PromptInput, assemble, build_system, cap_reasoning, san
 from agent.transport import StreamAborted, StreamEnd, StreamInterrupted, TransportError
 from agent.view import SessionView
 
-WEB_SEARCH_CAP = 3
-WEB_FETCH_CAP = 4
+# 达到每工具上限后不熔断，改为"每一次调用都要问"（用户定稿）。
+LIMIT_ASK = "本轮 {tool} 已调用 {n} 次（上限 {limit}），继续执行需要你确认"
+LIMIT_ASK_ZERO = "本轮 {tool} 每调用一次都需要确认（上限 0）"
 CANCEL_NOTE = "（已取消：用户停止）"
-STEP_EXHAUSTED_HINT = "直接用已经拿到的信息回答，不要再调用工具"
 
-# 镜像 panel/trust.py 的 TRUST_LABELS（只用于给模型的提醒文案，不参与判定）
-TRUST_LABELS = {"conservative": "保守", "standard": "标准", "lenient": "宽松", "custom": "自定义"}
-
-STEP_WARNING = ("【系统提醒】工具步数已用尽（信任等级：{label}，最多 {steps} 步）。"
-                "不要再调用工具，直接根据已有信息回答用户。")
-SEARCH_WARNING = ("【系统提醒】已经检索到足够资料。请直接根据上面的搜索结果回答用户，"
-                  "不要再调用搜索工具；信息不足就说明不足。")
-FINAL_WARNING = ("【系统提醒】工具预算已经用完，这一轮不允许再调用工具。"
+FINAL_WARNING = ("【系统提醒】本轮工具回合已达上限，这一轮不允许再调用工具。"
                  "请直接用已经拿到的信息回答用户；信息不足就明说。")
-STEP_EXHAUSTED = "工具步数已用尽（信任等级：{label}，最多 {steps} 步）"
 
 _TURN_IDS = count(1)
 
@@ -91,20 +84,14 @@ def run_turn(
     turn = turn_id or f"t_{next(_TURN_IDS):04d}"
     yield builder.started(turn, view.conv, view.alias)
 
-    max_steps = max(0, _int_or((limits or {}).get("max_steps"), view.trust_steps))
-    max_rounds = max(1, _int_or((limits or {}).get("max_rounds"), max_steps + 1))
-    steps_left = max_steps
-    steps_warned = False
-    search_warned = False
-    searched = 0
-    fetched = 0
+    max_rounds = max(1, _int_or((limits or {}).get("max_rounds"), view.max_rounds))
+    counts: dict[str, int] = {}      # 本轮每个工具各自的调用次数
     turn_msgs: list[dict[str, Any]] = []
     msgs_history = list(history) + [dict(user_message)]
     usage_seen: Mapping[str, Any] | None = None
     usage_sent = False
 
     system = build_system(prompt_input) if prompt_input is not None else ""
-    label = TRUST_LABELS.get(view.trust_level, view.trust_level or "standard")
 
     for _round in range(max_rounds):
         # 每轮一份计时：多轮工具对话不能把整轮时间摊到最后一轮 token 上
@@ -116,8 +103,7 @@ def run_turn(
             system=system, summary=summary, perm_note=perm_note,
             history=msgs_history, summary_up_to=summary_up_to, turn_msgs=turn_msgs,
         )
-        payload = _payload(view, messages, _filter_tools(tools, searched, fetched),
-                           chat_template_kwargs)
+        payload = _payload(view, messages, tools, chat_template_kwargs)
 
         answer = ""
         reasoning = ""
@@ -188,45 +174,36 @@ def run_turn(
                                          assistant_msg["tool_calls"][index:], turn, usage_seen, timing)
                 return
             yield builder.tool_call(call["id"], name, args)
-            if steps_left <= 0:
-                outcome = _local_failure(
-                    name, STEP_EXHAUSTED.format(label=label, steps=max_steps), STEP_EXHAUSTED_HINT)
-            else:
-                steps_left -= 1
-                try:
-                    outcome = executor.run(name, args, signal=signal)
-                    if outcome.pending:
-                        # 需要人工审批：先把票据发给前端，再等它回决定（不阻塞事件流）
-                        pending = outcome.pending
-                        yield builder.tool_approval(
-                            call["id"], name, args,
-                            ticket=str(pending.get("ticket") or ""),
-                            reason=str(pending.get("reason") or ""),
-                            risks=tuple(pending.get("risks") or ()),
-                            expires_in=int(pending.get("expires_in") or 0),
-                        )
-                        outcome = executor.resume(pending, signal=signal)
-                except ExecutionCancelled:
-                    yield builder.tool_result(call["id"], False, CANCEL_NOTE, False)
-                    _append_tool(msgs_history, session, call["id"], CANCEL_NOTE)
-                    yield from _cancel_calls(builder, session, msgs_history,
-                                             assistant_msg["tool_calls"][index + 1:],
-                                             turn, usage_seen, timing)
-                    return
+            counts[name] = counts.get(name, 0) + 1
+            limit = _limit_of(view, name)
+            force = ""
+            if limit >= 0 and counts[name] > limit:
+                # 0 = 每次都问；n>0 时是第 n+1 次起每次都问
+                force = (LIMIT_ASK_ZERO.format(tool=name) if limit == 0
+                         else LIMIT_ASK.format(tool=name, n=counts[name], limit=limit))
+            try:
+                outcome = executor.run(name, args, signal=signal, force_confirm=force)
+                if outcome.pending:
+                    # 需要人工审批：先把票据发给前端，再等它回决定（不阻塞事件流）
+                    pending = outcome.pending
+                    yield builder.tool_approval(
+                        call["id"], name, args,
+                        ticket=str(pending.get("ticket") or ""),
+                        reason=str(pending.get("reason") or ""),
+                        risks=tuple(pending.get("risks") or ()),
+                        expires_in=int(pending.get("expires_in") or 0),
+                    )
+                    outcome = executor.resume(pending, signal=signal)
+            except ExecutionCancelled:
+                yield builder.tool_result(call["id"], False, CANCEL_NOTE, False)
+                _append_tool(msgs_history, session, call["id"], CANCEL_NOTE)
+                yield from _cancel_calls(builder, session, msgs_history,
+                                         assistant_msg["tool_calls"][index + 1:],
+                                         turn, usage_seen, timing)
+                return
             yield builder.tool_result(call["id"], outcome.ok, outcome.output, outcome.truncated)
             _append_tool(msgs_history, session, call["id"], outcome.output)
-            if name == "web_search":
-                searched += 1
-            elif name == "web_fetch":
-                fetched += 1
 
-        if steps_left <= 0 and not steps_warned:
-            steps_warned = True
-            turn_msgs.append({"role": "user",
-                              "content": STEP_WARNING.format(label=label, steps=max_steps)})
-        if not search_warned and searched >= WEB_SEARCH_CAP:
-            search_warned = True
-            turn_msgs.append({"role": "user", "content": SEARCH_WARNING})
 
     # 轮数用尽仍在调工具：强制一轮不带 tools 的收尾，保证一定有回答
     turn_msgs.append({"role": "user", "content": FINAL_WARNING})
@@ -345,20 +322,9 @@ def _payload(view: SessionView, messages: Sequence[Mapping[str, Any]],
     return payload
 
 
-def _filter_tools(tools: Sequence[Mapping[str, Any]] | None, searched: int,
-                  fetched: int) -> list[dict[str, Any]] | None:
-    """联网工具用满配额就摘掉；其余保留（不清空，见模块注释）。"""
-    if not tools:
-        return None
-    out: list[dict[str, Any]] = []
-    for tool in tools:
-        name = str(((tool or {}).get("function") or {}).get("name") or "")
-        if name == "web_search" and searched >= WEB_SEARCH_CAP:
-            continue
-        if name == "web_fetch" and fetched >= WEB_FETCH_CAP:
-            continue
-        out.append(dict(tool))
-    return out or None
+def _limit_of(view: SessionView, name: str) -> int:
+    """该工具本轮的调用上限：0=每次都问，-1=不限；缺项按 0 处理（fail-closed）。"""
+    return _int_or((view.tool_limits or {}).get(name), 0)
 
 
 def _normalize_call(call: Mapping[str, Any], index: int) -> dict[str, Any]:

@@ -32,7 +32,7 @@ TOOLS = [
 def make_view(**over):
     base = dict(
         conv="c1", perm="read", effective_perm="read", workspace="D:/ws", workspace_note="",
-        role="base", alias="qwen", trust_steps=8, max_tokens=2048,
+        role="base", alias="qwen", max_tokens=2048,
         tool_names=("read", "web_search"), all_tools=("read", "web_search"),
         trust_level="standard",
     )
@@ -67,9 +67,11 @@ class FakeExecutor:
     def __init__(self, outcomes):
         self.outcomes = list(outcomes)
         self.calls = []
+        self.forced = []
 
-    def run(self, name, args, signal=None):
+    def run(self, name, args, signal=None, force_confirm=""):
         self.calls.append((name, dict(args)))
+        self.forced.append(force_confirm)
         out = self.outcomes.pop(0)
         if isinstance(out, BaseException):
             raise out
@@ -263,25 +265,56 @@ class ToolRoundCase(unittest.TestCase):
         self.assertEqual([e.call_id for e in events if e.type == "tool.call"], ["call_1"])
 
 
-class StepsCase(unittest.TestCase):
-    def test_exhausted_steps_refuse_execution(self):
-        session = FakeSession()
+class ToolLimitCase(unittest.TestCase):
+    """每工具限额：超过上限后不熔断，而是每一次调用都强制审批。"""
+
+    def _limited_view(self, **limits):
+        return make_view(tool_limits=dict(limits), max_rounds=10)
+
+    def test_over_limit_asks_instead_of_failing(self):
+        """read 上限 1：第二次调用不执行，但结果原因是"需要确认"，不是"步数用尽"。"""
         t = FakeTransport([
             [StreamEnd(finish_reason="tool_calls",
                        tool_calls=[call("c1"), call("c2", args='{"path":"b.md"}')])],
             [delta("好的"), StreamEnd(finish_reason="stop")],
         ])
-        ex = FakeExecutor([ToolOutcome(ok=True, output="第一个")])
-        events, ex, session = run(t, executor=ex, session=session, tools=TOOLS,
-                                 limits={"max_steps": 1})
-        self.assertEqual(len(ex.calls), 1)                       # 第二个没有执行
-        results = [e for e in events if e.type == "tool.result"]
-        self.assertTrue(results[0].ok)
-        self.assertFalse(results[1].ok)
-        self.assertIn("工具步数已用尽", results[1].output)
-        self.assertIn("标准", results[1].output)                  # 信任等级标签
-        # 第二轮要带上【系统提醒】
-        self.assertIn("【系统提醒】工具步数已用尽", t.payloads[1]["messages"][-1]["content"])
+        view = self._limited_view(read=1)
+        ex = FakeExecutor([ToolOutcome(ok=True, output="第一个"),
+                           ToolOutcome(ok=False, output="需要人工审批，但无头模式不会自动同意")])
+        _, ex, _ = run(t, executor=ex, session=FakeSession(), view=view, tools=TOOLS)
+        self.assertEqual(len(ex.calls), 2, "第二次仍然交给执行面，由它去要审批")
+        self.assertEqual(ex.forced[0], "", "第一次没超限，不该强制审批")
+        self.assertIn("上限 1", ex.forced[1], "超限那次必须带上强制审批原因")
+
+    def test_zero_limit_asks_every_time(self):
+        t = FakeTransport([[StreamEnd(finish_reason="tool_calls", tool_calls=[call("c1")])],
+                           [StreamEnd(finish_reason="stop")]])
+        ex = FakeExecutor([ToolOutcome(ok=False, output="需要人工审批")])
+        _, ex, _ = run(t, executor=ex, session=FakeSession(),
+                       view=self._limited_view(read=0), tools=TOOLS)
+        self.assertIn("上限 0", ex.forced[0], "0 = 每次调用都要问")
+
+    def test_unlimited_never_asks(self):
+        t = FakeTransport([[StreamEnd(finish_reason="tool_calls",
+                                      tool_calls=[call(f"c{i}") for i in range(4)])],
+                           [StreamEnd(finish_reason="stop")]])
+        ex = FakeExecutor([ToolOutcome(ok=True, output="ok")] * 4)
+        _, ex, _ = run(t, executor=ex, session=FakeSession(),
+                       view=self._limited_view(read=-1), tools=TOOLS)
+        self.assertEqual(len(ex.calls), 4)
+        self.assertEqual(ex.forced, ["", "", "", ""], "-1 = 不限，永远不强制审批")
+
+    def test_counter_is_per_tool(self):
+        """read 用满不影响 write：两个工具各自计数。"""
+        t = FakeTransport([
+            [StreamEnd(finish_reason="tool_calls",
+                       tool_calls=[call("c1", "read"), call("c2", "write", '{"path":"a"}')])],
+            [StreamEnd(finish_reason="stop")],
+        ])
+        ex = FakeExecutor([ToolOutcome(ok=True, output="r"), ToolOutcome(ok=True, output="w")])
+        _, ex, _ = run(t, executor=ex, session=FakeSession(),
+                       view=self._limited_view(read=1, write=1), tools=TOOLS)
+        self.assertEqual(ex.forced, ["", ""], "两个工具各自计数，各用一次都没超限")
 
     def test_forced_final_round_has_no_tools(self):
         t = FakeTransport([
@@ -291,31 +324,12 @@ class StepsCase(unittest.TestCase):
         ])
         ex = FakeExecutor([ToolOutcome(ok=True, output="a"), ToolOutcome(ok=True, output="b")])
         events, _, _ = run(t, executor=ex, tools=TOOLS,
-                           limits={"max_steps": 1, "max_rounds": 2})
+                           view=make_view(max_rounds=2),
+                           limits={"max_rounds": 2})
         self.assertEqual(len(t.payloads), 3)
         self.assertNotIn("tools", t.payloads[2])
-        self.assertIn("【系统提醒】工具预算已经用完", t.payloads[2]["messages"][-1]["content"])
+        self.assertIn("【系统提醒】本轮工具回合已达上限", t.payloads[2]["messages"][-1]["content"])
         self.assertEqual(events[-1].message["content"], "最后答案")
-
-    def test_web_quota_drops_tool(self):
-        t = FakeTransport([[StreamEnd(finish_reason="tool_calls",
-                                      tool_calls=[call(f"c{i}", "web_search", "{}")])]
-                           for i in range(3)] + [[StreamEnd(finish_reason="stop")]])
-        ex = FakeExecutor([ToolOutcome(ok=True, output="结果")] * 3)
-        run(t, executor=ex, tools=TOOLS, limits={"max_steps": 5})
-        self.assertEqual(len(t.payloads), 4)
-        names_last = [x["function"]["name"] for x in t.payloads[3].get("tools") or []]
-        self.assertNotIn("web_search", names_last)
-        self.assertIn("read", names_last)
-
-    def test_web_quota_does_not_empty_tools(self):
-        t = FakeTransport([[StreamEnd(finish_reason="tool_calls",
-                                      tool_calls=[call(f"c{i}", "web_search", "{}")])]
-                           for i in range(3)] + [[StreamEnd(finish_reason="stop")]])
-        ex = FakeExecutor([ToolOutcome(ok=True, output="结果")] * 3)
-        run(t, executor=ex, tools=[TOOLS[1]], limits={"max_steps": 5})
-        # 只剩联网工具且用满配额时，tools 变空（None）而不是留下空数组
-        self.assertIsNone(t.payloads[3].get("tools"))
 
 
 class AbortCase(unittest.TestCase):

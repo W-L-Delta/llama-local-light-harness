@@ -39,7 +39,8 @@ from models import (
     image_size,
     quant_of,
 )
-from trust import (TRUST_ASK_MODES, TRUST_LEVELS, trust_judge, trust_policy)
+from trust import (DEFAULT_LIMITS, TRUST_ASK_MODES, TRUST_LEVELS,
+                   trust_judge, trust_policy)
 
 
 def apply_tool_config(payload: dict) -> dict:
@@ -250,9 +251,16 @@ def set_trust(payload: dict) -> dict:
             ask = str(payload.get("ask") or "kind").strip().lower()
             if ask not in TRUST_ASK_MODES:
                 raise ValueError("询问策略只能是 always / kind / risk / never")
-            steps = max(1, min(50, as_int(payload.get("steps"), 8)))
             update["trust_ask"] = ask
-            update["trust_steps"] = str(steps)
+            # 每工具每轮上限：0=每次都问，-1=不限，其余 1..999
+            raw_limits = payload.get("limits")
+            if isinstance(raw_limits, dict):
+                current = dict(getattr(trust_policy(values, role), "limits", {})
+                               or {})
+                for name in DEFAULT_LIMITS:
+                    value = as_int(raw_limits.get(name),
+                                   current.get(name, DEFAULT_LIMITS[name]))
+                    update["limit_" + name] = str(max(-1, min(999, value)))
     if has_tools:
         tools_level = str(raw_tools).strip().lower()
         if tools_level not in local_tools.LEVELS:

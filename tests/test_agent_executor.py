@@ -51,14 +51,14 @@ TOOLS = {
 
 MODELS = {
     "base": {"alias": "qwen", "tools_level": "read", "web": False,
-             "trust_steps": 8, "max_tokens": 4096},
+             "trust_limits": {"read": 15, "write": 4}, "max_tokens": 4096},
 }
 
 
 def make_view(**over):
     base = dict(
         conv="c1", perm="read", effective_perm="read", workspace="D:/ws", workspace_note="",
-        role="base", alias="qwen", trust_steps=8, max_tokens=4096,
+        role="base", alias="qwen", max_tokens=4096,
         tool_names=("list", "read"), all_tools=("list", "read", "web_search", "write", "shell"),
         tool_levels={"list": "read", "read": "read", "web_search": "read",
                      "write": "write", "shell": "full"},
@@ -113,13 +113,20 @@ class ResolveCase(unittest.TestCase):
         self.assertEqual(v.tool_levels["write"], "write")
         self.assertEqual(v.tool_levels["shell"], "full")
 
-    def test_trust_steps_clamped(self):
-        models = {"base": {"alias": "qwen", "tools_level": "read", "trust_steps": 999}}
-        self.assertEqual(self._resolve("c1", models=models).trust_steps, 50)
-        models = {"base": {"alias": "qwen", "tools_level": "read", "trust_steps": 0}}
-        self.assertEqual(self._resolve("c1", models=models).trust_steps, 8)   # 0 视作没配
-        models = {"base": {"alias": "qwen", "tools_level": "read"}}
-        self.assertEqual(self._resolve("c1", models=models).trust_steps, 8)
+    def test_tool_limits_come_from_the_card(self):
+        """每工具上限原样带进 view；0 与 -1 都是合法值，不能被夹掉。"""
+        models = {"base": {"alias": "qwen", "tools_level": "read",
+                           "trust_limits": {"read": 15, "shell": 0, "web_search": -1}}}
+        v = self._resolve("c1", models=models)
+        self.assertEqual(v.tool_limits["read"], 15)
+        self.assertEqual(v.tool_limits["shell"], 0, '0 = 每次都问，不是"没配"')
+        self.assertEqual(v.tool_limits["web_search"], -1, "-1 = 不限")
+
+    def test_max_rounds_is_clamped_and_never_negative(self):
+        """回合上限 1..999；-1 不接受（那是安全边界的最后一层）。"""
+        for raw, want in ((999, 999), (0, 1), (-1, 1), ("abc", 50), (50, 50)):
+            tools = dict(TOOLS, max_rounds=raw)
+            self.assertEqual(self._resolve("c1", tools=tools).max_rounds, want, raw)
 
     def test_unknown_conv_is_rejected(self):
         with self.assertRaises(vw.ViewError):
@@ -170,7 +177,7 @@ class SignatureCase(unittest.TestCase):
 
     def test_run_accepts_no_authority_fields(self):
         params = list(inspect.signature(ex.Executor.run).parameters)
-        self.assertEqual(params, ["self", "name", "arguments", "signal"])
+        # force_confirm 只是"这次必须问"的提示，不是权限来源；等级/工作区仍只能来自 view`n        self.assertEqual(params, ["self", "name", "arguments", "signal", "force_confirm"])
 
     def test_view_wins_over_any_caller_value(self):
         seen = {}

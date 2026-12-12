@@ -27,7 +27,7 @@ from agent.view import SessionView  # noqa: E402
 
 VIEW = SessionView(
     conv="c1", perm="read", effective_perm="read", workspace="D:/ws", workspace_note="",
-    role="base", alias="qwen", trust_steps=8, max_tokens=1024,
+    role="base", alias="qwen", max_tokens=1024,
     tool_names=("read",), all_tools=("read", "write"),
     tool_levels={"read": "read", "write": "write"},
 )
@@ -83,7 +83,7 @@ class FakeExecutor:
         self.outcome = outcome or ToolOutcome(ok=True, output="ok")
         self.calls = []
 
-    def run(self, name, args, signal=None):
+    def run(self, name, args, signal=None, force_confirm=""):
         self.calls.append((name, dict(args)))
         return self.outcome
 

@@ -121,6 +121,7 @@ class Executor:
         arguments: Mapping[str, Any] | None = None,
         *,
         signal: CancelSignal | None = None,
+        force_confirm: str = "",
     ) -> ToolOutcome:
         """执行一次工具调用。
 
@@ -141,6 +142,10 @@ class Executor:
             return blocked
 
         verdict = self._check(tool, args)
+        if force_confirm:
+            # 调用方要求"这次必须问"（典型：某工具已达本轮上限）。
+            # 与 ask 策略无关，也不写 asked —— 否则批准一次就绕过上限。
+            verdict = {"needs_confirm": True, "reason": force_confirm, "forced": True}
         if verdict.get("needs_confirm"):
             reason = str(verdict.get("reason") or "需要人工审批")
             if not self.interactive:

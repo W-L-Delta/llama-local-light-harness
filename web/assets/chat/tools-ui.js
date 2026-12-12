@@ -44,8 +44,8 @@
         body: '<div style="font-size:12.5px;line-height:1.7">' + detail + "</div>" +
               '<pre class="approve-args">' + esc(shortJson(args, 1200)) + "</pre>" +
               askHint +
-              '<div class="hintx">' + I18N.t("信任等级：{trust} · {ask} · 最多 {steps} 步<br>不是权限——权限决定能不能用，信任等级只决定问不问、能连用几步",
-                { trust: I18N.t(TRUST_LABEL[pol.level] || pol.level), ask: I18N.t(ASK_LABEL[pol.ask] || pol.ask), steps: pol.steps }) + '</div>' +
+              '<div class="hintx">' + I18N.t("信任等级：{trust} · {ask}<br>不是权限——权限决定能不能用，信任等级只决定问不问、每个工具每轮能用几次",
+                { trust: I18N.t(TRUST_LABEL[pol.level] || pol.level), ask: I18N.t(ASK_LABEL[pol.ask] || pol.ask) }) + '</div>' +
               (name === "shell"
                 ? '<div class="hintx" style="margin-top:10px;color:var(--danger-fg,#ffb4a8)">' +
                   I18N.t("执行命令每次都会确认一次，并写入审计日志 panel/data/shell-audit.log") + '</div>'

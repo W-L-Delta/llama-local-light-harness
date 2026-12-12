@@ -34,7 +34,7 @@ FIXTURE = ROOT / "tests" / "fixtures" / "agent" / "transcript" / "transcripts.js
 def make_view(perm="read"):
     return SessionView(
         conv="c1", perm=perm, effective_perm=perm, workspace="D:/ws", workspace_note="",
-        role="base", alias="qwen", trust_steps=8, max_tokens=1024,
+        role="base", alias="qwen", max_tokens=1024,
         tool_names=("read",), all_tools=("read",),
         tool_levels={"read": "read"},
     )
@@ -67,7 +67,7 @@ class FakeExecutor:
         self.output = output
         self.calls = []
 
-    def run(self, name, args, signal=None):
+    def run(self, name, args, signal=None, force_confirm=""):
         from agent.executor import ToolOutcome
 
         self.calls.append((name, dict(args)))

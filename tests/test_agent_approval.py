@@ -30,7 +30,7 @@ from core import approval  # noqa: E402
 def make_view(**over):
     base = dict(
         conv="c1", perm="write", effective_perm="write", workspace="D:/ws", workspace_note="",
-        role="base", alias="qwen", trust_steps=8, max_tokens=1024,
+        role="base", alias="qwen", max_tokens=1024,
         tool_names=("read", "write"), all_tools=("read", "write"),
         tool_levels={"read": "read", "write": "write"},
     )
@@ -182,7 +182,7 @@ class LoopApprovalCase(unittest.TestCase):
             self.allow = allow
             self.resumed = []
 
-        def run(self, name, args, signal=None):
+        def run(self, name, args, signal=None, force_confirm=""):
             return ToolOutcome(ok=False, output="", pending={
                 "ticket": "tk-1", "name": name, "arguments": dict(args),
                 "reason": "写文件", "risks": ["高风险"], "expires_in": 300})

@@ -588,7 +588,7 @@ def build_models(values: dict) -> dict:
             # 信任等级：问不问 / 问多细 / 能连用几步
             "trust": tp["level"],
             "trust_ask": tp["ask"],
-            "trust_steps": tp["steps"],
+            "trust_limits": tp["limits"],
             "trust_explicit": tp["explicit"],
         }
     return models

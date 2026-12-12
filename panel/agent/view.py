@@ -14,7 +14,8 @@ agent 层**不接受**调用方传入的权威字段。
 - `workspace`     = `workspaces[].folder || [tools] workspace`            （`sandboxRoot()` :60）
 - 工具清单         = catalog 里 `level <= effective_perm`，联网工具还要 `card.web` 不为假
                      （`permTools()` :182）
-- `trust_steps`   = `clamp(1, 50, card.trust_steps || 8)`                 （`trustPolicy()` :87）
+- `tool_limits`   = 卡上的每工具每轮上限（0=每次都问，-1=不限）
+- `max_rounds`    = `[tools] max_rounds`（默认 50，夹到 1..999；不接受 -1）
 
 与前端的一处**有意差异**：`role` 必须解析成功，否则 `SessionView` 直接判为不可用。
 前端在 `roleOfAlias()` 找不到时会给空串，后端 `ctl.py:104` 的 `if role and role in all_roles`
@@ -27,9 +28,9 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping
 
 PERM_RANK = {"off": 0, "read": 1, "write": 2, "full": 3}
-DEFAULT_STEPS = 8
-MIN_STEPS = 1
-MAX_STEPS = 50
+DEFAULT_ROUNDS = 50
+MIN_ROUNDS = 1
+MAX_ROUNDS = 999
 DEFAULT_MAX_TOKENS = 4096
 
 
@@ -48,7 +49,6 @@ class SessionView:
     workspace_note: str
     role: str            # 模型卡槽位（base / aux / ...）
     alias: str           # 该槽位的模型别名（会话里存的是它）
-    trust_steps: int
     max_tokens: int
     tool_names: tuple[str, ...]      # 该档位下**可用**的工具
     all_tools: tuple[str, ...] = ()  # 目录里的全部工具（区分"未知工具"与"权限不足"）
@@ -56,6 +56,9 @@ class SessionView:
     workspace_folder: str = ""       # 工作区本级目录（build_system 判断"有没有工作区"用它）
     include_listing: bool = False    # 工作区是否注入目录清单
     tool_levels: Mapping[str, str] = field(default_factory=dict)  # 工具名 → 它需要的档位
+    # 每工具每轮调用上限（0=每次都问，-1=不限）；缺项按 0 处理（fail-closed）
+    tool_limits: Mapping[str, int] = field(default_factory=dict)
+    max_rounds: int = 50
 
 
 def _rank(perm: str) -> int:
@@ -66,18 +69,13 @@ def _clamp_perm(mine: str, ceiling: str) -> str:
     return mine if _rank(mine) <= _rank(ceiling) else ceiling
 
 
-def clamp_steps(raw: Any) -> int:
-    """`Math.max(1, Math.min(50, Number(card.trust_steps) || 8))` 的等价实现。
-
-    注意 `0` 在前端是"没配"（JS 的 `|| 8`），不是"零步"；负数仍然被夹到 1。
-    """
+def clamp_rounds(raw: Any) -> int:
+    """回合上限：1..999，默认 50。**不接受 -1**（那是安全边界的最后一层）。"""
     try:
         value = int(raw)
     except (TypeError, ValueError):
-        return DEFAULT_STEPS
-    if not value:
-        return DEFAULT_STEPS
-    return max(MIN_STEPS, min(MAX_STEPS, value))
+        return DEFAULT_ROUNDS
+    return max(MIN_ROUNDS, min(MAX_ROUNDS, value))
 
 
 def resolve(
@@ -147,7 +145,8 @@ def resolve(
         workspace_note=str(tool_state.get("workspace_note") or ""),
         role=role,
         alias=alias,
-        trust_steps=clamp_steps(card.get("trust_steps")),
+        tool_limits={str(k): int(v) for k, v in (card.get("trust_limits") or {}).items()},
+    max_rounds=clamp_rounds(tool_state.get("max_rounds")),
         max_tokens=_int_or(card.get("max_tokens"), DEFAULT_MAX_TOKENS),
         tool_names=names,
         all_tools=all_names,

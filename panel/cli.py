@@ -50,7 +50,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--conv", default="", help="会话 id（默认取索引里的 activeConv）")
     parser.add_argument("--base", default="", help="推理服务地址（默认按配置里的端口）")
     parser.add_argument("--timeout", type=float, default=300.0, help="整条流的读超时（秒）")
-    parser.add_argument("--max-steps", type=int, default=0, help="覆盖工具步数上限（0=用卡上的值）")
+    parser.add_argument("--max-rounds", type=int, default=0,
+                        help="覆盖工具回合上限（0=用配置里的值；1..999）")
     parser.add_argument("--allow-write", action="store_true", help="把工具上限放到 write（默认 read）")
     parser.add_argument("--allow-full", action="store_true", help="把工具上限放到 full（默认 read）")
     parser.add_argument("--quiet", action="store_true", help="只打印最终回答")
@@ -80,7 +81,7 @@ def main(argv: list[str] | None = None, *, transport=None, executor=None,
     executor = executor or _executor(view, args.allow_write, args.allow_full)
     turn_session = session if session is not None else _make_session(args, view.conv)
 
-    limits = {"max_steps": args.max_steps} if args.max_steps > 0 else None
+    limits = {"max_rounds": args.max_rounds} if args.max_rounds > 0 else None
     sink = _Sink(args)
 
     from agent.loop import run_turn
