@@ -66,6 +66,28 @@ def post_1_agent_stream(h, path, payload, A):  # noqa: N802
         h._stream_end()
 
 
+def post_2_agent_upload(h, path, payload, A):  # noqa: N802
+    """上传一张图片：浏览器只发名字 + base64，编码与落盘都在服务端。
+
+    返回 `{id, name, mime, bytes}`；跑一轮时把这些 id 放进 `attachments`。
+    大小/类型限制见 `agent/attachments.py`（magic bytes 判断，不看扩展名）。
+    """
+    from agent import attachments
+
+    if not isinstance(payload, dict):
+        return h._error("请求体必须是 JSON 对象", 400)
+    try:
+        stored = attachments.save(payload.get("name"), payload.get("data"))
+    except attachments.AttachmentError as exc:
+        return h._error(str(exc), 400)
+    # 顺手清一次过期文件：上传频率不高，成本可以忽略
+    try:
+        attachments.cleanup()
+    except Exception:  # noqa: BLE001 - 清理失败不该让上传失败
+        pass
+    return h._json({"ok": True, **stored.as_dict()})
+
+
 # ---------------------------------------------------------------- 内部
 
 
@@ -83,9 +105,14 @@ def _prepare(payload, *, interactive: bool = True) -> dict:
     view = runtime.resolve_view(conv)
     summary_up_to = _int_or(payload.get("summary_up_to"), 0)
 
+    user_message: dict = {"role": "user", "content": prompt}
+    images = _attachment_images(payload.get("attachments"))
+    if images:
+        user_message["images"] = images
+
     return {
         "view": view,
-        "user_message": {"role": "user", "content": prompt},
+        "user_message": user_message,
         "prompt_input": runtime.prompt_input_for(view),
         "tools": runtime.tools_schema(view),
         "chat_template_kwargs": runtime.thinking_kwargs(view),
@@ -96,6 +123,15 @@ def _prepare(payload, *, interactive: bool = True) -> dict:
         "summary_up_to": max(0, summary_up_to),
         "session": None,
     }
+
+
+def _attachment_images(raw) -> list[str]:
+    """`attachments: ["<id>"]` → data URL 列表（服务端编码；坏 id 静默跳过）。"""
+    if not isinstance(raw, list) or not raw:
+        return []
+    from agent import attachments
+
+    return attachments.as_message_images([x for x in raw if isinstance(x, str)][:8])
 
 
 def _tool_calls(events) -> list[dict]:
@@ -122,4 +158,5 @@ def _int_or(raw, default: int) -> int:
 ROUTES = {
     "/api/agent/run": post_0_agent_run,
     "/api/agent/stream": post_1_agent_stream,
+    "/api/agent/upload": post_2_agent_upload,
 }

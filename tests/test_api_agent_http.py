@@ -14,6 +14,7 @@
 退回默认 8080，这里会直接失败。
 """
 
+import base64
 import json
 import os
 import shutil
@@ -271,6 +272,49 @@ class AuthorityContractCase(AgentApiContractCase):
         # 工具 schema 仍按会话档位（full）下发，但执行被服务端拦住
         names = [t["function"]["name"] for t in self.upstream.requests[0].get("tools") or []]
         self.assertIn("write", names)
+
+
+class UploadContractCase(AgentApiContractCase):
+    """附件：上传端点 + 运行时按 id 取图（服务端编码）。"""
+
+    scripts = [[answer_round("看到了")[0], answer_round("看到了")[1]]]
+
+    PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+
+    def _upload(self, name, data):
+        return self._post_json("/api/agent/upload", {
+            "name": name,
+            "data": "data:image/png;base64," + base64.b64encode(data).decode("ascii"),
+        })
+
+    def test_upload_then_run_sends_image_part(self):
+        status, stored = self._upload("截图.png", self.PNG)
+        self.assertEqual(status, 200, stored)
+        self.assertTrue(stored["ok"])
+        self.assertRegex(stored["id"], r"^[0-9a-f]{16}$")
+
+        status, body = self._post_json("/api/agent/run",
+                                       {"prompt": "看图", "attachments": [stored["id"]]})
+        self.assertEqual(status, 200, body)
+        last = self.upstream.requests[0]["messages"][-1]
+        self.assertEqual(last["role"], "user")
+        parts = last["content"]
+        self.assertEqual(parts[0], {"type": "text", "text": "看图"})
+        self.assertEqual(parts[1]["type"], "image_url")
+        self.assertTrue(parts[1]["image_url"]["url"].startswith("data:image/png;base64,"))
+
+    def test_unknown_attachment_id_is_ignored(self):
+        status, body = self._post_json("/api/agent/run",
+                                       {"prompt": "看图", "attachments": ["0" * 16]})
+        self.assertEqual(status, 200, body)
+        last = self.upstream.requests[0]["messages"][-1]
+        self.assertEqual(last, {"role": "user", "content": "看图"})
+
+    def test_upload_rejects_non_image(self):
+        status, body = self._post_json("/api/agent/upload",
+                                       {"name": "x.png", "data": "aGVsbG8="})
+        self.assertEqual(status, 400)
+        self.assertIn("图片", body["error"])
 
 
 if __name__ == "__main__":
