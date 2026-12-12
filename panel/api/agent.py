@@ -203,6 +203,9 @@ class _SessionSink:
         title = self.title if self.written == 0 else None
         sessions.append(self.conv, message, title=title)
         self.written += 1
+        if message.get("interrupted"):
+            # 中断轮：提问上也要带标记，否则前端不给「删除这一轮」的入口
+            sessions.mark_last_user_interrupted(self.conv)
 
 
 def _make_session(conv: str, title: str = ""):

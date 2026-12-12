@@ -131,6 +131,19 @@ class SessionsCase(unittest.TestCase):
         after = panelsess.load_index()["workspaces"][0]["convs"][0]["title"]
         self.assertEqual(after, before, "不传 title 时不能覆盖用户改过的标题")
 
+    def test_mark_last_user_interrupted(self):
+        sessions.append("c1", {"role": "user", "content": "问"})
+        sessions.append("c1", {"role": "assistant", "content": "半截", "interrupted": True})
+        self.assertTrue(sessions.mark_last_user_interrupted("c1"))
+        messages = self._messages()
+        self.assertTrue(messages[0]["interrupted"], "提问上要带标记（前端据此给删除入口）")
+        # 已经标过的不重复写
+        self.assertTrue(sessions.mark_last_user_interrupted("c1"))
+
+    def test_mark_without_user_message(self):
+        sessions.append("c1", {"role": "assistant", "content": "x"})
+        self.assertFalse(sessions.mark_last_user_interrupted("c1"))
+
     def test_find_conv_across_workspaces(self):
         data = seed()
         data["workspaces"].append({"id": "w2", "folder": "", "convs": [{"id": "c2"}]})

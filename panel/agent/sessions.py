@@ -132,6 +132,45 @@ def set_summary(conv_id: str, summary: str, summary_up_to: int, *,
     raise SessionWriteError(f"会话在别处被反复修改，写入失败（{last_error or '冲突'}）")
 
 
+def mark_last_user_interrupted(conv_id: str, *, attempts: int = MAX_ATTEMPTS) -> bool:
+    """把最后一条 user 消息标成 `interrupted: true`（前端据此允许删除这一轮）。
+
+    旧路径是浏览器在中断时顺手改的；现在写入方在服务端，这一步也得跟过来，
+    否则刷新之后「删除这一轮」的入口会消失。
+    """
+    from core import panelsess
+
+    conv_key = str(conv_id or "").strip()
+    if not conv_key:
+        return False
+    for attempt in range(1, max(1, int(attempts)) + 1):
+        data = panelsess.load_sessions()
+        if not isinstance(data, dict):
+            return False
+        conv = find_conv(data, conv_key)
+        bucket = conv.get("messages") if isinstance(conv, dict) else None
+        if not isinstance(bucket, list):
+            return False
+        target = None
+        for message in reversed(bucket):
+            if isinstance(message, dict) and message.get("role") == "user":
+                target = message
+                break
+        if target is None or target.get("interrupted"):
+            return bool(target)
+        target["interrupted"] = True
+        payload = dict(data)
+        payload["baseUpdatedAt"] = int(data.get("updatedAt") or 0)
+        payload["updatedAt"] = int(time.time() * 1000)
+        try:
+            panelsess.save_sessions(payload)
+            return True
+        except panelsess.SessionConflict:
+            if attempt < attempts:
+                time.sleep(RETRY_DELAY * attempt)
+    return False
+
+
 def find_conv(data: Mapping[str, Any], conv_id: str) -> dict[str, Any] | None:
     """在整包会话里按 id 找会话对象（跨所有工作区）。"""
     for workspace in data.get("workspaces") or []:

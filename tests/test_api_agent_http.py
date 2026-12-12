@@ -15,6 +15,7 @@
 """
 
 import base64
+import http.client
 import json
 import os
 import shutil
@@ -76,10 +77,17 @@ class _Upstream(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
-        for item in chunks:
-            self.wfile.write(_sse(item))
-            self.wfile.flush()
-        self.wfile.write(b"data: [DONE]\n\n")
+        delay = float(getattr(self.server, "delay", 0.0) or 0.0)
+        try:
+            for item in chunks:
+                self.wfile.write(_sse(item))
+                self.wfile.flush()
+                if delay:
+                    time.sleep(delay)
+            self.wfile.write(b"data: [DONE]\n\n")
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+            # 客户端中途断开：这正是中断用例要的，别往 stderr 刷栈
+            return
 
     def log_message(self, *args):
         pass
@@ -334,6 +342,72 @@ class PersistenceContractCase(AgentApiContractCase):
         self.assertEqual([m["role"] for m in stored["messages"]], ["user", "assistant"])
         self.assertEqual(stored["messages"][0]["content"], "第一句   问题")   # 原文保留
         self.assertEqual(stored["messages"][-1]["content"], "写进会话")
+
+
+class InterruptContractCase(AgentApiContractCase):
+    """中断语义的端到端验证：客户端跑到一半断开，会话里必须留下 interrupted 占位。
+
+    `loop` 的单测只覆盖事件顺序；这里验证的是真链路：
+    浏览器断开 → `_stream_write` 失败 → 打取消信号 → 生成器排空 →
+    loop 在检查点收尾 → `_SessionSink` 把带标记的半截回答写进会话文件。
+    """
+
+    scripts = [[
+        {"choices": [{"delta": {"content": "第一段"}}]},
+        {"choices": [{"delta": {"content": "第二段"}}]},
+        {"choices": [{"delta": {"content": "第三段"}}]},
+        {"choices": [{"delta": {"content": "第四段"}}]},
+        {"choices": [{"delta": {}, "finish_reason": "stop"}]},
+    ]]
+
+    def setUp(self):
+        super().setUp()
+        self.upstream.delay = 0.3      # 每帧之间停一下，客户端才有机会中途断开
+
+    def test_client_disconnect_leaves_interrupted_placeholder(self):
+        conn = http.client.HTTPConnection("127.0.0.1", self.panel_port, timeout=30)
+        resp = None
+        try:
+            conn.request("POST", "/api/agent/stream",
+                         body=json.dumps({"prompt": "说长一点"}, ensure_ascii=False).encode("utf-8"),
+                         headers={"Content-Type": "application/json"})
+            resp = conn.getresponse()
+            self.assertEqual(resp.status, 200)
+            seen = b""
+            while b"message.delta" not in seen:
+                chunk = resp.read(64)
+                if not chunk:
+                    self.fail("流在收到第一段增量前就结束了")
+                seen += chunk
+        finally:
+            # 必须把 resp 也关掉：它持有 socket 的 makefile 引用，
+            # 只关 conn 的话 fd 还在，服务端看不到 FIN（这个坑很值得记一笔）。
+            if resp is not None:
+                resp.close()
+            conn.close()
+
+        stored = self._wait_messages(lambda msgs: any(m.get("interrupted") for m in msgs))
+        interrupted = [m for m in stored
+                       if m.get("interrupted") and m.get("role") == "assistant"]
+        self.assertEqual(len(interrupted), 1, stored)
+        self.assertTrue(interrupted[0]["content"], "半截回答要保留")
+        self.assertNotEqual(interrupted[0]["content"], "第一段第二段第三段第四段", "不能是整轮跑完")
+        self.assertTrue(stored[0]["interrupted"], "提问上也要能删除这一轮")
+
+    def _wait_messages(self, predicate, timeout=20.0):
+        path = self.data / "session-messages" / "c1.json"
+        deadline = time.time() + timeout
+        last = []
+        while time.time() < deadline:
+            try:
+                stored = json.loads(path.read_text(encoding="utf-8"))
+                last = stored.get("messages") or []
+                if predicate(last):
+                    return last
+            except (OSError, ValueError):
+                pass
+            time.sleep(0.2)
+        self.fail(f"等不到期望的会话状态，最后是：{last}")
 
 
 if __name__ == "__main__":

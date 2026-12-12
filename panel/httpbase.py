@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import select
+import socket
 import threading
 import urllib.parse
 from http.server import BaseHTTPRequestHandler
@@ -179,8 +181,29 @@ class PanelHTTPBase(BaseHTTPRequestHandler):
         self._release_request_slot()
         return True
 
+    def _client_gone(self) -> bool:
+        """对端是否已经关闭连接（FIN 到达）。
+
+        只看写失败是不够的：SSE 的帧很小，浏览器关掉标签页之后，接下来几次
+        `wfile.write` 仍会成功（进内核缓冲），服务端会以为用户还在看，
+        把整轮跑完——"点停止"于是变成了"界面断开但模型继续生成"。
+        这里对请求 socket 做一次非阻塞探活：可读且读到 EOF 就是关了。
+        """
+        sock = getattr(self, "connection", None)
+        if sock is None:
+            return False
+        try:
+            readable, _, _ = select.select([sock], [], [], 0)
+            if not readable:
+                return False
+            return sock.recv(1, socket.MSG_PEEK) == b""
+        except (OSError, ValueError):
+            return True
+
     def _stream_write(self, text: str) -> bool:
         """写一块并 flush；客户端已经断开时返回 False（调用方据此停掉上游）。"""
+        if self._client_gone():
+            return False
         try:
             self.wfile.write(text.encode("utf-8"))
             self.wfile.flush()
