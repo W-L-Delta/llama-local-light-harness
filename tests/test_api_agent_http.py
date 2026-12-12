@@ -1,0 +1,277 @@
+# -*- coding: utf-8 -*-
+"""C 迁移阶段 2：`/api/agent/*` 的真 HTTP 契约测试。
+
+和 `test_api_agent.py` 的区别：那边用假 handler 测适配层逻辑，这里起**真面板进程**
+（`python panel/app.py`）+ 真 `PanelHTTPBase` + 假 llama-server，验证的是：
+
+- 路由真的并进了 `POST_ROUTES`（不是只有 ROUTES 里挂着）；
+- SSE 走的是 `_stream_start/_stream_write`，帧格式 `event: <type>\\ndata: <json>`，
+  首帧 `turn.started`、末帧 `turn.finished`，之后服务端关连接；
+- 权限仍然来自服务端会话：客户端塞 level/workspace/role 不会改变行为；
+- 错误走 `{"error": ...}` + 4xx，不是 500。
+
+顺带能抓到"装配层读错端口"这类问题：假上游在随机端口上，如果 `server_base()`
+退回默认 8080，这里会直接失败。
+"""
+
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+CONF = """[tools]
+level = read
+ceiling = full
+workspace = {ws}
+
+[server]
+alias = qwen
+port = {port}
+"""
+
+
+def _sse(obj):
+    return ("data: " + json.dumps(obj, ensure_ascii=False) + "\n\n").encode("utf-8")
+
+
+def tool_round(name, args, call_id="call_1"):
+    return [
+        {"choices": [{"delta": {"tool_calls": [{
+            "index": 0, "id": call_id, "type": "function",
+            "function": {"name": name, "arguments": json.dumps(args, ensure_ascii=False)},
+        }]}, "finish_reason": None}]},
+        {"choices": [{"delta": {}, "finish_reason": "tool_calls"}]},
+    ]
+
+
+def answer_round(text):
+    return [
+        {"choices": [{"delta": {"content": text}}]},
+        {"choices": [{"delta": {}, "finish_reason": "stop"}],
+         "usage": {"prompt_tokens": 9, "completion_tokens": 3}},
+    ]
+
+
+class _Upstream(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.0"
+
+    def do_POST(self):  # noqa: N802
+        size = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(size)
+        self.server.requests.append(json.loads(raw.decode("utf-8") or "{}"))
+        chunks = self.server.scripts.pop(0) if self.server.scripts else answer_round("（无脚本）")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        for item in chunks:
+            self.wfile.write(_sse(item))
+            self.wfile.flush()
+        self.wfile.write(b"data: [DONE]\n\n")
+
+    def log_message(self, *args):
+        pass
+
+
+def _free_port():
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+class AgentApiContractCase(unittest.TestCase):
+    """每个用例独立的临时工作区 / 配置 / 数据目录 / 假上游 / 面板进程。"""
+
+    scripts: list = []
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="agent-api-"))
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.ws = self.tmp / "ws"
+        self.ws.mkdir()
+        (self.ws / "README.md").write_text("这是说明文件。", encoding="utf-8")
+        self.data = self.tmp / "data"
+        self.data.mkdir()
+        self._start_upstream()
+        self._write_conf()
+        self._write_index(perm=None)
+        self._start_panel()
+
+    # -- 环境 ----------------------------------------------------------
+
+    def _start_upstream(self):
+        self.upstream = ThreadingHTTPServer(("127.0.0.1", 0), _Upstream)
+        self.upstream.requests = []
+        self.upstream.scripts = list(self.scripts)
+        self.addCleanup(self.upstream.server_close)
+        self.addCleanup(self.upstream.shutdown)
+        threading.Thread(target=self.upstream.serve_forever, daemon=True).start()
+        self.upstream_port = self.upstream.server_address[1]
+
+    def _write_conf(self):
+        self.conf = self.tmp / "llama.conf.ini"
+        self.conf.write_text(CONF.format(ws=str(self.ws).replace("\\", "/"),
+                                         port=self.upstream_port), encoding="utf-8")
+
+    def _write_index(self, perm=None):
+        index = {
+            "v": 1, "settings": {}, "activeWs": "w1", "activeConv": "c1",
+            "workspaces": [{
+                "id": "w1", "name": "测试", "folder": str(self.ws).replace("\\", "/"),
+                "includeListing": False,
+                "convs": [{"id": "c1", "perm": perm, "model": "qwen"}],
+            }],
+        }
+        (self.data / "chat-sessions.json").write_text(
+            json.dumps(index, ensure_ascii=False), encoding="utf-8")
+
+    def _start_panel(self):
+        env = dict(os.environ)
+        env.update({
+            "LLAMA_CPP_ROOT": str(ROOT),
+            "LLAMA_PANEL_CONF": str(self.conf),
+            "LLAMA_PANEL_DATA": str(self.data),
+            "PYTHONIOENCODING": "utf-8",
+        })
+        self.panel_port = _free_port()
+        self.base = f"http://127.0.0.1:{self.panel_port}"
+        log = open(self.tmp / "panel.log", "wb")
+        self.addCleanup(log.close)
+        proc = subprocess.Popen(
+            [sys.executable, str(ROOT / "panel" / "app.py"), "--port", str(self.panel_port)],
+            env=env, cwd=str(ROOT), stdout=log, stderr=subprocess.STDOUT,
+        )
+        self.addCleanup(self._stop, proc)
+        deadline = time.time() + 40
+        while time.time() < deadline:
+            if proc.poll() is not None:
+                raise RuntimeError("面板退出了：" + (self.tmp / "panel.log").read_text(
+                    encoding="utf-8", errors="replace")[-2000:])
+            try:
+                with urllib.request.urlopen(self.base + "/api/state", timeout=2) as resp:
+                    if resp.status == 200:
+                        return
+            except Exception:  # noqa: BLE001
+                time.sleep(0.3)
+        raise RuntimeError("面板 40 秒内没起来")
+
+    def _stop(self, proc):
+        proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+
+    def _post(self, path, body, timeout=60):
+        data = json.dumps(body, ensure_ascii=False).encode("utf-8")
+        req = urllib.request.Request(self.base + path, data=data,
+                                     headers={"Content-Type": "application/json"}, method="POST")
+        return urllib.request.urlopen(req, timeout=timeout)
+
+    def _post_json(self, path, body):
+        try:
+            with self._post(path, body) as resp:
+                return resp.status, json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            try:
+                return exc.code, json.loads(exc.read().decode("utf-8") or "{}")
+            finally:
+                exc.close()
+
+    def _post_sse(self, path, body):
+        with self._post(path, body) as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertIn("text/event-stream", resp.headers.get("Content-Type", ""))
+            raw = b""
+            while True:
+                chunk = resp.read(4096)
+                if not chunk:
+                    break
+                raw += chunk
+        frames = []
+        for block in raw.decode("utf-8").split("\n\n"):
+            if not block.strip():
+                continue
+            head, _, data = block.partition("\ndata: ")
+            frames.append((head.replace("event: ", "").strip(), json.loads(data.strip())))
+        return frames
+
+
+class RunContractCase(AgentApiContractCase):
+    scripts = [[tool_round("read", {"path": "README.md"})[0],
+                tool_round("read", {"path": "README.md"})[1]],
+               answer_round("README 讲的是用法。")]
+
+    def test_run_returns_final_message(self):
+        status, body = self._post_json("/api/agent/run", {"prompt": "读一下 README"})
+        self.assertEqual(status, 200, body)
+        self.assertTrue(body["ok"])
+        self.assertEqual(body["finish_reason"], "stop")
+        self.assertIn("README 讲的是用法", body["message"]["content"])
+        self.assertEqual(body["tool_calls"][0]["name"], "read")
+        self.assertIn("这是说明文件", body["tool_calls"][0]["output"])
+        self.assertEqual(len(self.upstream.requests), 2)
+        # 第二轮请求里带上了工具回执
+        roles = [m.get("role") for m in self.upstream.requests[1]["messages"]]
+        self.assertIn("tool", roles)
+
+    def test_missing_prompt_is_400(self):
+        status, body = self._post_json("/api/agent/run", {"conv": "c1"})
+        self.assertEqual(status, 400)
+        self.assertIn("prompt", body["error"])
+
+
+class StreamContractCase(AgentApiContractCase):
+    scripts = [[answer_round("流式回答")[0], answer_round("流式回答")[1]]]
+
+    def test_stream_frames_and_close(self):
+        frames = self._post_sse("/api/agent/stream", {"prompt": "hi"})
+        types = [name for name, _ in frames]
+        self.assertEqual(types[0], "turn.started")
+        self.assertEqual(types[-1], "turn.finished")
+        self.assertIn("message.delta", types)
+        self.assertEqual(frames[-1][1]["finish_reason"], "stop")
+        self.assertEqual(frames[-1][1]["message"]["content"], "流式回答")
+        # 每帧的 data.type 与 event 名一致
+        for name, body in frames:
+            self.assertEqual(body["type"], name)
+
+
+class AuthorityContractCase(AgentApiContractCase):
+    """会话是 full、但客户端没资格决定档位：写工具仍然被服务端拒绝。"""
+
+    scripts = [[tool_round("write", {"path": "out.txt", "content": "x"})[0],
+                tool_round("write", {"path": "out.txt", "content": "x"})[1]],
+               answer_round("没写成。")]
+
+    def setUp(self):
+        super().setUp()
+        self._write_index(perm="full")
+
+    def test_write_needs_approval_even_if_client_asks_full(self):
+        status, body = self._post_json("/api/agent/run", {
+            "prompt": "写个文件",
+            "level": "full", "workspace": str(self.ws), "role": "base",
+        })
+        self.assertEqual(status, 200, body)
+        self.assertFalse((self.ws / "out.txt").exists(), "审批没接线时不能落盘")
+        self.assertIn("需要人工审批", body["tool_calls"][0]["output"])
+        self.assertEqual(self.upstream.requests[0].get("model"), "qwen")
+        # 工具 schema 仍按会话档位（full）下发，但执行被服务端拦住
+        names = [t["function"]["name"] for t in self.upstream.requests[0].get("tools") or []]
+        self.assertIn("write", names)
+
+
+if __name__ == "__main__":
+    unittest.main()

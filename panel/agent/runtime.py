@@ -174,10 +174,12 @@ def make_executor(view: SessionView, allow_write: bool = False, allow_full: bool
 
 
 def server_base() -> str:
+    """推理服务地址：读 `[server] port`（`server_port()` 需要配置字典，不能空调用）。"""
     try:
+        from config import parse_conf
         from core.panelproc import server_port
 
-        return f"http://127.0.0.1:{server_port()}"
+        return f"http://127.0.0.1:{server_port(parse_conf())}"
     except Exception:  # noqa: BLE001 - 配置读不出来就让上游连接失败，别在这里炸
         return DEFAULT_BASE
 
