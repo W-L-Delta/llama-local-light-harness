@@ -1,0 +1,224 @@
+{
+  "version": 1,
+  "proto": 0,
+  "generated_by": "scripts/dev/record_prompt_fixtures.cjs",
+  "note": "golden：由当前浏览器控制面录制，prompt.py 必须逐字节复现",
+  "cases": [
+    {
+      "name": "override/override-off-text-ignored/off",
+      "input": {
+        "model_prompt": "你是助手。",
+        "user_system": "回答尽量简短。",
+        "perm": "off",
+        "workspace_folder": "D:/w",
+        "include_listing": true,
+        "listing": "entries",
+        "workspace_note": "",
+        "sys_override": false,
+        "sys_override_text": "这段在关闭时不该出现",
+        "dir_listing": "docs\\\nsrc\\\nREADME.md\nnotes.txt"
+      },
+      "expect": {
+        "system": "你是助手。\n\n回答尽量简短。"
+      }
+    },
+    {
+      "name": "override/override-off-text-ignored/read",
+      "input": {
+        "model_prompt": "你是助手。",
+        "user_system": "回答尽量简短。",
+        "perm": "read",
+        "workspace_folder": "D:/w",
+        "include_listing": true,
+        "listing": "entries",
+        "workspace_note": "",
+        "sys_override": false,
+        "sys_override_text": "这段在关闭时不该出现",
+        "dir_listing": "docs\\\nsrc\\\nREADME.md\nnotes.txt"
+      },
+      "expect": {
+        "system": "你是助手。\n\n回答尽量简短。\n\n目录内容（顶层，最多 80 项；仅供定位文件，不要主动罗列）：\ndocs\\\nsrc\\\nREADME.md\nnotes.txt"
+      }
+    },
+    {
+      "name": "override/override-off-text-ignored/write",
+      "input": {
+        "model_prompt": "你是助手。",
+        "user_system": "回答尽量简短。",
+        "perm": "write",
+        "workspace_folder": "D:/w",
+        "include_listing": true,
+        "listing": "entries",
+        "workspace_note": "",
+        "sys_override": false,
+        "sys_override_text": "这段在关闭时不该出现",
+        "dir_listing": "docs\\\nsrc\\\nREADME.md\nnotes.txt"
+      },
+      "expect": {
+        "system": "你是助手。\n\n回答尽量简短。\n\n目录内容（顶层，最多 80 项；仅供定位文件，不要主动罗列）：\ndocs\\\nsrc\\\nREADME.md\nnotes.txt\n\n写长文（小说、报告等）请分章：先用 write 写第一章，之后用 write 的 append=true 追加后续章节，不要一次写完整篇。\n已写入文件的内容不会保留在对话上下文里；需要引用前面章节时，用 read 读回相关部分。"
+      }
+    },
+    {
+      "name": "override/override-off-text-ignored/full",
+      "input": {
+        "model_prompt": "你是助手。",
+        "user_system": "回答尽量简短。",
+        "perm": "full",
+        "workspace_folder": "D:/w",
+        "include_listing": true,
+        "listing": "entries",
+        "workspace_note": "",
+        "sys_override": false,
+        "sys_override_text": "这段在关闭时不该出现",
+        "dir_listing": "docs\\\nsrc\\\nREADME.md\nnotes.txt"
+      },
+      "expect": {
+        "system": "你是助手。\n\n回答尽量简短。\n\n目录内容（顶层，最多 80 项；仅供定位文件，不要主动罗列）：\ndocs\\\nsrc\\\nREADME.md\nnotes.txt\n\n写长文（小说、报告等）请分章：先用 write 写第一章，之后用 write 的 append=true 追加后续章节，不要一次写完整篇。\n已写入文件的内容不会保留在对话上下文里；需要引用前面章节时，用 read 读回相关部分。"
+      }
+    },
+    {
+      "name": "override/override-on-empty/off",
+      "input": {
+        "model_prompt": "你是助手。",
+        "user_system": "回答尽量简短。",
+        "perm": "off",
+        "workspace_folder": "D:/w",
+        "include_listing": true,
+        "listing": "entries",
+        "workspace_note": "",
+        "sys_override": true,
+        "sys_override_text": "",
+        "dir_listing": "docs\\\nsrc\\\nREADME.md\nnotes.txt"
+      },
+      "expect": {
+        "system": ""
+      }
+    },
+    {
+      "name": "override/override-on-empty/read",
+      "input": {
+        "model_prompt": "你是助手。",
+        "user_system": "回答尽量简短。",
+        "perm": "read",
+        "workspace_folder": "D:/w",
+        "include_listing": true,
+        "listing": "entries",
+        "workspace_note": "",
+        "sys_override": true,
+        "sys_override_text": "",
+        "dir_listing": "docs\\\nsrc\\\nREADME.md\nnotes.txt"
+      },
+      "expect": {
+        "system": ""
+      }
+    },
+    {
+      "name": "override/override-on-empty/write",
+      "input": {
+        "model_prompt": "你是助手。",
+        "user_system": "回答尽量简短。",
+        "perm": "write",
+        "workspace_folder": "D:/w",
+        "include_listing": true,
+        "listing": "entries",
+        "workspace_note": "",
+        "sys_override": true,
+        "sys_override_text": "",
+        "dir_listing": "docs\\\nsrc\\\nREADME.md\nnotes.txt"
+      },
+      "expect": {
+        "system": ""
+      }
+    },
+    {
+      "name": "override/override-on-empty/full",
+      "input": {
+        "model_prompt": "你是助手。",
+        "user_system": "回答尽量简短。",
+        "perm": "full",
+        "workspace_folder": "D:/w",
+        "include_listing": true,
+        "listing": "entries",
+        "workspace_note": "",
+        "sys_override": true,
+        "sys_override_text": "",
+        "dir_listing": "docs\\\nsrc\\\nREADME.md\nnotes.txt"
+      },
+      "expect": {
+        "system": ""
+      }
+    },
+    {
+      "name": "override/override-on-text/off",
+      "input": {
+        "model_prompt": "你是助手。",
+        "user_system": "回答尽量简短。",
+        "perm": "off",
+        "workspace_folder": "D:/w",
+        "include_listing": true,
+        "listing": "entries",
+        "workspace_note": "",
+        "sys_override": true,
+        "sys_override_text": "  自定义系统提示  \n",
+        "dir_listing": "docs\\\nsrc\\\nREADME.md\nnotes.txt"
+      },
+      "expect": {
+        "system": "自定义系统提示"
+      }
+    },
+    {
+      "name": "override/override-on-text/read",
+      "input": {
+        "model_prompt": "你是助手。",
+        "user_system": "回答尽量简短。",
+        "perm": "read",
+        "workspace_folder": "D:/w",
+        "include_listing": true,
+        "listing": "entries",
+        "workspace_note": "",
+        "sys_override": true,
+        "sys_override_text": "  自定义系统提示  \n",
+        "dir_listing": "docs\\\nsrc\\\nREADME.md\nnotes.txt"
+      },
+      "expect": {
+        "system": "自定义系统提示"
+      }
+    },
+    {
+      "name": "override/override-on-text/write",
+      "input": {
+        "model_prompt": "你是助手。",
+        "user_system": "回答尽量简短。",
+        "perm": "write",
+        "workspace_folder": "D:/w",
+        "include_listing": true,
+        "listing": "entries",
+        "workspace_note": "",
+        "sys_override": true,
+        "sys_override_text": "  自定义系统提示  \n",
+        "dir_listing": "docs\\\nsrc\\\nREADME.md\nnotes.txt"
+      },
+      "expect": {
+        "system": "自定义系统提示"
+      }
+    },
+    {
+      "name": "override/override-on-text/full",
+      "input": {
+        "model_prompt": "你是助手。",
+        "user_system": "回答尽量简短。",
+        "perm": "full",
+        "workspace_folder": "D:/w",
+        "include_listing": true,
+        "listing": "entries",
+        "workspace_note": "",
+        "sys_override": true,
+        "sys_override_text": "  自定义系统提示  \n",
+        "dir_listing": "docs\\\nsrc\\\nREADME.md\nnotes.txt"
+      },
+      "expect": {
+        "system": "自定义系统提示"
+      }
+    }
+  ]
+}

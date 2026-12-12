@@ -1,0 +1,529 @@
+{
+  "version": 1,
+  "proto": 0,
+  "generated_by": "scripts/dev/record_prompt_fixtures.cjs",
+  "note": "golden：由当前浏览器控制面录制，prompt.py 必须逐字节复现",
+  "cases": [
+    {
+      "name": "messages/plain",
+      "input": {
+        "system": "你是助手。",
+        "summary": "",
+        "perm_note": "",
+        "history": [
+          {
+            "role": "user",
+            "content": "你好"
+          },
+          {
+            "role": "assistant",
+            "content": "你好！有什么可以帮你的？"
+          }
+        ],
+        "summary_up_to": 0,
+        "turn_msgs": []
+      },
+      "expect": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "你是助手。"
+          },
+          {
+            "role": "user",
+            "content": "你好"
+          },
+          {
+            "role": "assistant",
+            "content": "你好！有什么可以帮你的？"
+          }
+        ]
+      }
+    },
+    {
+      "name": "messages/empty-system",
+      "input": {
+        "system": "",
+        "summary": "",
+        "perm_note": "",
+        "history": [
+          {
+            "role": "user",
+            "content": "你好"
+          },
+          {
+            "role": "assistant",
+            "content": "你好！有什么可以帮你的？"
+          }
+        ],
+        "summary_up_to": 0,
+        "turn_msgs": []
+      },
+      "expect": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "你好"
+          },
+          {
+            "role": "assistant",
+            "content": "你好！有什么可以帮你的？"
+          }
+        ]
+      }
+    },
+    {
+      "name": "messages/empty-everything",
+      "input": {
+        "system": "",
+        "summary": "",
+        "perm_note": "",
+        "history": [],
+        "summary_up_to": 0,
+        "turn_msgs": []
+      },
+      "expect": {
+        "messages": []
+      }
+    },
+    {
+      "name": "messages/tool-roundtrip",
+      "input": {
+        "system": "你是助手。",
+        "summary": "",
+        "perm_note": "",
+        "summary_up_to": 0,
+        "turn_msgs": [],
+        "history": [
+          {
+            "role": "user",
+            "content": "看看 README"
+          },
+          {
+            "role": "assistant",
+            "content": "",
+            "reasoning": "先读文件",
+            "tool_calls": [
+              {
+                "id": "c1",
+                "type": "function",
+                "function": {
+                  "name": "read",
+                  "arguments": "{\"path\":\"README.md\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "tool_call_id": "c1",
+            "content": "README.md（第 1-40 行，共 120 行）\n# 标题"
+          },
+          {
+            "role": "assistant",
+            "content": "它是个说明文件。"
+          }
+        ]
+      },
+      "expect": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "你是助手。"
+          },
+          {
+            "role": "user",
+            "content": "看看 README"
+          },
+          {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+              {
+                "id": "c1",
+                "type": "function",
+                "function": {
+                  "name": "read",
+                  "arguments": "{\"path\":\"README.md\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "tool_call_id": "c1",
+            "content": "README.md（第 1-40 行，共 120 行）\n# 标题"
+          },
+          {
+            "role": "assistant",
+            "content": "它是个说明文件。"
+          }
+        ]
+      }
+    },
+    {
+      "name": "messages/interrupted-with-content",
+      "input": {
+        "system": "",
+        "summary": "",
+        "perm_note": "",
+        "summary_up_to": 0,
+        "turn_msgs": [],
+        "history": [
+          {
+            "role": "user",
+            "content": "讲讲历史",
+            "interrupted": true
+          },
+          {
+            "role": "assistant",
+            "content": "春秋时期，",
+            "interrupted": true,
+            "failure": "net::ERR_CONNECTION_RESET"
+          }
+        ]
+      },
+      "expect": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "讲讲历史"
+          },
+          {
+            "role": "assistant",
+            "content": "春秋时期，\n\n（用户中断了这一轮，上面的回答没有写完）"
+          }
+        ]
+      }
+    },
+    {
+      "name": "messages/interrupted-empty",
+      "input": {
+        "system": "",
+        "summary": "",
+        "perm_note": "",
+        "summary_up_to": 0,
+        "turn_msgs": [],
+        "history": [
+          {
+            "role": "user",
+            "content": "你好",
+            "interrupted": true
+          },
+          {
+            "role": "assistant",
+            "content": "",
+            "interrupted": true
+          }
+        ]
+      },
+      "expect": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "你好"
+          },
+          {
+            "role": "assistant",
+            "content": "（用户中断了这一轮，上面的回答没有写完）"
+          }
+        ]
+      }
+    },
+    {
+      "name": "messages/failed",
+      "input": {
+        "system": "",
+        "summary": "",
+        "perm_note": "",
+        "summary_up_to": 0,
+        "turn_msgs": [],
+        "history": [
+          {
+            "role": "user",
+            "content": "你好"
+          },
+          {
+            "role": "assistant",
+            "content": "",
+            "failed": true,
+            "failure": "HTTP 500"
+          }
+        ]
+      },
+      "expect": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "你好"
+          },
+          {
+            "role": "assistant",
+            "content": "（上一次生成请求失败：HTTP 500）"
+          }
+        ]
+      }
+    },
+    {
+      "name": "messages/images-with-text",
+      "input": {
+        "system": "",
+        "summary": "",
+        "perm_note": "",
+        "summary_up_to": 0,
+        "turn_msgs": [],
+        "history": [
+          {
+            "role": "user",
+            "content": "这张图里是什么？",
+            "images": [
+              "data:image/jpeg;base64,AAA"
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "text",
+                "text": "这张图里是什么？"
+              },
+              {
+                "type": "image_url",
+                "image_url": {
+                  "url": "data:image/jpeg;base64,AAA"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "messages/images-no-text",
+      "input": {
+        "system": "",
+        "summary": "",
+        "perm_note": "",
+        "summary_up_to": 0,
+        "turn_msgs": [],
+        "history": [
+          {
+            "role": "user",
+            "content": "",
+            "images": [
+              "data:image/png;base64,BBB"
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "messages": [
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "image_url",
+                "image_url": {
+                  "url": "data:image/png;base64,BBB"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "messages/summary-prefix",
+      "input": {
+        "system": "你是助手。",
+        "summary": "用户问过天气。",
+        "perm_note": "",
+        "history": [
+          {
+            "role": "user",
+            "content": "你好"
+          },
+          {
+            "role": "assistant",
+            "content": "你好！有什么可以帮你的？"
+          }
+        ],
+        "summary_up_to": 0,
+        "turn_msgs": []
+      },
+      "expect": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "你是助手。\n\n【较早对话的摘要】\n用户问过天气。"
+          },
+          {
+            "role": "user",
+            "content": "你好"
+          },
+          {
+            "role": "assistant",
+            "content": "你好！有什么可以帮你的？"
+          }
+        ]
+      }
+    },
+    {
+      "name": "messages/perm-note",
+      "input": {
+        "system": "你是助手。",
+        "summary": "",
+        "perm_note": "（系统提示：本会话工具权限已提升为「可写」。）",
+        "history": [
+          {
+            "role": "user",
+            "content": "你好"
+          },
+          {
+            "role": "assistant",
+            "content": "你好！有什么可以帮你的？"
+          }
+        ],
+        "summary_up_to": 0,
+        "turn_msgs": []
+      },
+      "expect": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "你是助手。\n\n（系统提示：本会话工具权限已提升为「可写」。）"
+          },
+          {
+            "role": "user",
+            "content": "你好"
+          },
+          {
+            "role": "assistant",
+            "content": "你好！有什么可以帮你的？"
+          }
+        ]
+      }
+    },
+    {
+      "name": "messages/summary-and-note",
+      "input": {
+        "system": "你是助手。",
+        "summary": "用户问过天气。",
+        "perm_note": "（系统提示：本会话工具权限已提升为「可写」。）",
+        "history": [
+          {
+            "role": "user",
+            "content": "你好"
+          },
+          {
+            "role": "assistant",
+            "content": "你好！有什么可以帮你的？"
+          }
+        ],
+        "summary_up_to": 0,
+        "turn_msgs": []
+      },
+      "expect": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "你是助手。\n\n【较早对话的摘要】\n用户问过天气。\n\n（系统提示：本会话工具权限已提升为「可写」。）"
+          },
+          {
+            "role": "user",
+            "content": "你好"
+          },
+          {
+            "role": "assistant",
+            "content": "你好！有什么可以帮你的？"
+          }
+        ]
+      }
+    },
+    {
+      "name": "messages/cut-skips-old",
+      "input": {
+        "system": "你是助手。",
+        "summary": "前面聊过天气。",
+        "perm_note": "",
+        "summary_up_to": 2,
+        "turn_msgs": [],
+        "history": [
+          {
+            "role": "user",
+            "content": "第一轮问题"
+          },
+          {
+            "role": "assistant",
+            "content": "第一轮回答"
+          },
+          {
+            "role": "user",
+            "content": "第二轮问题"
+          },
+          {
+            "role": "assistant",
+            "content": "第二轮回答"
+          }
+        ]
+      },
+      "expect": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "你是助手。\n\n【较早对话的摘要】\n前面聊过天气。"
+          },
+          {
+            "role": "user",
+            "content": "第二轮问题"
+          },
+          {
+            "role": "assistant",
+            "content": "第二轮回答"
+          }
+        ]
+      }
+    },
+    {
+      "name": "messages/turn-msgs",
+      "input": {
+        "system": "你是助手。",
+        "summary": "",
+        "perm_note": "",
+        "summary_up_to": 0,
+        "history": [
+          {
+            "role": "user",
+            "content": "搜一下"
+          }
+        ],
+        "turn_msgs": [
+          {
+            "role": "user",
+            "content": "【系统提醒】已经检索到足够资料。请直接根据上面的搜索结果回答用户，不要再调用搜索工具；信息不足就说明不足。"
+          }
+        ]
+      },
+      "expect": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "你是助手。"
+          },
+          {
+            "role": "user",
+            "content": "搜一下"
+          },
+          {
+            "role": "user",
+            "content": "【系统提醒】已经检索到足够资料。请直接根据上面的搜索结果回答用户，不要再调用搜索工具；信息不足就说明不足。"
+          }
+        ]
+      }
+    }
+  ]
+}
