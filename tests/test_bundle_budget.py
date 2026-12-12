@@ -1,0 +1,77 @@
+# -*- coding: utf-8 -*-
+"""包体预算（设计文档 §9 / §11）：体积要有自动检查，别等到发版才发现胖了一圈。
+
+设计文档定的目标是「净增 ≤ +60KB 源码」。这里把当前实测值写成**上限**：
+
+- 新增文件让总量超过上限 → 测试红，逼着改动者显式决定"这 10KB 值不值"，
+  而不是悄悄长胖；
+- 真正需要扩容时改这里的常量，并在提交信息里写清为什么。
+
+统计口径：`web/` 下 `.js` / `.css` / `.html` 的**源码字节**，跳过 `web/vendor/`
+（第三方库不算我们的预算）。
+"""
+
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+WEB = ROOT / "web"
+
+# 2026-12-12 实测（阶段 3 完成时）：web 源码 362,252 字节，聊天页 317,139 字节。
+# 上限 = 实测 + 约 3% 余量：留给小改动，但容不下"顺手加一个 30KB 的库"。
+TOTAL_BUDGET = 373_000
+CHAT_BUDGET = 327_000
+MAX_SINGLE_FILE = 40_000        # 单个文件上限（现在最大是 chat.css 34KB）
+
+SOURCE_SUFFIXES = {".js", ".css", ".html"}
+
+
+def sources():
+    out = {}
+    for path in WEB.rglob("*"):
+        if not path.is_file() or path.suffix.lower() not in SOURCE_SUFFIXES:
+            continue
+        rel = path.relative_to(WEB).as_posix()
+        if rel.startswith("vendor/"):
+            continue
+        out[rel] = path.stat().st_size
+    return out
+
+
+class BundleBudgetCase(unittest.TestCase):
+    def test_total_source_budget(self):
+        files = sources()
+        total = sum(files.values())
+        self.assertLessEqual(
+            total, TOTAL_BUDGET,
+            f"web 源码包体 {total} 字节超过预算 {TOTAL_BUDGET}；"
+            "要么瘦身，要么在 tests/test_bundle_budget.py 里显式上调并说明理由。")
+
+    def test_chat_page_budget(self):
+        files = sources()
+        chat = sum(size for name, size in files.items() if name.startswith("assets/chat/"))
+        self.assertLessEqual(chat, CHAT_BUDGET,
+                             f"聊天页包体 {chat} 字节超过预算 {CHAT_BUDGET}")
+
+    def test_no_single_giant_file(self):
+        files = sources()
+        oversized = {name: size for name, size in files.items() if size > MAX_SINGLE_FILE}
+        self.assertEqual(oversized, {},
+                         f"这些文件 {MAX_SINGLE_FILE} 字节以上了，考虑拆模块：{oversized}")
+
+    def test_agent_modules_are_small(self):
+        """阶段 2/3 新加的浏览器模块必须保持小——它们是"只渲染事件"的薄层。"""
+        files = sources()
+        for name in ("assets/chat/agent-client.js", "assets/chat/agent-render.js"):
+            self.assertIn(name, files, f"{name} 不见了")
+            self.assertLess(files[name], 12_000, f"{name} 变胖了，检查是不是又长出了控制面逻辑")
+
+    def test_no_build_step_added(self):
+        """零构建步骤是硬约束：web/ 下不允许出现打包产物或 package.json。"""
+        self.assertFalse((WEB / "package.json").exists(), "web/ 下不该有 package.json")
+        self.assertFalse((ROOT / "package.json").exists(), "仓库根不该有 package.json（无构建步骤）")
+
+
+if __name__ == "__main__":
+    unittest.main()
