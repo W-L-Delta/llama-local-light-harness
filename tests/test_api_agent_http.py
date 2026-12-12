@@ -519,5 +519,28 @@ class LanguageContractCase(AgentApiContractCase):
         self.assertTrue(all(d.isascii() for d in descs), descs)
 
 
+class LegacySessionContractCase(AgentApiContractCase):
+    """老会话没记 model（旧前端把模型存在全局）：必须能正常发消息，回落到激活卡。"""
+
+    scripts = [[answer_round("老会话也能用")[0], answer_round("老会话也能用")[1]]]
+
+    def test_conv_without_model_still_runs(self):
+        index = {
+            "workspaces": [{
+                "id": "w1", "name": "测试", "folder": str(self.ws).replace("\\", "/"),
+                "includeListing": False,
+                "convs": [{"id": "c1", "perm": "off"}],      # 注意：没有 model
+            }],
+        }
+        (self.data / "chat-sessions.json").write_text(
+            json.dumps(index, ensure_ascii=False), encoding="utf-8")
+
+        status, body = self._post_json("/api/agent/run", {"conv": "c1", "prompt": "在吗"})
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body["message"]["content"], "老会话也能用")
+        # 发给上游的 model 是激活卡的别名，不是空串、也不是槽位名
+        self.assertEqual(self.upstream.requests[0]["model"], "qwen")
+
+
 if __name__ == "__main__":
     unittest.main()

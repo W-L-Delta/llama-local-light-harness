@@ -132,10 +132,37 @@ class ResolveCase(unittest.TestCase):
         with self.assertRaises(vw.ViewError):
             self._resolve("cx", index=index)
 
-    def test_missing_model_is_rejected(self):
+    def test_missing_model_falls_back_to_the_active_card(self):
+        """老会话没有 model 字段是正常状态：旧前端把模型存在全局，从不写进会话。
+
+        这时回落到控制台激活的卡（`[models] active`，缺省 base），与旧路径实际行为一致；
+        不能直接报错——否则老会话一条消息都发不出去。
+        """
+        index = {"workspaces": [{"id": "w1", "folder": "D:/ws", "convs": [{"id": "cx"}]}]}
+        v = self._resolve("cx", index=index)
+        self.assertEqual(v.role, "base")
+        self.assertEqual(v.alias, "qwen")
+
+    def test_missing_model_prefers_the_configured_active_card(self):
+        index = {"workspaces": [{"id": "w1", "folder": "D:/ws", "convs": [{"id": "cx"}]}]}
+        models = {"base": {"alias": "qwen", "tools_level": "read"},
+                  "qwen36": {"alias": "qwen3.6", "tools_level": "read"}}
+        v = vw.resolve("cx", index=index, tools=TOOLS, models=models, active="qwen36")
+        self.assertEqual(v.role, "qwen36")
+        self.assertEqual(v.alias, "qwen3.6")
+
+    def test_explicit_model_is_honoured(self):
+        index = {"workspaces": [{"id": "w1", "folder": "D:/ws",
+                                 "convs": [{"id": "cx", "model": "qwen36"}]}]}
+        models = {"base": {"alias": "qwen", "tools_level": "read"},
+                  "qwen36": {"alias": "qwen3.6", "tools_level": "read"}}
+        v = vw.resolve("cx", index=index, tools=TOOLS, models=models, active="base")
+        self.assertEqual(v.alias, "qwen3.6")
+
+    def test_no_cards_at_all_is_rejected(self):
         index = {"workspaces": [{"id": "w1", "folder": "D:/ws", "convs": [{"id": "cx"}]}]}
         with self.assertRaises(vw.ViewError):
-            self._resolve("cx", index=index)
+            vw.resolve("cx", index=index, tools=TOOLS, models={})
 
 
 class SignatureCase(unittest.TestCase):

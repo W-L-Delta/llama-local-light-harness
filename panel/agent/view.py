@@ -86,17 +86,19 @@ def resolve(
     index: Mapping[str, Any] | None = None,
     tools: Mapping[str, Any] | None = None,
     models: Mapping[str, Any] | None = None,
+    active: str = "",
 ) -> SessionView:
     """从服务端状态推出 `SessionView`；拿不准就抛 `ViewError`（fail-closed）。
 
-    三个可选参数只为测试注入：默认分别读会话索引、`[tools]` 状态、模型卡表。
+    四个可选参数只为测试注入：默认分别读会话索引、`[tools]` 状态、模型卡表、
+    `[models] active`（当前激活的卡，用于老会话没记 model 时的回落）。
     """
     conv_key = str(conv_id or "").strip()
     if not conv_key:
         raise ViewError("缺少会话 id，无法确定权限与工作区")
 
-    if index is None or tools is None or models is None:
-        index, tools, models = _load_state(index, tools, models)
+    if index is None or tools is None or models is None or not active:
+        index, tools, models, active = _load_state(index, tools, models, active)
 
     found = _find_conv(index, conv_key)
     if found is None:
@@ -108,12 +110,26 @@ def resolve(
     global_ceiling = str(tool_state.get("ceiling") or "full")
     perm_raw = str(conv_meta.get("perm") or global_level or "off")
 
-    alias = str(conv_meta.get("model") or "").strip()
-    if not alias:
-        raise ViewError(f"会话 {conv_key} 没有记录模型，无法确定工具上限")
-    role, card = _role_for_alias(models or {}, alias)
-    if not role:
-        raise ViewError(f"未知的模型别名：{alias}（无法确定工具上限，已拒绝执行）")
+    # 会话里记的模型优先。记了但找不到 → 拒绝（显式错误不该被静默改写成别的卡，
+    # 那等于用错卡的工具上限）。没记 → 回落到控制台激活的卡（旧前端把模型存在全局，
+    # 老会话本来就没有 model 字段，这是正常状态而不是错误）。
+    recorded = str(conv_meta.get("model") or "").strip()
+    if recorded:
+        role, card = _role_for_alias(models or {}, recorded)
+        # 规范化成卡上的别名：会话里可能存的是槽位名（如 qwen36），
+        # 但发给 llama-server 的 `model` 必须是别名（qwen3.6），否则会 400。
+        alias = str(card.get("alias") or recorded) if role else recorded
+        if not role:
+            raise ViewError(
+                f"会话 {conv_key} 记录的模型 {recorded} 不在当前配置里；"
+                "在聊天页重新选一次模型，或改回那张卡的别名后再发消息"
+            )
+    else:
+        role, card = _default_card(models or {}, active)
+        if not role:
+            raise ViewError(f"会话 {conv_key} 没记录模型，配置里也没有可用的模型卡；"
+                            "先在控制台选一张卡再发消息")
+        alias = str(card.get("alias") or role or "")
 
     card_ceiling = str(card.get("tools_level") or global_ceiling or global_level or "off")
     effective = _clamp_perm(_clamp_perm(perm_raw, card_ceiling), global_ceiling)
@@ -142,7 +158,7 @@ def resolve(
     )
 
 
-def _load_state(index, tools, models):  # noqa: ANN001 - 内部辅助
+def _load_state(index, tools, models, active=""):  # noqa: ANN001 - 内部辅助
     from config import parse_conf  # 延迟 import：只有真跑时才碰配置
     from core import panelsess
 
@@ -154,7 +170,13 @@ def _load_state(index, tools, models):  # noqa: ANN001 - 内部辅助
     if models is None:
         from modelcards import build_models
         models = build_models(values)
-    return index, tools, models
+    if not active:
+        from config import cfg_get
+        try:
+            active = str(cfg_get(values, "models", "active", "base") or "base")
+        except Exception:  # noqa: BLE001 - 配置读不出来就用 base
+            active = "base"
+    return index, tools, models, active
 
 
 def _find_conv(index: Mapping[str, Any], conv_id: str):
@@ -167,6 +189,25 @@ def _find_conv(index: Mapping[str, Any], conv_id: str):
                 return (str(workspace.get("folder") or ""), conv,
                         bool(workspace.get("includeListing")))
     return None
+
+
+def _default_card(models: Mapping[str, Any],
+                  active: str = "") -> tuple[str, dict[str, Any]]:
+    """会话没记模型时用哪张卡：配置里的激活卡 → base → 第一张。
+
+    旧前端把模型选择存在全局（`modelId`），从不写进会话，所以老会话没有 `model`
+    字段是**正常状态**，不是错误。这里回落到"控制台当前激活的卡"，与旧路径一致。
+    """
+    if not isinstance(models, Mapping) or not models:
+        return "", {}
+    order = [str(active or "").strip(), "base"]
+    for role in order:
+        if role and isinstance(models.get(role), dict):
+            return role, models[role]
+    for role, info in models.items():
+        if isinstance(info, dict):
+            return str(role), info
+    return "", {}
 
 
 def _role_for_alias(models: Mapping[str, Any], alias: str) -> tuple[str, dict[str, Any]]:
