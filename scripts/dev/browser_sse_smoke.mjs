@@ -149,6 +149,15 @@ async function main() {
     await cdp.send("Page.navigate", { url }, sessionId);
     await Promise.race([loaded, sleep(15000)]);
 
+    const clientErrors = [];
+    cdp.listeners.push((msg) => {
+      if (msg.method === "Runtime.exceptionThrown") {
+        const d = msg.params && msg.params.exceptionDetails;
+        clientErrors.push((d && (d.text || (d.exception && d.exception.description))) || "unknown");
+      } else if (msg.method === "Runtime.consoleAPICalled" && msg.params.level === "error") {
+        clientErrors.push(msg.params.args.map((a) => a.value || a.description || "").join(" "));
+      }
+    });
     const evaluate = async (expression) => {
       const result = await cdp.send("Runtime.evaluate", {
         expression, awaitPromise: true, returnByValue: true,
@@ -170,7 +179,12 @@ async function main() {
       return false;
     };
 
-    if (String(args.mode || "module") === "chat") {
+    const waitForSelector = (selector, ms = 45000) =>
+      waitFor(`!!document.querySelector(${JSON.stringify(selector)})`, ms);
+
+    if (String(args.mode || "module") === "chat" ||
+        String(args.mode || "").startsWith("approval") ||
+        String(args.mode || "") === "abort") {
       // 真聊天页：开开关 → 往输入框发一句 → 等服务端把消息写回来
       if (!(await waitFor("!!(window.state && window.conv && window.conv())", 30000))) {
         throw new Error("聊天页没就绪（state/conv 拿不到）");
@@ -183,17 +197,74 @@ async function main() {
         window.send();
         return true;
       })()`);
+
+      const mode = String(args.mode || "chat");
+      if (mode.startsWith("approval")) {
+        if (!(await waitForSelector("[data-yes]", 45000))) {
+          throw new Error("没等到审批弹窗");
+        }
+        const selector = mode === "approval-deny" ? "[data-no]" : "[data-yes]";
+        // 页面上可能同时叠着别的弹窗（首次运行会弹设置），所以只点**审批框**里的按钮：
+        // 它由 approveTool 渲染，body 里一定有 .approve-args。
+        // 另外弹窗元素先出现、onclick 后绑定，点一次可能落空 —— 点到它消失为止。
+        const click = `(() => {
+          const pre = document.querySelector(".dlg .approve-args");
+          const dlg = pre ? pre.closest(".dlg") : null;
+          if (!dlg) return false;
+          const btn = dlg.querySelector(${JSON.stringify(selector)});
+          if (btn) btn.click();
+          return !document.querySelector(".dlg .approve-args");
+        })()`;
+        let closed = false;
+        for (let i = 0; i < 60; i += 1) {
+          closed = await evaluate(click);
+          if (closed) break;
+          await sleep(250);
+        }
+        if (!closed) {
+          const info = await evaluate(`JSON.stringify({
+            count: document.querySelectorAll("[data-yes]").length,
+            titles: Array.from(document.querySelectorAll(".dlg-h")).map((n) => n.textContent),
+            agent: !!(window.state && window.state.settings && window.state.settings.serverAgent),
+            roles: (window.conv ? window.conv().messages : []).map((m) => m.role),
+            thread: ((document.querySelector("#thread") || {}).textContent || "").slice(-300),
+          })`);
+          throw new Error("审批弹窗点不掉：" + info + " | 页面错误：" + clientErrors.slice(0, 3).join(" ; "));
+        }
+      }
+      if (mode === "abort") {
+        // 给上游留出吐前几段的时间再点停止；太早停止等同"还没开始"，测不到中断落库
+        await sleep(Number(args["abort-after"] || 1200));
+        await evaluate("window.stopStream(); true");
+        await sleep(1500);
+        // 服务端是在断开之后才写中断占位的，页面要再拉一次才看得到
+        await evaluate("(window.loadState ? window.loadState().then(() => true) : true)");
+      }
+
       const ok = await waitFor(
-        `window.conv().messages.some((m) => m.role === "assistant")`, 45000);
-      if (!ok) throw new Error("聊天页没有出现回答（可能仍在生成或已失败）");
+        `window.conv().messages.some((m) => m.role === "assistant") && !window.busy`, 60000);
+      if (!ok) {
+        const diag = await evaluate(`JSON.stringify({
+          busy: !!window.busy,
+          roles: (window.conv ? window.conv().messages : []).map((m) => m.role),
+          dialog: !!document.querySelector("[data-yes]"),
+          thread: ((document.querySelector("#thread") || {}).textContent || "").slice(0, 300),
+          ctrl: !!window.ctrl,
+        })`);
+        throw new Error("聊天页没有出现回答：" + diag);
+      }
       const messages = JSON.parse(await evaluate("JSON.stringify(window.conv().messages)"));
       const assistant = messages.filter((m) => m.role === "assistant").pop() || {};
       const user = messages.filter((m) => m.role === "user").pop() || {};
-      if (!assistant.content) throw new Error("助手消息是空的：" + JSON.stringify(assistant));
       if (!user.content) throw new Error("提问没有落库：" + JSON.stringify(messages));
+      if (!assistant.content && !assistant.interrupted && !assistant.failed) {
+        throw new Error("助手消息是空的：" + JSON.stringify(assistant));
+      }
       console.log(JSON.stringify({
-        ok: true, mode: "chat", user: user.content, content: assistant.content,
+        ok: true, mode: mode, user: user.content, content: assistant.content,
+        interrupted: !!assistant.interrupted, failed: !!assistant.failed,
         roles: messages.map((m) => m.role),
+        tools: messages.filter((m) => m.role === "tool").map((m) => m.content),
       }));
       return 0;
     }

@@ -12,7 +12,10 @@ const DEFAULT_ACCENT = "#4d6aff";
 const DEF_SETTINGS = { base: "http://127.0.0.1:8080",
                          system: "", temp: 0.7, topp: 0.8, showSpaces: true, skin: "auto", accent: "", accentColor: "", trustSig: "", userName: "", userAvatar: "", rootWorkspace: "", language: "zh",
                          // buildSystem 显式接管（高级）：开启后完全替换内置组装，保存时会弹警告
-                         sysOverride: false, sysOverrideText: "" };
+                         sysOverride: false, sysOverrideText: "",
+                         // 控制面默认在服务端（阶段 3 的默认切换）：勾掉就回到旧的浏览器循环。
+                         // 不支持的场景（重新生成 / 文本附件 / 队列任务）会自动走旧路径。
+                         serverAgent: true };
 
   const uid = () => Math.random().toString(36).slice(2, 10);
   let state = null, modelId = "", busy = false, ctrl = null;
