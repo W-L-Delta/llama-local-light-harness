@@ -1,0 +1,330 @@
+# -*- coding: utf-8 -*-
+"""C 迁移阶段 1：上游流式传输（SSE 解析 + HTTP）的测试。
+
+设计文档 §7「上游解析」层的要求：把录制流按 **1/3/7/13/64 字节**切块，结果必须一致——
+多字节字符跨 chunk、`tool_calls` 参数被拆成很多片，都是真实上游会发生的事。
+
+这里同时覆盖 HTTP 部分：真起一个 stdlib 假上游（`ThreadingHTTPServer`），
+验证非 2xx、取消、断流三种异常映射，以及 `tool_calls` 的最终合并结果。
+"""
+
+import json
+import socket
+import sys
+import threading
+import time
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "panel"))
+
+from agent import transport  # noqa: E402
+from agent.cancel import CancelSignal  # noqa: E402
+from agent.events import MessageDelta  # noqa: E402
+
+
+# ---------------------------------------------------------------- 假上游
+
+
+class _Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.0"   # 无 Content-Length 时读完到 EOF，正好模拟 SSE
+
+    def do_POST(self):  # noqa: N802 - BaseHTTPRequestHandler 的命名
+        length = int(self.headers.get("Content-Length") or 0)
+        self.rfile.read(length)
+        server = self.server
+        self.send_response(server.status)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        if server.status != 200:
+            self.wfile.write(server.parts[0] if server.parts else b"")
+            return
+        for part in server.parts:
+            try:
+                self.wfile.write(part)
+                self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError):
+                return
+            if server.delay:
+                time.sleep(server.delay)
+
+    def log_message(self, *args):  # 静音
+        pass
+
+
+def start_server(parts, status=200, delay=0.0):
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+    httpd.parts = [p.encode("utf-8") if isinstance(p, str) else p for p in parts]
+    httpd.status = status
+    httpd.delay = delay
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    return httpd, f"http://127.0.0.1:{httpd.server_address[1]}"
+
+
+def serve(case, parts, **kw):
+    """起假上游并注册清理（shutdown + server_close，避免 ResourceWarning）。"""
+    httpd, base = start_server(parts, **kw)
+    case.addCleanup(httpd.server_close)
+    case.addCleanup(httpd.shutdown)
+    return base
+
+
+def sse_line(obj):
+    return "data: " + json.dumps(obj, ensure_ascii=False) + "\n\n"
+
+
+def delta_line(**delta):
+    return sse_line({"choices": [{"delta": delta}]})
+
+
+def finish_line(reason, usage=None):
+    obj = {"choices": [{"delta": {}, "finish_reason": reason}]}
+    if usage is not None:
+        obj["usage"] = usage
+    return sse_line(obj)
+
+
+# 一段覆盖全部分支的录制流：思考 + 中文/emoji 正文 + 拆片的 tool_calls + usage + finish
+FULL_STREAM = "".join([
+    delta_line(reasoning_content="先想一下"),
+    delta_line(reasoning_content="，再读文件。"),
+    delta_line(content="好，"),
+    delta_line(content="我看看 🚀"),
+    delta_line(content="。"),
+    delta_line(tool_calls=[{"index": 0, "id": "call_1", "type": "function",
+                            "function": {"name": "read", "arguments": ""}}]),
+    delta_line(tool_calls=[{"index": 0, "function": {"arguments": '{"path":'}}]),
+    delta_line(tool_calls=[{"index": 0, "function": {"arguments": '"README.md"}'}}]),
+    ": keep-alive\n\n",                                  # 注释行：必须被忽略
+    sse_line({"choices": [], "usage": {"prompt_tokens": 11, "completion_tokens": 22,
+                                       "reasoning_tokens": 3}}),
+    finish_line("tool_calls"),
+    "data: [DONE]\n\n",
+])
+
+
+def collect(chunks, size=None):
+    """喂字节流，返回 (事件列表, 末尾状态)。size=None 表示整块喂。"""
+    parser = transport.SseParser()
+    events = []
+    calls = []
+    usage = None
+    finish = None
+    pieces = list(chunks)
+    if size:
+        blob = "".join(pieces).encode("utf-8")
+        pieces = [blob[i:i + size] for i in range(0, len(blob), size)]
+    else:
+        pieces = [p.encode("utf-8") if isinstance(p, str) else p for p in pieces]
+    for piece in pieces:
+        for parsed in parser.feed(piece):
+            usage, finish = transport._absorb(parsed, calls, usage, finish)
+            events.extend(transport._deltas(parsed))
+    for parsed in parser.close():
+        usage, finish = transport._absorb(parsed, calls, usage, finish)
+        events.extend(transport._deltas(parsed))
+    return events, {"calls": [c for c in calls if c], "usage": usage, "finish": finish}
+
+
+class ParseLineCase(unittest.TestCase):
+    def test_data_line(self):
+        parsed = transport.parse_line('data: {"choices":[{"delta":{"content":"嗨"},"finish_reason":null}]}')
+        self.assertEqual(parsed["delta"], {"content": "嗨"})
+        self.assertIsNone(parsed["finish"])
+        self.assertIsNone(parsed["usage"])
+
+    def test_done_and_blank_and_comment(self):
+        for raw in ("data: [DONE]", "", "   ", ": ping", "event: message"):
+            self.assertIsNone(transport.parse_line(raw), raw)
+
+    def test_bad_json_is_silent(self):
+        self.assertIsNone(transport.parse_line("data: {oops"))
+        self.assertIsNone(transport.parse_line("data: 5"))
+        self.assertIsNone(transport.parse_line("data: [1,2]"))
+
+    def test_usage_and_finish(self):
+        parsed = transport.parse_line(sse_line({
+            "choices": [{"delta": {}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 1, "completion_tokens": 2},
+        }))
+        self.assertEqual(parsed["finish"], "stop")
+        self.assertEqual(parsed["usage"], {"prompt_tokens": 1, "completion_tokens": 2})
+
+    def test_crlf_tolerated(self):
+        self.assertEqual(
+            transport.parse_line('data: {"choices":[{"delta":{"content":"x"}}]}\r\n')["delta"],
+            {"content": "x"},
+        )
+
+
+class MergeToolCallsCase(unittest.TestCase):
+    def test_fragments_are_concatenated(self):
+        calls = []
+        transport.merge_tool_calls(calls, [{"index": 0, "id": "c1",
+                                            "function": {"name": "re", "arguments": '{"a"'}}])
+        transport.merge_tool_calls(calls, [{"index": 0, "function": {"name": "ad",
+                                                                    "arguments": ":1}"}}])
+        self.assertEqual(calls[0]["id"], "c1")
+        self.assertEqual(calls[0]["function"]["name"], "read")
+        self.assertEqual(calls[0]["function"]["arguments"], '{"a":1}')
+
+    def test_id_overwrites_but_arguments_append(self):
+        calls = []
+        transport.merge_tool_calls(calls, [{"index": 0, "id": "first", "function": {"arguments": "A"}}])
+        transport.merge_tool_calls(calls, [{"index": 0, "id": "second", "function": {"arguments": "B"}}])
+        self.assertEqual(calls[0]["id"], "second")
+        self.assertEqual(calls[0]["function"]["arguments"], "AB")
+
+    def test_parallel_calls_by_index(self):
+        calls = []
+        transport.merge_tool_calls(calls, [
+            {"index": 0, "id": "a", "function": {"name": "read", "arguments": "{}"}},
+            {"index": 1, "id": "b", "function": {"name": "list", "arguments": "{}"}},
+        ])
+        self.assertEqual([c["id"] for c in calls], ["a", "b"])
+
+    def test_missing_index_opens_new_slot(self):
+        calls = []
+        transport.merge_tool_calls(calls, [{"id": "a", "function": {"name": "read"}}])
+        transport.merge_tool_calls(calls, [{"id": "b", "function": {"name": "list"}}])
+        self.assertEqual([c["id"] for c in calls], ["a", "b"])
+
+
+class ChunkBoundaryCase(unittest.TestCase):
+    """1/3/7/13/64 字节切块与整块喂必须完全一致（设计文档 §7）。"""
+
+    def _expected(self):
+        return collect([FULL_STREAM])
+
+    def test_all_sizes_agree(self):
+        expected_events, expected_state = self._expected()
+        for size in (1, 3, 7, 13, 64, 4096):
+            with self.subTest(size=size):
+                events, state = collect([FULL_STREAM], size=size)
+                self.assertEqual(events, expected_events)
+                self.assertEqual(state, expected_state)
+
+    def test_expected_content(self):
+        events, state = self._expected()
+        self.assertEqual(
+            [(e.channel, e.text) for e in events],
+            [("reasoning", "先想一下"), ("reasoning", "，再读文件。"),
+             ("content", "好，"), ("content", "我看看 🚀"), ("content", "。")],
+        )
+        self.assertEqual(state["finish"], "tool_calls")
+        self.assertEqual(state["usage"]["prompt_tokens"], 11)
+        self.assertEqual(len(state["calls"]), 1)
+        self.assertEqual(state["calls"][0]["function"]["name"], "read")
+        # 参数跨三片拼回来必须是合法 JSON
+        self.assertEqual(json.loads(state["calls"][0]["function"]["arguments"]), {"path": "README.md"})
+
+    def test_events_are_protocol_deltas(self):
+        events, _ = self._expected()
+        self.assertTrue(all(isinstance(e, MessageDelta) for e in events))
+
+    def test_last_line_without_newline(self):
+        """上游最后一行常常没有换行：close() 必须把它解析掉。"""
+        events, state = collect(['data: {"choices":[{"delta":{"content":"tail"}}]}'])
+        self.assertEqual([e.text for e in events], ["tail"])
+        self.assertIsNone(state["finish"])
+
+
+class HttpTransportCase(unittest.TestCase):
+    def _transport(self, parts, **kw):
+        return transport.HttpTransport(serve(self, parts, **kw))
+
+    def test_stream_end_to_end(self):
+        client = self._transport([FULL_STREAM])
+        out = list(client.stream({"model": "m", "messages": [], "stream": True}))
+        self.assertIsInstance(out[-1], transport.StreamEnd)
+        end = out[-1]
+        self.assertEqual(end.finish_reason, "tool_calls")
+        self.assertEqual(end.usage["completion_tokens"], 22)
+        self.assertEqual(end.tool_calls[0]["function"]["arguments"], '{"path":"README.md"}')
+        self.assertEqual([e.text for e in out[:-1]], ["先想一下", "，再读文件。", "好，", "我看看 🚀", "。"])
+
+    def test_http_error_carries_status_and_message(self):
+        body = json.dumps({"error": {"message": "context is full"}})
+        client = self._transport([body], status=500)
+        with self.assertRaises(transport.TransportError) as ctx:
+            list(client.stream({"model": "m"}))
+        self.assertEqual(ctx.exception.status, 500)
+        self.assertEqual(str(ctx.exception), "context is full")
+
+    def test_connection_refused(self):
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        client = transport.HttpTransport(f"http://127.0.0.1:{port}", timeout=2)
+        with self.assertRaises(transport.TransportError) as ctx:
+            list(client.stream({"model": "m"}))
+        self.assertEqual(ctx.exception.status, 0)
+
+    def test_abort_before_start(self):
+        base = serve(self, [FULL_STREAM])
+        signal = CancelSignal()
+        signal.abort("用户点停止")
+        with self.assertRaises(transport.StreamAborted):
+            list(transport.HttpTransport(base).stream({"model": "m"}, signal))
+
+    def test_abort_mid_stream_keeps_what_was_yielded(self):
+        """用户点停止：已经产出的增量要保留（上层按中断落库），异常要能区分出"用户取消"。"""
+        parts = [delta_line(content="第一段"), delta_line(content="第二段")]
+        base = serve(self, parts, delay=0.4)
+        signal = CancelSignal()
+        client = transport.HttpTransport(base)
+        seen = []
+        with self.assertRaises(transport.StreamAborted):
+            for event in client.stream({"model": "m"}, signal):
+                if isinstance(event, MessageDelta):
+                    seen.append(event.text)
+                    signal.abort("用户点停止")
+        self.assertEqual(seen, ["第一段"])
+
+    def test_read_error_becomes_stream_interrupted(self):
+        """读到一半抛 OSError：保留已产出内容，异常类型是 StreamInterrupted（不是普通失败）。"""
+
+        class _Broken:
+            def __init__(self):
+                self.calls = 0
+
+            def read(self, _n):
+                self.calls += 1
+                if self.calls == 1:
+                    return delta_line(content="半截").encode("utf-8")
+                raise ConnectionResetError("peer reset")
+
+            def close(self):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        with mock.patch.object(transport.urllib.request, "urlopen", return_value=_Broken()):
+            client = transport.HttpTransport("http://127.0.0.1:1")
+            seen = []
+            with self.assertRaises(transport.StreamInterrupted):
+                for event in client.stream({"model": "m"}):
+                    if isinstance(event, MessageDelta):
+                        seen.append(event.text)
+        self.assertEqual(seen, ["半截"])
+
+
+class ImportCase(unittest.TestCase):
+    """transport 只依赖标准库 + agent 内部（不 import 面板执行面，避免方向倒挂）。"""
+
+    def test_dependency_direction(self):
+        src = (ROOT / "panel" / "agent" / "transport.py").read_text(encoding="utf-8")
+        for bad in ("from tools import", "import tools", "from ctl import", "from core", "from api"):
+            self.assertNotIn(bad, src, f"transport.py 不该 {bad}")
+
+
+if __name__ == "__main__":
+    unittest.main()
