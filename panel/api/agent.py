@@ -106,7 +106,11 @@ def post_2_agent_upload(h, path, payload, A):  # noqa: N802
 
 
 def _prepare(payload, *, interactive: bool = True) -> dict:
-    """校验请求体并装配好 `run_turn` 的参数。"""
+    """校验请求体并装配好 `run_turn` 的参数。
+
+    上下文在这里统一处理（设计文档 §5.7：只有 Python 一份实现）：
+    先读存量历史与摘要 → 必要时压缩 → 再把提问写进会话 → 交给 loop。
+    """
     if not isinstance(payload, dict):
         raise runtime.RuntimeError_("请求体必须是 JSON 对象")
     prompt = str(payload.get("prompt") or "").strip()
@@ -118,6 +122,10 @@ def _prepare(payload, *, interactive: bool = True) -> dict:
     conv = str(payload.get("conv") or "").strip()
     view = runtime.resolve_view(conv)
     summary_up_to = _int_or(payload.get("summary_up_to"), 0)
+
+    from agent import sessions
+    history = sessions.load_messages(view.conv)
+    summary, summary_up_to = _maybe_summarize(view, history)
 
     user_message: dict = {"role": "user", "content": prompt}
     images = _attachment_images(payload.get("attachments"))
@@ -133,6 +141,8 @@ def _prepare(payload, *, interactive: bool = True) -> dict:
     return {
         "view": view,
         "user_message": user_message,
+        "history": history,
+        "summary": summary,
         "prompt_input": runtime.prompt_input_for(view),
         "tools": runtime.tools_schema(view),
         "chat_template_kwargs": runtime.thinking_kwargs(view),
@@ -143,6 +153,39 @@ def _prepare(payload, *, interactive: bool = True) -> dict:
         "summary_up_to": max(0, summary_up_to),
         "session": sink,
     }
+
+
+def _maybe_summarize(view, history) -> tuple[str, int]:
+    """压缩较早的历史；任何一步失败都当作"这轮不压"，不能影响对话本身。"""
+    from agent import sessions, summarize
+
+    try:
+        meta = sessions.read_meta(view.conv)
+        summary = meta.get("summary", "")
+        up_to = int(meta.get("summary_up_to") or 0)
+        cfg = runtime.chat_cfg()
+        used = int(meta.get("ctx_used") or 0) or summarize.estimate_tokens(history, up_to)
+        plan = summarize.plan(
+            history, summary_up_to=up_to, used=used, limit=runtime.ctx_limit(view),
+            threshold=float(cfg.get("sum_threshold") or summarize.DEFAULT_THRESHOLD),
+            keep=int(cfg.get("sum_keep") or summarize.DEFAULT_KEEP),
+            enabled=cfg.get("summarize") is not False,
+        )
+        if not plan["should"]:
+            return summary, up_to
+        body = summarize.build_body(history, start=plan["from"], upto=plan["upto"],
+                                    prev_summary=summary)
+        if not body:
+            return summary, up_to
+        text = runtime.make_transport().complete(
+            summarize.request_payload(view.alias, body))
+        if not text:
+            return summary, up_to
+        applied = summarize.apply(history, text, plan["upto"])
+        sessions.set_summary(view.conv, applied["summary"], applied["summary_up_to"])
+        return applied["summary"], applied["summary_up_to"]
+    except Exception:  # noqa: BLE001 - 摘要只是优化，失败就别挡对话
+        return "", 0
 
 
 class _SessionSink:

@@ -125,6 +125,29 @@ def tools_schema(view: SessionView):
         return None
 
 
+def ctx_limit(view: SessionView) -> int:
+    """这张卡的上下文窗口大小（摘要触发用它当分母）。读不到就返回 0 = 不自动摘要。"""
+    try:
+        from config import parse_conf
+        from modelcards import build_models
+
+        card = build_models(parse_conf()).get(view.role) or {}
+        return max(0, int(card.get("ctx") or 0))
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+def chat_cfg() -> dict[str, Any]:
+    """`[chat]` 里的摘要开关与参数（与 /api/state 下发的是同一份）。"""
+    try:
+        from config import parse_conf
+        from core import panelsess
+
+        return panelsess.chat_cfg(parse_conf())
+    except Exception:  # noqa: BLE001
+        return {}
+
+
 def thinking_kwargs(view: SessionView) -> dict[str, Any] | None:
     try:
         from config import parse_conf

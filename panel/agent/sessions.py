@@ -81,6 +81,57 @@ def append_many(conv_id: str, messages: Sequence[Mapping[str, Any]], *,
     raise SessionWriteError(f"会话在别处被反复修改，写入失败（{last_error or '冲突'}）")
 
 
+def read_meta(conv_id: str) -> dict[str, Any]:
+    """读会话的元数据（摘要、裁剪点、上下文占用）；会话不存在时返回空字典。"""
+    from core import panelsess
+
+    data = panelsess.load_sessions()
+    if not isinstance(data, dict):
+        return {}
+    conv = find_conv(data, str(conv_id or ""))
+    if not isinstance(conv, dict):
+        return {}
+    return {
+        "summary": str(conv.get("summary") or ""),
+        "summary_up_to": int(conv.get("summaryUpTo") or 0),
+        "ctx_used": int(conv.get("ctxUsed") or 0),
+        "title": str(conv.get("title") or ""),
+    }
+
+
+def set_summary(conv_id: str, summary: str, summary_up_to: int, *,
+                attempts: int = MAX_ATTEMPTS) -> dict[str, Any]:
+    """写回摘要与裁剪点（同样走 CAS）。摘要属于会话级元数据，消息不动。"""
+    from core import panelsess
+
+    conv_key = str(conv_id or "").strip()
+    if not conv_key:
+        raise SessionWriteError("缺少会话 id")
+    last_error = ""
+    for attempt in range(1, max(1, int(attempts)) + 1):
+        data = panelsess.load_sessions()
+        if not isinstance(data, dict):
+            raise SessionWriteError("会话存储为空：先在前端建一个会话")
+        conv = find_conv(data, conv_key)
+        if conv is None:
+            raise SessionWriteError(f"会话不存在：{conv_key}")
+        conv["summary"] = str(summary or "")
+        conv["summaryUpTo"] = max(0, int(summary_up_to or 0))
+        conv["ctxUsed"] = 0                      # 让占用环按裁剪后的历史重算
+        payload = dict(data)
+        payload["baseUpdatedAt"] = int(data.get("updatedAt") or 0)
+        payload["updatedAt"] = int(time.time() * 1000)
+        try:
+            size = panelsess.save_sessions(payload)
+        except panelsess.SessionConflict as exc:
+            last_error = str(exc) or "会话冲突"
+            if attempt < attempts:
+                time.sleep(RETRY_DELAY * attempt)
+            continue
+        return {"ok": True, "attempts": attempt, "bytes": int(size or 0)}
+    raise SessionWriteError(f"会话在别处被反复修改，写入失败（{last_error or '冲突'}）")
+
+
 def find_conv(data: Mapping[str, Any], conv_id: str) -> dict[str, Any] | None:
     """在整包会话里按 id 找会话对象（跨所有工作区）。"""
     for workspace in data.get("workspaces") or []:

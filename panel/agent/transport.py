@@ -182,6 +182,40 @@ class HttpTransport:
         self.base = str(base_url or "").rstrip("/")
         self.timeout = timeout
 
+    def complete(self, payload: Mapping[str, Any],
+                 signal: CancelSignal | None = None) -> str:
+        """非流式请求，返回第一条 choice 的正文（历史摘要用）。
+
+        单独一个方法而不是复用 `stream`：压缩请求是 `stream:false` 的普通 JSON，
+        走流式解析器没有意义，还会把"流没起来"当成失败。
+        """
+        if signal is not None and signal.aborted:
+            raise StreamAborted("取消", 0)
+        body = json.dumps(dict(payload), ensure_ascii=False).encode("utf-8")
+        request = urllib.request.Request(
+            self.base + CHAT_PATH,
+            data=body,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=self.timeout) as response:  # noqa: S310
+                raw = response.read()
+        except urllib.error.HTTPError as exc:
+            detail = _error_detail(exc)
+            raise TransportError(detail, exc.code) from exc
+        except (urllib.error.URLError, socket.timeout, ConnectionError, OSError) as exc:
+            raise TransportError(f"连接上游失败：{_reason(exc)}", 0) from exc
+        try:
+            data = json.loads(raw.decode("utf-8", "replace"))
+        except (TypeError, ValueError) as exc:
+            raise TransportError("上游返回的不是 JSON", 0) from exc
+        choices = data.get("choices") if isinstance(data, dict) else None
+        first = choices[0] if isinstance(choices, list) and choices else {}
+        message = first.get("message") if isinstance(first, dict) else None
+        content = (message or {}).get("content") if isinstance(message, dict) else ""
+        return str(content or "").strip()
+
     def stream(
         self,
         payload: Mapping[str, Any],

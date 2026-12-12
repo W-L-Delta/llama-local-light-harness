@@ -317,6 +317,41 @@ class HttpTransportCase(unittest.TestCase):
         self.assertEqual(seen, ["半截"])
 
 
+class CompleteCase(unittest.TestCase):
+    """非流式请求（历史摘要用）：一次 JSON 往返，不是流。"""
+
+    def test_complete_returns_first_choice(self):
+        body = json.dumps({"choices": [{"message": {"content": "  摘要内容  "}}]},
+                          ensure_ascii=False)
+        httpd, base = start_server([body])
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        client = transport.HttpTransport(base)
+        self.assertEqual(client.complete({"model": "m", "stream": False}), "摘要内容")
+
+    def test_complete_http_error(self):
+        httpd, base = start_server([json.dumps({"error": {"message": "context full"}})], status=500)
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        with self.assertRaises(transport.TransportError) as ctx:
+            transport.HttpTransport(base).complete({"model": "m"})
+        self.assertEqual(ctx.exception.status, 500)
+        self.assertEqual(str(ctx.exception), "context full")
+
+    def test_complete_rejects_non_json(self):
+        httpd, base = start_server(["<html>nope</html>"])
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        with self.assertRaises(transport.TransportError):
+            transport.HttpTransport(base).complete({"model": "m"})
+
+    def test_complete_empty_message_is_empty_string(self):
+        httpd, base = start_server([json.dumps({"choices": []})])
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        self.assertEqual(transport.HttpTransport(base).complete({"model": "m"}), "")
+
+
 class ImportCase(unittest.TestCase):
     """transport 只依赖标准库 + agent 内部（不 import 面板执行面，避免方向倒挂）。"""
 

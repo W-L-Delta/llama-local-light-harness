@@ -102,6 +102,9 @@ def patch_runtime(case, *, transport=None, executor=None, view=VIEW):
                           lambda *a, **k: executor or FakeExecutor()),
         # 假 handler 不该碰真实会话文件：默认落库换成 None，需要时用例自己注入
         mock.patch.object(api_agent, "_make_session", lambda conv, title="": None),
+        # 摘要与历史读取也都打桩：这里测的是适配层，不是 IO
+        mock.patch.object(api_agent, "_maybe_summarize", lambda view, history: ("", 0)),
+        mock.patch("agent.sessions.load_messages", lambda conv: []),
     ]
     for p in patches:
         p.start()
@@ -262,6 +265,78 @@ class StreamCase(unittest.TestCase):
         api_agent.post_1_agent_stream(h, "/api/agent/stream", {"prompt": "hi"}, None)
         types = [json.loads(f.partition("\ndata: ")[2])["type"] for f in h.frames]
         self.assertEqual(types, ["turn.started", "error", "turn.finished"])
+
+
+HISTORY = [{"role": "user", "content": f"m{i}"} for i in range(4)]
+
+
+class SummarizeWiringCase(unittest.TestCase):
+    """`_maybe_summarize`：什么时候压、压完写哪、失败怎么办。"""
+
+    def _patch(self, *, should=True, summary="新摘要"):
+        from agent import summarize
+
+        plan = {"should": should, "from": 0, "upto": 3, "used": 900, "limit": 1000, "ratio": 0.9}
+        patches = [
+            mock.patch("agent.sessions.read_meta",
+                       lambda conv: {"summary": "旧摘要", "summary_up_to": 0, "ctx_used": 900}),
+            mock.patch.object(api_agent.runtime, "chat_cfg",
+                              lambda: {"summarize": True, "sum_threshold": 0.5, "sum_keep": 4}),
+            mock.patch.object(api_agent.runtime, "ctx_limit", lambda view: 1000),
+            mock.patch.object(api_agent.runtime, "make_transport", lambda *a, **k: FakeConnection()),
+            mock.patch.object(summarize, "plan", lambda *a, **k: plan),
+            mock.patch.object(summarize, "build_body", lambda *a, **k: "对话正文"),
+            mock.patch("agent.sessions.set_summary",
+                       lambda conv, text, upto: self.written.append((conv, text, upto)) or {"ok": True}),
+        ]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+
+    def setUp(self):
+        self.written = []
+
+    def test_summarizes_and_persists(self):
+        self._patch()
+        summary, upto = api_agent._maybe_summarize(VIEW, HISTORY)
+        self.assertEqual(summary, "新摘要")
+        self.assertEqual(upto, 3)
+        self.assertEqual(self.written, [("c1", "新摘要", 3)])
+
+    def test_no_plan_leaves_store_alone(self):
+        self._patch(should=False)
+        summary, upto = api_agent._maybe_summarize(VIEW, [])
+        self.assertEqual((summary, upto), ("旧摘要", 0))
+        self.assertEqual(self.written, [])
+
+    def test_upstream_failure_is_swallowed(self):
+        self._patch()
+        with mock.patch.object(api_agent.runtime, "make_transport", lambda *a, **k: BoomConnection()):
+            summary, upto = api_agent._maybe_summarize(VIEW, HISTORY)
+        self.assertEqual((summary, upto), ("", 0))
+        self.assertEqual(self.written, [])
+
+    def test_empty_summary_is_ignored(self):
+        self._patch()
+        with mock.patch.object(api_agent.runtime, "make_transport",
+                               lambda *a, **k: EmptyConnection()):
+            summary, upto = api_agent._maybe_summarize(VIEW, HISTORY)
+        self.assertEqual((summary, upto), ("旧摘要", 0))
+
+
+class FakeConnection:
+    def complete(self, payload):
+        return "新摘要"
+
+
+class EmptyConnection:
+    def complete(self, payload):
+        return ""
+
+
+class BoomConnection:
+    def complete(self, payload):
+        raise __import__("agent.transport", fromlist=["TransportError"]).TransportError("boom", 500)
 
 
 class RouteCase(unittest.TestCase):
