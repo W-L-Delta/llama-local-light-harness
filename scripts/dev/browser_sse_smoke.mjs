@@ -149,6 +149,55 @@ async function main() {
     await cdp.send("Page.navigate", { url }, sessionId);
     await Promise.race([loaded, sleep(15000)]);
 
+    const evaluate = async (expression) => {
+      const result = await cdp.send("Runtime.evaluate", {
+        expression, awaitPromise: true, returnByValue: true,
+      }, sessionId);
+      if (result.exceptionDetails) {
+        throw new Error("页面里执行失败：" + JSON.stringify(
+          result.exceptionDetails.text || result.exceptionDetails));
+      }
+      return result.result.value;
+    };
+    const waitFor = async (expression, ms = 30000) => {
+      const deadline = Date.now() + ms;
+      while (Date.now() < deadline) {
+        try {
+          if (await evaluate(expression)) return true;
+        } catch (e) { /* 页面还没就绪 */ }
+        await sleep(250);
+      }
+      return false;
+    };
+
+    if (String(args.mode || "module") === "chat") {
+      // 真聊天页：开开关 → 往输入框发一句 → 等服务端把消息写回来
+      if (!(await waitFor("!!(window.state && window.conv && window.conv())", 30000))) {
+        throw new Error("聊天页没就绪（state/conv 拿不到）");
+      }
+      await evaluate(`(() => {
+        window.state.settings.serverAgent = true;
+        window.modelId = window.conv().model || window.modelId || "qwen";
+        const input = document.getElementById("input");
+        input.value = ${JSON.stringify(String(args.prompt))};
+        window.send();
+        return true;
+      })()`);
+      const ok = await waitFor(
+        `window.conv().messages.some((m) => m.role === "assistant")`, 45000);
+      if (!ok) throw new Error("聊天页没有出现回答（可能仍在生成或已失败）");
+      const messages = JSON.parse(await evaluate("JSON.stringify(window.conv().messages)"));
+      const assistant = messages.filter((m) => m.role === "assistant").pop() || {};
+      const user = messages.filter((m) => m.role === "user").pop() || {};
+      if (!assistant.content) throw new Error("助手消息是空的：" + JSON.stringify(assistant));
+      if (!user.content) throw new Error("提问没有落库：" + JSON.stringify(messages));
+      console.log(JSON.stringify({
+        ok: true, mode: "chat", user: user.content, content: assistant.content,
+        roles: messages.map((m) => m.role),
+      }));
+      return 0;
+    }
+
     const expression = `(async () => {
       const events = [];
       await window.streamAgentTurn({

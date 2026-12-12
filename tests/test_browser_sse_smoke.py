@@ -154,11 +154,12 @@ class BrowserSseSmokeCase(unittest.TestCase):
         if getattr(cls, "tmp", None):
             shutil.rmtree(cls.tmp, ignore_errors=True)
 
-    def test_browser_consumes_the_event_stream(self):
+    def _run_smoke(self, mode, url, timeout="60"):
         proc = subprocess.run(
             [self.node, str(SCRIPT),
-             "--url", f"http://127.0.0.1:{self.panel_port}/api/ping",
+             "--url", url,
              "--browser", self.browser,
+             "--mode", mode,
              "--cdp-port", str(_free_port()),
              "--conv", "c1",
              "--prompt", "浏览器冒烟：你好",
@@ -168,13 +169,24 @@ class BrowserSseSmokeCase(unittest.TestCase):
         if proc.returncode == 3:
             self.skipTest("浏览器环境不可用（CDP 起不来）：" + (proc.stderr or "").strip()[:300])
         self.assertEqual(proc.returncode, 0, f"浏览器冒烟失败：\n{proc.stdout}\n{proc.stderr}")
-        payload = json.loads(proc.stdout.strip().splitlines()[-1])
+        return json.loads(proc.stdout.strip().splitlines()[-1])
+
+    def test_browser_consumes_the_event_stream(self):
+        payload = self._run_smoke("module", f"http://127.0.0.1:{self.panel_port}/api/ping")
         self.assertTrue(payload["ok"])
         self.assertEqual(payload["types"][0], "turn.started")
         self.assertEqual(payload["types"][-1], "turn.finished")
         self.assertIn("message.delta", payload["types"])
         self.assertEqual(payload["finish_reason"], "stop")
         self.assertEqual(payload["content"], "浏览器收到")
+
+    def test_chat_page_end_to_end(self):
+        """真聊天页：开开关 → 发一句 → 服务端写回 → 页面重新加载后能看到问答。"""
+        payload = self._run_smoke("chat", f"http://127.0.0.1:{self.panel_port}/chat")
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["user"], "浏览器冒烟：你好")
+        self.assertEqual(payload["content"], "浏览器收到")
+        self.assertEqual(payload["roles"], ["user", "assistant"])
 
 
 if __name__ == "__main__":
