@@ -153,6 +153,52 @@ def set_summary(conv_id: str, summary: str, summary_up_to: int, *,
 
 
 @_serialized
+def drop_after_last_user(conv_id: str, *, attempts: int = MAX_ATTEMPTS) -> dict[str, Any] | None:
+    """重新生成用：删掉最后一条 user 之后的全部消息，返回那条 user 消息。
+
+    返回 None 表示没有可重跑的一轮（空会话 / 只有助手消息）。
+    这是"重新生成"在服务端的实现：提问保留、回答连同工具往返一起丢掉，
+    然后照常跑一轮——和前端 `regenerateAnswer()` 的 `splice(ui + 1)` 等价。
+    """
+    from core import panelsess
+
+    conv_key = str(conv_id or "").strip()
+    if not conv_key:
+        return None
+    for attempt in range(1, max(1, int(attempts)) + 1):
+        data = panelsess.load_sessions()
+        if not isinstance(data, dict):
+            return None
+        conv = find_conv(data, conv_key)
+        bucket = conv.get("messages") if isinstance(conv, dict) else None
+        if not isinstance(bucket, list):
+            return None
+        last_user = -1
+        for index in range(len(bucket) - 1, -1, -1):
+            message = bucket[index]
+            if isinstance(message, dict) and message.get("role") == "user":
+                last_user = index
+                break
+        if last_user < 0:
+            return None
+        kept = bucket[:last_user + 1]
+        if kept == bucket:
+            return None                      # 最后一条就是 user，没有可丢的回答
+        conv["messages"] = kept
+        payload = dict(data)
+        payload["baseUpdatedAt"] = int(data.get("updatedAt") or 0)
+        payload["updatedAt"] = int(time.time() * 1000)
+        try:
+            panelsess.save_sessions(payload)
+        except panelsess.SessionConflict:
+            if attempt < attempts:
+                time.sleep(RETRY_DELAY * attempt)
+            continue
+        return dict(kept[-1])
+    return None
+
+
+@_serialized
 def mark_last_user_interrupted(conv_id: str, *, attempts: int = MAX_ATTEMPTS) -> bool:
     """把最后一条 user 消息标成 `interrupted: true`（前端据此允许删除这一轮）。
 

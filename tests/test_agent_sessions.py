@@ -169,6 +169,29 @@ class SessionsCase(unittest.TestCase):
         contents = sorted(m["content"] for m in self._messages())
         self.assertEqual(contents, [f"m{i}" for i in range(8)], "不能丢消息")
 
+    def test_drop_after_last_user_for_regen(self):
+        sessions.append_many("c1", [
+            {"role": "user", "content": "第一问"},
+            {"role": "assistant", "content": "第一答"},
+            {"role": "user", "content": "第二问"},
+            {"role": "assistant", "content": "第二答"},
+            {"role": "tool", "tool_call_id": "c", "content": "工具"},
+            {"role": "assistant", "content": "第二答续"},
+        ])
+        kept = sessions.drop_after_last_user("c1")
+        self.assertEqual(kept["content"], "第二问")
+        self.assertEqual([m["content"] for m in self._messages()],
+                         ["第一问", "第一答", "第二问"])
+
+    def test_drop_without_trailing_answer_is_none(self):
+        sessions.append("c1", {"role": "user", "content": "刚提问"})
+        self.assertIsNone(sessions.drop_after_last_user("c1"))
+        self.assertEqual(len(self._messages()), 1, "不该把提问本身删掉")
+
+    def test_drop_without_user_is_none(self):
+        sessions.append("c1", {"role": "assistant", "content": "孤儿回答"})
+        self.assertIsNone(sessions.drop_after_last_user("c1"))
+
     def test_find_conv_across_workspaces(self):
         data = seed()
         data["workspaces"].append({"id": "w2", "folder": "", "convs": [{"id": "c2"}]})

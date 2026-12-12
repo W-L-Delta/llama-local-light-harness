@@ -113,11 +113,13 @@ def _prepare(payload, *, interactive: bool = True) -> dict:
     """
     if not isinstance(payload, dict):
         raise runtime.RuntimeError_("请求体必须是 JSON 对象")
+    regen = bool(payload.get("regen"))
     prompt = str(payload.get("prompt") or "").strip()
-    if not prompt:
-        raise runtime.RuntimeError_("缺少 prompt")
-    if len(prompt) > MAX_PROMPT:
-        raise runtime.RuntimeError_(f"prompt 太长（上限 {MAX_PROMPT} 字符）")
+    if not regen:
+        if not prompt:
+            raise runtime.RuntimeError_("缺少 prompt")
+        if len(prompt) > MAX_PROMPT:
+            raise runtime.RuntimeError_(f"prompt 太长（上限 {MAX_PROMPT} 字符）")
 
     conv = str(payload.get("conv") or "").strip()
     view = runtime.resolve_view(conv)
@@ -125,6 +127,18 @@ def _prepare(payload, *, interactive: bool = True) -> dict:
 
     from agent import sessions
     history = sessions.load_messages(view.conv)
+
+    if regen:
+        # 重新生成：把最后一条 user 之后的回答（含工具往返）丢掉，复用那条提问。
+        # 服务端做这件事，浏览器不需要再整包改写会话。
+        kept = sessions.drop_after_last_user(view.conv)
+        if kept is None:
+            raise runtime.RuntimeError_("没有可重新生成的一轮")
+        prompt = str(kept.get("content") or "").strip()
+        if not prompt:
+            raise runtime.RuntimeError_("上一轮提问是空的，无法重新生成")
+        history = sessions.load_messages(view.conv)
+
     summary, summary_up_to = _maybe_summarize(view, history)
 
     user_message: dict = {"role": "user", "content": prompt}
@@ -133,10 +147,12 @@ def _prepare(payload, *, interactive: bool = True) -> dict:
         user_message["images"] = images
 
     # 用户这条消息也要落库：loop 只写它自己产出的消息，提问由调用方先写
-    # （与旧路径的时点一致：先落提问，再跑回答）。
-    sink = _make_session(view.conv, _title_for(prompt))
+    # （与旧路径的时点一致：先落提问，再跑回答）。重新生成时提问已经在会话里了。
+    sink = None if regen else _make_session(view.conv, _title_for(prompt))
     if sink is not None:
         sink.append(user_message)
+    else:
+        sink = _make_session(view.conv, "")   # 只写这一轮的回答，标题不动
 
     return {
         "view": view,

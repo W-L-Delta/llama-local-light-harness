@@ -59,6 +59,15 @@ class AgentRenderJsTest(unittest.TestCase):
         self.assertNotIn("window.save()", render)
         self.assertIn("window.loadState", render, "写完之后要从服务端重新加载")
 
+    def test_regenerate_defers_to_server(self):
+        """重新生成时浏览器不能先 splice+save：会话写入方是服务端，两边都删会打架。"""
+        render = (ROOT / "web" / "assets" / "chat" / "render-msg.js").read_text(encoding="utf-8")
+        self.assertIn("window.serverAgentEnabled(state && state.settings)", render)
+        self.assertIn("await send({ regen: true });", render)
+        # 服务端分支必须在 splice 之前返回
+        head = render.split("c.messages.splice(ui + 1)")[0]
+        self.assertIn("return;", head, "服务端分支要提前 return，别走到本地删除")
+
     def test_attachments_go_through_upload(self):
         """图片附件必须先上传拿 id，再把 id 发给事件流端点（不再塞 data URL 进请求体）。"""
         render = (ROOT / "web" / "assets" / "chat" / "agent-render.js").read_text(encoding="utf-8")

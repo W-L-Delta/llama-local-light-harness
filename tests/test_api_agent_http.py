@@ -444,5 +444,36 @@ class ConcurrencyContractCase(AgentApiContractCase):
         self.assertEqual(len(answers), 6, "回答丢了")
 
 
+class RegenContractCase(AgentApiContractCase):
+    """重新生成：丢掉最后一轮回答、复用那条提问，服务端改写会话（浏览器不再整包写）。"""
+
+    scripts = [
+        [answer_round("第一次回答")[0], answer_round("第一次回答")[1]],
+        [answer_round("第二次回答")[0], answer_round("第二次回答")[1]],
+    ]
+
+    def test_regen_replaces_last_answer(self):
+        status, body = self._post_json("/api/agent/run", {"prompt": "问一句"})
+        self.assertEqual(status, 200, body)
+        stored = json.loads((self.data / "session-messages" / "c1.json").read_text(encoding="utf-8"))
+        self.assertEqual([m["role"] for m in stored["messages"]], ["user", "assistant"])
+
+        status, body = self._post_json("/api/agent/run", {"regen": True})
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body["message"]["content"], "第二次回答")
+        stored = json.loads((self.data / "session-messages" / "c1.json").read_text(encoding="utf-8"))
+        messages = stored["messages"]
+        self.assertEqual([m["role"] for m in messages], ["user", "assistant"], "不该多出一条提问")
+        self.assertEqual(messages[0]["content"], "问一句")
+        self.assertEqual(messages[1]["content"], "第二次回答")
+        # 第二次请求用的还是那条提问
+        self.assertEqual(self.upstream.requests[1]["messages"][-1]["content"], "问一句")
+
+    def test_regen_without_a_round_is_400(self):
+        status, body = self._post_json("/api/agent/run", {"regen": True})
+        self.assertEqual(status, 400)
+        self.assertIn("重新生成", body["error"])
+
+
 if __name__ == "__main__":
     unittest.main()
