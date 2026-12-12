@@ -1,0 +1,195 @@
+(function () {
+// agent-render.js —— 把服务端事件渲染成聊天气泡（阶段 2 的接线层）
+//
+// 设计文档 §5.1：浏览器只渲染事件，不再组装 prompt。这里消费
+// `/api/agent/stream` 的协议事件，复用现有的渲染件（md / addRow / renderTrace /
+// appendMsgMeta），所以 Markdown、思考块、工具卡片、代码高亮都还是原来那套。
+//
+// 只在 `settings.serverAgent` 打开时生效：`send()` 开头会让位给 `agentSend()`；
+// 它返回 null 表示"这种情况我不接"（重新生成 / 附件 / 队列），`send()` 原样走老路径。
+
+  const PAINT_MS = 50;
+
+  // 事件 → 动作（纯函数，node 里可测；st 累积本轮的正文与思考）
+  function planAgentEvent(ev, st) {
+    const state = st || { answer: "", reasoning: "", tools: {} };
+    const type = ev && ev.type;
+    const data = (ev && ev.data) || {};
+    if (type === "message.delta") {
+      const text = String(data.text || "");
+      if (!text) return [];
+      if (data.channel === "reasoning") {
+        state.reasoning += text;
+        return [{ kind: "reasoning", text: text }];
+      }
+      state.answer += text;
+      return [{ kind: "content", text: text }];
+    }
+    if (type === "tool.call") {
+      state.tools[data.call_id] = { name: data.name, arguments: data.arguments || {} };
+      return [{ kind: "toolCall", callId: data.call_id, name: data.name }];
+    }
+    if (type === "tool.result") {
+      const call = state.tools[data.call_id] || {};
+      return [{
+        kind: "toolResult", callId: data.call_id, name: call.name || "",
+        arguments: call.arguments || {},
+        ok: !!data.ok, output: String(data.output || ""), truncated: !!data.truncated,
+      }];
+    }
+    if (type === "usage") {
+      return [{ kind: "usage", prompt: Number(data.prompt_tokens) || 0,
+                completion: Number(data.completion_tokens) || 0 }];
+    }
+    if (type === "error") {
+      return [{ kind: "error", code: data.code || "", message: data.message || "",
+                errorId: data.error_id || "" }];
+    }
+    if (type === "turn.finished") {
+      return [{ kind: "finished", finishReason: data.finish_reason || "stop",
+                message: data.message || {} }];
+    }
+    return [];
+  }
+
+  function el(id) {
+    if (typeof $ === "function") return $(id);
+    return document.getElementById(id);
+  }
+
+  function t(key) {
+    try {
+      if (window.I18N && typeof window.I18N.t === "function") return window.I18N.t(key);
+      if (typeof I18N !== "undefined" && I18N && typeof I18N.t === "function") return I18N.t(key);
+    } catch (e) { /* 没有词表就用原文 */ }
+    return key;
+  }
+
+  // 服务端控制面的一轮。返回 null = 这种情况不接（由 send() 走老路径）。
+  async function agentSend(opts) {
+    const o = opts || {};
+    if (o.regen) return null;                    // 重新生成仍走老路径（阶段 3）
+    if (typeof window.pendingAtts !== "undefined" && window.pendingAtts.length) return null;
+    if (typeof window.serverAgentEnabled !== "function") return null;
+    if (!window.serverAgentEnabled(window.state && window.state.settings)) return null;
+    if (!window.modelId) return null;            // 没有模型时交给老路径去 connect()
+    if (window.busy) return false;
+
+    const convRef = window.conv();
+    if (!convRef) return false;
+    const fromQueue = !!o.fromQueue;
+    const text = String((fromQueue ? o.text : (el("input") && el("input").value.trim())) || "");
+    if (!text) return false;
+    if (o.convId && String(convRef.id) !== String(o.convId)) return false;
+
+    // 上锁（与 send() 相同的顺序：先占住再 await）
+    const myCtrl = new AbortController();
+    window.streamingConv = convRef.id;
+    window.ctrl = myCtrl;
+    window.setBusy(true);
+
+    if (!fromQueue) {
+      el("input").value = "";
+      if (typeof window.autoGrow === "function") window.autoGrow();
+      convRef.draft = "";
+    }
+    const umsg = { role: "user", content: text, at: Date.now() };
+    convRef.messages.push(umsg);
+    window.autoTitle(convRef, text);
+    const bub = window.addRow("assistant", "", null, null, null, window.modelId);
+    window.save();
+
+    const st = { answer: "", reasoning: "", tools: {} };
+    let think = null, thinkBody = null, painted = false, paintTimer = 0, dirty = false;
+
+    const paint = () => {
+      paintTimer = 0;
+      if (!dirty) return;
+      dirty = false;
+      if (!think && st.reasoning) {
+        const det = document.createElement("details");
+        det.className = "think";
+        det.innerHTML = "<summary>" + window.esc(t("思考中…")) + "</summary><div class=\"body\"></div>";
+        bub.appendChild(det);
+        think = det;
+        thinkBody = det.querySelector(".body");
+      }
+      if (think && thinkBody) thinkBody.textContent = st.reasoning;
+      if (st.answer) {
+        const thinkHTML = think ? think.outerHTML : "";
+        bub.innerHTML = thinkHTML + window.md(st.answer, { noMath: true });
+        if (thinkHTML) {
+          think = bub.querySelector("details.think");
+          thinkBody = think ? think.querySelector(".body") : null;
+          if (thinkBody) thinkBody.textContent = st.reasoning;
+        }
+      }
+      if (typeof window.scrollBottom === "function") window.scrollBottom();
+      painted = true;
+    };
+    const schedule = () => {
+      dirty = true;
+      if (paintTimer) return;
+      paintTimer = setTimeout(paint, PAINT_MS);
+    };
+
+    let usage = null, failure = "", finishReason = "stop";
+    try {
+      await window.streamAgentTurn({
+        conv: convRef.id,
+        prompt: text,
+        signal: myCtrl.signal,
+        onEvent: (ev) => {
+          for (const action of planAgentEvent(ev, st)) {
+            if (action.kind === "content" || action.kind === "reasoning") schedule();
+            else if (action.kind === "toolResult") {
+              if (typeof window.renderTrace === "function") {
+                window.renderTrace(bub, {
+                  id: action.callId,
+                  function: { name: action.name, arguments: JSON.stringify(action.arguments || {}) },
+                }, action.output);
+              }
+              if (typeof window.scrollBottom === "function") window.scrollBottom();
+            } else if (action.kind === "usage") {
+              usage = { p: action.prompt, c: action.completion, t: action.prompt + action.completion };
+            } else if (action.kind === "error") {
+              failure = action.message || action.code;
+            } else if (action.kind === "finished") {
+              finishReason = action.finishReason;
+              if (action.finishReason === "error") failure = action.message.failure || failure;
+            }
+          }
+        },
+      });
+    } catch (err) {
+      if (err && err.name === "AbortError") finishReason = "abort";
+      else { finishReason = "error"; failure = String((err && err.message) || err); }
+    } finally {
+      if (paintTimer) { clearTimeout(paintTimer); paintTimer = 0; }
+      paint();
+      if (window.ctrl === myCtrl) { window.ctrl = null; window.streamingConv = null; window.setBusy(false); }
+    }
+
+    const pTok = usage ? usage.p : 0, cTok = usage ? usage.c : 0;
+    const meta = { p: pTok, c: cTok, t: pTok + cTok, ms: 0, spd: 0, ttft: 0, at: Date.now() };
+    const msg = { role: "assistant", content: st.answer, model: window.modelId, meta: meta };
+    if (st.reasoning) msg.reasoning = window.capReasoning(st.reasoning);
+    if (finishReason === "abort") msg.interrupted = true;
+    if (finishReason === "error") { msg.failed = true; msg.failure = String(failure).slice(0, 600); }
+    if (finishReason === "abort") umsg.interrupted = true;
+    convRef.messages.push(msg);
+    convRef.ctxUsed = pTok + cTok;
+    if (typeof window.appendMsgMeta === "function") window.appendMsgMeta(bub, meta, st.answer, true);
+    window.save();
+    if (typeof window.renderConvs === "function") window.renderConvs();
+    if (typeof window.refreshCtx === "function") window.refreshCtx();
+    if (failure && finishReason === "error" && typeof window.toast === "function") {
+      window.toast(t("请求失败：") + failure);
+    }
+    return true;
+  }
+
+  // ---- 显式导出：classic script 之间只通过这份清单通信 ----
+  window.planAgentEvent = planAgentEvent;
+  window.agentSend = agentSend;
+})();

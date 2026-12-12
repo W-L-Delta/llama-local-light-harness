@@ -174,6 +174,12 @@
   }
 
   async function send(opts) {
+    // 服务端控制面（阶段 2 的并行路径）：开关打开且这一轮它肯接，就让位给它。
+    // 返回 null 表示「这种情况我不接」（重新生成 / 带附件 / 队列任务），原样走下面的老实现。
+    if (typeof window.agentSend === "function") {
+      const handled = await window.agentSend(opts);
+      if (handled !== null) return handled;
+    }
     const regen = !!(opts && opts.regen);   // 重新生成：提问已经在会话里了，只重跑这一轮
     const fromQueue = !!(opts && opts.fromQueue);   // 队列任务：正文来自队列，不动输入框
     const wantConv = (opts && opts.convId) ? String(opts.convId) : "";
