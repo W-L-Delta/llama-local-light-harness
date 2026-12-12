@@ -158,9 +158,9 @@
           </div>
           <label>${esc(T("模型信任等级"))}
             <select id="nmTrust">
-              <option value="conservative">${esc(T("保守 · 每次必问，最多 3 步"))}</option>
-              <option value="standard">${esc(T("标准 · 同类问一次，最多 8 步"))}</option>
-              <option value="lenient">${esc(T("宽松 · 只问高危，最多 15 步"))}</option>
+              <option value="conservative">${esc(T("保守 · 每次必问"))}</option>
+              <option value="standard">${esc(T("标准 · 同类问一次"))}</option>
+              <option value="lenient">${esc(T("宽松 · 只问高危"))}</option>
               <option value="custom">${esc(T("自定义"))}</option>
             </select>
           </label>
@@ -170,9 +170,9 @@
               <option value="always">${esc(T("每次都问"))}</option>
               <option value="kind">${esc(T("同类问一次"))}</option>
               <option value="risk">${esc(T("只问高危"))}</option>
-              <option value="never">${esc(T("从不询问（高危除外）"))}</option>
+              <option value="never">${esc(T("从不询问（仅越界会问）"))}</option>
             </select>
-            <input id="nmTrustSteps" type="number" min="1" max="50" value="8" style="width:90px">
+
           </div>
           <div class="hint" id="nmTrustHint" style="margin:-4px 0 2px"></div>
         </div>
@@ -290,7 +290,6 @@
     const trustHint = mask.querySelector("#nmTrustHint");
     const trustCustomEl = mask.querySelector("#nmTrustCustom");
     const trustAskEl = mask.querySelector("#nmTrustAsk");
-    const trustStepsEl = mask.querySelector("#nmTrustSteps");
     let autoTrust = "standard", autoInfo = null, trustTouched = false;
 
     const syncTrustHint = () => {
@@ -329,6 +328,25 @@
         syncTrustHint();
       } catch (e) { /* 判定失败就用默认 */ }
     };
+
+    const confirmNever = () => {
+      const line1 = T(
+        "要把「询问」改成「从不询问」吗？\n\n"
+        + "此后这张卡在下列操作上【不再弹窗】：\n"
+        + "  • 执行命令（shell）\n"
+        + "  • 删除文件（delete）\n"
+        + "  • 写入 / 修改文件（含工作区内）\n\n"
+        + "仍然会问的只剩两种：\n"
+        + "  • 目标在工作区外（每一次都问）\n"
+        + "  • 某个工具超过本轮次数上限（每一次都问）\n\n"
+        + "模型可以在无人值守的情况下连续改文件、删文件、执行命令。\n"
+        + "审计日志仍会记录，但不会阻止。");
+      if (!confirm(line1)) return false;
+      return confirm(T("最后确认：确定关闭这张卡的所有审批提示？此选择会写进配置文件。"));
+    };
+    trustAskEl.addEventListener("change", () => {
+      if (trustAskEl.value === "never" && !confirmNever()) trustAskEl.value = "kind";
+    });
 
     trustSel.addEventListener("change", () => {
       const v = trustSel.value;
@@ -382,8 +400,7 @@
             ctx: Number(mask.querySelector("#nmCtx").value) || 32768,
             ngl: Number(mask.querySelector("#nmNgl").value) || 99,
             trust: trustSel.value,
-            trust_ask: trustAskEl.value,
-            trust_steps: Number(trustStepsEl.value) || 8 }),
+            trust_ask: trustAskEl.value }),
         });
         const j = await r.json();
         if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));

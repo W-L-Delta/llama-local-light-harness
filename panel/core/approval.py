@@ -322,15 +322,13 @@ def check(conv: str, name: str, args: dict, level: str, role: str,
         info["reason"] = "本会话已选择始终允许这个工具"
         return info
 
-    # 「从不询问」不等于「不设防」：执行命令 / 删除 / 工作区外写是 README 定义的三类高危，
-    # 在 never 下仍各确认一次。以前只堵了 shell，full 下越界 write/edit/delete 直接放行
-    # （审计 P0-1）。工作区内的 write/edit 是 mid，保持安静；越界那类上一段已经拦掉了。
-    if ask == "never" and risk == "high":
-        info.update(needs_confirm=True,
-                    reason="从不询问 + 高危（执行命令 / 删除）：仍强制确认一次")
-        return info
+    # C 方案（用户定稿）：`never` 是真的不弹窗，连 shell / delete 也不例外。
+    # 仍有两道底线不在这里：
+    #   1) 越界路径在更上面就被拦下，每条都要确认；
+    #   2) 每工具限额超限时的强制审批（executor.force_confirm）。
+    # 选这个档需要在控制台二次确认——不可逆操作从此不再逐次询问。
     if ask == "never":
-        info["reason"] = "这张卡设置为从不询问"
+        info["reason"] = "这张卡设置为从不询问（越界路径仍会问）"
         return info
     if ask == "always":
         info.update(needs_confirm=True, reason="这张卡设置为每次都问")

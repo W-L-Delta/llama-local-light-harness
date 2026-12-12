@@ -99,21 +99,18 @@ class PolicyTest(ApprovalCase):
         self.assertTrue(self.check("write")["needs_confirm"])
         self.assertTrue(self.check("write")["needs_confirm"])
 
-    def test_never_mode_skips_but_shell_full_is_forced(self):
-        self.ask = "never"
-        # 工作区内的写仍是 mid：用户明确选了「从不询问」，日常写不该天天弹
-        self.assertFalse(self.check("write", level="write")["needs_confirm"])
-        forced = self.check("shell", {"command": "echo hi"}, level="full")
-        self.assertTrue(forced["needs_confirm"])
-        self.assertIn("强制", forced["reason"])
+    def test_never_mode_asks_nothing(self):
+        """C 方案：never 是真的不弹窗，连 shell / delete 也不问（越界除外）。
 
-    def test_never_mode_still_forces_delete(self):
-        """删除属于 README 定义的三类高危之一：never 下也要确认一次（审计 P0-1）。"""
+        下面两条原本断言"仍要强制确认一次"，是审计 P0-1 的补丁；
+        用户明确选择 C 之后反转——代价由控制台的二次确认告知。
+        """
         self.ask = "never"
-        verdict = self.check("delete", {"path": "a.txt"}, level="write")
-        self.assertEqual(verdict["risk"], "high")
-        self.assertTrue(verdict["needs_confirm"])
-        self.assertIn("高危", verdict["reason"])
+        self.assertFalse(self.check("write", level="write")["needs_confirm"])
+        self.assertFalse(
+            self.check("shell", {"command": "echo hi"}, level="full")["needs_confirm"])
+        self.assertFalse(
+            self.check("delete", {"path": "a.txt"}, level="write")["needs_confirm"])
 
     def test_never_mode_forces_write_outside_workspace(self):
         """full + never 下越界写必须确认：原来是静默放行的（无提示覆盖任意文件）。"""
