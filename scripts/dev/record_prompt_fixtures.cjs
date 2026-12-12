@@ -33,6 +33,16 @@ const read = (name) => fs.readFileSync(path.join(CHAT, name), "utf8");
 // ---------------- 沙箱 ----------------
 // send.js 顶层不碰 DOM（只有 let/函数声明/window 导出），所以裸 vm 就能加载；
 // 这里仍给一个最小 document/navigator，是为了将来误加载别的模块时不至于立刻炸。
+// tools.js 只导出 5 个符号，permissionSignature() 是内部函数。为了用它（而不是在录制器里
+// 重抄一遍签名算法）在**内存里**注入一行导出：不写回磁盘、不改生产代码。
+function injectExports(code, filename, names) {
+  const marker = "\n})();";
+  const idx = code.lastIndexOf(marker);
+  if (idx < 0) throw new Error(filename + " 里找不到 IIFE 收尾，注入失败");
+  const line = "\n  window.__record__ = {" + names.join(", ") + "};";
+  return code.slice(0, idx) + line + code.slice(idx);
+}
+
 function makeCtx() {
   const ctx = {
     window: {},
@@ -56,11 +66,14 @@ function makeCtx() {
     },
   };
   vm.createContext(ctx);
-  // pure.js 必须先跑：buildSystem 里 systemOverride(...) 是自由变量，靠 window 导出提升成全局
+  // 加载顺序照 chat.html：pure → render-msg → send → tools。
+  // 四个模块的顶层都只有声明与 window 导出（不碰 DOM），所以裸 vm 就能跑。
   vm.runInContext(read("pure.js"), ctx, { filename: "pure.js" });
-  hoist(ctx);
-  vm.runInContext(read("send.js"), ctx, { filename: "send.js" });
   vm.runInContext(read("render-msg.js"), ctx, { filename: "render-msg.js" });
+  vm.runInContext(read("send.js"), ctx, { filename: "send.js" });
+  vm.runInContext(injectExports(read("tools.js"), "tools.js", ["permissionSignature"]),
+    ctx, { filename: "tools.js" });
+  hoist(ctx);   // pure.js 的 systemOverride 等是 buildSystem 的自由变量，靠这一步提升成全局
   return ctx;
 }
 
@@ -129,12 +142,15 @@ async function recordSystem(ctx, scenario) {
   installState(ctx, c);
   // 目录清单文本是 prompt.py 的**输入**（纯函数不能做 IO），所以这里先把它取出来记进 fixture。
   // 必须排在 buildSystem 之前：buildSystem 内部会再调一次 dirListing，命中同一份 20s 缓存。
+  // `listing` 只是录制器用来选桩返回的开关，不属于 prompt.py 的输入，落盘前删掉。
   const listingText = (c.workspace_folder && c.include_listing)
     ? await ctx.window.dirListing(c.workspace_folder)
     : "";
   const system = await ctx.window.buildSystem(false);
+  const input = Object.assign({}, c, { dir_listing: listingText });
+  delete input.listing;
   return {
-    input: Object.assign({}, c, { dir_listing: listingText }),
+    input,
     expect: { system },
   };
 }
@@ -160,6 +176,26 @@ function recordMessages(ctx, scenario) {
       messages: assembleGolden(ctx, c.system, c.summary, c.perm_note,
         c.history, c.summary_up_to, c.turn_msgs),
     },
+  };
+}
+
+// 权限签名与提醒：用**真** permissionSignature()（tools.js:22）与
+// permissionNoticeFromSignatures()（pure.js:206），桩掉它们依赖的 effectivePerm/permTools。
+function recordNotice(ctx, scenario) {
+  const c = scenario.input;
+  const signatureFor = (parts) => {
+    ctx.effectivePerm = () => parts.perm;
+    ctx.permTools = () => (parts.tools.length
+      ? parts.tools.map((n) => ({ type: "function", function: { name: n } }))
+      : null);
+    return ctx.window.__record__.permissionSignature();
+  };
+  const prevSig = c.prev === null ? "" : signatureFor(c.prev);
+  const nextSig = signatureFor(c.next);
+  const notice = ctx.window.permissionNoticeFromSignatures(prevSig, nextSig);
+  return {
+    input: c,
+    expect: { prev_signature: prevSig, next_signature: nextSig, notice },
   };
 }
 
@@ -359,6 +395,65 @@ function buildMessageSuite() {
   ];
 }
 
+function buildNoticeSuite() {
+  return [
+    {
+      name: "notices/no-change",
+      input: { prev: { perm: "read", tools: ["glob", "list", "read"] }, next: { perm: "read", tools: ["read", "list", "glob"] } },
+    },
+    {
+      name: "notices/perm-up",
+      input: { prev: { perm: "read", tools: ["glob", "list", "read"] }, next: { perm: "write", tools: ["glob", "list", "read"] } },
+    },
+    {
+      name: "notices/perm-down",
+      input: { prev: { perm: "write", tools: ["glob", "list", "read"] }, next: { perm: "read", tools: ["glob", "list", "read"] } },
+    },
+    {
+      name: "notices/tools-added-only",
+      input: { prev: { perm: "read", tools: ["read"] }, next: { perm: "read", tools: ["grep", "read"] } },
+    },
+    {
+      name: "notices/tools-removed-only",
+      input: { prev: { perm: "read", tools: ["grep", "read"] }, next: { perm: "read", tools: ["read"] } },
+    },
+    {
+      name: "notices/tools-swapped",
+      input: { prev: { perm: "read", tools: ["glob", "read"] }, next: { perm: "read", tools: ["grep", "read"] } },
+    },
+    {
+      name: "notices/off-to-read",
+      input: { prev: { perm: "off", tools: [] }, next: { perm: "read", tools: ["list"] } },
+    },
+    {
+      name: "notices/read-to-off",
+      input: { prev: { perm: "read", tools: ["list"] }, next: { perm: "off", tools: [] } },
+    },
+    {
+      name: "notices/perm-and-tools-up",
+      input: {
+        prev: { perm: "read", tools: ["read", "list"] },
+        next: { perm: "full", tools: ["read", "list", "write", "shell"] },
+      },
+    },
+    {
+      name: "notices/perm-and-tools-down",
+      input: {
+        prev: { perm: "full", tools: ["read", "list", "write", "shell"] },
+        next: { perm: "write", tools: ["read", "list", "write"] },
+      },
+    },
+    {
+      name: "notices/next-has-no-tools",
+      input: { prev: { perm: "off", tools: [] }, next: { perm: "read", tools: [] } },
+    },
+    {
+      name: "notices/first-ever-empty-signature",
+      input: { prev: null, next: { perm: "read", tools: ["list"] } },
+    },
+  ];
+}
+
 // ---------------- 主流程 ----------------
 async function main() {
   const ctx = makeCtx();
@@ -384,6 +479,13 @@ async function main() {
     msgCases.push({ name: scenario.name, input: recorded.input, expect: recorded.expect });
   }
   files["messages.json"] = msgCases;
+
+  const noticeCases = [];
+  for (const scenario of buildNoticeSuite()) {
+    const recorded = recordNotice(ctx, scenario);
+    noticeCases.push({ name: scenario.name, input: recorded.input, expect: recorded.expect });
+  }
+  files["notices.json"] = noticeCases;
 
   let changed = 0;
   for (const fname of Object.keys(files)) {
