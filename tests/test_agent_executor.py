@@ -1,0 +1,296 @@
+# -*- coding: utf-8 -*-
+"""C 迁移阶段 1：`panel/agent/view.py`（服务端推导权威）与 `executor.py`（执行 + 审批 + 裁剪）。
+
+这里最重要的不是"能执行工具"，而是两件事：
+
+1. **伪造无效**：`Executor.run()` 的签名里没有 level / workspace / role，这三个只能来自
+   `SessionView`。测试用假 runner 抓到实际 payload，断言它用的就是服务端推导值。
+2. **无头 fail-closed**：默认只到 read；`--allow-write` / `--allow-full` 只降不升；
+   需要人工审批的调用一律拒绝并写审计，绝不自动同意（设计文档 §5.5）。
+
+顺带覆盖 view 的推导规则（卡上限、本机上限、联网工具、信任步数）与前端逐条对齐。
+"""
+
+import inspect
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "panel"))
+
+from agent import executor as ex  # noqa: E402
+from agent import view as vw  # noqa: E402
+from agent.cancel import CancelSignal  # noqa: E402
+
+
+# ---------------------------------------------------------------- view 夹具
+
+INDEX = {
+    "workspaces": [
+        {"id": "w1", "name": "默认", "folder": "D:/ws", "includeListing": False,
+         "convs": [{"id": "c1", "perm": None, "model": "qwen"}]},
+        {"id": "w2", "name": "别的", "folder": "", "convs": [{"id": "c2", "perm": "full", "model": "qwen"}]},
+    ]
+}
+
+TOOLS = {
+    "level": "read",
+    "ceiling": "full",
+    "workspace": "D:/fallback",
+    "workspace_note": "",
+    "max_rounds": 8,
+    "tools": [
+        {"name": "list", "level": "read", "kind": "read"},
+        {"name": "read", "level": "read", "kind": "read"},
+        {"name": "web_search", "level": "read", "kind": "web"},
+        {"name": "write", "level": "write", "kind": "write"},
+        {"name": "shell", "level": "full", "kind": "exec"},
+    ],
+}
+
+MODELS = {
+    "base": {"alias": "qwen", "tools_level": "read", "web": False,
+             "trust_steps": 8, "max_tokens": 4096},
+}
+
+
+def make_view(**over):
+    base = dict(
+        conv="c1", perm="read", effective_perm="read", workspace="D:/ws", workspace_note="",
+        role="base", alias="qwen", trust_steps=8, max_tokens=4096,
+        tool_names=("list", "read"), all_tools=("list", "read", "web_search", "write", "shell"),
+    )
+    base.update(over)
+    return vw.SessionView(**base)
+
+
+class ResolveCase(unittest.TestCase):
+    def _resolve(self, conv="c1", **kw):
+        return vw.resolve(conv, index=kw.pop("index", INDEX), tools=kw.pop("tools", TOOLS),
+                          models=kw.pop("models", MODELS))
+
+    def test_session_perm_falls_back_to_global_level(self):
+        v = self._resolve("c1")
+        self.assertEqual(v.perm, "read")          # conv.perm 为 null → [tools] level
+        self.assertEqual(v.effective_perm, "read")
+        self.assertEqual(v.workspace, "D:/ws")    # 工作区目录优先于 [tools] workspace
+        self.assertEqual(v.role, "base")
+        self.assertEqual(v.alias, "qwen")
+
+    def test_empty_workspace_falls_back_to_global(self):
+        v = self._resolve("c2")                   # 工作区 folder 为空
+        self.assertEqual(v.workspace, "D:/fallback")
+
+    def test_card_ceiling_lowers_session_perm(self):
+        """会话选了 full、卡上限只有 read：有效档位必须是 read。"""
+        v = self._resolve("c2")
+        self.assertEqual(v.perm, "full")
+        self.assertEqual(v.effective_perm, "read")
+
+    def test_global_ceiling_also_applies(self):
+        tools = dict(TOOLS, ceiling="read")
+        models = {"base": {"alias": "qwen", "tools_level": "full", "web": True}}
+        v = self._resolve("c2", tools=tools, models=models)
+        self.assertEqual(v.effective_perm, "read")
+
+    def test_web_tools_follow_card(self):
+        v = self._resolve("c1")
+        self.assertNotIn("web_search", v.tool_names)   # 卡上 web=False
+        models = {"base": {"alias": "qwen", "tools_level": "read", "web": True}}
+        v2 = self._resolve("c1", models=models)
+        self.assertIn("web_search", v2.tool_names)
+
+    def test_tool_names_respect_level(self):
+        v = self._resolve("c1")
+        self.assertEqual(v.tool_names, ("list", "read"))
+        self.assertIn("shell", v.all_tools)
+
+    def test_trust_steps_clamped(self):
+        models = {"base": {"alias": "qwen", "tools_level": "read", "trust_steps": 999}}
+        self.assertEqual(self._resolve("c1", models=models).trust_steps, 50)
+        models = {"base": {"alias": "qwen", "tools_level": "read", "trust_steps": 0}}
+        self.assertEqual(self._resolve("c1", models=models).trust_steps, 8)   # 0 视作没配
+        models = {"base": {"alias": "qwen", "tools_level": "read"}}
+        self.assertEqual(self._resolve("c1", models=models).trust_steps, 8)
+
+    def test_unknown_conv_is_rejected(self):
+        with self.assertRaises(vw.ViewError):
+            self._resolve("nope")
+
+    def test_unknown_alias_is_rejected_not_fail_open(self):
+        """前端拿不到 role 时会给空串，后端就跳过整段卡上限检查（fail-open）——这里必须拒。"""
+        index = {"workspaces": [{"id": "w1", "folder": "D:/ws",
+                                 "convs": [{"id": "cx", "model": "ghost"}]}]}
+        with self.assertRaises(vw.ViewError):
+            self._resolve("cx", index=index)
+
+    def test_missing_model_is_rejected(self):
+        index = {"workspaces": [{"id": "w1", "folder": "D:/ws", "convs": [{"id": "cx"}]}]}
+        with self.assertRaises(vw.ViewError):
+            self._resolve("cx", index=index)
+
+
+class SignatureCase(unittest.TestCase):
+    """伪造无效：结构上就没有可以传权威字段的地方。"""
+
+    def test_run_accepts_no_authority_fields(self):
+        params = list(inspect.signature(ex.Executor.run).parameters)
+        self.assertEqual(params, ["self", "name", "arguments", "signal"])
+
+    def test_view_wins_over_any_caller_value(self):
+        seen = {}
+
+        def runner(payload):
+            seen.update(payload)
+            return {"ok": True, "output": "ok"}
+
+        e = ex.Executor(make_view(), headless=False, runner=runner)
+        e.run("read", {"path": "a.md", "level": "full", "workspace": "/etc", "role": "root"})
+        self.assertEqual(seen["level"], "read")
+        self.assertEqual(seen["workspace"], "D:/ws")
+        self.assertEqual(seen["role"], "base")
+        self.assertEqual(seen["conv"], "c1")
+        self.assertEqual(seen["args"], {"path": "a.md", "level": "full", "workspace": "/etc", "role": "root"})
+
+
+class HeadlessCapCase(unittest.TestCase):
+    def test_default_is_read(self):
+        self.assertEqual(ex.Executor(make_view(effective_perm="full")).level, "read")
+
+    def test_allow_write(self):
+        self.assertEqual(ex.Executor(make_view(effective_perm="full"), allow_write=True).level, "write")
+
+    def test_allow_full(self):
+        self.assertEqual(ex.Executor(make_view(effective_perm="full"), allow_full=True).level, "full")
+
+    def test_flags_never_escalate_above_session(self):
+        """会话只有 read：给了 --allow-full 也不能升到 full。"""
+        self.assertEqual(ex.Executor(make_view(effective_perm="read"), allow_full=True).level, "read")
+
+    def test_interactive_keeps_session_perm(self):
+        self.assertEqual(ex.Executor(make_view(effective_perm="write"), headless=False).level, "write")
+
+
+class ApprovalCase(unittest.TestCase):
+    def _executor(self, needs_confirm, reason="写文件"):
+        self.refused = []
+
+        def precheck(conv, name, args, level, role, workspace):
+            return {"needs_confirm": needs_confirm, "reason": reason}
+
+        def refuser(conv, name, why):
+            self.refused.append((conv, name, why))
+
+        return ex.Executor(make_view(), precheck=precheck, refuser=refuser,
+                           runner=lambda p: {"ok": True, "output": "写了"})
+
+    def test_needs_confirm_is_refused_and_audited(self):
+        e = self._executor(True)
+        out = e.run("write", {"path": "a.md", "content": "x"})
+        self.assertFalse(out.ok)
+        self.assertIn("需要人工审批", out.output)
+        self.assertIn("❌ write 失败：", out.output)
+        self.assertEqual(self.refused, [("c1", "write", "写文件")])
+        self.assertEqual(e.calls, 0)
+
+    def test_no_confirm_runs(self):
+        e = self._executor(False)
+        out = e.run("read", {"path": "a.md"})
+        self.assertTrue(out.ok)
+        self.assertEqual(out.output, "写了")
+        self.assertEqual(e.calls, 1)
+
+    def test_precheck_failure_fails_closed(self):
+        def boom(*a, **k):
+            raise RuntimeError("conf 坏了")
+
+        e = ex.Executor(make_view(), precheck=boom, runner=lambda p: {"ok": True, "output": "x"})
+        out = e.run("read", {})
+        self.assertFalse(out.ok)
+        self.assertIn("需要人工审批", out.output)
+
+
+class RenderCase(unittest.TestCase):
+    def _run(self, result, name="read", view=None):
+        e = ex.Executor(view or make_view(), runner=lambda p: result)
+        return e.run(name, {})
+
+    def test_success_keeps_output_verbatim(self):
+        out = self._run({"ok": True, "output": "README.md（第 1-40 行）\n# 标题"})
+        self.assertTrue(out.ok)
+        self.assertEqual(out.output, "README.md（第 1-40 行）\n# 标题")
+        self.assertFalse(out.truncated)
+
+    def test_failure_with_hint(self):
+        out = self._run({"ok": False, "error": "路径越界", "hint": "用相对路径"})
+        self.assertFalse(out.ok)
+        self.assertEqual(out.output, "❌ read 失败：路径越界\n提示：用相对路径")
+
+    def test_failure_without_hint(self):
+        out = self._run({"ok": False, "error": "权限不足"})
+        self.assertEqual(out.output, "❌ read 失败：权限不足")
+
+    def test_failure_without_error_field(self):
+        out = self._run({"ok": False})
+        self.assertEqual(out.output, "❌ read 失败：未知错误")
+
+    def test_unknown_tool_is_local(self):
+        called = []
+        e = ex.Executor(make_view(), runner=lambda p: called.append(p) or {"ok": True, "output": "x"})
+        out = e.run("teleport", {})
+        self.assertFalse(out.ok)
+        self.assertEqual(out.output,
+                         "❌ teleport 失败：未知工具 teleport\n提示：可用工具见系统提示词里的 tools 列表")
+        self.assertEqual(called, [])
+
+    def test_runner_exception_becomes_failure_text(self):
+        def boom(_p):
+            raise RuntimeError("HTTP 400")
+
+        out = ex.Executor(make_view(), runner=boom).run("read", {})
+        self.assertEqual(out.output, "❌ read 失败：HTTP 400")
+
+
+class BudgetCase(unittest.TestCase):
+    def test_single_output_capped_at_8000(self):
+        e = ex.Executor(make_view(), runner=lambda p: {"ok": True, "output": "x" * 9000})
+        out = e.run("read", {})
+        self.assertTrue(out.truncated)
+        self.assertEqual(out.output, "x" * 8000 + ex.TRUNCATE_NOTE)
+        self.assertEqual(e.budget_left, ex.TOOL_BUDGET - 8000)
+
+    def test_budget_shrinks_and_then_caps_at_zero(self):
+        e = ex.Executor(make_view(), runner=lambda p: {"ok": True, "output": "y" * 8000})
+        first = e.run("read", {})
+        second = e.run("read", {})
+        third = e.run("read", {})
+        fourth = e.run("read", {})
+        self.assertFalse(first.truncated)
+        self.assertFalse(second.truncated)
+        self.assertTrue(third.truncated)              # 只剩 4000
+        self.assertEqual(len(third.output), 4000 + len(ex.TRUNCATE_NOTE))
+        self.assertEqual(e.budget_left, 0)
+        self.assertEqual(fourth.output, ex.TRUNCATE_NOTE)
+        self.assertTrue(fourth.truncated)
+
+    def test_short_output_does_not_truncate(self):
+        e = ex.Executor(make_view(), runner=lambda p: {"ok": True, "output": "短"})
+        out = e.run("read", {})
+        self.assertFalse(out.truncated)
+        self.assertEqual(e.budget_left, ex.TOOL_BUDGET - 1)
+
+
+class CancelCase(unittest.TestCase):
+    def test_aborted_signal_stops_before_running(self):
+        signal = CancelSignal()
+        signal.abort("用户停止")
+        called = []
+        e = ex.Executor(make_view(), runner=lambda p: called.append(p) or {"ok": True, "output": "x"})
+        with self.assertRaises(ex.ExecutionCancelled):
+            e.run("read", {}, signal=signal)
+        self.assertEqual(called, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

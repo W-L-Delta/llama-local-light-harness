@@ -1,0 +1,198 @@
+# -*- coding: utf-8 -*-
+"""会话视图：把"这次调用用哪个权限 / 哪个工作区 / 哪张卡"从**服务端状态**推导出来。
+
+这是 C 方案的安全核心（设计文档 §5.4、§8）：浏览器现在把
+`level` / `workspace` / `role` 直接塞进 `/api/tools/exec` 的请求体，服务端只做上限校验
+（`ctl.py:99-137`）。迁移后这些字段一律由本模块从会话文件 + 配置推导，
+agent 层**不接受**调用方传入的权威字段。
+
+推导规则逐条对齐前端（`web/assets/chat/tools-policy.js`），保证新旧路径同权：
+
+- `perm_raw`      = `conv.perm || [tools] level || "off"`                 （`convPerm()` :156）
+- `card_ceiling`  = `card.tools_level || [tools] ceiling || [tools] level`（`cardCeiling()` :165）
+- `effective_perm`= `min(perm_raw, card_ceiling, [tools] ceiling)`         （`effectivePerm()` :176）
+- `workspace`     = `workspaces[].folder || [tools] workspace`            （`sandboxRoot()` :60）
+- 工具清单         = catalog 里 `level <= effective_perm`，联网工具还要 `card.web` 不为假
+                     （`permTools()` :182）
+- `trust_steps`   = `clamp(1, 50, card.trust_steps || 8)`                 （`trustPolicy()` :87）
+
+与前端的一处**有意差异**：`role` 必须解析成功，否则 `SessionView` 直接判为不可用。
+前端在 `roleOfAlias()` 找不到时会给空串，后端 `ctl.py:104` 的 `if role and role in all_roles`
+于是**跳过整段卡上限检查**（fail-open）。这条在无头路径上不能留。
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Mapping
+
+PERM_RANK = {"off": 0, "read": 1, "write": 2, "full": 3}
+DEFAULT_STEPS = 8
+MIN_STEPS = 1
+MAX_STEPS = 50
+DEFAULT_MAX_TOKENS = 4096
+
+
+class ViewError(ValueError):
+    """会话/模型卡无法确定（会话不存在、别名不认识等）——调用方应当拒绝执行。"""
+
+
+@dataclass(frozen=True)
+class SessionView:
+    """一次工具轮次的权威参数。字段全部来自服务端状态。"""
+
+    conv: str
+    perm: str            # 原始档位（conv.perm || [tools] level）
+    effective_perm: str  # 夹过卡上限与本机上限后的档位
+    workspace: str
+    workspace_note: str
+    role: str            # 模型卡槽位（base / aux / ...）
+    alias: str           # 该槽位的模型别名（会话里存的是它）
+    trust_steps: int
+    max_tokens: int
+    tool_names: tuple[str, ...]      # 该档位下**可用**的工具
+    all_tools: tuple[str, ...] = ()  # 目录里的全部工具（区分"未知工具"与"权限不足"）
+
+
+def _rank(perm: str) -> int:
+    return PERM_RANK.get(str(perm or "").strip().lower(), 0)
+
+
+def _clamp_perm(mine: str, ceiling: str) -> str:
+    return mine if _rank(mine) <= _rank(ceiling) else ceiling
+
+
+def clamp_steps(raw: Any) -> int:
+    """`Math.max(1, Math.min(50, Number(card.trust_steps) || 8))` 的等价实现。
+
+    注意 `0` 在前端是"没配"（JS 的 `|| 8`），不是"零步"；负数仍然被夹到 1。
+    """
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return DEFAULT_STEPS
+    if not value:
+        return DEFAULT_STEPS
+    return max(MIN_STEPS, min(MAX_STEPS, value))
+
+
+def resolve(
+    conv_id: str,
+    *,
+    index: Mapping[str, Any] | None = None,
+    tools: Mapping[str, Any] | None = None,
+    models: Mapping[str, Any] | None = None,
+) -> SessionView:
+    """从服务端状态推出 `SessionView`；拿不准就抛 `ViewError`（fail-closed）。
+
+    三个可选参数只为测试注入：默认分别读会话索引、`[tools]` 状态、模型卡表。
+    """
+    conv_key = str(conv_id or "").strip()
+    if not conv_key:
+        raise ViewError("缺少会话 id，无法确定权限与工作区")
+
+    if index is None or tools is None or models is None:
+        index, tools, models = _load_state(index, tools, models)
+
+    found = _find_conv(index, conv_key)
+    if found is None:
+        raise ViewError(f"会话不存在：{conv_key}")
+    workspace_folder, conv_meta = found
+
+    tool_state = dict(tools or {})
+    global_level = str(tool_state.get("level") or "off")
+    global_ceiling = str(tool_state.get("ceiling") or "full")
+    perm_raw = str(conv_meta.get("perm") or global_level or "off")
+
+    alias = str(conv_meta.get("model") or "").strip()
+    if not alias:
+        raise ViewError(f"会话 {conv_key} 没有记录模型，无法确定工具上限")
+    role, card = _role_for_alias(models or {}, alias)
+    if not role:
+        raise ViewError(f"未知的模型别名：{alias}（无法确定工具上限，已拒绝执行）")
+
+    card_ceiling = str(card.get("tools_level") or global_ceiling or global_level or "off")
+    effective = _clamp_perm(_clamp_perm(perm_raw, card_ceiling), global_ceiling)
+
+    workspace = str(workspace_folder or tool_state.get("workspace") or "")
+    catalog = tool_state.get("tools") or []
+    names = tuple(_allowed_tools(catalog, effective, card))
+    all_names = tuple(str(t.get("name") or "") for t in catalog if isinstance(t, dict) and t.get("name"))
+
+    return SessionView(
+        conv=conv_key,
+        perm=perm_raw,
+        effective_perm=effective,
+        workspace=workspace,
+        workspace_note=str(tool_state.get("workspace_note") or ""),
+        role=role,
+        alias=alias,
+        trust_steps=clamp_steps(card.get("trust_steps")),
+        max_tokens=_int_or(card.get("max_tokens"), DEFAULT_MAX_TOKENS),
+        tool_names=names,
+        all_tools=all_names,
+    )
+
+
+def _load_state(index, tools, models):  # noqa: ANN001 - 内部辅助
+    from config import parse_conf  # 延迟 import：只有真跑时才碰配置
+    from core import panelsess
+
+    values = parse_conf()
+    if index is None:
+        index = panelsess.load_index() or {}
+    if tools is None:
+        tools = panelsess.tools_state()
+    if models is None:
+        from modelcards import build_models
+        models = build_models(values)
+    return index, tools, models
+
+
+def _find_conv(index: Mapping[str, Any], conv_id: str):
+    """在索引里按会话 id 找它所属的工作区目录与元数据。"""
+    for workspace in index.get("workspaces") or []:
+        if not isinstance(workspace, dict):
+            continue
+        for conv in workspace.get("convs") or []:
+            if isinstance(conv, dict) and str(conv.get("id") or "") == conv_id:
+                return str(workspace.get("folder") or ""), conv
+    return None
+
+
+def _role_for_alias(models: Mapping[str, Any], alias: str) -> tuple[str, dict[str, Any]]:
+    """模型别名 → (槽位, 卡信息)。别名就是配置里的 `alias_*`，也可能直接是槽位名。"""
+    if not isinstance(models, Mapping):
+        return "", {}
+    for role, info in models.items():
+        if not isinstance(info, dict):
+            continue
+        if str(info.get("alias") or "") == alias or str(role) == alias:
+            return str(role), info
+    return "", {}
+
+
+def _allowed_tools(catalog: Any, effective_perm: str, card: Mapping[str, Any]) -> list[str]:
+    """该档位下真正能用的工具名（联网工具还要看这张卡开没开联网）。"""
+    out: list[str] = []
+    limit = _rank(effective_perm)
+    web_ok = card.get("web")
+    for tool in catalog:
+        if not isinstance(tool, dict):
+            continue
+        name = str(tool.get("name") or "")
+        if not name:
+            continue
+        if _rank(str(tool.get("level") or "off")) > limit:
+            continue
+        if name in ("web_search", "web_fetch") and web_ok is False:
+            continue
+        out.append(name)
+    return out
+
+
+def _int_or(raw: Any, default: int) -> int:
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return default
