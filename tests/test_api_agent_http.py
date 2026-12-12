@@ -410,5 +410,39 @@ class InterruptContractCase(AgentApiContractCase):
         self.fail(f"等不到期望的会话状态，最后是：{last}")
 
 
+class ConcurrencyContractCase(AgentApiContractCase):
+    """多窗口并发：几个请求同时给同一个会话追加消息，一条都不能丢。
+
+    服务端控制面是"每个连接一个线程"，所以写入天然并发。CAS 保护跨进程，
+    进程内还要串行化——否则线程 A 的读-改-写会被线程 B 覆盖掉。
+    """
+
+    scripts = [[answer_round(f"回答{i}")[0], answer_round(f"回答{i}")[1]] for i in range(6)]
+
+    def test_parallel_runs_keep_every_message(self):
+        results = []
+
+        def fire(index):
+            try:
+                status, body = self._post_json("/api/agent/run", {"prompt": f"问题{index}"})
+                results.append((status, body.get("finish_reason")))
+            except Exception as exc:  # noqa: BLE001
+                results.append((-1, str(exc)))
+
+        threads = [threading.Thread(target=fire, args=(i,)) for i in range(6)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+
+        self.assertEqual([r for r in results if r[0] != 200], [], f"有请求失败：{results}")
+        stored = json.loads((self.data / "session-messages" / "c1.json").read_text(encoding="utf-8"))
+        messages = stored["messages"]
+        users = [m for m in messages if m.get("role") == "user"]
+        answers = [m for m in messages if m.get("role") == "assistant"]
+        self.assertEqual(len(users), 6, f"提问丢了：{[m.get('content') for m in users]}")
+        self.assertEqual(len(answers), 6, "回答丢了")
+
+
 if __name__ == "__main__":
     unittest.main()

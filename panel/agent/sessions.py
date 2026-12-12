@@ -16,11 +16,29 @@
 
 from __future__ import annotations
 
+import functools
+import threading
 import time
 from typing import Any, Mapping, Sequence
 
 MAX_ATTEMPTS = 3
 RETRY_DELAY = 0.05
+
+# 进程内串行化「读整包 → 改 → 写回」。CAS 保护的是**别的进程/别的窗口**，
+# 但它自己的重试成本很高：同一进程里两个线程同时写，一个必然白跑一轮。
+# 一个模块级锁把这种内耗消掉，跨进程仍然靠 CAS 兜底。
+_WRITE_LOCK = threading.RLock()
+
+
+def _serialized(fn):
+    """把整个「读-改-写」串起来执行（可重入：append → append_many 不会自锁）。"""
+
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        with _WRITE_LOCK:
+            return fn(*args, **kwargs)
+
+    return wrapper
 
 
 class SessionWriteError(RuntimeError):
@@ -33,6 +51,7 @@ def append(conv_id: str, message: Mapping[str, Any], *,
     return append_many(conv_id, [message], attempts=attempts, title=title)
 
 
+@_serialized
 def append_many(conv_id: str, messages: Sequence[Mapping[str, Any]], *,
                 attempts: int = MAX_ATTEMPTS, title: str | None = None) -> dict[str, Any]:
     """追加多条（一个回合的 assistant/tool 消息），一次 CAS 写完。
@@ -99,6 +118,7 @@ def read_meta(conv_id: str) -> dict[str, Any]:
     }
 
 
+@_serialized
 def set_summary(conv_id: str, summary: str, summary_up_to: int, *,
                 attempts: int = MAX_ATTEMPTS) -> dict[str, Any]:
     """写回摘要与裁剪点（同样走 CAS）。摘要属于会话级元数据，消息不动。"""
@@ -132,6 +152,7 @@ def set_summary(conv_id: str, summary: str, summary_up_to: int, *,
     raise SessionWriteError(f"会话在别处被反复修改，写入失败（{last_error or '冲突'}）")
 
 
+@_serialized
 def mark_last_user_interrupted(conv_id: str, *, attempts: int = MAX_ATTEMPTS) -> bool:
     """把最后一条 user 消息标成 `interrupted: true`（前端据此允许删除这一轮）。
 

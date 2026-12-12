@@ -144,6 +144,31 @@ class SessionsCase(unittest.TestCase):
         sessions.append("c1", {"role": "assistant", "content": "x"})
         self.assertFalse(sessions.mark_last_user_interrupted("c1"))
 
+    def test_concurrent_appends_do_not_lose_messages(self):
+        """多线程同时写（服务端控制面的真实形态：每个连接一个线程）。
+
+        CAS 的重试成本很高，进程内先串行化：所有消息都要在，顺序不限。
+        """
+        import threading
+
+        errors = []
+
+        def worker(index):
+            try:
+                sessions.append("c1", {"role": "user", "content": f"m{index}"})
+            except Exception as exc:  # noqa: BLE001 - 收集起来一起断言
+                errors.append(exc)
+
+        threads = [threading.Thread(target=worker, args=(i,)) for i in range(8)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+
+        self.assertEqual(errors, [], f"并发写不应失败：{errors}")
+        contents = sorted(m["content"] for m in self._messages())
+        self.assertEqual(contents, [f"m{i}" for i in range(8)], "不能丢消息")
+
     def test_find_conv_across_workspaces(self):
         data = seed()
         data["workspaces"].append({"id": "w2", "folder": "", "convs": [{"id": "c2"}]})
