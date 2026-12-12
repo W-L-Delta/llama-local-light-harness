@@ -60,6 +60,8 @@ def make_view(**over):
         conv="c1", perm="read", effective_perm="read", workspace="D:/ws", workspace_note="",
         role="base", alias="qwen", trust_steps=8, max_tokens=4096,
         tool_names=("list", "read"), all_tools=("list", "read", "web_search", "write", "shell"),
+        tool_levels={"list": "read", "read": "read", "web_search": "read",
+                     "write": "write", "shell": "full"},
     )
     base.update(over)
     return vw.SessionView(**base)
@@ -105,6 +107,11 @@ class ResolveCase(unittest.TestCase):
         v = self._resolve("c1")
         self.assertEqual(v.tool_names, ("list", "read"))
         self.assertIn("shell", v.all_tools)
+
+    def test_tool_levels_are_exposed(self):
+        v = self._resolve("c1")
+        self.assertEqual(v.tool_levels["write"], "write")
+        self.assertEqual(v.tool_levels["shell"], "full")
 
     def test_trust_steps_clamped(self):
         models = {"base": {"alias": "qwen", "tools_level": "read", "trust_steps": 999}}
@@ -173,6 +180,27 @@ class HeadlessCapCase(unittest.TestCase):
 
 
 class ApprovalCase(unittest.TestCase):
+    def test_tool_above_level_is_refused_before_approval(self):
+        """档位不够时不该去问审批：用户批了也执行不了，只会让人困惑。"""
+        consulted = []
+        called = []
+
+        def precheck(*a, **k):
+            consulted.append(a)
+            return {"needs_confirm": True, "reason": "x"}
+
+        e = ex.Executor(make_view(effective_perm="read"), precheck=precheck,
+                        runner=lambda p: called.append(p) or {"ok": True, "output": "x"})
+        out = e.run("write", {"path": "a.md", "content": "x"})
+        self.assertFalse(out.ok)
+        self.assertIn("权限不足：write 需要 write 级别，当前 read", out.output)
+        self.assertEqual(consulted, [])
+        self.assertEqual(called, [])
+
+    def test_level_gate_does_not_affect_allowed_tools(self):
+        e = ex.Executor(make_view(effective_perm="read"), runner=lambda p: {"ok": True, "output": "x"})
+        self.assertTrue(e.run("read", {}).ok)
+
     def _executor(self, needs_confirm, reason="写文件"):
         self.refused = []
 
@@ -182,7 +210,8 @@ class ApprovalCase(unittest.TestCase):
         def refuser(conv, name, why):
             self.refused.append((conv, name, why))
 
-        return ex.Executor(make_view(), precheck=precheck, refuser=refuser,
+        return ex.Executor(make_view(effective_perm="write"), allow_write=True,
+                           precheck=precheck, refuser=refuser,
                            runner=lambda p: {"ok": True, "output": "写了"})
 
     def test_needs_confirm_is_refused_and_audited(self):

@@ -126,6 +126,10 @@ class Executor:
             # 与前端一致：未知工具在本地就失败，不发请求
             return self._render(tool, ok=False, error=f"未知工具 {tool}", hint=UNKNOWN_TOOL_HINT)
 
+        blocked = self._level_block(tool)
+        if blocked is not None:
+            return blocked
+
         verdict = self._check(tool, args)
         if verdict.get("needs_confirm"):
             reason = str(verdict.get("reason") or "需要人工审批")
@@ -167,6 +171,24 @@ class Executor:
         )
 
     # -- 内部 ----------------------------------------------------------
+
+    def _level_block(self, name: str) -> ToolOutcome | None:
+        """档位闸门：比当前上限高的工具先去问审批是错的（用户批了也执行不了）。
+
+        文案与 `tools.run` 的等级拒绝逐字一致（`panel/tools.py:385-387`），
+        这样无头与浏览器两条路径对同一个调用给出同样的解释。
+        """
+        need = str(self.view.tool_levels.get(name) or "")
+        if not need:
+            return None
+        if PERM_RANK.get(need, 0) <= PERM_RANK.get(self.level, 0):
+            return None
+        return self._render(
+            name,
+            ok=False,
+            error=f"权限不足：{name} 需要 {need} 级别，当前 {self.level}",
+            hint=f"请用户把控制台的工具权限调到「{need}」或更高；只读需求用 list/read/grep 就够",
+        )
 
     def _check(self, name: str, args: Mapping[str, Any]) -> Mapping[str, Any]:
         if self._precheck is None:

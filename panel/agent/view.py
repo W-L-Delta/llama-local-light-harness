@@ -23,7 +23,7 @@ agent 层**不接受**调用方传入的权威字段。
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Mapping
 
 PERM_RANK = {"off": 0, "read": 1, "write": 2, "full": 3}
@@ -55,6 +55,7 @@ class SessionView:
     trust_level: str = "standard"    # 卡上的信任等级，只用于给模型的提醒文案
     workspace_folder: str = ""       # 工作区本级目录（build_system 判断"有没有工作区"用它）
     include_listing: bool = False    # 工作区是否注入目录清单
+    tool_levels: Mapping[str, str] = field(default_factory=dict)  # 工具名 → 它需要的档位
 
 
 def _rank(perm: str) -> int:
@@ -135,6 +136,7 @@ def resolve(
         tool_names=names,
         all_tools=all_names,
         trust_level=str(card.get("trust") or "standard"),
+        tool_levels={str(t.get("name")): str(t.get("level") or "off") for t in catalog if isinstance(t, dict) and t.get("name")},
         workspace_folder=str(workspace_folder or ""),
         include_listing=bool(include_listing),
     )
