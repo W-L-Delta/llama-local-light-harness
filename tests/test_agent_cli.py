@@ -17,6 +17,7 @@ import json
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "panel"))
@@ -177,6 +178,45 @@ class AuthorityCase(unittest.TestCase):
     def test_allow_full_raises_cap(self):
         executor = cli._executor(make_view(effective_perm="full"), False, True)
         self.assertEqual(executor.level, "full")
+
+
+class SessionSinkCase(unittest.TestCase):
+    """`--save` 才写会话文件；默认只攒在内存里。
+
+    这里**不注入** session：要测的正是 CLI 自己怎么挑落库方式。
+    """
+
+    def _run(self, argv, transport):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(argv, transport=transport, executor=FakeExecutor(),
+                            view_resolver=lambda _conv: make_view())
+        return code, out.getvalue(), err.getvalue()
+
+    def test_default_is_memory_only(self):
+        calls = []
+        with mock.patch("agent.sessions.append", side_effect=lambda *a, **k: calls.append(a)):
+            code, _, _ = self._run(["--prompt", "hi"], FakeTransport([
+                E.MessageDelta("content", "x"), StreamEnd(finish_reason="stop")]))
+        self.assertEqual(code, 0)
+        self.assertEqual(calls, [], "没加 --save 不该碰会话文件")
+
+    def test_save_writes_each_message(self):
+        calls = []
+        with mock.patch("agent.sessions.append",
+                        side_effect=lambda conv, msg: calls.append((conv, msg["role"])) or {"ok": True}):
+            code, _, _ = self._run(["--prompt", "hi", "--save"], FakeTransport([
+                E.MessageDelta("content", "x"), StreamEnd(finish_reason="stop")]))
+        self.assertEqual(code, 0)
+        self.assertEqual(calls, [("c1", "assistant")], "本轮回答要落库")
+
+    def test_save_reports_write_failure(self):
+        from agent import sessions
+
+        with mock.patch("agent.sessions.append", side_effect=sessions.SessionWriteError("冲突")):
+            with self.assertRaises(sessions.SessionWriteError):
+                self._run(["--prompt", "hi", "--save"], FakeTransport([
+                    E.MessageDelta("content", "x"), StreamEnd(finish_reason="stop")]))
 
 
 class HelperCase(unittest.TestCase):

@@ -56,6 +56,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--quiet", action="store_true", help="只打印最终回答")
     parser.add_argument("--json", action="store_true", help="逐行输出协议事件（NDJSON）")
     parser.add_argument("--show-reasoning", action="store_true", help="把思考增量打到 stderr")
+    parser.add_argument("--save", action="store_true",
+                        help="把本轮的 assistant/tool 消息写回会话文件（默认只在内存里）")
     return parser
 
 
@@ -76,7 +78,7 @@ def main(argv: list[str] | None = None, *, transport=None, executor=None,
 
     transport = transport or _transport(args.base, args.timeout)
     executor = executor or _executor(view, args.allow_write, args.allow_full)
-    turn_session = session if session is not None else _MemorySession()
+    turn_session = session if session is not None else _make_session(args, view.conv)
 
     limits = {"max_steps": args.max_steps} if args.max_steps > 0 else None
     sink = _Sink(args)
@@ -205,13 +207,37 @@ def _exit_code(finish_reason: str) -> int:
 
 
 class _MemorySession:
-    """阶段 1 的落库只在内存里；写回会话文件（CAS）留到阶段 2 的 API 层。"""
+    """默认：只在内存里攒消息，不碰会话文件。
+
+    CLI 默认不写会话是有意的——很多人只是拿它试一句，不该悄悄改动自己的聊天记录。
+    要真正落库用 `--save`。
+    """
 
     def __init__(self) -> None:
         self.messages: list[dict] = []
 
     def append(self, message: dict) -> None:
         self.messages.append(dict(message))
+
+
+class _StoreSession:
+    """`--save`：每条消息立刻写回会话文件（走 CAS，撞车会重试）。"""
+
+    def __init__(self, conv: str) -> None:
+        self.conv = conv
+        self.written = 0
+
+    def append(self, message: dict) -> None:
+        from agent import sessions
+
+        sessions.append(self.conv, message)
+        self.written += 1
+
+
+def _make_session(args, conv: str):
+    if getattr(args, "save", False):
+        return _StoreSession(conv)
+    return _MemorySession()
 
 
 if __name__ == "__main__":

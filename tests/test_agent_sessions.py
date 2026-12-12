@@ -1,0 +1,130 @@
+# -*- coding: utf-8 -*-
+"""阶段 3：agent 侧写会话（`panel/agent/sessions.py`）。
+
+要点：
+- 落库走既有 CAS：读整包 → 追加 → `baseUpdatedAt` 用读到的、`updatedAt` 换新值 → 保存；
+- 撞上 SessionConflict 就重读重试，最多三次；失败要明确报错，不能假装写成功；
+- `updatedAt` 必须换新值：沿用它原来的值会让浏览器的 `syncedAt` 继续匹配，
+  多窗口冲突检测形同虚设（这是本模块最容易写错的一行）。
+"""
+
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "panel"))
+
+from agent import sessions  # noqa: E402
+from core import panelsess  # noqa: E402
+
+
+def seed():
+    """一个最小会话库：一个工作区、一个会话、没有消息。"""
+    return {
+        "v": 1,
+        "settings": {},
+        "workspaces": [{
+            "id": "w1", "name": "测试", "folder": "D:/ws", "includeListing": False,
+            "convs": [{"id": "c1", "title": "新会话", "perm": "read", "model": "qwen",
+                       "messages": []}],
+        }],
+        "activeWs": "w1",
+        "activeConv": "c1",
+        "updatedAt": 0,
+    }
+
+
+class SessionsCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="agent-sessions-"))
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.tmp, ignore_errors=True))
+        patches = [
+            mock.patch.object(panelsess, "SESS_FILE", self.tmp / "chat-sessions.json"),
+            mock.patch.object(panelsess, "MSG_DIR", self.tmp / "session-messages"),
+            mock.patch.object(panelsess, "SESS_BACKUP_DIR", self.tmp / "backups"),
+            mock.patch.object(panelsess, "DELETED_DIR", self.tmp / "backups" / "deleted"),
+        ]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        (self.tmp / "session-messages").mkdir()
+        panelsess.save_sessions(seed())
+
+    def _messages(self):
+        return sessions.load_messages("c1")
+
+    def test_append_writes_message(self):
+        out = sessions.append("c1", {"role": "user", "content": "你好"})
+        self.assertTrue(out["ok"])
+        self.assertEqual(out["attempts"], 1)
+        self.assertEqual(self._messages(), [{"role": "user", "content": "你好"}])
+
+    def test_append_many_is_one_write(self):
+        sessions.append_many("c1", [
+            {"role": "assistant", "content": "读一下"},
+            {"role": "tool", "tool_call_id": "c1", "content": "内容"},
+        ])
+        self.assertEqual([m["role"] for m in self._messages()], ["assistant", "tool"])
+
+    def test_updated_at_is_bumped(self):
+        before = panelsess.load_index()["updatedAt"]
+        sessions.append("c1", {"role": "user", "content": "x"})
+        after = panelsess.load_index()["updatedAt"]
+        self.assertGreater(after, before, "updatedAt 必须换新值，否则多窗口冲突检测失效")
+
+    def test_conflict_retries_then_succeeds(self):
+        real = panelsess.save_sessions
+        calls = {"n": 0}
+
+        def flaky(payload):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise panelsess.SessionConflict("另一个窗口刚写过")
+            return real(payload)
+
+        with mock.patch.object(panelsess, "save_sessions", flaky):
+            out = sessions.append("c1", {"role": "user", "content": "x"})
+        self.assertEqual(out["attempts"], 2)
+        self.assertEqual(len(self._messages()), 1)
+
+    def test_conflict_gives_up_after_attempts(self):
+        with mock.patch.object(panelsess, "save_sessions",
+                               side_effect=panelsess.SessionConflict("no")):
+            with self.assertRaises(sessions.SessionWriteError) as ctx:
+                sessions.append("c1", {"role": "user", "content": "x"}, attempts=2)
+        self.assertIn("反复修改", str(ctx.exception))
+        self.assertNotIn("Traceback", str(ctx.exception))
+
+    def test_unknown_conv_is_a_write_error(self):
+        with self.assertRaises(sessions.SessionWriteError):
+            sessions.append("nope", {"role": "user", "content": "x"})
+
+    def test_empty_store_is_a_write_error(self):
+        (self.tmp / "chat-sessions.json").unlink()
+        with self.assertRaises(sessions.SessionWriteError):
+            sessions.append("c1", {"role": "user", "content": "x"})
+
+    def test_empty_message_list_is_a_noop(self):
+        out = sessions.append_many("c1", [])
+        self.assertTrue(out["ok"])
+        self.assertEqual(out["attempts"], 0)
+        self.assertEqual(self._messages(), [])
+
+    def test_read_messages_returns_copies(self):
+        sessions.append("c1", {"role": "user", "content": "x"})
+        first = sessions.load_messages("c1")
+        first[0]["content"] = "改坏了"
+        self.assertEqual(sessions.load_messages("c1")[0]["content"], "x")
+
+    def test_find_conv_across_workspaces(self):
+        data = seed()
+        data["workspaces"].append({"id": "w2", "folder": "", "convs": [{"id": "c2"}]})
+        self.assertEqual(sessions.find_conv(data, "c2")["id"], "c2")
+        self.assertIsNone(sessions.find_conv(data, "c3"))
+
+
+if __name__ == "__main__":
+    unittest.main()

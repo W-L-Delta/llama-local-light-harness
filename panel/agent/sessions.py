@@ -1,0 +1,98 @@
+# -*- coding: utf-8 -*-
+"""会话写入：agent 侧把消息落到会话文件里（带 CAS 重试）。
+
+设计文档 §5.6：迁移后消息由 agent 写，浏览器只保留草稿/队列/滚动等 UI 状态；
+写会话必须走既有 CAS。`panelsess.save_sessions()` 只提供**整包**写，所以这里的做法是：
+
+    读整包（load_sessions）→ 追加消息 → updatedAt 用新的 → baseUpdatedAt 用读到的
+    → save_sessions；撞上 SessionConflict 就重读重试
+
+为什么 `updatedAt` 必须换新值：它既是下次 CAS 的基线，也是"别的窗口该重新加载"的信号。
+沿用它原来的值会让浏览器的 `syncedAt` 继续匹配，冲突检测形同虚设。
+
+为什么最多重试几次就放弃：另一个窗口在持续写的时候，无脑重试只会把两个窗口都拖慢；
+三次之后明确失败，由调用方决定是提示用户还是丢弃本轮。
+"""
+
+from __future__ import annotations
+
+import time
+from typing import Any, Mapping, Sequence
+
+MAX_ATTEMPTS = 3
+RETRY_DELAY = 0.05
+
+
+class SessionWriteError(RuntimeError):
+    """会话写不进去（不存在 / 反复冲突）。调用方应当提示用户，而不是假装成功。"""
+
+
+def append(conv_id: str, message: Mapping[str, Any], *,
+           attempts: int = MAX_ATTEMPTS) -> dict[str, Any]:
+    """往会话末尾追加一条消息，返回 {ok, attempts, bytes}。"""
+    return append_many(conv_id, [message], attempts=attempts)
+
+
+def append_many(conv_id: str, messages: Sequence[Mapping[str, Any]], *,
+                attempts: int = MAX_ATTEMPTS) -> dict[str, Any]:
+    """追加多条（一个回合的 assistant/tool 消息），一次 CAS 写完。"""
+    from core import panelsess
+
+    conv_key = str(conv_id or "").strip()
+    if not conv_key:
+        raise SessionWriteError("缺少会话 id")
+    pending = [dict(m) for m in messages if isinstance(m, Mapping)]
+    if not pending:
+        return {"ok": True, "attempts": 0, "bytes": 0}
+
+    last_error = ""
+    for attempt in range(1, max(1, int(attempts)) + 1):
+        data = panelsess.load_sessions()
+        if not isinstance(data, dict):
+            raise SessionWriteError("会话存储为空：先在前端建一个会话")
+        conv = find_conv(data, conv_key)
+        if conv is None:
+            raise SessionWriteError(f"会话不存在：{conv_key}")
+
+        bucket = conv.get("messages")
+        if not isinstance(bucket, list):
+            bucket = []
+            conv["messages"] = bucket
+        bucket.extend(pending)          # 已经复制过，不会污染调用方
+
+        payload = dict(data)
+        payload["baseUpdatedAt"] = int(data.get("updatedAt") or 0)
+        payload["updatedAt"] = int(time.time() * 1000)
+        try:
+            size = panelsess.save_sessions(payload)
+        except panelsess.SessionConflict as exc:
+            last_error = str(exc) or "会话冲突"
+            if attempt < attempts:
+                time.sleep(RETRY_DELAY * attempt)
+            continue
+        return {"ok": True, "attempts": attempt, "bytes": int(size or 0)}
+
+    raise SessionWriteError(f"会话在别处被反复修改，写入失败（{last_error or '冲突'}）")
+
+
+def find_conv(data: Mapping[str, Any], conv_id: str) -> dict[str, Any] | None:
+    """在整包会话里按 id 找会话对象（跨所有工作区）。"""
+    for workspace in data.get("workspaces") or []:
+        if not isinstance(workspace, dict):
+            continue
+        for conv in workspace.get("convs") or []:
+            if isinstance(conv, dict) and str(conv.get("id") or "") == conv_id:
+                return conv
+    return None
+
+
+def load_messages(conv_id: str) -> list[dict[str, Any]]:
+    """读某个会话的消息（给 CLI/agent 组装历史用）。"""
+    from core import panelsess
+
+    data = panelsess.load_sessions()
+    if not isinstance(data, dict):
+        return []
+    conv = find_conv(data, str(conv_id or ""))
+    messages = conv.get("messages") if isinstance(conv, dict) else None
+    return [dict(m) for m in messages or [] if isinstance(m, Mapping)]
