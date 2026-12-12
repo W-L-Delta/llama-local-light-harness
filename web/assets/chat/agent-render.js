@@ -6,7 +6,7 @@
 // appendMsgMeta），所以 Markdown、思考块、工具卡片、代码高亮都还是原来那套。
 //
 // `tools.js` 的 `send()` 直接调它：浏览器侧只有这一条控制面路径。
-// 返回 null 只表示"这一轮接不了"（连模型失败 / 页面装配缺失），不再是回落开关。
+// 返回 false 只表示"这一轮没开始"（没选模型 / 忙 / 输入为空），不会回落到旧循环。
 
   const PAINT_MS = 50;
 
@@ -134,7 +134,10 @@
       try {
         if (typeof window.connect === "function") await window.connect();
       } catch (e) { /* 连不上就交给下面的判断 */ }
-      if (!window.modelId) return null;
+      if (!window.modelId) {
+        if (typeof window.toast === "function") window.toast(t("模型还没连上，稍后再试"));
+        return false;
+      }
     }
     if (window.busy) return false;
 
