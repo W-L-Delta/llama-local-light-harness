@@ -351,6 +351,37 @@ def load_sessions():
     return data
 
 
+def merge_ui_state(payload: dict) -> dict:
+    """浏览器只交 UI 状态：消息/摘要以服务端已有文件为准。
+
+    `state.js` 仍会带 workspaces/convs/drafts/settings，但不应再拥有消息。
+    这里按会话 id 把消息、摘要、裁剪点从磁盘补回去；新会话保持空。
+    """
+    data = load_sessions()
+    if not isinstance(data, dict):
+        return payload
+    existing: dict[str, dict] = {}
+    for w in data.get("workspaces") or []:
+        if not isinstance(w, dict):
+            continue
+        for conv in w.get("convs") or []:
+            if isinstance(conv, dict) and conv.get("id"):
+                existing[str(conv["id"])] = conv
+    for w in payload.get("workspaces") or []:
+        if not isinstance(w, dict):
+            continue
+        for conv in w.get("convs") or []:
+            if not isinstance(conv, dict):
+                continue
+            old = existing.get(str(conv.get("id") or ""))
+            if old is None:
+                continue
+            conv["messages"] = old.get("messages") or []
+            conv["summary"] = old.get("summary") or ""
+            conv["summaryUpTo"] = old.get("summaryUpTo") or 0
+    return payload
+
+
 def save_sessions(payload) -> int:
     """写会话：只重写变化的会话文件，索引最后写；返回本次写入的字节数。"""
     global _INDEX_FP

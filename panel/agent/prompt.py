@@ -169,11 +169,15 @@ def build_system(inp: PromptInput, *, ignore_override: bool = False) -> str:
 # ---------------------------------------------------------------- 历史消息
 
 
-def to_api_message(message: Mapping[str, Any]) -> dict[str, Any]:
+def to_api_message(message: Mapping[str, Any],
+                   image_resolver: Any = None) -> dict[str, Any]:
     """会话里的一条消息 → 聊天 API 的形状。
 
     与 `render-msg.js:324` 等价，包含两种历史占位（中断 / 失败）的改写：
     模型必须知道"这一轮没说完"或"上一次请求挂了"，否则历史里会出现莫名的半截回答。
+
+    `image_resolver` 是可选注入（`attachment_id -> data URL`），由调用方提供，保持本模块
+    不碰 IO；新会话存 `attachment_ids` + 页面 URL，旧会话仍可能存 data URL。
     """
     role = str(message.get("role") or "")
     content = message.get("content")
@@ -207,7 +211,20 @@ def to_api_message(message: Mapping[str, Any]) -> dict[str, Any]:
             "tool_calls": list(message.get("tool_calls") or ()),
         }
 
-    images = message.get("images") or ()
+    attachment_ids = message.get("attachment_ids") or ()
+    if attachment_ids and image_resolver is not None:
+        # 新格式：会话里只存附件 id，真正发给模型前才编码。
+        images: list[str] = []
+        for ident in attachment_ids:
+            try:
+                url = image_resolver(ident)
+            except Exception:  # noqa: BLE001 - 坏附件不能拖垮整轮
+                url = None
+            if url:
+                images.append(str(url))
+    else:
+        # 旧格式（data URL）或调用方没给 resolver 时保持原样。
+        images = message.get("images") or ()
     if not images:
         return {"role": role, "content": content}
 
@@ -237,6 +254,7 @@ def assemble(
     history: Sequence[Mapping[str, Any]] = (),
     summary_up_to: int = 0,
     turn_msgs: Sequence[Mapping[str, Any]] = (),
+    image_resolver: Any = None,
 ) -> list[dict[str, Any]]:
     """拼出最终请求的 `messages`。
 
@@ -254,7 +272,7 @@ def assemble(
     if sys_content:
         out.append({"role": "system", "content": sys_content})
     cut = ctx_cut(history, summary_up_to)
-    out.extend(to_api_message(m) for m in history[cut:])
+    out.extend(to_api_message(m, image_resolver) for m in history[cut:])
     out.extend(dict(m) for m in turn_msgs)
     return out
 
@@ -273,14 +291,19 @@ CODE_LANG = {
 }
 FENCE_REPLACEMENT = "ʼʼʼ"      # U+02BC × 3：正文里的 ``` 换成它，避免提前闭合围栏
 ATTACH_TEMPLATE = "\n\n【附件：{name}】\n{fenced}"
-MAX_FILE_CHARS = 400_000       # 与前端 `f.size > 400 * 1024` 同口径
+MAX_FILE_BYTES = 400 * 1024     # 与前端 `f.size > 400 * 1024` 同口径（UTF-8 字节）
 MAX_FILES = 8
 
 
 def fence(text: str, lang: str = "") -> str:
-    """把文本包进代码围栏；正文里已有的 ``` 先替换掉（`events-input.js:11`）。"""
+    """把文本包进代码围栏；正文里已有的 ``` 先替换掉（`events-input.js:11`）。
+
+    旧 JS 是 `body.replace(/\n$/, "")`：**只去掉一个**末尾换行，不是 `rstrip("\n")`。
+    """
     body = str(text or "").replace("```", FENCE_REPLACEMENT)
-    return "```" + str(lang or "") + "\n" + body.rstrip("\n") + "\n```"
+    if body.endswith("\n"):
+        body = body[:-1]
+    return "```" + str(lang or "") + "\n" + body + "\n```"
 
 
 def attach_files(content: str, files: Sequence[Mapping[str, Any]]) -> str:
@@ -297,8 +320,8 @@ def attach_files(content: str, files: Sequence[Mapping[str, Any]]) -> str:
         name = str(item.get("name") or "").strip() or "附件"
         body = item.get("text")
         body = body if isinstance(body, str) else ""
-        if len(body) > MAX_FILE_CHARS:
-            raise ValueError(f"附件 {name} 太大（上限 {MAX_FILE_CHARS // 1024} KB）")
+        if len(body.encode("utf-8")) > MAX_FILE_BYTES:
+            raise ValueError(f"附件 {name} 太大（上限 {MAX_FILE_BYTES // 1024} KB）")
         ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
         out += ATTACH_TEMPLATE.format(name=name, fenced=fence(body, CODE_LANG.get(ext, "")))
     return out

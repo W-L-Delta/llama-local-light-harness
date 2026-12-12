@@ -296,13 +296,13 @@ class UploadContractCase(AgentApiContractCase):
         })
 
     def test_upload_then_run_sends_image_part(self):
-        status, stored = self._upload("截图.png", self.PNG)
-        self.assertEqual(status, 200, stored)
-        self.assertTrue(stored["ok"])
-        self.assertRegex(stored["id"], r"^[0-9a-f]{16}$")
+        status, uploaded = self._upload("截图.png", self.PNG)
+        self.assertEqual(status, 200, uploaded)
+        self.assertTrue(uploaded["ok"])
+        self.assertRegex(uploaded["id"], r"^[0-9a-f]{16}$")
 
         status, body = self._post_json("/api/agent/run",
-                                       {"prompt": "看图", "attachments": [stored["id"]]})
+                                       {"prompt": "看图", "attachments": [uploaded["id"]]})
         self.assertEqual(status, 200, body)
         last = self.upstream.requests[0]["messages"][-1]
         self.assertEqual(last["role"], "user")
@@ -310,6 +310,19 @@ class UploadContractCase(AgentApiContractCase):
         self.assertEqual(parts[0], {"type": "text", "text": "看图"})
         self.assertEqual(parts[1]["type"], "image_url")
         self.assertTrue(parts[1]["image_url"]["url"].startswith("data:image/png;base64,"))
+
+        # 会话文件只存 id + 页面 URL，不存 base64
+        msg_file = next((self.data / "session-messages").glob("*.json"))
+        stored = json.loads(msg_file.read_text(encoding="utf-8"))
+        user = next(m for m in stored["messages"] if m.get("role") == "user")
+        self.assertEqual(user["attachment_ids"], [uploaded["id"]])
+        self.assertTrue(user["images"][0].startswith("/api/agent/attachment?id="))
+        self.assertNotIn("data:image", json.dumps(user, ensure_ascii=False))
+
+        # 页面地址能取回原始图片
+        with urllib.request.urlopen(self.base + user["images"][0], timeout=10) as resp:
+            self.assertEqual(resp.headers.get_content_type(), "image/png")
+            self.assertEqual(resp.read(), self.PNG)
 
     def test_unknown_attachment_id_is_ignored(self):
         status, body = self._post_json("/api/agent/run",
@@ -444,6 +457,25 @@ class ConcurrencyContractCase(AgentApiContractCase):
         self.assertEqual(len(answers), 6, "回答丢了")
 
 
+class DeleteContractCase(AgentApiContractCase):
+    """删除一轮也由服务端改文件：浏览器不再 splice + save。"""
+
+    scripts = [[answer_round("第一答")[0], answer_round("第一答")[1]],
+               [answer_round("第二答")[0], answer_round("第二答")[1]]]
+
+    def test_delete_last_round(self):
+        self._post_json("/api/agent/run", {"prompt": "第一问"})
+        status, body = self._post_json("/api/agent/run", {"prompt": "第二问"})
+        self.assertEqual(status, 200, body)
+        status, body = self._post_json("/api/agent/delete", {"conv": "c1"})
+        self.assertEqual(status, 200, body)
+        self.assertTrue(body["ok"])
+        stored = json.loads(next((self.data / "session-messages").glob("*.json"))
+                            .read_text(encoding="utf-8"))
+        self.assertEqual([m["role"] for m in stored["messages"]], ["user", "assistant"])
+        self.assertEqual(stored["messages"][0]["content"], "第一问")
+
+
 class RegenContractCase(AgentApiContractCase):
     """重新生成：丢掉最后一轮回答、复用那条提问，服务端改写会话（浏览器不再整包写）。"""
 
@@ -466,8 +498,10 @@ class RegenContractCase(AgentApiContractCase):
         self.assertEqual([m["role"] for m in messages], ["user", "assistant"], "不该多出一条提问")
         self.assertEqual(messages[0]["content"], "问一句")
         self.assertEqual(messages[1]["content"], "第二次回答")
-        # 第二次请求用的还是那条提问
-        self.assertEqual(self.upstream.requests[1]["messages"][-1]["content"], "问一句")
+        # 第二次请求用的还是那条提问，且只出现一次（不能 history 里一条、再补一条）
+        req = self.upstream.requests[1]["messages"]
+        self.assertEqual([m["role"] for m in req], ["user"])
+        self.assertEqual(req[-1]["content"], "问一句")
 
     def test_regen_without_a_round_is_400(self):
         status, body = self._post_json("/api/agent/run", {"regen": True})
@@ -492,7 +526,7 @@ class TextAttachmentContractCase(AgentApiContractCase):
     def test_oversize_file_is_400(self):
         status, body = self._post_json("/api/agent/run", {
             "prompt": "x",
-            "files": [{"name": "big.txt", "text": "x" * 400_001}],
+            "files": [{"name": "big.txt", "text": "x" * (400 * 1024 + 1)}],
         })
         self.assertEqual(status, 400)
         self.assertIn("太大", body["error"])

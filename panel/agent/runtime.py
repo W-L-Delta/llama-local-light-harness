@@ -12,9 +12,11 @@ CLI（阶段 1）和 HTTP API（阶段 2）需要的东西完全一样：会话�
 from __future__ import annotations
 
 import os
+import threading
 from dataclasses import replace
 from typing import Any, Mapping
 
+from agent import prompt as prompt_mod
 from agent import view as view_mod
 from agent.executor import Executor
 from agent.prompt import PromptInput
@@ -22,6 +24,26 @@ from agent.transport import HttpTransport
 from agent.view import SessionView
 
 DEFAULT_BASE = "http://127.0.0.1:8080"
+
+# 上次请求时的权限签名（按会话）。与旧浏览器控制面的 per-conversation Map 同语义：
+# 只在同一进程内记住“上一轮”，重启后第一轮不提醒；这不影响服务端权威，只是文案。
+_PERM_LOCK = threading.Lock()
+_PERM_SIGS: dict[str, str] = {}
+
+
+def permission_note_for(view: SessionView) -> str:
+    """权限/工具变化提醒；第一轮只记录，不提醒（与旧 JS 一致）。"""
+    signature = prompt_mod.permission_signature(view.effective_perm, view.tool_names)
+    with _PERM_LOCK:
+        previous = _PERM_SIGS.get(view.conv, "")
+        _PERM_SIGS[view.conv] = signature
+    return prompt_mod.permission_notice(previous, signature)
+
+
+def reset_permission_notices() -> None:
+    """测试辅助：清空进程内的“上一轮签名”。"""
+    with _PERM_LOCK:
+        _PERM_SIGS.clear()
 
 
 class RuntimeError_(RuntimeError):
@@ -113,17 +135,26 @@ def path_sep(path: str) -> str:
 # ---------------------------------------------------------------- 请求
 
 
-def tools_schema(view: SessionView, lang: str = "zh"):
+def tools_schema(view: SessionView, lang: str = "zh", level: str = ""):
     """按**有效档位**取工具 schema（不是 CLI/API 的上限）。
 
     `lang` 只决定工具描述用中文还是英文——目录本身仍然只有服务端那一份。
+    `level` 可传 executor.cap（无头时更低）；默认用会话的有效档位。
+    工具清单还要经过 `view.tool_names`：它包含“这张卡有没有开联网”等卡级限制，
+    `tools_for()` 自己并不知道这些。
     """
-    if view.effective_perm == "off":
+    level = str(level or view.effective_perm or "off").strip().lower()
+    if level == "off":
         return None
     try:
         import tools as local_tools
 
-        return local_tools.tools_for(view.effective_perm, lang) or None
+        schema = local_tools.tools_for(level, lang) or []
+        allowed = set(view.tool_names or ())
+        if allowed:
+            schema = [t for t in schema
+                      if str(((t.get("function") or {}).get("name")) or "") in allowed]
+        return schema or None
     except Exception:  # noqa: BLE001 - 取不到就不带工具，而不是崩
         return None
 
@@ -213,3 +244,10 @@ def server_base() -> str:
 
 def make_transport(base: str = "", timeout: float = 300.0) -> HttpTransport:
     return HttpTransport(base or server_base(), timeout=timeout)
+
+
+def image_resolver(ident: Any) -> str | None:
+    """附件 id → data URL（只在组装请求时调用；不把结果写回会话）。"""
+    from agent import attachments
+
+    return attachments.data_url(ident)

@@ -214,21 +214,14 @@ class PanelApiSmokeTest(unittest.TestCase):
         status, _ = self._json("/api/fs/move", "POST", {"src": str(outside), "dst": str(self.workspace / "nope")})
         self.assertEqual(status, 400)
 
-    def test_tools_grep(self):
-        (self.workspace / "grep-me.txt").write_text("hello grep\n", encoding="utf-8")
+    def test_tools_exec_route_is_gone(self):
+        # 工具执行只允许 agent 执行面调用 ctl.exec_tool；HTTP 不再接受可伪造的
+        # level/workspace/role 入口（设计 §5.4）。
         status, j = self._json("/api/tools/exec", "POST",
-                               {"name": "grep", "args": {"pattern": "hello", "path": "."},
+                               {"name": "list", "args": {"path": "."},
                                 "level": "read", "role": "base"})
-        self.assertEqual(status, 200)
-        self.assertTrue(j.get("ok"), j)
-        self.assertIn("grep-me.txt", j.get("output", ""))
-
-    def test_tools_exec(self):
-        status, j = self._json("/api/tools/exec", "POST",
-                               {"name": "list", "args": {"path": "."}, "level": "read", "role": "base"})
-        self.assertEqual(status, 200)
-        self.assertTrue(j.get("ok"), j)
-        self.assertIn("output", j)
+        self.assertEqual(status, 404)
+        self.assertIn("error", j)
 
     def test_tools_approval_flow(self):
         """审批判定/票据走 API：写工具第一次要问人，拒绝后 exec 必须被拦。"""
@@ -251,12 +244,11 @@ class PanelApiSmokeTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertTrue(dec.get("ok"), dec)
 
-        # 没有票据的 shell 一定不执行
-        status, out = self._json("/api/tools/exec", "POST",
+        # 没有票据的 shell 仍然需要确认；HTTP 执行入口已删除
+        status, out = self._json("/api/tools/check", "POST",
                                  {"conv": conv, "name": "shell", "args": {"command": "echo hi"},
                                   "level": "full", "role": "", "workspace": str(self.workspace)})
         self.assertEqual(status, 200)
-        self.assertFalse(out.get("ok"), out)
         self.assertTrue(out.get("needs_confirm"), out)
 
         status, info = self._json(f"/api/tools/approval?conv={conv}")

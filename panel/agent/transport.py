@@ -31,6 +31,7 @@ from __future__ import annotations
 import codecs
 import json
 import socket
+import threading
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
@@ -249,24 +250,47 @@ class HttpTransport:
         usage: dict[str, Any] | None = None
         finish: str | None = None
 
-        with response:
-            while True:
-                if signal is not None and signal.aborted:
-                    raise StreamAborted("用户取消", 0)
-                try:
-                    chunk = _read_chunk(response, READ_SIZE)
-                except (socket.timeout, TimeoutError) as exc:
-                    raise StreamInterrupted("上游读超时", 0) from exc
-                except (ConnectionError, OSError) as exc:
-                    raise StreamInterrupted(f"上游断流：{_reason(exc)}", 0) from exc
-                if not chunk:
-                    break
-                for parsed in parser.feed(chunk):
+        done = threading.Event()
+        # 阻塞读时 signal 只在 chunk 之间检查；关掉响应体才能把 read 从 socket 上叫醒。
+        if signal is not None:
+            def _watch_cancel() -> None:
+                while not done.wait(0.25):
+                    if signal.aborted:
+                        try:
+                            response.close()
+                        except Exception:  # noqa: BLE001
+                            pass
+                        return
+
+            threading.Thread(target=_watch_cancel, daemon=True, name="transport-cancel").start()
+
+        try:
+            with response:
+                while True:
+                    if signal is not None and signal.aborted:
+                        raise StreamAborted("用户取消", 0)
+                    try:
+                        chunk = _read_chunk(response, READ_SIZE)
+                    except (socket.timeout, TimeoutError) as exc:
+                        if signal is not None and signal.aborted:
+                            raise StreamAborted("用户取消", 0) from exc
+                        raise StreamInterrupted("上游读超时", 0) from exc
+                    except (ConnectionError, OSError, ValueError) as exc:
+                        if signal is not None and signal.aborted:
+                            raise StreamAborted("用户取消", 0) from exc
+                        raise StreamInterrupted(f"上游断流：{_reason(exc)}", 0) from exc
+                    if not chunk:
+                        if signal is not None and signal.aborted:
+                            raise StreamAborted("用户取消", 0)
+                        break
+                    for parsed in parser.feed(chunk):
+                        usage, finish = _absorb(parsed, calls, usage, finish)
+                        yield from _deltas(parsed)
+                for parsed in parser.close():
                     usage, finish = _absorb(parsed, calls, usage, finish)
                     yield from _deltas(parsed)
-            for parsed in parser.close():
-                usage, finish = _absorb(parsed, calls, usage, finish)
-                yield from _deltas(parsed)
+        finally:
+            done.set()
 
         yield StreamEnd(
             finish_reason=finish,

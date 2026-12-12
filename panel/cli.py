@@ -63,9 +63,13 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None, *, transport=None, executor=None,
-         view_resolver=None, session=None) -> int:
-    """CLI 主流程；四个可注入参数只为单测（默认走真实现）。"""
+         view_resolver=None, session=None, history=None, summary=None,
+         summary_up_to=None, perm_note=None) -> int:
+    """CLI 主流程；可注入参数只为单测（默认走真实现）。"""
     args = build_parser().parse_args(argv)
+    if args.max_rounds < 0 or args.max_rounds > 999:
+        print("--max-rounds 必须在 0..999 之间（0=用配置）", file=sys.stderr)
+        return EXIT_FAIL
 
     try:
         view = (view_resolver or _resolve_view)(args.conv)
@@ -74,15 +78,39 @@ def main(argv: list[str] | None = None, *, transport=None, executor=None,
         return EXIT_FAIL
 
     prompt_input = _prompt_input(view)          # 已含目录清单（runtime 里算好）
-    tools = _tool_schema(view)
+    executor = executor or _executor(view, args.allow_write, args.allow_full)
+    tools = _tool_schema(view, getattr(executor, "cap", ""))
     chat_kwargs = _thinking_kwargs(view)
 
     transport = transport or _transport(args.base, args.timeout)
-    executor = executor or _executor(view, args.allow_write, args.allow_full)
     turn_session = session if session is not None else _make_session(args, view.conv)
 
     limits = {"max_rounds": args.max_rounds} if args.max_rounds > 0 else None
     sink = _Sink(args)
+
+    if history is None:
+        try:
+            from agent import sessions
+
+            loaded = sessions.load_messages(view.conv)
+            history = loaded
+            meta = sessions.read_meta(view.conv)
+            if summary is None:
+                summary = str(meta.get("summary") or "")
+            if summary_up_to is None:
+                summary_up_to = int(meta.get("summary_up_to") or 0)
+        except Exception:  # noqa: BLE001 - 读不到历史就按空历史跑，不让 CLI 崩
+            history = []
+    if summary is None:
+        summary = ""
+    if summary_up_to is None:
+        summary_up_to = 0
+    if perm_note is None:
+        perm_note = runtime.permission_note_for(view)
+
+    user_message = {"role": "user", "content": args.prompt}
+    if turn_session is not None:
+        turn_session.append(user_message)
 
     from agent.loop import run_turn
 
@@ -90,8 +118,12 @@ def main(argv: list[str] | None = None, *, transport=None, executor=None,
     try:
         for event in run_turn(
             view=view,
-            user_message={"role": "user", "content": args.prompt},
+            user_message=user_message,
             prompt_input=prompt_input,
+            summary=summary,
+            summary_up_to=max(0, int(summary_up_to or 0)),
+            perm_note=str(perm_note or ""),
+            history=history or [],
             tools=tools,
             chat_template_kwargs=chat_kwargs,
             transport=transport,
@@ -99,6 +131,7 @@ def main(argv: list[str] | None = None, *, transport=None, executor=None,
             session=turn_session,
             limits=limits,
             signal=sink.signal,
+            image_resolver=runtime.image_resolver,
         ):
             sink.on_event(event)
             if event.type == "turn.finished":
@@ -132,8 +165,8 @@ def _transport(base: str, timeout: float):
     return runtime.make_transport(base, timeout)
 
 
-def _tool_schema(view):
-    return runtime.tools_schema(view)
+def _tool_schema(view, level: str = ""):
+    return runtime.tools_schema(view, level=level)
 
 
 def _thinking_kwargs(view):

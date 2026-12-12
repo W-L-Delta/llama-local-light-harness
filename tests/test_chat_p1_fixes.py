@@ -25,10 +25,11 @@ class ChatP1Test(unittest.TestCase):
         self.assertIn("toolCfg.ceiling", POLICY)
         self.assertIn("effectivePermCeiling()", POLICY)
 
-    def test_delete_history_fixes_summary_cut(self):
-        self.assertIn("function dropHistoryRange", MSG)
-        self.assertIn("dropHistoryRange(c, idx, removed)", MSG)
-        self.assertIn("dropHistoryRange(c, ui, removed)", MSG)
+    def test_delete_history_is_server_side(self):
+        sessions = (ROOT / "panel" / "agent" / "sessions.py").read_text(encoding="utf-8")
+        self.assertIn("/api/agent/delete", MSG)
+        self.assertIn("def delete_turn(", sessions)
+        self.assertNotIn("c.messages.splice(ui)", MSG, "浏览器不能再本地删消息")
 
     def test_pool_chat_syncs_model_id(self):
         self.assertIn("window.modelId = bound", SIDEBAR)
@@ -37,6 +38,8 @@ class ChatP1Test(unittest.TestCase):
         self.assertIn("baseUpdatedAt", STATE)
         self.assertIn("r.status === 409", STATE)
         self.assertIn("另一个窗口更新了会话", STATE)
+        self.assertIn("stateSnapshot(true)", STATE)
+        self.assertIn("uiOnly", STATE)
 
 
 if __name__ == "__main__":

@@ -75,6 +75,7 @@ def run_turn(
     signal: Any = None,
     turn_id: str = "",
     error_id_factory=None,
+    image_resolver: Any = None,
 ) -> Iterator[Event]:
     """跑一个回合，逐个产出协议事件（生成器）。
 
@@ -102,6 +103,7 @@ def run_turn(
         messages = assemble(
             system=system, summary=summary, perm_note=perm_note,
             history=msgs_history, summary_up_to=summary_up_to, turn_msgs=turn_msgs,
+            image_resolver=image_resolver,
         )
         payload = _payload(view, messages, tools, chat_template_kwargs)
 
@@ -210,6 +212,7 @@ def run_turn(
     messages = assemble(
         system=system, summary=summary, perm_note=perm_note,
         history=msgs_history, summary_up_to=summary_up_to, turn_msgs=turn_msgs,
+        image_resolver=image_resolver,
     )
     payload = _payload(view, messages, None, chat_template_kwargs)
     timing = _Timing()
@@ -263,13 +266,26 @@ def _finish_abort(builder: Builder, session: Any, turn: str, answer: str, reason
 def _fail(builder: Builder, session: Any, turn: str, code: str, detail: str,
           error_id_factory, usage: Mapping[str, Any] | None,
           timing: "_Timing | None" = None) -> Iterator[Event]:
-    """失败收尾：先发 error（只给编号），再发 finish_reason=error 的 turn.finished。"""
+    """失败收尾：先发 error（只给编号），再发 finish_reason=error 的 turn.finished。
+
+    `error.message` 只放固定文案；detail 可能含上游路径/内部文本，留给日志，
+    不进入事件（设计 §3.2）。
+    """
     factory = error_id_factory or _default_error_id
     error_id = str(factory())
-    yield builder.error(code, str(detail)[:300], error_id)
+    yield builder.error(code, _error_text(code), error_id)
     message = _failed_message(detail)
     _persist(session, message)
     yield builder.finished(turn, "error", message, usage=_usage_payload(usage))
+
+
+def _error_text(code: str) -> str:
+    return {
+        "upstream_http": "上游请求失败",
+        "upstream_unreachable": "连不上推理服务",
+        "upstream_interrupted": "上游连接中断",
+        "upstream_empty": "上游没有返回结束标记",
+    }.get(str(code), "服务端控制面失败")
 
 
 def _cancel_calls(builder: Builder, session: Any, msgs_history: list[dict[str, Any]],

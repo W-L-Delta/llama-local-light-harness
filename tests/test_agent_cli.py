@@ -70,7 +70,7 @@ class FakeSession:
         self.messages.append(message)
 
 
-def run_cli(argv, transport=None, executor=None, view=None, session=None):
+def run_cli(argv, transport=None, executor=None, view=None, session=None, **kwargs):
     out, err = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
         code = cli.main(
@@ -79,6 +79,7 @@ def run_cli(argv, transport=None, executor=None, view=None, session=None):
             executor=executor or FakeExecutor(),
             view_resolver=lambda _conv: view or make_view(),
             session=session or FakeSession(),
+            **kwargs,
         )
     return code, out.getvalue(), err.getvalue()
 
@@ -124,6 +125,26 @@ class RenderCase(unittest.TestCase):
         _, out2, err2 = run_cli(["--prompt", "hi", "--show-reasoning"], transport=t2)
         self.assertEqual(out2, "答\n")
         self.assertIn("想", err2)
+
+
+class ContextCase(unittest.TestCase):
+    def test_history_is_sent_with_the_new_prompt(self):
+        transport = FakeTransport([E.MessageDelta("content", "好"), StreamEnd(finish_reason="stop")])
+        code, _, _ = run_cli(
+            ["--prompt", "新问题", "--quiet"], transport=transport,
+            history=[{"role": "user", "content": "旧问题"},
+                     {"role": "assistant", "content": "旧回答"}],
+            summary="", summary_up_to=0, perm_note="",
+        )
+        self.assertEqual(code, 0)
+        messages = transport.payloads[0]["messages"]
+        self.assertEqual([m["content"] for m in messages], ["旧问题", "旧回答", "新问题"])
+        self.assertEqual(messages[0]["role"], "user")
+
+    def test_max_rounds_is_bounded(self):
+        code, _, err = run_cli(["--prompt", "hi", "--max-rounds", "1000"])
+        self.assertEqual(code, 2)
+        self.assertIn("max-rounds", err)
 
 
 class ExitCodeCase(unittest.TestCase):
@@ -208,7 +229,8 @@ class SessionSinkCase(unittest.TestCase):
             code, _, _ = self._run(["--prompt", "hi", "--save"], FakeTransport([
                 E.MessageDelta("content", "x"), StreamEnd(finish_reason="stop")]))
         self.assertEqual(code, 0)
-        self.assertEqual(calls, [("c1", "assistant")], "本轮回答要落库")
+        self.assertEqual(calls, [("c1", "user"), ("c1", "assistant")],
+                         "提问和本轮回答都要落库")
 
     def test_save_reports_write_failure(self):
         from agent import sessions

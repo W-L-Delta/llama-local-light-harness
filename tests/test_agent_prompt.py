@@ -176,6 +176,22 @@ class PermissionNoticeCase(unittest.TestCase):
         self.assertIn("已提升", prompt.permission_notice('["read",["read"]]', '["write",["read"]]'))
 
 
+class ImageRefCase(unittest.TestCase):
+    def test_attachment_ids_are_resolved_only_for_request(self):
+        message = {
+            "role": "user", "content": "看图",
+            "attachment_ids": ["a" * 16],
+            "images": ["/api/agent/attachment?id=" + "a" * 16],
+        }
+        out = prompt.to_api_message(message, lambda ident: "data:image/png;base64,AA")
+        self.assertEqual(out["content"][0], {"type": "text", "text": "看图"})
+        self.assertEqual(out["content"][1]["image_url"]["url"], "data:image/png;base64,AA")
+
+    def test_legacy_data_url_still_works(self):
+        out = prompt.to_api_message({"role": "user", "content": None, "images": ["data:image/png;base64,AA"]})
+        self.assertEqual(out["content"], [{"type": "image_url", "image_url": {"url": "data:image/png;base64,AA"}}])
+
+
 class TextShapeCase(unittest.TestCase):
     """`sanitize_answer` / `cap_reasoning`：与 pure.js:11-27 的文本整形一致。"""
 
@@ -217,8 +233,9 @@ class AttachFilesCase(unittest.TestCase):
         self.assertIn("```\nx\n```", out)
 
     def test_trailing_newlines_trimmed(self):
+        # 旧 JS 是 body.replace(/\n$/, "")：只去掉**一个**末尾换行。
         out = prompt.attach_files("", [{"name": "a.txt", "text": "x\n\n\n"}])
-        self.assertTrue(out.endswith("```\nx\n```"), out)
+        self.assertTrue(out.endswith("```\nx\n\n\n```"), out)
 
     def test_backticks_are_neutralised(self):
         out = prompt.attach_files("", [{"name": "a.txt", "text": "x```y"}])
@@ -238,7 +255,7 @@ class AttachFilesCase(unittest.TestCase):
     def test_oversize_file_raises(self):
         with self.assertRaises(ValueError):
             prompt.attach_files("", [{"name": "big.txt",
-                                      "text": "x" * (prompt.MAX_FILE_CHARS + 1)}])
+                                      "text": "x" * (prompt.MAX_FILE_BYTES + 1)}])
 
     def test_non_string_text_is_ignored(self):
         out = prompt.attach_files("hi", [{"name": "a.txt", "text": None}])

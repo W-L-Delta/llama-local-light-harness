@@ -53,8 +53,10 @@
 Python `prompt.py` 必须完全复现它（`tests/test_agent_prompt.py`）。
 
 其中 `notices.json` 已**冻结**：它当年由 `tools.js#permissionSignature` 录制，而那个文件在
-阶段 4 被删除。`scripts/dev/record_prompt_fixtures.cjs --check` 仍能校验"系统提示词 / 消息形状"
-三套（`send.js` 的 `buildSystem` 还在，聊天页用它做预览），防止预览与服务端 prompt 漂移。
+阶段 4 被删除。服务端 `runtime.permission_note_for()` 现在用同一份纯函数把提醒接进
+`_prepare()`（第一轮只记录、变化才提醒）。`scripts/dev/record_prompt_fixtures.cjs --check`
+仍能校验"系统提示词 / 消息形状"三套（`send.js` 的 `buildSystem` 还在，聊天页用它做预览），
+防止预览与服务端 prompt 漂移。
 
 ## 回退路径
 
@@ -70,7 +72,7 @@ git revert <那个提交>
 
 ## 已知差异
 
-- **i18n 词条**仍在浏览器（`web/assets/chat/i18n.js`），只有工具描述做到了"服务端一份"。
-  设计文档 §6 阶段 4 的这条尚未做完。
+- **i18n 词条**仍在浏览器（`web/assets/chat/i18n.js`），工具描述已经由服务端按语言选择；
+  参数说明仍是中文。设计文档 §6 阶段 4 的"全部元数据一份"尚未做完。
 - 事件流里的审批交互只覆盖"需要确认"的工具；「始终允许」勾选后的长期行为没有专门验证。
 - **延迟预算**（设计 §9）没有实测：需要真模型 + 真前端，本环境只能测服务端一跳。

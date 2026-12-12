@@ -199,6 +199,76 @@ def drop_after_last_user(conv_id: str, *, attempts: int = MAX_ATTEMPTS) -> dict[
 
 
 @_serialized
+def delete_turn(conv_id: str, index: int | None = None, *, attempts: int = MAX_ATTEMPTS) -> dict[str, Any]:
+    """删除一轮：index 为空时删最后一条 user 起的整轮；否则删该 user 对应的一轮。
+
+    浏览器的“删除这一轮 / 删除这条提问”以前直接 splice + save()；服务端接管消息后
+    必须由这里改文件，否则下一次 loadState 会把删掉的内容又带回来。
+    """
+    from core import panelsess
+
+    conv_key = str(conv_id or "").strip()
+    if not conv_key:
+        raise SessionWriteError("缺少会话 id")
+    for attempt in range(1, max(1, int(attempts)) + 1):
+        data = panelsess.load_sessions()
+        if not isinstance(data, dict):
+            raise SessionWriteError("会话存储为空：先在前端建一个会话")
+        conv = find_conv(data, conv_key)
+        if conv is None:
+            raise SessionWriteError(f"会话不存在：{conv_key}")
+        bucket = conv.get("messages")
+        if not isinstance(bucket, list) or not bucket:
+            return {"ok": True, "removed": 0, "attempts": attempt}
+        if index is None:
+            start = -1
+            for i in range(len(bucket) - 1, -1, -1):
+                if isinstance(bucket[i], dict) and bucket[i].get("role") == "user":
+                    start = i
+                    break
+            if start < 0:
+                return {"ok": True, "removed": 0, "attempts": attempt}
+            end = len(bucket)
+        else:
+            start = int(index)
+            if start < 0 or start >= len(bucket) or not isinstance(bucket[start], dict) \
+                    or bucket[start].get("role") != "user":
+                raise SessionWriteError("要删除的提问下标无效")
+            end = start + 1
+            while end < len(bucket):
+                msg = bucket[end]
+                if isinstance(msg, dict) and msg.get("role") == "assistant" \
+                        and (msg.get("interrupted") or msg.get("failed")):
+                    end += 1
+                    break
+                end += 1
+            # 没找到中断/失败占位：只删提问，避免把后面的正常轮次带走（与旧前端一致）
+            if end > start + 1:
+                msg = bucket[end - 1]
+                if not (isinstance(msg, dict) and msg.get("role") == "assistant"
+                        and (msg.get("interrupted") or msg.get("failed"))):
+                    end = start + 1
+        removed = end - start
+        cut = int(conv.get("summaryUpTo") or 0)
+        if cut > start:
+            conv["summaryUpTo"] = (cut - removed) if (start + removed <= cut) else start
+        conv["messages"] = bucket[:start] + bucket[end:]
+        conv["ctxUsed"] = 0
+        payload = dict(data)
+        payload["baseUpdatedAt"] = int(data.get("updatedAt") or 0)
+        payload["updatedAt"] = int(time.time() * 1000)
+        try:
+            size = panelsess.save_sessions(payload)
+        except panelsess.SessionConflict as exc:
+            if attempt < attempts:
+                time.sleep(RETRY_DELAY * attempt)
+                continue
+            raise SessionWriteError(f"会话在别处被反复修改，删除失败（{exc}）") from exc
+        return {"ok": True, "removed": removed, "attempts": attempt, "bytes": int(size or 0)}
+    return {"ok": False, "removed": 0, "attempts": attempts}
+
+
+@_serialized
 def mark_last_user_interrupted(conv_id: str, *, attempts: int = MAX_ATTEMPTS) -> bool:
     """把最后一条 user 消息标成 `interrupted: true`（前端据此允许删除这一轮）。
 

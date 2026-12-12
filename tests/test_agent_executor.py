@@ -15,11 +15,13 @@ import inspect
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "panel"))
 
 from agent import executor as ex  # noqa: E402
+from agent import runtime  # noqa: E402
 from agent import view as vw  # noqa: E402
 from agent.cancel import CancelSignal  # noqa: E402
 
@@ -132,6 +134,15 @@ class ResolveCase(unittest.TestCase):
         with self.assertRaises(vw.ViewError):
             self._resolve("nope")
 
+    def test_invalid_perm_fails_closed_to_off(self):
+        index = {
+            "workspaces": [{"id": "w1", "folder": "D:/ws",
+                            "convs": [{"id": "c1", "perm": "admin", "model": "qwen"}]}]
+        }
+        v = self._resolve("c1", index=index)
+        self.assertEqual(v.perm, "off")
+        self.assertEqual(v.effective_perm, "off")
+
     def test_unknown_alias_is_rejected_not_fail_open(self):
         """前端拿不到 role 时会给空串，后端就跳过整段卡上限检查（fail-open）——这里必须拒。"""
         index = {"workspaces": [{"id": "w1", "folder": "D:/ws",
@@ -170,6 +181,23 @@ class ResolveCase(unittest.TestCase):
         index = {"workspaces": [{"id": "w1", "folder": "D:/ws", "convs": [{"id": "cx"}]}]}
         with self.assertRaises(vw.ViewError):
             vw.resolve("cx", index=index, tools=TOOLS, models={})
+
+
+class ToolsSchemaCase(unittest.TestCase):
+    def test_filters_by_card_allowed_names(self):
+        entries = [
+            {"type": "function", "function": {"name": "list"}},
+            {"type": "function", "function": {"name": "read"}},
+            {"type": "function", "function": {"name": "web_search"}},
+        ]
+        with mock.patch("tools.tools_for", return_value=entries):
+            schema = runtime.tools_schema(
+                make_view(tool_names=("list", "read"), effective_perm="read"))
+        names = [t["function"]["name"] for t in schema or []]
+        self.assertEqual(names, ["list", "read"], "卡级 web=false 的工具不能出现在 schema 里")
+
+    def test_off_returns_none(self):
+        self.assertIsNone(runtime.tools_schema(make_view(effective_perm="off", tool_names=())))
 
 
 class SignatureCase(unittest.TestCase):

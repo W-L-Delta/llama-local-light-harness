@@ -94,7 +94,8 @@ def patch_runtime(case, *, transport=None, executor=None, view=VIEW):
         mock.patch.object(api_agent.runtime, "resolve_view", lambda conv="": view),
         mock.patch.object(api_agent.runtime, "prompt_input_for",
                           lambda v: PromptInput(model_prompt="你是助手。")),
-        mock.patch.object(api_agent.runtime, "tools_schema", lambda v, lang="zh": None),
+        mock.patch.object(api_agent.runtime, "tools_schema", lambda v, lang="zh", level="": None),
+        mock.patch.object(api_agent.runtime, "permission_note_for", lambda v: ""),
         mock.patch.object(api_agent.runtime, "thinking_kwargs", lambda v: None),
         mock.patch.object(api_agent.runtime, "make_transport",
                           lambda *a, **k: transport or FakeTransport([[StreamEnd(finish_reason="stop")]])),
@@ -266,6 +267,35 @@ class StreamCase(unittest.TestCase):
         types = [json.loads(f.partition("\ndata: ")[2])["type"] for f in h.frames]
         self.assertEqual(types, ["turn.started", "error", "turn.finished"])
 
+    def test_stream_slot_full_does_not_persist_user(self):
+        patch_runtime(self)
+
+        class Sink:
+            def __init__(self):
+                self.messages = []
+
+            def append(self, message):
+                self.messages.append(message)
+
+        sink = Sink()
+        h = FakeHandler(stream_ok=False)
+        with mock.patch.object(api_agent, "_make_session", lambda conv, title="": sink):
+            api_agent.post_1_agent_stream(h, "/api/agent/stream", {"prompt": "hi"}, None)
+        self.assertEqual(sink.messages, [], "503 时不能留下没有回答的提问")
+
+    def test_unexpected_loop_error_still_terminates(self):
+        patch_runtime(self)
+
+        def boom(**kwargs):
+            raise RuntimeError("boom")
+
+        h = FakeHandler()
+        with mock.patch.object(api_agent, "run_turn", boom):
+            api_agent.post_1_agent_stream(h, "/api/agent/stream", {"prompt": "hi"}, None)
+        types = [json.loads(f.partition("\ndata: ")[2])["type"] for f in h.frames]
+        self.assertEqual(types, ["error", "turn.finished"])
+        self.assertTrue(h.ended)
+
 
 HISTORY = [{"role": "user", "content": f"m{i}"} for i in range(4)]
 
@@ -313,7 +343,7 @@ class SummarizeWiringCase(unittest.TestCase):
         self._patch()
         with mock.patch.object(api_agent.runtime, "make_transport", lambda *a, **k: BoomConnection()):
             summary, upto = api_agent._maybe_summarize(VIEW, HISTORY)
-        self.assertEqual((summary, upto), ("", 0))
+        self.assertEqual((summary, upto), ("旧摘要", 0))
         self.assertEqual(self.written, [])
 
     def test_empty_summary_is_ignored(self):
@@ -322,6 +352,53 @@ class SummarizeWiringCase(unittest.TestCase):
                                lambda *a, **k: EmptyConnection()):
             summary, upto = api_agent._maybe_summarize(VIEW, HISTORY)
         self.assertEqual((summary, upto), ("旧摘要", 0))
+
+
+class ManualSummarizeCase(unittest.TestCase):
+    def test_manual_summary_runs_on_server(self):
+        history = []
+        for i in range(5):
+            history.append({"role": "user", "content": f"问{i}"})
+            history.append({"role": "assistant", "content": f"答{i}"})
+        written = []
+        patches = [
+            mock.patch.object(api_agent.runtime, "resolve_view", lambda conv="": VIEW),
+            mock.patch.object(api_agent.runtime, "chat_cfg",
+                              lambda: {"sum_keep": 2, "summarize": True}),
+            mock.patch.object(api_agent.runtime, "make_transport",
+                              lambda *a, **k: FakeConnection()),
+            mock.patch("agent.sessions.load_messages", lambda conv: list(history)),
+            mock.patch("agent.sessions.read_meta",
+                       lambda conv: {"summary": "", "summary_up_to": 0, "ctx_used": 0}),
+            mock.patch("agent.sessions.set_summary",
+                       lambda conv, text, upto: written.append((text, upto)) or {"ok": True}),
+        ]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        h = FakeHandler()
+        api_agent.post_3_agent_summarize(h, "/api/agent/summarize", {"conv": "c1"}, None)
+        self.assertEqual(h.status, 200)
+        self.assertTrue(h.payload["ok"])
+        self.assertTrue(written)
+        self.assertEqual(written[0][0], "新摘要")
+
+    def test_manual_summary_without_new_round_is_400(self):
+        patches = [
+            mock.patch.object(api_agent.runtime, "resolve_view", lambda conv="": VIEW),
+            mock.patch.object(api_agent.runtime, "chat_cfg", lambda: {"sum_keep": 4}),
+            mock.patch("agent.sessions.load_messages", lambda conv: [
+                {"role": "user", "content": "问"}, {"role": "assistant", "content": "答"}]),
+            mock.patch("agent.sessions.read_meta",
+                       lambda conv: {"summary": "", "summary_up_to": 0, "ctx_used": 0}),
+        ]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        h = FakeHandler()
+        api_agent.post_3_agent_summarize(h, "/api/agent/summarize", {"conv": "c1"}, None)
+        self.assertEqual(h.status, 400)
+        self.assertFalse(h.payload["ok"])
 
 
 class FakeConnection:
@@ -343,12 +420,15 @@ class RouteCase(unittest.TestCase):
     def test_routes_registered(self):
         self.assertIn("/api/agent/run", api_agent.ROUTES)
         self.assertIn("/api/agent/stream", api_agent.ROUTES)
+        self.assertIn("/api/agent/summarize", api_agent.ROUTES)
+        self.assertIn("/api/agent/delete", api_agent.ROUTES)
 
     def test_routes_merged_into_post_table(self):
         from api import POST_ROUTES
 
         self.assertIn("/api/agent/run", POST_ROUTES)
         self.assertIn("/api/agent/stream", POST_ROUTES)
+        self.assertIn("/api/agent/summarize", POST_ROUTES)
 
 
 if __name__ == "__main__":

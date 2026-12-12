@@ -131,6 +131,30 @@ class SessionsCase(unittest.TestCase):
         after = panelsess.load_index()["workspaces"][0]["convs"][0]["title"]
         self.assertEqual(after, before, "不传 title 时不能覆盖用户改过的标题")
 
+    def test_delete_last_turn_and_adjust_summary_cut(self):
+        sessions.append_many("c1", [
+            {"role": "user", "content": "旧问"},
+            {"role": "assistant", "content": "旧答"},
+            {"role": "user", "content": "新问"},
+            {"role": "assistant", "content": "新答"},
+        ])
+        sessions.set_summary("c1", "摘要", 3)
+        out = sessions.delete_turn("c1")
+        self.assertEqual(out["removed"], 2)
+        self.assertEqual([m["content"] for m in self._messages()], ["旧问", "旧答"])
+        self.assertEqual(sessions.read_meta("c1")["summary_up_to"], 2)
+
+    def test_delete_interrupted_turn_by_index_keeps_later_turns(self):
+        sessions.append_many("c1", [
+            {"role": "user", "content": "中断问", "interrupted": True},
+            {"role": "assistant", "content": "半截", "interrupted": True},
+            {"role": "user", "content": "正常问"},
+            {"role": "assistant", "content": "正常答"},
+        ])
+        out = sessions.delete_turn("c1", 0)
+        self.assertEqual(out["removed"], 2)
+        self.assertEqual([m["content"] for m in self._messages()], ["正常问", "正常答"])
+
     def test_mark_last_user_interrupted(self):
         sessions.append("c1", {"role": "user", "content": "问"})
         sessions.append("c1", {"role": "assistant", "content": "半截", "interrupted": True})

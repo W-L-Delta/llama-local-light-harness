@@ -35,10 +35,13 @@ class CtxTrimTest(unittest.TestCase):
         self.assertIn("history[cut:]", prompt)
 
     def test_summary_resets_ctx_usage(self):
+        # 阶段 4：摘要落库在服务端；浏览器只调端点、不再改 conv 或估算占用。
         text = read("summarize.js")
-        self.assertIn("convRef.ctxUsed = 0", text, "摘要后应让占用环按裁剪后的历史重算")
-        self.assertIn("estimateTokens(convRef, ctxCut(convRef))", text,
-                      "占用比例应基于裁剪后的历史估算")
+        self.assertIn("/api/agent/summarize", text)
+        self.assertNotIn("/v1/chat/completions", text, "浏览器不能直连推理服务")
+        self.assertNotIn("convRef.ctxUsed = 0", text)
+        sessions = (ROOT.parent / "panel" / "agent" / "sessions.py").read_text(encoding="utf-8")
+        self.assertIn('conv["ctxUsed"] = 0', sessions)
 
 
 if __name__ == "__main__":

@@ -34,6 +34,17 @@ def get_4_sessions(h, path, query, A):
         return h._json({"exists": False, "data": None, "file": str(A.SESS_FILE)})
     return h._json({"exists": True, "data": data, "file": str(A.SESS_FILE)})
 
+
+def get_agent_attachment(h, path, query, A):
+    """会话里保存的附件页面地址：只按 16 位十六进制 id 读上传目录。"""
+    from agent import attachments
+
+    got = attachments.read((query.get("id") or [""])[0])
+    if got is None:
+        return h._error("附件不存在或已过期", 404)
+    data, mime = got
+    return h._send(200, data, mime, cache="private, max-age=3600")
+
 def get_5_models_scan(h, path, query, A):
     extra = []
     raw = str((query.get("dir") or [""])[0]).strip()
@@ -167,6 +178,7 @@ ROUTES = {
     "/api/logs": get_2_logs,
     "/api/fs/attach": get_3_fs_attach,
     "/api/sessions": get_4_sessions,
+    "/api/agent/attachment": get_agent_attachment,
     "/api/models/scan": get_5_models_scan,
     "/api/trust/suggest": get_6_trust_suggest,
     "/api/skins": get_7_skins,

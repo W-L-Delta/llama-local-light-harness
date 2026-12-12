@@ -402,6 +402,7 @@ class FailureCase(unittest.TestCase):
         self.assertEqual(err.code, "upstream_http")
         self.assertEqual(err.error_id, "e_test")
         self.assertNotIn("Traceback", err.message)
+        self.assertNotIn("context is full", err.message, "细节只进日志，不进事件")
         self.assertEqual(events[-1].finish_reason, "error")
         self.assertTrue(events[-1].message["failed"])
 

@@ -65,6 +65,14 @@ def _rank(perm: str) -> int:
     return PERM_RANK.get(str(perm or "").strip().lower(), 0)
 
 
+def _perm_or(raw: Any, fallback: str) -> str:
+    """归一化一个权限档位：空值用 fallback，非法非空值一律按 off（fail-closed）。"""
+    text = str(raw or "").strip().lower()
+    if not text:
+        return fallback
+    return text if text in PERM_RANK else "off"
+
+
 def _clamp_perm(mine: str, ceiling: str) -> str:
     return mine if _rank(mine) <= _rank(ceiling) else ceiling
 
@@ -104,9 +112,9 @@ def resolve(
     workspace_folder, conv_meta, include_listing = found
 
     tool_state = dict(tools or {})
-    global_level = str(tool_state.get("level") or "off")
-    global_ceiling = str(tool_state.get("ceiling") or "full")
-    perm_raw = str(conv_meta.get("perm") or global_level or "off")
+    global_level = _perm_or(tool_state.get("level"), "off")
+    global_ceiling = _perm_or(tool_state.get("ceiling"), "full")
+    perm_raw = _perm_or(conv_meta.get("perm"), global_level)
 
     # 会话里记的模型优先。记了但找不到 → 拒绝（显式错误不该被静默改写成别的卡，
     # 那等于用错卡的工具上限）。没记 → 回落到控制台激活的卡（旧前端把模型存在全局，
@@ -129,7 +137,7 @@ def resolve(
                             "先在控制台选一张卡再发消息")
         alias = str(card.get("alias") or role or "")
 
-    card_ceiling = str(card.get("tools_level") or global_ceiling or global_level or "off")
+    card_ceiling = _perm_or(card.get("tools_level"), global_ceiling)
     effective = _clamp_perm(_clamp_perm(perm_raw, card_ceiling), global_ceiling)
 
     workspace = str(workspace_folder or tool_state.get("workspace") or "")
