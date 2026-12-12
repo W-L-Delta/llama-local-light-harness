@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "note": "录制态 transcript fixture（设计文档 §7 的格式）。upstream 是假的 llama-server 会发出的 SSE 行，逐字节回放。",
+  "cases": [
+    {
+      "name": "plain-answer",
+      "request": {"prompt": "你好", "perm": "read", "tools": ["read"]},
+      "upstream": [
+        "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"先想一下\"}}]}\n\n",
+        "data: {\"choices\":[{\"delta\":{\"content\":\"你好\"}}]}\n\n",
+        "data: {\"choices\":[{\"delta\":{\"content\":\"！\"}}]}\n\n",
+        "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":9,\"completion_tokens\":3}}\n\n",
+        "data: [DONE]\n\n"
+      ],
+      "expect": {
+        "events": ["turn.started", "message.delta", "message.delta", "message.delta", "usage", "turn.finished"],
+        "tool_calls": [],
+        "finish_reason": "stop",
+        "message": {"content": "你好！", "reasoning": "先想一下"}
+      }
+    },
+    {
+      "name": "read-then-answer",
+      "request": {"prompt": "读一下 README", "perm": "read", "tools": ["read"]},
+      "upstream": [
+        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"read\",\"arguments\":\"\"}}]}}]}\n\n",
+        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{\\\"path\\\":\"}}]}}]}\n\n",
+        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"README.md\\\"}\"}}]}}]}\n\n",
+        "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n",
+        "data: [DONE]\n\n",
+        "data: {\"choices\":[{\"delta\":{\"content\":\"它是个说明文件。\"}}]}\n\n",
+        "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":40,\"completion_tokens\":8}}\n\n",
+        "data: [DONE]\n\n"
+      ],
+      "expect": {
+        "events": ["turn.started", "tool.call", "tool.result", "message.delta", "usage", "turn.finished"],
+        "tool_calls": [{"name": "read", "arguments": {"path": "README.md"}}],
+        "finish_reason": "stop",
+        "message": {"content": "它是个说明文件。"}
+      }
+    },
+    {
+      "name": "length-truncated",
+      "request": {"prompt": "写长一点", "perm": "read", "tools": ["read"]},
+      "upstream": [
+        "data: {\"choices\":[{\"delta\":{\"content\":\"然后\"}}]}\n\n",
+        "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}]}\n\n",
+        "data: [DONE]\n\n"
+      ],
+      "expect": {
+        "events": ["turn.started", "message.delta", "turn.finished"],
+        "tool_calls": [],
+        "finish_reason": "length",
+        "message": {"content": "然后"}
+      }
+    }
+  ]
+}
