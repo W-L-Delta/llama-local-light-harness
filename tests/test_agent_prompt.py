@@ -200,6 +200,52 @@ class TextShapeCase(unittest.TestCase):
         self.assertTrue(out.endswith(prompt.REASONING_TRUNCATE_NOTE))
 
 
+class AttachFilesCase(unittest.TestCase):
+    """文本附件拼装必须与 `events-input.js` 的 fence()/CODE_LANG 逐字一致。"""
+
+    def test_format_matches_old_path(self):
+        out = prompt.attach_files("看这个", [{"name": "a.py", "text": "print(1)\n"}])
+        self.assertEqual(out, "看这个\n\n【附件：a.py】\n```python\nprint(1)\n```")
+
+    def test_unknown_ext_has_no_lang(self):
+        # 空正文时仍然先拼 "\n\n"（旧路径就是 content += …，不特殊处理空串）
+        out = prompt.attach_files("", [{"name": "a.xyz", "text": "x"}])
+        self.assertEqual(out, "\n\n【附件：a.xyz】\n```\nx\n```")
+
+    def test_no_ext_has_no_lang(self):
+        out = prompt.attach_files("", [{"name": "README", "text": "x"}])
+        self.assertIn("```\nx\n```", out)
+
+    def test_trailing_newlines_trimmed(self):
+        out = prompt.attach_files("", [{"name": "a.txt", "text": "x\n\n\n"}])
+        self.assertTrue(out.endswith("```\nx\n```"), out)
+
+    def test_backticks_are_neutralised(self):
+        out = prompt.attach_files("", [{"name": "a.txt", "text": "x```y"}])
+        self.assertIn(prompt.FENCE_REPLACEMENT, out)
+        self.assertEqual(out.count("```"), 2, "正文里的围栏要换掉，否则会提前闭合")
+
+    def test_multiple_files_keep_order(self):
+        out = prompt.attach_files("", [{"name": "1.py", "text": "a"},
+                                       {"name": "2.py", "text": "b"}])
+        self.assertLess(out.index("1.py"), out.index("2.py"))
+
+    def test_too_many_files_truncated(self):
+        files = [{"name": f"{i}.txt", "text": "x"} for i in range(prompt.MAX_FILES + 3)]
+        out = prompt.attach_files("", files)
+        self.assertEqual(out.count("【附件："), prompt.MAX_FILES)
+
+    def test_oversize_file_raises(self):
+        with self.assertRaises(ValueError):
+            prompt.attach_files("", [{"name": "big.txt",
+                                      "text": "x" * (prompt.MAX_FILE_CHARS + 1)}])
+
+    def test_non_string_text_is_ignored(self):
+        out = prompt.attach_files("hi", [{"name": "a.txt", "text": None}])
+        self.assertTrue(out.startswith("hi"))
+        self.assertIn("```", out)
+
+
 class PurityCase(unittest.TestCase):
     """prompt.py 是纯函数模块：不 IO，也不 import 面板其它模块。"""
 

@@ -155,8 +155,14 @@ from ops import OpsMixin
 
 MAX_BODY = 1 << 20
 MAX_BODY_SESSIONS = 64 << 20       # 会话接口单独放宽（图片以 data URL 存在消息里）
-# 附件上传是一张图的 base64，1MB 装不下；单独放宽（解码后仍有 8MB 上限）
-BIG_BODY_PATHS = {"/api/sessions", "/api/agent/upload"}
+# 附件上传是一张图的 base64，1MB 装不下；agent 接口要收文本附件正文，也得放宽。
+# 注意这些只是"请求体上限"，真正的业务上限在 agent/attachments.py 与 prompt.attach_files。
+BODY_LIMITS = {
+    "/api/sessions": MAX_BODY_SESSIONS,
+    "/api/agent/upload": 16 << 20,
+    "/api/agent/stream": 8 << 20,
+    "/api/agent/run": 8 << 20,
+}
 PANEL_PORT = 8090
 SERVER: ThreadingHTTPServer | None = None
 
@@ -277,7 +283,7 @@ class Handler(OpsMixin, PanelHTTPBase):
             self.close_connection = True
             return self._error("invalid Content-Length", 400)
         try:
-            limit = MAX_BODY_SESSIONS if path in BIG_BODY_PATHS else MAX_BODY
+            limit = BODY_LIMITS.get(path, MAX_BODY)
             if length > limit:
                 # 必须把 body 读完，否则同一条 keep-alive 连接上的后续请求会错位
                 remaining = length

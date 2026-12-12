@@ -138,8 +138,8 @@
     const fromQueue = !!o.fromQueue;
     const text = regen ? "" : String((fromQueue ? o.text : (el("input") && el("input").value.trim())) || "");
     const atts = regen ? [] : (fromQueue ? [] : ((window.pendingAtts || []).slice()));
-    // 文本附件服务端还不支持（图片才能转成 image_url），这类提问交给老路径
-    if (atts.some((a) => a && a.kind === "text")) return null;
+    const textFiles = atts.filter((a) => a && a.kind === "text")
+      .map((a) => ({ name: a.name, text: a.text }));
     if (!regen && !text && !atts.length) return false;
     if (o.convId && String(convRef.id) !== String(o.convId)) return false;
 
@@ -222,6 +222,7 @@
         prompt: text,
         regen: regen,
         attachments: attachmentIds,
+        files: textFiles,
         signal: myCtrl.signal,
         onEvent: (ev) => {
           for (const action of planAgentEvent(ev, st)) {

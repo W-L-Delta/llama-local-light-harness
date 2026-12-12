@@ -63,6 +63,8 @@
     if (o.regen) body.regen = true;   // 重新生成：服务端把最后一轮丢掉重跑，浏览器不用改写会话
     // 附件只传 id：图片由服务端编码（不再把 data URL 塞进请求体，也不塞进会话 JSON）
     if (o.attachments && o.attachments.length) body.attachments = o.attachments.slice();
+    // 文本附件的正文进请求体，服务端拼成围栏（与旧路径逐字一致）
+    if (o.files && o.files.length) body.files = o.files.slice();
     const resp = await fetch("/api/agent/stream", {
       method: "POST",
       headers: { "Content-Type": "application/json" },

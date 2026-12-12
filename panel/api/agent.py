@@ -19,6 +19,7 @@ import json
 
 from agent import runtime
 from agent.events import encode
+from agent.prompt import attach_files
 from agent.loop import run_turn
 
 MAX_PROMPT = 20000
@@ -141,7 +142,13 @@ def _prepare(payload, *, interactive: bool = True) -> dict:
 
     summary, summary_up_to = _maybe_summarize(view, history)
 
-    user_message: dict = {"role": "user", "content": prompt}
+    # 文本附件在服务端拼进正文（与旧路径逐字一致），图片走 image_url 分段
+    try:
+        content = attach_files(prompt, payload.get("files") or [])
+    except ValueError as exc:
+        raise runtime.RuntimeError_(str(exc)) from exc
+
+    user_message: dict = {"role": "user", "content": content}
     images = _attachment_images(payload.get("attachments"))
     if images:
         user_message["images"] = images

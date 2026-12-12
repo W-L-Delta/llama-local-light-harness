@@ -475,5 +475,28 @@ class RegenContractCase(AgentApiContractCase):
         self.assertIn("重新生成", body["error"])
 
 
+class TextAttachmentContractCase(AgentApiContractCase):
+    """文本附件：正文在服务端拼成围栏，与旧路径逐字一致。"""
+
+    scripts = [[answer_round("看到了")[0], answer_round("看到了")[1]]]
+
+    def test_files_are_fenced_into_the_user_message(self):
+        status, body = self._post_json("/api/agent/run", {
+            "prompt": "看这个",
+            "files": [{"name": "a.py", "text": "print(1)\n"}],
+        })
+        self.assertEqual(status, 200, body)
+        sent = self.upstream.requests[0]["messages"][-1]["content"]
+        self.assertEqual(sent, "看这个\n\n【附件：a.py】\n```python\nprint(1)\n```")
+
+    def test_oversize_file_is_400(self):
+        status, body = self._post_json("/api/agent/run", {
+            "prompt": "x",
+            "files": [{"name": "big.txt", "text": "x" * 400_001}],
+        })
+        self.assertEqual(status, 400)
+        self.assertIn("太大", body["error"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -262,6 +262,48 @@ def assemble(
 # ---------------------------------------------------------------- 权限提醒
 
 
+# 文本附件：与 `events-input.js:6-14` 的 CODE_LANG / fence() 逐字等价。
+# 迁移时这里是**内容拼装**，必须和浏览器拼出一样的字符串，否则模型看到的东西就变了。
+CODE_LANG = {
+    "py": "python", "js": "js", "ts": "ts", "json": "json", "c": "c", "h": "c",
+    "cpp": "cpp", "hpp": "cpp", "cs": "csharp", "java": "java", "go": "go", "rs": "rust",
+    "sql": "sql", "html": "html", "css": "css", "ps1": "powershell", "sh": "bash",
+    "bat": "bat", "yml": "yaml", "yaml": "yaml", "ini": "ini", "toml": "toml",
+    "md": "markdown",
+}
+FENCE_REPLACEMENT = "ʼʼʼ"      # U+02BC × 3：正文里的 ``` 换成它，避免提前闭合围栏
+ATTACH_TEMPLATE = "\n\n【附件：{name}】\n{fenced}"
+MAX_FILE_CHARS = 400_000       # 与前端 `f.size > 400 * 1024` 同口径
+MAX_FILES = 8
+
+
+def fence(text: str, lang: str = "") -> str:
+    """把文本包进代码围栏；正文里已有的 ``` 先替换掉（`events-input.js:11`）。"""
+    body = str(text or "").replace("```", FENCE_REPLACEMENT)
+    return "```" + str(lang or "") + "\n" + body.rstrip("\n") + "\n```"
+
+
+def attach_files(content: str, files: Sequence[Mapping[str, Any]]) -> str:
+    """把文本附件拼进用户消息，格式与旧路径逐字一致：
+
+        {内容}\\n\\n【附件：名字】\\n```lang\\n正文\\n```
+
+    超过 `MAX_FILES` 的忽略，单文件超限抛 ValueError（由调用方转 400）。
+    """
+    out = str(content or "")
+    for item in list(files or ())[:MAX_FILES]:
+        if not isinstance(item, Mapping):
+            continue
+        name = str(item.get("name") or "").strip() or "附件"
+        body = item.get("text")
+        body = body if isinstance(body, str) else ""
+        if len(body) > MAX_FILE_CHARS:
+            raise ValueError(f"附件 {name} 太大（上限 {MAX_FILE_CHARS // 1024} KB）")
+        ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+        out += ATTACH_TEMPLATE.format(name=name, fenced=fence(body, CODE_LANG.get(ext, "")))
+    return out
+
+
 def permission_signature(perm: str, tool_names: Sequence[str]) -> str:
     """「权限 + 工具名单」的会话签名（工具名排序，键序固定）。
 
