@@ -34,6 +34,8 @@ _PANEL_DIR = os.path.dirname(os.path.abspath(__file__))
 if _PANEL_DIR not in sys.path:
     sys.path.insert(0, _PANEL_DIR)
 
+from agent import runtime  # noqa: E402  (必须在 sys.path 调整之后)
+
 EXIT_OK = 0
 EXIT_FAIL = 2
 EXIT_ABORT = 130
@@ -68,9 +70,7 @@ def main(argv: list[str] | None = None, *, transport=None, executor=None,
         print(f"无法确定会话权限：{exc}", file=sys.stderr)
         return EXIT_FAIL
 
-    prompt_input = _prompt_input(view)
-    listing = _listing(prompt_input)
-    prompt_input = _with_listing(prompt_input, listing)
+    prompt_input = _prompt_input(view)          # 已含目录清单（runtime 里算好）
     tools = _tool_schema(view)
     chat_kwargs = _thinking_kwargs(view)
 
@@ -113,159 +113,28 @@ def main(argv: list[str] | None = None, *, transport=None, executor=None,
 
 
 # ---------------------------------------------------------------- 依赖装配
+# ---------------------------------------------------------------- 依赖装配
+# 真正的装配逻辑在 agent/runtime.py —— HTTP API 也要用同一套，两边各抄一份迟早漂移。
+# 这里只留薄别名：cli 的测试是按这些私有名字写的，它们本就该指向同一份实现。
 
-
-def _resolve_view(conv: str):
-    from agent import view as view_mod
-
-    conv_id = conv or _active_conv()
-    if not conv_id:
-        raise RuntimeError("找不到会话：请先启动面板并在聊天页建一个会话，或用 --conv 指定")
-    return view_mod.resolve(conv_id)
-
-
-def _active_conv() -> str:
-    from core import panelsess
-
-    index = panelsess.load_index() or {}
-    return str(index.get("activeConv") or "")
+_resolve_view = runtime.resolve_view
+_prompt_input = runtime.prompt_input_for
+_listing = runtime.listing_text
+_executor = runtime.make_executor
+_path_sep = runtime.path_sep
+_kwargs_from_card = runtime.kwargs_from_card
 
 
 def _transport(base: str, timeout: float):
-    from agent.transport import HttpTransport
-
-    return HttpTransport(base or _server_base(), timeout=timeout)
-
-
-def _server_base() -> str:
-    try:
-        from core.panelproc import server_port
-
-        return f"http://127.0.0.1:{server_port()}"
-    except Exception:  # noqa: BLE001 - 配置读不出来就让上游连接失败，别在这里炸
-        return "http://127.0.0.1:8080"
-
-
-def _executor(view, allow_write: bool, allow_full: bool):
-    from agent.executor import Executor
-    from core import approval
-
-    return Executor(
-        view,
-        headless=True,
-        allow_write=allow_write,
-        allow_full=allow_full,
-        precheck=approval.check,
-        refuser=approval.refuse,
-    )
-
-
-def _prompt_input(view):
-    from agent.prompt import PromptInput
-
-    settings, model_prompt = _settings_and_prompt(view)
-    return PromptInput(
-        model_prompt=model_prompt,
-        user_system=str(settings.get("system") or ""),
-        perm=view.perm,
-        workspace_folder=view.workspace_folder,
-        include_listing=view.include_listing,
-        dir_listing="",
-        workspace_note=view.workspace_note,
-        sys_override=bool(settings.get("sysOverride")),
-        sys_override_text=str(settings.get("sysOverrideText") or ""),
-    )
-
-
-def _settings_and_prompt(view):
-    """会话设置里的 system/sysOverride + 模型卡上的 system_prompt。"""
-    from config import parse_conf
-    from core import panelsess
-    from modelcards import build_models
-
-    index = panelsess.load_index() or {}
-    settings = index.get("settings") if isinstance(index.get("settings"), dict) else {}
-    prompt = ""
-    try:
-        card = build_models(parse_conf()).get(view.role) or {}
-        prompt = str(card.get("system_prompt") or "")
-    except Exception:  # noqa: BLE001 - 卡读不出来就当没有模型提示词
-        prompt = ""
-    return settings, prompt
-
-
-def _with_listing(prompt_input, listing: str):
-    from dataclasses import replace
-
-    if not listing:
-        return prompt_input
-    return replace(prompt_input, dir_listing=listing)
-
-
-def _listing(prompt_input) -> str:
-    """`send.js:13` dirListing() 的等价实现：目录在前、文件在后，各取前 40 项。"""
-    if not prompt_input.workspace_folder or not prompt_input.include_listing:
-        return ""
-    folder = prompt_input.workspace_folder
-    try:
-        entries = list(os.scandir(folder))
-    except OSError:
-        return ""
-    dirs = sorted(e.name for e in entries if e.is_dir())
-    files = sorted(e.name for e in entries if not e.is_dir())
-    sep = _path_sep(folder)
-    return "\n".join([n + sep for n in dirs[:40]] + files[:40])
-
-
-def _path_sep(path: str) -> str:
-    """Windows 用反斜杠、POSIX 用斜杠（与 `send.js:8` localPathSep 同口径）。"""
-    text = str(path or "")
-    if len(text) >= 2 and text[1] == ":" and text[0].isalpha():
-        return "\\"
-    return "\\" if "\\" in text else "/"
+    return runtime.make_transport(base, timeout)
 
 
 def _tool_schema(view):
-    """按档位取工具 schema。目录里的 desc 是中文，`tools.tools_for` 已经按等级过滤。"""
-    if view.effective_perm == "off":
-        return None
-    try:
-        import tools as local_tools
-
-        return local_tools.tools_for(view.effective_perm) or None
-    except Exception:  # noqa: BLE001 - 取不到就不带工具，而不是崩
-        return None
+    return runtime.tools_schema(view)
 
 
 def _thinking_kwargs(view):
-    """思考档位 → chat_template_kwargs（可选；读不到就不传）。"""
-    try:
-        from config import parse_conf
-        from modelcards import build_models
-
-        card = build_models(parse_conf()).get(view.role) or {}
-    except Exception:  # noqa: BLE001
-        return None
-    return _kwargs_from_card(card)
-
-
-def _kwargs_from_card(card) -> dict | None:
-    """`thinkingKwargs()` 的服务端等价物（pure.js:153）：auto/无变量时不传。"""
-    mode = str((card or {}).get("thinking") or "auto").lower()
-    key = str((card or {}).get("thinking_kwarg") or "")
-    if not key or mode == "auto":
-        return None
-    levels = card.get("thinking_levels") or []
-    if levels and mode not in levels:
-        return None
-    if mode == "off":
-        off_key = card.get("thinking_off_kwarg") or (
-            "enable_thinking" if card.get("thinking_both")
-            else ("" if key == "reasoning_effort" else key))
-        return {off_key: False} if off_key else None
-    if key in ("enable_thinking", "preserve_thinking"):
-        return {key: mode != "off"}
-    return {key: mode}
+    return runtime.thinking_kwargs(view)
 
 
 # ---------------------------------------------------------------- 输出

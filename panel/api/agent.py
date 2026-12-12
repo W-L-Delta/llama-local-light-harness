@@ -1,0 +1,120 @@
+# -*- coding: utf-8 -*-
+"""HTTP 适配：`/api/agent/run`（非流式）与 `/api/agent/stream`（SSE）。
+
+**薄适配层**：这里不推导权限、不写循环、不组装 prompt。权威来自 `agent.view`，
+循环在 `agent.loop`，装配在 `agent.runtime`。请求体只认三个字段：
+
+    {"conv": "...", "prompt": "...", "summary_up_to": 0}
+
+`level` / `workspace` / `role` 即使出现在请求体里也**不会被读取**（设计文档 §5.4）：
+`_prepare()` 直接把整个 payload 丢掉，只取上面三个。要伪造权限，得先改服务端会话文件。
+
+阶段 2 的定位是"并行运行"：老的浏览器控制面仍是默认路径，这里是开关后面的新路径，
+所以两者都不写会话文件——落库所有权在阶段 3 切换。
+"""
+
+from __future__ import annotations
+
+import json
+
+from agent import runtime
+from agent.events import encode
+from agent.loop import run_turn
+
+MAX_PROMPT = 20000
+
+
+def post_0_agent_run(h, path, payload, A):  # noqa: N802 - 路由函数命名跟随其它 handler
+    """非流式：跑完整个回合，一次性返回收尾消息与事件类型序列。"""
+    try:
+        ctx = _prepare(payload)
+    except runtime.RuntimeError_ as exc:
+        return h._error(str(exc), 400)
+
+    events = list(run_turn(**ctx))
+    final = events[-1]
+    return h._json({
+        "ok": final.finish_reason in ("stop", "length", "tool_calls"),
+        "finish_reason": final.finish_reason,
+        "message": final.message,
+        "usage": final.usage,
+        "tool_calls": _tool_calls(events),
+        "events": [e.type for e in events],
+    })
+
+
+def post_1_agent_stream(h, path, payload, A):  # noqa: N802
+    """流式：每个协议事件一帧 SSE，`turn.finished` / `error` 之后关闭连接。"""
+    try:
+        ctx = _prepare(payload)
+    except runtime.RuntimeError_ as exc:
+        return h._error(str(exc), 400)
+
+    if not h._stream_start():
+        return                       # 长连接额度已满，_stream_start 已经回过 503
+    try:
+        for event in run_turn(**ctx):
+            frame = "event: {0}\ndata: {1}\n\n".format(
+                event.type, json.dumps(encode(event), ensure_ascii=False, separators=(",", ":")))
+            if not h._stream_write(frame):
+                break                # 客户端断开：停止上游（生成器被回收，transport 会关连接）
+    finally:
+        h._stream_end()
+
+
+# ---------------------------------------------------------------- 内部
+
+
+def _prepare(payload) -> dict:
+    """校验请求体并装配好 `run_turn` 的参数。"""
+    if not isinstance(payload, dict):
+        raise runtime.RuntimeError_("请求体必须是 JSON 对象")
+    prompt = str(payload.get("prompt") or "").strip()
+    if not prompt:
+        raise runtime.RuntimeError_("缺少 prompt")
+    if len(prompt) > MAX_PROMPT:
+        raise runtime.RuntimeError_(f"prompt 太长（上限 {MAX_PROMPT} 字符）")
+
+    conv = str(payload.get("conv") or "").strip()
+    view = runtime.resolve_view(conv)
+    summary_up_to = _int_or(payload.get("summary_up_to"), 0)
+
+    return {
+        "view": view,
+        "user_message": {"role": "user", "content": prompt},
+        "prompt_input": runtime.prompt_input_for(view),
+        "tools": runtime.tools_schema(view),
+        "chat_template_kwargs": runtime.thinking_kwargs(view),
+        "transport": runtime.make_transport(),
+        # 交互式：档位用会话的，需要人工审批的调用一律先拒绝（事件流里的审批交互在阶段 3 接线）
+        "executor": runtime.make_executor(view, headless=False),
+        "summary_up_to": max(0, summary_up_to),
+        "session": None,
+    }
+
+
+def _tool_calls(events) -> list[dict]:
+    """把 tool.call / tool.result 按 call_id 配成一张表，方便调用方核对。"""
+    calls: dict[str, dict] = {}
+    for event in events:
+        if event.type == "tool.call":
+            calls[event.call_id] = {"call_id": event.call_id, "name": event.name,
+                                    "arguments": event.arguments, "ok": None, "output": ""}
+        elif event.type == "tool.result" and event.call_id in calls:
+            calls[event.call_id]["ok"] = event.ok
+            calls[event.call_id]["output"] = event.output
+            calls[event.call_id]["truncated"] = event.truncated
+    return list(calls.values())
+
+
+def _int_or(raw, default: int) -> int:
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return default
+
+
+ROUTES = {
+    "/api/agent/run": post_0_agent_run,
+    "/api/agent/stream": post_1_agent_stream,
+}

@@ -1,20 +1,22 @@
 """HTTP 路由（由 app.py 的 do_GET/do_POST 自动切分）。
 
-按域拆在 post_sys / post_models / post_pool 里，这里只负责合成一张表。
+按域拆在 post_sys / post_models / post_pool / agent 里，这里只负责合成一张表。
 """
 from __future__ import annotations
 
+from .agent import ROUTES as AGENT_ROUTES
 from .post_models import ROUTES as MODELS_ROUTES
 from .post_pool import ROUTES as POOL_ROUTES
 from .post_sys import ROUTES as SYS_ROUTES
 
 # 兼容：历史上（测试/脚本）有直接引用具体路由函数的写法，保留同名别名
+from .agent import *  # noqa: F401,F403
 from .post_models import *  # noqa: F401,F403
 from .post_pool import *  # noqa: F401,F403
 from .post_sys import *  # noqa: F401,F403
 
 ROUTES = {}
-for _part in (SYS_ROUTES, MODELS_ROUTES, POOL_ROUTES):
+for _part in (SYS_ROUTES, MODELS_ROUTES, POOL_ROUTES, AGENT_ROUTES):
     ROUTES.update(_part)
 
 PREFIXES = []
