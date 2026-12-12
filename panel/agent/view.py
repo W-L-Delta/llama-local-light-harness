@@ -53,6 +53,8 @@ class SessionView:
     tool_names: tuple[str, ...]      # 该档位下**可用**的工具
     all_tools: tuple[str, ...] = ()  # 目录里的全部工具（区分"未知工具"与"权限不足"）
     trust_level: str = "standard"    # 卡上的信任等级，只用于给模型的提醒文案
+    workspace_folder: str = ""       # 工作区本级目录（build_system 判断"有没有工作区"用它）
+    include_listing: bool = False    # 工作区是否注入目录清单
 
 
 def _rank(perm: str) -> int:
@@ -98,7 +100,7 @@ def resolve(
     found = _find_conv(index, conv_key)
     if found is None:
         raise ViewError(f"会话不存在：{conv_key}")
-    workspace_folder, conv_meta = found
+    workspace_folder, conv_meta, include_listing = found
 
     tool_state = dict(tools or {})
     global_level = str(tool_state.get("level") or "off")
@@ -133,6 +135,8 @@ def resolve(
         tool_names=names,
         all_tools=all_names,
         trust_level=str(card.get("trust") or "standard"),
+        workspace_folder=str(workspace_folder or ""),
+        include_listing=bool(include_listing),
     )
 
 
@@ -152,13 +156,14 @@ def _load_state(index, tools, models):  # noqa: ANN001 - 内部辅助
 
 
 def _find_conv(index: Mapping[str, Any], conv_id: str):
-    """在索引里按会话 id 找它所属的工作区目录与元数据。"""
+    """在索引里按会话 id 找它所属的工作区目录、元数据与"是否注入目录清单"。"""
     for workspace in index.get("workspaces") or []:
         if not isinstance(workspace, dict):
             continue
         for conv in workspace.get("convs") or []:
             if isinstance(conv, dict) and str(conv.get("id") or "") == conv_id:
-                return str(workspace.get("folder") or ""), conv
+                return (str(workspace.get("folder") or ""), conv,
+                        bool(workspace.get("includeListing")))
     return None
 
 
