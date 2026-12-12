@@ -112,6 +112,8 @@ class AgentRenderJsTest(unittest.TestCase):
         self.assertIn("window.sanitizeAnswer(st.answer)", render, "收尾要清 think 残片")
         # 流式期间那一次必须仍然是 noMath（否则每个 token 都跑 KaTeX）
         self.assertIn("noMath: true", render)
+        # 服务端 meta（含 tok/s）要直接用在流式结束那一帧，别等重绘
+        self.assertIn("serverMeta = action.message.meta", render)
         # 截断提示与空回复兜底也别丢
         self.assertIn('finishReason === "length"', render)
         self.assertIn("（空回复，可能是 max_tokens 太小被思考吃光）", render)

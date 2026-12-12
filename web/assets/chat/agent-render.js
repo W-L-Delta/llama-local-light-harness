@@ -194,6 +194,7 @@
     const bub = window.addRow("assistant", "", null, null, null, window.modelId);
 
     const st = { answer: "", reasoning: "", tools: {} };
+    let serverMeta = null;   // turn.finished 里带回来的服务端 meta（含 tok/s）
     let think = null, thinkBody = null, painted = false, paintTimer = 0, dirty = false;
 
     const paint = () => {
@@ -257,6 +258,8 @@
               failure = action.message || action.code;
             } else if (action.kind === "finished") {
               finishReason = action.finishReason;
+              // 服务端算好的 meta（含 tok/s）：先用它画，别等 loadState 重绘才出现速度
+              if (action.message && action.message.meta) serverMeta = action.message.meta;
               if (action.finishReason === "error") failure = action.message.failure || failure;
             }
           }
@@ -295,7 +298,7 @@
     }
 
     const pTok = usage ? usage.p : 0, cTok = usage ? usage.c : 0;
-    const meta = { p: pTok, c: cTok, t: pTok + cTok, ms: 0, spd: 0, ttft: 0, at: Date.now() };
+    const meta = serverMeta || { p: pTok, c: cTok, t: pTok + cTok, ms: 0, spd: 0, ttft: 0, at: Date.now() };
     if (typeof window.appendMsgMeta === "function") window.appendMsgMeta(bub, meta, st.answer, true);
     if (failure && finishReason === "error" && typeof window.toast === "function") {
       window.toast(t("请求失败：") + failure);
