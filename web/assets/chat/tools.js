@@ -179,6 +179,12 @@
     if (typeof window.agentSend === "function") {
       const handled = await window.agentSend(opts);
       if (handled !== null) return handled;
+      // 开关开着却回落到旧路径：这种情况要能被数出来（阶段 3 退出标准是「为 0」）
+      if (typeof window.noteAgentFallback === "function"
+          && typeof window.serverAgentEnabled === "function"
+          && window.serverAgentEnabled(state && state.settings)) {
+        window.noteAgentFallback("send");
+      }
     }
     const regen = !!(opts && opts.regen);   // 重新生成：提问已经在会话里了，只重跑这一轮
     const fromQueue = !!(opts && opts.fromQueue);   // 队列任务：正文来自队列，不动输入框

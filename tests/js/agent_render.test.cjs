@@ -95,6 +95,17 @@ const clientSrc = fs.readFileSync(
   path.join(__dirname, "..", "..", "web", "assets", "chat", "agent-client.js"), "utf8");
 ok(clientSrc.includes("/api/agent/stream"), "客户端打的是 /api/agent/stream");
 
+// ---- 旧路径回退计数（阶段 3 退出标准要能量出来） ----
+{
+  const logged = [];
+  R.uiLog = (msg) => logged.push(msg);
+  delete R.__agentFallbacks;
+  R.noteAgentFallback("send");
+  R.noteAgentFallback("send");
+  ok(R.__agentFallbacks === 2, "回退计数会累加");
+  ok(logged.length === 2 && logged[0].includes("回落到旧控制面"), "每次回退都写一行日志");
+}
+
 // ---- 审批回传（异步）：拿不到审批框时必须拒绝 ----
 (async () => {
   const calls = [];

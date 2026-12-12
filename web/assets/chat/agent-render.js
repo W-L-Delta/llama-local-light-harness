@@ -10,6 +10,20 @@
 
   const PAINT_MS = 50;
 
+  // 统计"开关打开了、却仍然走了旧路径"的次数。
+  // 设计文档 §6 阶段 3 的退出标准之一是「日志中旧路径调用为 0」，总得先量得出来。
+  let agentFallbacks = 0;
+
+  function noteAgentFallback(reason) {
+    agentFallbacks += 1;
+    window.__agentFallbacks = agentFallbacks;
+    try {
+      if (typeof window.uiLog === "function") {
+        window.uiLog("[agent] 开关已开但回落到旧控制面：" + String(reason || "unknown"));
+      }
+    } catch (e) { /* 日志失败不影响主流程 */ }
+  }
+
   // 事件 → 动作（纯函数，node 里可测；st 累积本轮的正文与思考）
   function planAgentEvent(ev, st) {
     const state = st || { answer: "", reasoning: "", tools: {} };
@@ -225,6 +239,7 @@
 
   // ---- 显式导出：classic script 之间只通过这份清单通信 ----
   window.planAgentEvent = planAgentEvent;
+  window.noteAgentFallback = noteAgentFallback;
   window.handleAgentApproval = handleAgentApproval;
   window.agentSend = agentSend;
 })();
