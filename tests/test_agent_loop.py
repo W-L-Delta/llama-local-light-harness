@@ -11,6 +11,7 @@
 
 import sys
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -105,43 +106,34 @@ class TimingCase(unittest.TestCase):
     这条信息就永久消失了（刷新后也一样，因为重绘读的是落库的 meta）。
     """
 
-    def test_meta_records_speed_and_latency(self):
+    def test_meta_matches_the_old_formula(self):
+        """逐字对齐旧 streamRound：ms 是本轮耗时，spd = (n-1)/decode。"""
         t = lp._Timing()
-        now = lp.time.monotonic()
-        t.t0, t.first = now - 2.0, now - 1.0       # 整轮 2s，其中解码 1s
-        t.end = now
-        meta = t.meta(100)                          # 1s 出 100 token
-        self.assertEqual(meta["ms"], 2000)
-        self.assertEqual(meta["ttft"], 1000)
-        self.assertAlmostEqual(meta["spd"], 100.0, places=1)
+        t.t0, t.first, t.end = 100.0, 100.5, 101.0   # 本轮 1s，其中解码 0.5s
+        meta = t.meta(21)
+        self.assertEqual(meta["ms"], 1000)
+        self.assertEqual(meta["ttft"], 500)
+        self.assertAlmostEqual(meta["spd"], 40.0, places=1)   # (21-1)/0.5s
         self.assertGreater(meta["at"], 0)
 
-    def test_upstream_timings_win_over_wall_clock(self):
-        """上游（llama.cpp）自带 timings 时必须用它的速度——墙钟会偏两头。
-
-        实测偏差：多轮工具把整轮时间摊到最后一轮 token 上（速度掉到个位数），
-        短回答首字/末字几乎同时到达（算出 200+），而上游给的是 54 tok/s。
-        """
+    def test_single_token_has_no_speed(self):
+        """旧 decodeTps 在 n<=1 时返回 0（首 token 不算速度）。"""
         t = lp._Timing()
-        t.end = t.t0 + 0.2                     # 墙钟只过了 200ms
-        t.absorb({"prompt_ms": 177.1, "predicted_per_second": 54.11})
-        meta = t.meta(19)
-        self.assertAlmostEqual(meta["spd"], 54.1, places=1)
-        self.assertEqual(meta["ttft"], 177)
+        t.t0, t.first, t.end = 100.0, 100.1, 100.9
+        self.assertEqual(t.meta(1)["spd"], 0)
 
-    def test_each_round_gets_its_own_timing(self):
-        """多轮工具对话：最后一轮（出答案那轮）不应被前面几轮的时间摊薄。"""
+    def test_each_round_gets_its_own_timer(self):
+        """旧逻辑是**每轮**一份计时（工具往返不摊进来）：两轮就该建两次。"""
         session = FakeSession()
         t = FakeTransport([
             [delta("", "content"), StreamEnd(finish_reason="tool_calls", tool_calls=[call()])],
-            [delta("好"), StreamEnd(finish_reason="stop", usage={"completion_tokens": 1},
-                                    timings={"predicted_per_second": 42.5, "prompt_ms": 90})],
+            [delta("好"), StreamEnd(finish_reason="stop", usage={"completion_tokens": 2})],
         ])
-        events, _, session = run(t, session=session,
-                                 executor=FakeExecutor([ToolOutcome(ok=True, output="读到了")]))
-        meta = events[-1].message["meta"]
-        self.assertAlmostEqual(meta["spd"], 42.5, places=1)
-        self.assertEqual(meta["ttft"], 90)
+        with mock.patch.object(lp, "_Timing", wraps=lp._Timing) as spy:
+            events, _, _ = run(t, session=session,
+                               executor=FakeExecutor([ToolOutcome(ok=True, output="读到了")]))
+        self.assertEqual(spy.call_count, 2)
+        self.assertGreaterEqual(events[-1].message["meta"]["ms"], 1)
 
     def test_no_first_token_means_no_speed(self):
         t = lp._Timing()

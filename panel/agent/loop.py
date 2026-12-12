@@ -88,7 +88,6 @@ def run_turn(
     调用方负责消费事件、把 `turn.finished.message` 落库（或直接用 `session` 回调）。
     """
     builder = Builder()
-    timing = _Timing()
     turn = turn_id or f"t_{next(_TURN_IDS):04d}"
     yield builder.started(turn, view.conv, view.alias)
 
@@ -127,7 +126,6 @@ def run_turn(
             for item in transport.stream(payload, signal):
                 if isinstance(item, StreamEnd):
                     end = item
-                    timing.absorb(item.timings)
                     continue
                 if isinstance(item, MessageDelta):
                     timing.mark_first()
@@ -245,7 +243,6 @@ def run_turn(
         for item in transport.stream(payload, signal):
             if isinstance(item, StreamEnd):
                 end = item
-                timing.absorb(item.timings)
                 continue
             if isinstance(item, MessageDelta):
                 timing.mark_first()
@@ -426,37 +423,27 @@ class _Timing:
     速度按"首字之后"算，与旧路径的 decodeTps(completion, decode_ms) 同口径。
     """
 
-    __slots__ = ("t0", "first", "end", "timings")
+    __slots__ = ("t0", "first", "end")
 
     def __init__(self) -> None:
-        self.t0 = time.monotonic()
+        self.t0 = time.monotonic()      # 本轮起点（工具往返不摊进来）
         self.first = 0.0
         self.end = 0.0
-        # 上游最后一块里的权威计时（llama.cpp 的 timings），有就优先用
-        self.timings: dict[str, Any] | None = None
 
     def mark_first(self) -> None:
         """第一个 delta 到达（思考通道也算：用户已经看到东西了）。"""
         if not self.first:
             self.first = time.monotonic()
 
-    def absorb(self, timings: Mapping[str, Any] | None) -> None:
-        """收下上游给的 timings；同一轮里以后到的为准。"""
-        if timings:
-            self.timings = dict(timings)
-
     def meta(self, completion: int) -> dict[str, Any]:
         self.end = self.end or time.monotonic()
-        ms = max(1, int(round((self.end - self.t0) * 1000)))
+        ms = max(1, int(round((self.end - self.t0) * 1000)))          # 本轮耗时
         ttft = int(round((self.first - self.t0) * 1000)) if self.first else 0
-        decode_ms = (self.end - self.first) * 1000 if self.first else 0
-        spd = round(completion / (decode_ms / 1000), 1) if decode_ms > 0 and completion else 0
-        # 上游算了就用上游的：墙钟在多轮/短回答上都会偏（分别偏低/偏高）
-        upstream = self.timings or {}
-        if upstream.get("predicted_per_second"):
-            spd = round(float(upstream["predicted_per_second"]), 1)
-        if upstream.get("prompt_ms"):
-            ttft = int(round(float(upstream["prompt_ms"])))
+        decode_ms = (int(round((self.end - self.first) * 1000))
+                     if self.first else 0)
+        # decodeTps 同款：首 token 不计（n-1），decode_ms 至少 1
+        spd = (round((completion - 1) / (max(1, decode_ms) / 1000), 1)
+               if completion > 1 and decode_ms > 0 else 0)
         return {"ms": ms, "spd": spd, "ttft": max(0, ttft), "at": int(time.time() * 1000)}
 
 
