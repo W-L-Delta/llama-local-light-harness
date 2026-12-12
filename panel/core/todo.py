@@ -118,6 +118,14 @@ def apply_action(conv: str, action: str, items=None, base_version=None) -> dict:
     if base_version not in (None, "") and int(base_version) != version:
         raise TodoError("清单已被更新（当前版本 %d），请先 list 再 set" % version)
     clean = normalize(items)
+    if clean == current:
+        # 内容没变就别再刷版本、也别回"已更新"：弱模型会以为还没写进去，
+        # 于是反复 set 同一份清单，白白吃掉工具步数（实测一个回合调了 3 次）。
+        done = sum(1 for it in clean if it["done"])
+        return {"ok": True,
+                "output": "清单未变化（%d 项，%d 已完成），不用重复设置；继续执行当前这一步。\n%s"
+                          % (len(clean), done, render(clean)),
+                "items": clean, "version": version}
     new_version = save(conv, clean, version)
     return {"ok": True, "output": "已更新：" + render(clean),
             "items": clean, "version": new_version}

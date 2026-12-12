@@ -116,6 +116,33 @@ class TimingCase(unittest.TestCase):
         self.assertAlmostEqual(meta["spd"], 100.0, places=1)
         self.assertGreater(meta["at"], 0)
 
+    def test_upstream_timings_win_over_wall_clock(self):
+        """上游（llama.cpp）自带 timings 时必须用它的速度——墙钟会偏两头。
+
+        实测偏差：多轮工具把整轮时间摊到最后一轮 token 上（速度掉到个位数），
+        短回答首字/末字几乎同时到达（算出 200+），而上游给的是 54 tok/s。
+        """
+        t = lp._Timing()
+        t.end = t.t0 + 0.2                     # 墙钟只过了 200ms
+        t.absorb({"prompt_ms": 177.1, "predicted_per_second": 54.11})
+        meta = t.meta(19)
+        self.assertAlmostEqual(meta["spd"], 54.1, places=1)
+        self.assertEqual(meta["ttft"], 177)
+
+    def test_each_round_gets_its_own_timing(self):
+        """多轮工具对话：最后一轮（出答案那轮）不应被前面几轮的时间摊薄。"""
+        session = FakeSession()
+        t = FakeTransport([
+            [delta("", "content"), StreamEnd(finish_reason="tool_calls", tool_calls=[call()])],
+            [delta("好"), StreamEnd(finish_reason="stop", usage={"completion_tokens": 1},
+                                    timings={"predicted_per_second": 42.5, "prompt_ms": 90})],
+        ])
+        events, _, session = run(t, session=session,
+                                 executor=FakeExecutor([ToolOutcome(ok=True, output="读到了")]))
+        meta = events[-1].message["meta"]
+        self.assertAlmostEqual(meta["spd"], 42.5, places=1)
+        self.assertEqual(meta["ttft"], 90)
+
     def test_no_first_token_means_no_speed(self):
         t = lp._Timing()
         t.end = t.t0 + 0.5                          # 一个字都没出

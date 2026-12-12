@@ -73,6 +73,9 @@ class StreamEnd:
     finish_reason: str | None = None
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
     usage: dict[str, Any] | None = None
+    # llama.cpp 在最后一个 chunk 里给权威计时（prompt_ms / predicted_per_second），
+    # 有就用它算速度：比自己卡墙钟准，也和旧版本用户看到的口径一致。
+    timings: dict[str, Any] | None = None
     interrupted: bool = False
     failure: str = ""
 
@@ -248,6 +251,7 @@ class HttpTransport:
         calls: list[dict[str, Any]] = []
         usage: dict[str, Any] | None = None
         finish: str | None = None
+        timings: dict[str, Any] | None = None
 
         with response:
             while True:
@@ -263,17 +267,34 @@ class HttpTransport:
                     break
                 for parsed in parser.feed(chunk):
                     usage, finish = _absorb(parsed, calls, usage, finish)
+                    timings = _timings_of(parsed) or timings
                     yield from _deltas(parsed)
             for parsed in parser.close():
                 usage, finish = _absorb(parsed, calls, usage, finish)
+                timings = _timings_of(parsed) or timings
                 yield from _deltas(parsed)
 
         yield StreamEnd(
             finish_reason=finish,
             tool_calls=[c for c in calls if isinstance(c, dict)],
             usage=usage,
+            timings=timings,
             interrupted=False,
         )
+
+
+def _timings_of(parsed: Mapping[str, Any]) -> dict[str, Any] | None:
+    """上游最后一块里的 `timings`（llama.cpp 专有字段；没有就返回 None）。"""
+    raw = parsed.get("timings")
+    if not isinstance(raw, Mapping):
+        return None
+    out: dict[str, Any] = {}
+    for key in ("prompt_ms", "predicted_ms", "predicted_per_second",
+                "prompt_per_second", "predicted_n", "prompt_n"):
+        value = raw.get(key)
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            out[key] = float(value)
+    return out or None
 
 
 def _read_chunk(response: Any, size: int) -> bytes:

@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """todo 工具：按会话隔离、set/list、非法输入拒绝。"""
 import sys
 import tempfile
@@ -26,6 +26,22 @@ class TodoStoreTest(unittest.TestCase):
         self.assertIn("[x] 读文档", out["output"])
         self.assertIn("[ ] 改代码", out["output"])
         self.assertIn("1/2 完成", out["output"])
+
+    def test_repeating_the_same_list_does_not_look_like_progress(self):
+        """同一份清单再 set 一次要明确说"没变化"，否则弱模型会以为没写进去、反复调用。
+
+        实测过：一个回合里模型连续 set 了三遍同一项，白吃工具步数。
+        """
+        first = todo.apply_action("c1", "set", [{"text": "配置 SSH 转发"}])
+        again = todo.apply_action("c1", "set", [{"text": "配置 SSH 转发"}])
+        self.assertEqual(again["version"], first["version"], "内容没变就不该涨版本")
+        self.assertIn("未变化", again["output"])
+        self.assertIn("不用重复设置", again["output"])
+        self.assertNotIn("已更新", again["output"])
+        # 真改了还是要更新
+        changed = todo.apply_action("c1", "set", [{"text": "配置 SSH 转发", "done": True}])
+        self.assertIn("已更新", changed["output"])
+        self.assertGreater(changed["version"], first["version"])
 
     def test_conversations_are_isolated(self):
         todo.apply_action("c1", "set", [{"text": "A"}])
