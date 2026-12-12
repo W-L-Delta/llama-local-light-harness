@@ -4,8 +4,7 @@
 // 设计文档 §3.3：浏览器 POST /api/agent/stream，服务端逐帧回 SSE：
 //     event: <type>\ndata: <json>\n\n
 // 这个模块**只解码事件**，不组装 prompt、不推导权限、不写会话——那是服务端的事。
-// 真正的渲染接线（把事件映射到气泡/工具卡片）在阶段 2 的下一个提交里做，
-// 所以现在它还不被 send() 调用，默认行为不变。
+// 渲染接线在 agent-render.js；`tools.js` 的 send() 只委托 agentSend。
 
   // 一帧 → {type, data}；坏帧返回 null（服务端不会发坏帧，但断流时可能留半截）
   function parseAgentFrame(block) {

@@ -67,12 +67,11 @@ class AgentRenderJsTest(unittest.TestCase):
         self.assertIn("function toolDesc(t)", policy)
         self.assertIn('def tools_for(level: str, lang: str = "zh")', tools)
 
-    def test_agent_send_has_one_abstention_point(self):
-        """弃权点只剩"连模型失败"：模块缺失/开关关闭都不再是理由。"""
+    def test_agent_send_has_no_old_loop_abstention(self):
+        """弃权只提示未连上模型，不再返回 null 去走已删除的旧循环。"""
         render = read("agent-render.js")
-        nulls = [line.strip() for line in render.splitlines() if "return null" in line]
-        self.assertEqual(len(nulls), 1, nulls)
-        self.assertIn("if (!window.modelId) return null;", render)
+        self.assertNotIn("return null", render)
+        self.assertIn("模型还没连上，稍后再试", render)
         self.assertIn("window.connect", render)
 
     def test_regenerate_does_not_splice_locally(self):
