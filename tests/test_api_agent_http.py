@@ -542,5 +542,25 @@ class LegacySessionContractCase(AgentApiContractCase):
         self.assertEqual(self.upstream.requests[0]["model"], "qwen")
 
 
+    def test_conv_without_model_still_streams(self):
+        """UI 走的是 /api/agent/stream，同一条解析路径也要能过。"""
+        index = {
+            "workspaces": [{
+                "id": "w1", "name": "测试", "folder": str(self.ws).replace("\\", "/"),
+                "includeListing": False,
+                "convs": [{"id": "c1", "perm": "off"}],      # 没有 model
+            }],
+        }
+        (self.data / "chat-sessions.json").write_text(
+            json.dumps(index, ensure_ascii=False), encoding="utf-8")
+
+        frames = self._post_sse("/api/agent/stream", {"conv": "c1", "prompt": "在吗"})
+        types = [name for name, _ in frames]
+        self.assertEqual(types[0], "turn.started")
+        self.assertEqual(types[-1], "turn.finished")
+        self.assertEqual(frames[-1][1]["finish_reason"], "stop")
+        self.assertEqual(self.upstream.requests[0]["model"], "qwen")
+
+
 if __name__ == "__main__":
     unittest.main()
