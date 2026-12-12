@@ -111,11 +111,23 @@
     return allow;
   }
 
+  // 把待发图片上传到服务端，拿回 id 列表。任何一张失败就整体放弃（fail-closed）：
+  // 少传一张图比"以为传了、模型没看到"要好解释。
+  async function uploadPendingImages(atts) {
+    const ids = [];
+    for (const att of atts) {
+      if (!att || att.kind !== "image") continue;
+      const got = await window.apiPost("/api/agent/upload", { name: att.name, data: att.url });
+      if (!got || !got.id) throw new Error("上传附件失败");
+      ids.push(got.id);
+    }
+    return ids;
+  }
+
   // 服务端控制面的一轮。返回 null = 这种情况不接（由 send() 走老路径）。
   async function agentSend(opts) {
     const o = opts || {};
     if (o.regen) return null;                    // 重新生成仍走老路径（阶段 3）
-    if (typeof window.pendingAtts !== "undefined" && window.pendingAtts.length) return null;
     if (typeof window.serverAgentEnabled !== "function") return null;
     if (!window.serverAgentEnabled(window.state && window.state.settings)) return null;
     if (!window.modelId) return null;            // 没有模型时交给老路径去 connect()
@@ -125,8 +137,21 @@
     if (!convRef) return false;
     const fromQueue = !!o.fromQueue;
     const text = String((fromQueue ? o.text : (el("input") && el("input").value.trim())) || "");
-    if (!text) return false;
+    const atts = fromQueue ? [] : ((window.pendingAtts || []).slice());
+    // 文本附件服务端还不支持（图片才能转成 image_url），这类提问交给老路径
+    if (atts.some((a) => a && a.kind === "text")) return null;
+    if (!text && !atts.length) return false;
     if (o.convId && String(convRef.id) !== String(o.convId)) return false;
+
+    let attachmentIds = [];
+    if (atts.length) {
+      try {
+        attachmentIds = await uploadPendingImages(atts);
+      } catch (err) {
+        if (typeof window.toast === "function") window.toast(t("附件上传失败：") + (err.message || err));
+        return false;                            // 不动输入框与待发附件，让用户重试
+      }
+    }
 
     // 上锁（与 send() 相同的顺序：先占住再 await）
     const myCtrl = new AbortController();
@@ -141,7 +166,17 @@
     }
     // 注意：这里**不**往 conv.messages 里塞消息、也不 save()。
     // 会话所有权已经归服务端（loop 的 session sink 会写），浏览器再写一遍就是重复落库。
-    // 结束之后从服务端重新加载，标题与消息都以后端为准。
+    // 但提问的气泡要立刻画出来：否则整轮流式期间用户看不到自己刚问了什么
+    // （这一条只是 DOM，不落库；结束后 loadState 会用服务端的版本重画）。
+    const imageUrls = atts.filter((a) => a && a.kind === "image").map((a) => a.url);
+    if (typeof window.addRow === "function") {
+      window.addRow("user", text, imageUrls.length ? imageUrls : null, null, null, "");
+    }
+    if (atts.length) {
+      window.pendingAtts = [];
+      if (typeof window.renderAttach === "function") window.renderAttach();
+    }
+    if (typeof window.scrollBottom === "function") window.scrollBottom();
     const bub = window.addRow("assistant", "", null, null, null, window.modelId);
 
     const st = { answer: "", reasoning: "", tools: {} };
@@ -183,6 +218,7 @@
       await window.streamAgentTurn({
         conv: convRef.id,
         prompt: text,
+        attachments: attachmentIds,
         signal: myCtrl.signal,
         onEvent: (ev) => {
           for (const action of planAgentEvent(ev, st)) {

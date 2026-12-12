@@ -72,14 +72,32 @@ for (const size of [1, 3, 7, 64]) {
   eq(events.length, 1, "补齐空行后派发");
 }
 
-// ---- 开关默认关闭 ----
-eq(A.serverAgentEnabled(undefined), false, "没有 settings 时关闭");
-eq(A.serverAgentEnabled({}), false, "没写开关时关闭");
-eq(A.serverAgentEnabled({ serverAgent: true }), true, "显式开启");
-eq(A.serverAgentEnabled({ serverAgent: "yes" }), true, "真值都算开");
+// ---- 请求体：附件只传 id ----
+(async () => {
+  const sent = [];
+  const fakeBody = { getReader: () => ({ read: async () => ({ done: true }) }) };
+  sandbox.fetch = async (url, init) => {
+    sent.push({ url, body: JSON.parse(init.body) });
+    return { ok: true, status: 200, body: fakeBody, json: async () => ({}) };
+  };
+  await A.streamAgentTurn({ conv: "c1", prompt: "看图", attachments: ["abc", "def"] });
+  eq(sent[0].url, "/api/agent/stream", "打的是事件流端点");
+  eq(sent[0].body, { conv: "c1", prompt: "看图", attachments: ["abc", "def"] }, "附件只传 id");
 
-if (process.exitCode) {
-  console.error("\n有断言失败（通过 " + passed + " 项）");
-} else {
-  console.log("agent-client.js: " + passed + " 项断言全部通过");
-}
+  sent.length = 0;
+  await A.streamAgentTurn({ conv: "c1", prompt: "纯文本" });
+  ok(!("attachments" in sent[0].body), "没有附件时不要带这个字段");
+
+  // ---- 开关默认关闭 ----
+  eq(A.serverAgentEnabled(undefined), false, "没有 settings 时关闭");
+  eq(A.serverAgentEnabled({}), false, "没写开关时关闭");
+  eq(A.serverAgentEnabled({ serverAgent: true }), true, "显式开启");
+  eq(A.serverAgentEnabled({ serverAgent: "yes" }), true, "真值都算开");
+
+  // 汇总必须放在异步块里：否则会在 await 之前打印，数字是错的
+  if (process.exitCode) {
+    console.error("\n有断言失败（通过 " + passed + " 项）");
+  } else {
+    console.log("agent-client.js: " + passed + " 项断言全部通过");
+  }
+})();

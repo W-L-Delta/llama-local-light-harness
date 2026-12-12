@@ -60,6 +60,8 @@
     const o = opts || {};
     const body = { conv: String(o.conv || ""), prompt: String(o.prompt || "") };
     if (o.summaryUpTo) body.summary_up_to = Number(o.summaryUpTo) || 0;
+    // 附件只传 id：图片由服务端编码（不再把 data URL 塞进请求体，也不塞进会话 JSON）
+    if (o.attachments && o.attachments.length) body.attachments = o.attachments.slice();
     const resp = await fetch("/api/agent/stream", {
       method: "POST",
       headers: { "Content-Type": "application/json" },

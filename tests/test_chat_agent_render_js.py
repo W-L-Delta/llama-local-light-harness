@@ -59,6 +59,20 @@ class AgentRenderJsTest(unittest.TestCase):
         self.assertNotIn("window.save()", render)
         self.assertIn("window.loadState", render, "写完之后要从服务端重新加载")
 
+    def test_attachments_go_through_upload(self):
+        """图片附件必须先上传拿 id，再把 id 发给事件流端点（不再塞 data URL 进请求体）。"""
+        render = (ROOT / "web" / "assets" / "chat" / "agent-render.js").read_text(encoding="utf-8")
+        client = (ROOT / "web" / "assets" / "chat" / "agent-client.js").read_text(encoding="utf-8")
+        self.assertIn("/api/agent/upload", render)
+        self.assertIn("attachments: attachmentIds", render)
+        self.assertIn("body.attachments", client)
+
+    def test_text_attachments_fall_back(self):
+        """服务端只吃图片：带文本附件的提问要主动弃权回旧路径，而不是悄悄丢掉附件。"""
+        render = (ROOT / "web" / "assets" / "chat" / "agent-render.js").read_text(encoding="utf-8")
+        self.assertIn('a.kind === "text"', render)
+        self.assertIn("return null", render)
+
     def test_approval_decision_is_sent_back(self):
         """审批弹窗的决定必须回传给服务端，否则请求会一直等到超时。"""
         render = (ROOT / "web" / "assets" / "chat" / "agent-render.js").read_text(encoding="utf-8")
