@@ -297,16 +297,8 @@
     const c = conv();
     const ui = lastUserIndex(c);
     if (ui < 0) return;
-    // 服务端控制面：会话写入方是服务端，丢回答也由它做（浏览器 splice 会和服务端打架：
-    // 本地先删一遍并 save()，服务端再删就变成"没有可重新生成的一轮"）
-    if (typeof window.serverAgentEnabled === "function"
-        && window.serverAgentEnabled(state && state.settings)) {
-      await send({ regen: true });
-      return;
-    }
-    c.messages.splice(ui + 1);      // 丢掉这轮的回答（含工具消息），提问保留
-    save();
-    renderChat();
+    // 会话写入方是服务端：丢回答也由它做（浏览器 splice + save 会和服务端打架，
+    // 本地先删一遍之后服务端再删就变成"没有可重新生成的一轮"）
     await send({ regen: true });
   }
   async function deleteRound() {

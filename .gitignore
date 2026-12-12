@@ -12,6 +12,7 @@ logs/
 
 # 构建产物（exe / 依赖 DLL / 皮肤大图）
 chat-app/*.exe
+chat-app/tests/*.exe
 chat-app/*.dll
 dist/
 

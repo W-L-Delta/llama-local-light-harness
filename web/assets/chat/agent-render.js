@@ -5,8 +5,8 @@
 // `/api/agent/stream` 的协议事件，复用现有的渲染件（md / addRow / renderTrace /
 // appendMsgMeta），所以 Markdown、思考块、工具卡片、代码高亮都还是原来那套。
 //
-// 只在 `settings.serverAgent` 打开时生效：`send()` 开头会让位给 `agentSend()`；
-// 它返回 null 表示"这种情况我不接"（重新生成 / 附件 / 队列），`send()` 原样走老路径。
+// `tools.js` 的 `send()` 直接调它：浏览器侧只有这一条控制面路径。
+// 返回 null 只表示"这一轮接不了"（连模型失败 / 页面装配缺失），不再是回落开关。
 
   const PAINT_MS = 50;
 
@@ -128,8 +128,6 @@
   async function agentSend(opts) {
     const o = opts || {};
     const regen = !!o.regen;                      // 重新生成：提问已在会话里，只重跑回答
-    if (typeof window.serverAgentEnabled !== "function") return null;
-    if (!window.serverAgentEnabled(window.state && window.state.settings)) return null;
     if (!window.modelId) {
       // 还没选模型：先按老路径的做法连一次，连上再继续走服务端控制面。
       // 这样"没模型"就不再是回落到旧循环的理由了。
@@ -167,9 +165,16 @@
     window.setBusy(true);
 
     if (!fromQueue && !regen) {
-      el("input").value = "";
-      if (typeof window.autoGrow === "function") window.autoGrow();
-      convRef.draft = "";
+      // 等待期间（上传附件等 await）用户可能已经开始打下一句：
+      // 只有输入框还是刚才那句时才清空，否则会吞掉他新打的字。
+      const input = el("input");
+      const untouched = input && input.value.trim() === text;
+      if (untouched) {
+        input.value = "";
+        if (typeof window.autoGrow === "function") window.autoGrow();
+        convRef.draft = "";
+      }
+      if (input) input.focus();
     }
     if (!regen) {
       // 注意：这里**不**往 conv.messages 里塞消息、也不 save()。
@@ -281,6 +286,12 @@
         if (typeof window.refreshCtx === "function") window.refreshCtx();
       }
     } catch (e) { /* 重载失败不影响本轮已经显示的内容 */ }
+    // 队列（P2-16）：本轮结束后由队列模块决定是否自动发下一条。
+    // 停止/失败要暂停，且必须带「这一轮所属会话 id」，不能拿当前会话顶替。
+    if (typeof window.queueAfterTurn === "function") {
+      try { window.queueAfterTurn(finishReason === "abort", convRef.id, finishReason === "error"); }
+      catch (e) { /* 队列出错不能吞掉这一轮的结果 */ }
+    }
     return true;
   }
 

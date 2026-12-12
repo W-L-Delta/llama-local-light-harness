@@ -36,12 +36,12 @@ class PermissionNoticeTest(unittest.TestCase):
         self.assertIn("全部通过", proc.stdout)
 
     def test_tools_go_through_the_signature_bridge(self):
+        # 阶段 4：权限提醒的判定与文案都在服务端（prompt.permission_notice）
         tools = TOOLS.read_text(encoding="utf-8")
-        self.assertIn("permissionNoticeFromSignatures(prev, sig)", tools)
-        self.assertNotIn("permissionNotice(JSON.parse", tools)
-        # 每会话一份签名，换会话不能拿别人的比
-        self.assertIn("permSigs.get(key)", tools)
-        self.assertIn("permissionNoticeForTurn(convRef.id)", tools)
+        self.assertNotIn("permissionSignature", tools, "浏览器不该再算签名")
+        prompt = (ROOT / "panel" / "agent" / "prompt.py").read_text(encoding="utf-8")
+        self.assertIn("def permission_signature(", prompt)
+        self.assertIn("def permission_notice(", prompt)
 
     def test_pure_exports_the_bridge(self):
         pure = PURE.read_text(encoding="utf-8")

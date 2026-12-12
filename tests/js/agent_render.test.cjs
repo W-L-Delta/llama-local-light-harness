@@ -89,8 +89,8 @@ eq(ev, [{ kind: "content", text: "x" }], "不传 st 也能用");
 // ---- 接线守卫：tools.js 里确实有让位分支 ----
 const toolsSrc = fs.readFileSync(
   path.join(__dirname, "..", "..", "web", "assets", "chat", "tools.js"), "utf8");
-ok(toolsSrc.includes("window.agentSend"), "tools.js 的 send() 里有 agentSend 分支");
-ok(toolsSrc.includes("if (handled !== null) return handled;"), "分支会把处理权交回老路径");
+ok(toolsSrc.includes("return window.agentSend(opts);"), "send() 是 agentSend 的委托");
+ok(!toolsSrc.includes("streamRound"), "旧控制面已经删除");
 const clientSrc = fs.readFileSync(
   path.join(__dirname, "..", "..", "web", "assets", "chat", "agent-client.js"), "utf8");
 ok(clientSrc.includes("/api/agent/stream"), "客户端打的是 /api/agent/stream");

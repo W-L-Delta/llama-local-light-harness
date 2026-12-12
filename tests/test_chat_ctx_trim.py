@@ -27,12 +27,12 @@ class CtxTrimTest(unittest.TestCase):
                         "summarize.js 必须在 events.js 之前加载（按钮在加载时就绑定了）")
 
     def test_requests_slice_history_by_summary_cut(self):
-        text = read("tools.js")
-        # 两个组装消息的地方（正常轮 / 工具预算用完的收尾轮）都必须按裁剪点切
-        self.assertNotIn(".concat(convRef.messages.map(", text,
-                         "还有全量发送历史的地方：压缩等于没做")
-        self.assertEqual(text.count("convRef.messages.slice(ctxCut(convRef))"), 2,
-                         "组装请求的两处都应使用 slice(ctxCut(convRef))")
+        # 阶段 4：浏览器不再组装请求；裁剪在 prompt.assemble 里按 summary_up_to 切
+        tools = read("tools.js")
+        self.assertNotIn("convRef.messages.slice", tools, "浏览器不该再切历史")
+        prompt = (ROOT.parent / "panel" / "agent" / "prompt.py").read_text(encoding="utf-8")
+        self.assertIn("def ctx_cut(", prompt)
+        self.assertIn("history[cut:]", prompt)
 
     def test_summary_resets_ctx_usage(self):
         text = read("summarize.js")

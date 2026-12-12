@@ -177,9 +177,10 @@ class ComposerFocusTest(unittest.TestCase):
         self.assertIn('$("input").focus();', send)
 
     def test_typed_text_during_wait_is_kept(self):
-        tools = (ROOT / "web/assets/chat/tools.js").read_text(encoding="utf-8")
-        self.assertIn('const untouched = $("input").value.trim() === text;', tools)
-        self.assertIn('$("input").focus();', tools)
+        # 阶段 4：这一轮由 agent-render 负责，逻辑不变：只有输入框还是原话才清空
+        render = (ROOT / "web/assets/chat/agent-render.js").read_text(encoding="utf-8")
+        self.assertIn("const untouched = input && input.value.trim() === text;", render)
+        self.assertIn("input.focus();", render)
 
 
 class QueueTest(unittest.TestCase):
@@ -195,10 +196,11 @@ class QueueTest(unittest.TestCase):
         self.assertIn("排队暂不支持附件", events)
 
     def test_send_accepts_queue_payload(self):
-        tools = (ROOT / "web/assets/chat/tools.js").read_text(encoding="utf-8")
-        self.assertIn("fromQueue", tools)
-        # P2-16：队列钩子必须带「这一轮所属会话 id」和 failed 标记，不能拿当前会话顶替
-        self.assertIn("queueAfterTurn(aborted, convRef.id, failed)", tools)
+        # 阶段 4：队列入口与收尾钩子都在 agent-render（send 只是委托）
+        render = (ROOT / "web/assets/chat/agent-render.js").read_text(encoding="utf-8")
+        self.assertIn("fromQueue", render)
+        # P2-16：收尾钩子必须带「这一轮所属会话 id」和 abort/failed 标记
+        self.assertIn("queueAfterTurn(finishReason === \"abort\", convRef.id,", render)
 
     def test_backend_persists_queue(self):
         sess = (ROOT / "panel/core/panelsess.py").read_text(encoding="utf-8")
@@ -214,12 +216,12 @@ class InterruptedTurnTest(unittest.TestCase):
     """半路停止：落一条 interrupted 占位（含半截回答和思考）、提问上可整轮删除、提问有时间+复制。"""
 
     def test_stop_saves_partial_and_marks_user(self):
-        tools = (ROOT / "web/assets/chat/tools.js").read_text(encoding="utf-8")
-        self.assertIn("finalizeInterrupted", tools)
-        self.assertIn("interrupted: true", tools)
-        self.assertIn("userMsgRef.interrupted = true", tools)
-        self.assertIn("at: Date.now()", tools)
-        self.assertIn("appendUserMeta", tools)
+        # 阶段 4：中断落库在服务端（loop 写占位 + sessions 标记提问）
+        loop = (ROOT / "panel" / "agent" / "loop.py").read_text(encoding="utf-8")
+        self.assertIn("def _abort_message(", loop)
+        self.assertIn("\"interrupted\": True", loop)
+        sessions = (ROOT / "panel" / "agent" / "sessions.py").read_text(encoding="utf-8")
+        self.assertIn("def mark_last_user_interrupted(", sessions)
 
     def test_render_has_user_meta_and_delete(self):
         js = (ROOT / "web/assets/chat/render-msg.js").read_text(encoding="utf-8")

@@ -50,11 +50,6 @@
     };
   }
 
-  // 开关：服务端控制面是**可选**路径，默认关闭（老的浏览器控制面仍是默认）。
-  function serverAgentEnabled(settings) {
-    return !!(settings && settings.serverAgent);
-  }
-
   // 跑一个回合。onEvent 收每个协议事件；返回 Promise（断流/取消时 reject）。
   async function streamAgentTurn(opts) {
     const o = opts || {};
@@ -95,6 +90,5 @@
   // ---- 显式导出：classic script 之间只通过这份清单通信 ----
   window.parseAgentFrame = parseAgentFrame;
   window.createAgentStreamReader = createAgentStreamReader;
-  window.serverAgentEnabled = serverAgentEnabled;
   window.streamAgentTurn = streamAgentTurn;
 })();

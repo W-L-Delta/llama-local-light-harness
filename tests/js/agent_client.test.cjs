@@ -88,18 +88,11 @@ for (const size of [1, 3, 7, 64]) {
   await A.streamAgentTurn({ conv: "c1", prompt: "纯文本" });
   ok(!("attachments" in sent[0].body), "没有附件时不要带这个字段");
 
-  // ---- 开关默认关闭 ----
-  eq(A.serverAgentEnabled(undefined), false, "没有 settings 时关闭");
-  eq(A.serverAgentEnabled({}), false, "没写开关时关闭");
-  eq(A.serverAgentEnabled({ serverAgent: true }), true, "显式开启");
-  eq(A.serverAgentEnabled({ serverAgent: "yes" }), true, "真值都算开");
-
-  // 默认值在 core.js 的 DEF_SETTINGS 里（阶段 3 的默认切换）：这里读源码确认它开着，
-  // 且能被显式关掉——默认开 + 关得掉，两件事都要有证据。
+  // ---- 阶段 4：开关已退役，客户端不再有 serverAgentEnabled ----
+  eq(typeof A.serverAgentEnabled, "undefined", "开关函数应该已经删掉");
   const coreSrc = require("fs").readFileSync(
     require("path").join(__dirname, "..", "..", "web", "assets", "chat", "core.js"), "utf8");
-  ok(/DEF_SETTINGS = \{[\s\S]*?serverAgent: true/.test(coreSrc), "默认值已切到服务端控制面");
-  eq(A.serverAgentEnabled({ serverAgent: false }), false, "显式关掉要生效");
+  ok(!/serverAgent/.test(coreSrc), "设置里不该再出现 serverAgent");
 
   // 汇总必须放在异步块里：否则会在 await 之前打印，数字是错的
   if (process.exitCode) {

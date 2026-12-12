@@ -13,10 +13,12 @@ STATE = (ROOT / "web" / "assets" / "chat" / "state.js").read_text(encoding="utf-
 
 class ChatP1Test(unittest.TestCase):
     def test_stop_cancels_pending_tools(self):
-        self.assertIn("cancelPendingTools", TOOLS)
-        self.assertIn("signal.aborted", TOOLS)
-        self.assertIn("myCtrl.signal", TOOLS)
-        self.assertIn("role: \"tool\", tool_call_id: pendingTools[i].id", TOOLS)
+        # 阶段 4：取消逻辑在服务端 loop 里（浏览器不再跑循环）
+        loop = (ROOT / "panel" / "agent" / "loop.py").read_text(encoding="utf-8")
+        self.assertIn("def _cancel_calls(", loop)
+        self.assertIn("CANCEL_NOTE", loop)
+        self.assertIn("_aborted(signal)", loop)
+        self.assertNotIn("cancelPendingTools", TOOLS)
 
     def test_effective_perm_includes_machine_ceiling(self):
         self.assertIn("function effectivePermCeiling", POLICY)

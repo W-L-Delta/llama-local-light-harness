@@ -67,9 +67,6 @@
       <label class="dlg-tip" style="display:flex;align-items:center;gap:7px;margin:-4px 0 10px">
         <input type="checkbox" id="sShowSpaces"> <span data-i18n="代码块里用「·」显示行首缩进">代码块里用「·」显示行首缩进</span>
       </label>
-      <label class="dlg-tip" style="display:flex;align-items:center;gap:7px;margin:-4px 0 10px">
-        <input type="checkbox" id="sServerAgent"> <span data-i18n="工具循环走面板（实验）">工具循环走面板（实验）</span>
-      </label>
       <div class="hintx" id="sumHint">—</div>
       <div class="fld"><label data-i18n="新会话默认工具权限">新会话默认工具权限</label>
         <select id="sToolLevel">
@@ -245,7 +242,6 @@
         userName: ($("sUserName").value || "").trim(),
         userAvatar: userAvatarDraft || "",
         showSpaces: $("sShowSpaces").checked,
-        serverAgent: $("sServerAgent").checked,
         accent: accentCustom ? ($("sAccent").value || "") : "",
     accentColor: accentColorCustom ? ($("sAccentColor").value || "") : "",
         includeListing: $("sWsListing").checked,
@@ -268,7 +264,6 @@
       s.userName = draft.userName;
       s.userAvatar = draft.userAvatar;
       s.showSpaces = draft.showSpaces;
-      s.serverAgent = draft.serverAgent;
       s.skin = draft.skin;
       s.accent = draft.accent;
     s.accentColor = draft.accentColor;
