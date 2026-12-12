@@ -176,6 +176,30 @@ class PermissionNoticeCase(unittest.TestCase):
         self.assertIn("已提升", prompt.permission_notice('["read",["read"]]', '["write",["read"]]'))
 
 
+class TextShapeCase(unittest.TestCase):
+    """`sanitize_answer` / `cap_reasoning`：与 pure.js:11-27 的文本整形一致。"""
+
+    def test_sanitize_strips_leading_think(self):
+        self.assertEqual(prompt.sanitize_answer("</think> 答案"), "答案")
+        self.assertEqual(prompt.sanitize_answer("<think>"), "")
+        self.assertEqual(prompt.sanitize_answer("<THINK>大写也能剥"), "大写也能剥")
+
+    def test_sanitize_only_strips_leading_tags(self):
+        # 只处理开头，正文里的 think 标签不动（JS 的正则锚在 ^）
+        self.assertEqual(prompt.sanitize_answer("<think>想</think>答案"), "想</think>答案")
+        self.assertEqual(prompt.sanitize_answer("答案</think>"), "答案</think>")
+
+    def test_sanitize_strips_leading_whitespace(self):
+        self.assertEqual(prompt.sanitize_answer("   答案"), "答案")
+
+    def test_cap_reasoning(self):
+        self.assertEqual(prompt.cap_reasoning("短"), "短")
+        long_text = "x" * (prompt.MAX_REASONING + 5)
+        out = prompt.cap_reasoning(long_text)
+        self.assertEqual(len(out), prompt.MAX_REASONING + len(prompt.REASONING_TRUNCATE_NOTE))
+        self.assertTrue(out.endswith(prompt.REASONING_TRUNCATE_NOTE))
+
+
 class PurityCase(unittest.TestCase):
     """prompt.py 是纯函数模块：不 IO，也不 import 面板其它模块。"""
 

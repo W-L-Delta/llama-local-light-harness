@@ -49,6 +49,11 @@ class Event:
 
     TYPE: ClassVar[str] = "event"
 
+    @property
+    def type(self) -> str:
+        """小写别名，方便消费端统一用 `event.type`（与 `encode()["type"]` 一致）。"""
+        return self.TYPE
+
     def encode(self) -> dict[str, Any]:
         raise NotImplementedError
 

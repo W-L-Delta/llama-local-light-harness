@@ -52,6 +52,7 @@ class SessionView:
     max_tokens: int
     tool_names: tuple[str, ...]      # 该档位下**可用**的工具
     all_tools: tuple[str, ...] = ()  # 目录里的全部工具（区分"未知工具"与"权限不足"）
+    trust_level: str = "standard"    # 卡上的信任等级，只用于给模型的提醒文案
 
 
 def _rank(perm: str) -> int:
@@ -131,6 +132,7 @@ def resolve(
         max_tokens=_int_or(card.get("max_tokens"), DEFAULT_MAX_TOKENS),
         tool_names=names,
         all_tools=all_names,
+        trust_level=str(card.get("trust") or "standard"),
     )
 
 

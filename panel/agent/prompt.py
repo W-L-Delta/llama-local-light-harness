@@ -52,6 +52,52 @@ PERM_LABEL = {"off": "关闭", "read": "只读", "write": "可写", "full": "完
 
 NOTICE_SUFFIX = "请只使用当前可用的工具；此前不可用的工具现在可能可用，反之亦然。）"
 
+MAX_REASONING = 20000                                  # pure.js:9
+REASONING_TRUNCATE_NOTE = "\n…（思考过长，已截断）"      # pure.js:26
+
+
+# ---------------------------------------------------------------- 文本清理
+
+
+def cap_reasoning(text: str) -> str:
+    """思考过长就截断并加固定尾注（`pure.js:24` 的等价实现）。"""
+    value = str(text or "")
+    if len(value) > MAX_REASONING:
+        return value[:MAX_REASONING] + REASONING_TRUNCATE_NOTE
+    return value
+
+
+def _strip_think_prefix(text: str) -> str | None:
+    """剥掉开头的 `</?think>`（允许前后空白）；没有就返回 None。
+
+    对应 `pure.js:16` 的 `/^\\s*<\\/?think>\\s*/i`（大小写不敏感）。
+    """
+    lower = text.lower()
+    index = 0
+    total = len(lower)
+    while index < total and lower[index].isspace():
+        index += 1
+    if lower.startswith("</think>", index):
+        index += len("</think>")
+    elif lower.startswith("<think>", index):
+        index += len("<think>")
+    else:
+        return None
+    while index < total and lower[index].isspace():
+        index += 1
+    return text[index:]
+
+
+def sanitize_answer(text: str) -> str:
+    """去掉漏进正文的 think 残片与前导空白（`pure.js:11` 的等价实现）。"""
+    value = str(text or "")
+    for _ in range(4):
+        stripped = _strip_think_prefix(value)
+        if stripped is None:
+            break
+        value = stripped
+    return value.lstrip()
+
 
 # ---------------------------------------------------------------- system
 
