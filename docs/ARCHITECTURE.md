@@ -220,6 +220,55 @@ Permissions-Policy: camera=(), microphone=(), geolocation=()
 解决办法是让**任务动作本身**是 GUI 子系统程序：`windowless-runner.exe`（PE subsystem = 2）
 以 `CREATE_NO_WINDOW` 拉起 `powershell.exe`，全程不创建控制台。
 
+## 控制面（C 方案：在服务端）
+
+会话的控制面（prompt 组装、上下文裁剪、摘要、工具循环、流式解析、会话写入）在
+**面板**里，浏览器只负责渲染事件与 UI 状态。设计依据见仓库外的 `C-控制面迁移设计.md`，
+验收与已知差异见 `docs/agent-mode-verification.md`。
+
+### 模块与依赖方向
+
+```
+panel/api/agent.py  POST /api/agent/run | /api/agent/stream | /api/agent/upload
+      │                （薄适配：不收 level/workspace，权威由 view 推导）
+      ▼
+panel/agent/loop.py  run_turn()：多轮工具、步数、中断、强制收尾轮
+      ├─ events.py      协议 v1：7 种事件 + tool.approval，顺序/终止校验
+      ├─ prompt.py      纯函数：system 组装、历史→消息、权限提醒、附件围栏
+      ├─ transport.py   上游 SSE 解析 + 流式 HTTP + 非流式 complete()
+      ├─ executor.py    包 ctl.exec_tool + 审批两阶段 + 输出预算裁剪
+      ├─ sessions.py    会话写入（CAS 重试、串行化、摘要落地）
+      ├─ summarize.py   上下文估算 + 摘要决策/文本构造
+      ├─ view.py        从会话与配置推导 perm/workspace/role（不信请求体）
+      └─ runtime.py     CLI 与 API 共用的装配层
+panel/cli.py        无头入口：python -m panel.cli --prompt "..."
+```
+
+依赖只允许自上而下：`api/cli → loop → {prompt, transport, executor, sessions, events}`；
+`prompt`/`events` 是纯函数，不 import 面板其它模块；`loop` 不 import `api`。
+
+### 浏览器侧
+
+- `web/assets/chat/agent-client.js`：把 `/api/agent/stream` 的帧解成事件；
+- `web/assets/chat/agent-render.js`：事件 → 气泡/工具卡片，审批弹窗、图片上传、重新生成；
+- `web/assets/chat/tools.js` 的 `send()`：**旧控制面，已冻结**。只在设置里关掉
+  「工具循环走面板」时执行；新行为不要再往那里加。
+
+### 会话所有权
+
+写入方是服务端（`sessions.py`，走既有 CAS）。浏览器不再整包写消息，只保留草稿/队列/滚动；
+一轮结束后 `loadState()` 重新取服务端版本。多窗口靠 CAS：进程内用 `RLock` 串行化，
+跨进程靠 `baseUpdatedAt` 比对。
+
+### 安全边界
+
+- 请求体里的 `level` / `workspace` / `role` **没有代码路径去读**（`_prepare()` 整个丢掉），
+  权威由 `view.resolve()` 从会话与模型卡推导；
+- 无头（CLI）默认只到 `read`，`--allow-write` / `--allow-full` 只降不升；
+- 需要人工审批的调用：事件流里发 `tool.approval` 等前端决定，无头模式一律拒绝并写审计；
+- 附件：图片走 `/api/agent/upload`（magic bytes 判类型、8MB 上限、id 为十六进制，
+  服务端编码成 `image_url`），文本附件在服务端拼成代码围栏。
+
 ## 进程与计划任务
 
 | 计划任务 | 作用 |
