@@ -100,6 +100,8 @@ def patch_runtime(case, *, transport=None, executor=None, view=VIEW):
                           lambda *a, **k: transport or FakeTransport([[StreamEnd(finish_reason="stop")]])),
         mock.patch.object(api_agent.runtime, "make_executor",
                           lambda *a, **k: executor or FakeExecutor()),
+        # 假 handler 不该碰真实会话文件：默认落库换成 None，需要时用例自己注入
+        mock.patch.object(api_agent, "_make_session", lambda conv, title="": None),
     ]
     for p in patches:
         p.start()

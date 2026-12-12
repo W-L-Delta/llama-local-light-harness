@@ -125,11 +125,10 @@
       if (typeof window.autoGrow === "function") window.autoGrow();
       convRef.draft = "";
     }
-    const umsg = { role: "user", content: text, at: Date.now() };
-    convRef.messages.push(umsg);
-    window.autoTitle(convRef, text);
+    // 注意：这里**不**往 conv.messages 里塞消息、也不 save()。
+    // 会话所有权已经归服务端（loop 的 session sink 会写），浏览器再写一遍就是重复落库。
+    // 结束之后从服务端重新加载，标题与消息都以后端为准。
     const bub = window.addRow("assistant", "", null, null, null, window.modelId);
-    window.save();
 
     const st = { answer: "", reasoning: "", tools: {} };
     let think = null, thinkBody = null, painted = false, paintTimer = 0, dirty = false;
@@ -208,20 +207,19 @@
 
     const pTok = usage ? usage.p : 0, cTok = usage ? usage.c : 0;
     const meta = { p: pTok, c: cTok, t: pTok + cTok, ms: 0, spd: 0, ttft: 0, at: Date.now() };
-    const msg = { role: "assistant", content: st.answer, model: window.modelId, meta: meta };
-    if (st.reasoning) msg.reasoning = window.capReasoning(st.reasoning);
-    if (finishReason === "abort") msg.interrupted = true;
-    if (finishReason === "error") { msg.failed = true; msg.failure = String(failure).slice(0, 600); }
-    if (finishReason === "abort") umsg.interrupted = true;
-    convRef.messages.push(msg);
-    convRef.ctxUsed = pTok + cTok;
     if (typeof window.appendMsgMeta === "function") window.appendMsgMeta(bub, meta, st.answer, true);
-    window.save();
-    if (typeof window.renderConvs === "function") window.renderConvs();
-    if (typeof window.refreshCtx === "function") window.refreshCtx();
     if (failure && finishReason === "error" && typeof window.toast === "function") {
       window.toast(t("请求失败：") + failure);
     }
+    // 从服务端重新取一次：消息与标题都是后端写的，这里只负责显示
+    try {
+      if (typeof window.loadState === "function") {
+        await window.loadState();
+        if (typeof window.renderChat === "function") window.renderChat();
+        if (typeof window.renderConvs === "function") window.renderConvs();
+        if (typeof window.refreshCtx === "function") window.refreshCtx();
+      }
+    } catch (e) { /* 重载失败不影响本轮已经显示的内容 */ }
     return true;
   }
 

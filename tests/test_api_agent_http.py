@@ -317,5 +317,24 @@ class UploadContractCase(AgentApiContractCase):
         self.assertIn("图片", body["error"])
 
 
+class PersistenceContractCase(AgentApiContractCase):
+    """会话所有权在服务端：跑完一轮，消息与标题都要真的落进会话文件。"""
+
+    scripts = [[answer_round("写进会话")[0], answer_round("写进会话")[1]]]
+
+    def test_run_persists_messages_and_title(self):
+        status, body = self._post_json("/api/agent/run", {"prompt": "  第一句   问题 "})
+        self.assertEqual(status, 200, body)
+
+        index = json.loads((self.data / "chat-sessions.json").read_text(encoding="utf-8"))
+        conv = index["workspaces"][0]["convs"][0]
+        self.assertEqual(conv["title"], "第一句 问题", "标题要跟消息一起落库（浏览器不再整包写）")
+
+        stored = json.loads((self.data / "session-messages" / "c1.json").read_text(encoding="utf-8"))
+        self.assertEqual([m["role"] for m in stored["messages"]], ["user", "assistant"])
+        self.assertEqual(stored["messages"][0]["content"], "第一句   问题")   # 原文保留
+        self.assertEqual(stored["messages"][-1]["content"], "写进会话")
+
+
 if __name__ == "__main__":
     unittest.main()

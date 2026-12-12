@@ -119,6 +119,18 @@ class SessionsCase(unittest.TestCase):
         first[0]["content"] = "改坏了"
         self.assertEqual(sessions.load_messages("c1")[0]["content"], "x")
 
+    def test_title_written_with_messages(self):
+        sessions.append_many("c1", [{"role": "user", "content": "x"}], title="第一句 问题")
+        index = panelsess.load_index()
+        conv = index["workspaces"][0]["convs"][0]
+        self.assertEqual(conv["title"], "第一句 问题")
+
+    def test_title_is_optional(self):
+        before = panelsess.load_index()["workspaces"][0]["convs"][0]["title"]
+        sessions.append("c1", {"role": "assistant", "content": "y"})
+        after = panelsess.load_index()["workspaces"][0]["convs"][0]["title"]
+        self.assertEqual(after, before, "不传 title 时不能覆盖用户改过的标题")
+
     def test_find_conv_across_workspaces(self):
         data = seed()
         data["workspaces"].append({"id": "w2", "folder": "", "convs": [{"id": "c2"}]})

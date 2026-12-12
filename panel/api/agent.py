@@ -48,20 +48,34 @@ def post_0_agent_run(h, path, payload, A):  # noqa: N802 - 路由函数命名跟
 
 
 def post_1_agent_stream(h, path, payload, A):  # noqa: N802
-    """流式：每个协议事件一帧 SSE，`turn.finished` / `error` 之后关闭连接。"""
+    """流式：每个协议事件一帧 SSE，`turn.finished` / `error` 之后关闭连接。
+
+    落库所有权在服务端：`session` 注入的是 `_SessionSink`，loop 每产出一条消息
+    就写进会话文件（浏览器不再整包写会话）。客户端中途断开时不是简单放弃：
+    先把取消信号打上，再把生成器**排空**——loop 会在下一个检查点收尾并把
+    "中断"占位写进会话，用户下次打开还能看到半截回答。
+    """
+    from agent.cancel import CancelSignal
+
     try:
         ctx = _prepare(payload)
     except runtime.RuntimeError_ as exc:
         return h._error(str(exc), 400)
 
+    signal = CancelSignal()
+    ctx["signal"] = signal
     if not h._stream_start():
         return                       # 长连接额度已满，_stream_start 已经回过 503
+    write_ok = True
     try:
         for event in run_turn(**ctx):
+            if not write_ok:
+                continue             # 已经断了：只排空，不再写
             frame = "event: {0}\ndata: {1}\n\n".format(
                 event.type, json.dumps(encode(event), ensure_ascii=False, separators=(",", ":")))
             if not h._stream_write(frame):
-                break                # 客户端断开：停止上游（生成器被回收，transport 会关连接）
+                write_ok = False
+                signal.abort("客户端断开")
     finally:
         h._stream_end()
 
@@ -110,6 +124,12 @@ def _prepare(payload, *, interactive: bool = True) -> dict:
     if images:
         user_message["images"] = images
 
+    # 用户这条消息也要落库：loop 只写它自己产出的消息，提问由调用方先写
+    # （与旧路径的时点一致：先落提问，再跑回答）。
+    sink = _make_session(view.conv, _title_for(prompt))
+    if sink is not None:
+        sink.append(user_message)
+
     return {
         "view": view,
         "user_message": user_message,
@@ -121,8 +141,36 @@ def _prepare(payload, *, interactive: bool = True) -> dict:
         # 等前端调 /api/tools/confirm/decide 再继续（loop 负责等，见 agent/loop.py）。
         "executor": runtime.make_executor(view, headless=False, interactive=interactive),
         "summary_up_to": max(0, summary_up_to),
-        "session": None,
+        "session": sink,
     }
+
+
+class _SessionSink:
+    """把 loop 产出的消息写回会话文件（agent 是写入方）。"""
+
+    def __init__(self, conv: str, title: str = "") -> None:
+        self.conv = conv
+        self.title = title
+        self.written = 0
+
+    def append(self, message: dict) -> None:
+        from agent import sessions
+
+        # 标题只跟着第一条消息写一次，之后留空（否则每轮都会覆盖用户改过的标题）
+        title = self.title if self.written == 0 else None
+        sessions.append(self.conv, message, title=title)
+        self.written += 1
+
+
+def _make_session(conv: str, title: str = ""):
+    """默认写会话；测试会把它替换成 None（假 handler 不该碰真实会话文件）。"""
+    return _SessionSink(conv, title)
+
+
+def _title_for(prompt: str) -> str:
+    """与前端 `autoTitle` 同口径：压空白、截 24 字。"""
+    text = " ".join(str(prompt or "").split())
+    return text[:24] or "新会话"
 
 
 def _attachment_images(raw) -> list[str]:

@@ -49,6 +49,16 @@ class AgentRenderJsTest(unittest.TestCase):
         self.assertIn("s.serverAgent = draft.serverAgent;", markup)
         self.assertIn('$("sServerAgent").checked = s.serverAgent === true;', loader)
 
+    def test_renderer_does_not_write_sessions(self):
+        """会话所有权在服务端：浏览器这边不能再往 conv.messages 里塞消息、也不能 save()。
+
+        两边同时写就是重复落库（一条消息两条记录），这是整个迁移里最容易出事的地方。
+        """
+        render = (ROOT / "web" / "assets" / "chat" / "agent-render.js").read_text(encoding="utf-8")
+        self.assertNotIn("convRef.messages.push", render)
+        self.assertNotIn("window.save()", render)
+        self.assertIn("window.loadState", render, "写完之后要从服务端重新加载")
+
     def test_approval_decision_is_sent_back(self):
         """审批弹窗的决定必须回传给服务端，否则请求会一直等到超时。"""
         render = (ROOT / "web" / "assets" / "chat" / "agent-render.js").read_text(encoding="utf-8")

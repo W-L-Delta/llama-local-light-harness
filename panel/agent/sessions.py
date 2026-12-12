@@ -28,14 +28,18 @@ class SessionWriteError(RuntimeError):
 
 
 def append(conv_id: str, message: Mapping[str, Any], *,
-           attempts: int = MAX_ATTEMPTS) -> dict[str, Any]:
+           attempts: int = MAX_ATTEMPTS, title: str | None = None) -> dict[str, Any]:
     """往会话末尾追加一条消息，返回 {ok, attempts, bytes}。"""
-    return append_many(conv_id, [message], attempts=attempts)
+    return append_many(conv_id, [message], attempts=attempts, title=title)
 
 
 def append_many(conv_id: str, messages: Sequence[Mapping[str, Any]], *,
-                attempts: int = MAX_ATTEMPTS) -> dict[str, Any]:
-    """追加多条（一个回合的 assistant/tool 消息），一次 CAS 写完。"""
+                attempts: int = MAX_ATTEMPTS, title: str | None = None) -> dict[str, Any]:
+    """追加多条（一个回合的 assistant/tool 消息），一次 CAS 写完。
+
+    `title` 非空时顺手改会话标题：浏览器在服务端控制面下不再整包写会话，
+    标题也得跟着消息一起落库，否则「新会话」永远改不过来。
+    """
     from core import panelsess
 
     conv_key = str(conv_id or "").strip()
@@ -59,6 +63,8 @@ def append_many(conv_id: str, messages: Sequence[Mapping[str, Any]], *,
             bucket = []
             conv["messages"] = bucket
         bucket.extend(pending)          # 已经复制过，不会污染调用方
+        if title:
+            conv["title"] = str(title)[:120]
 
         payload = dict(data)
         payload["baseUpdatedAt"] = int(data.get("updatedAt") or 0)
