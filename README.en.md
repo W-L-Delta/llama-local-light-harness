@@ -9,7 +9,8 @@ LM Studio is too bulky, and llama.cpp's built-in frontend isn't pleasant to use.
 
 On Windows it runs as a native window (WinForms + WebView2); **on Linux the default entry point is the browser** (`open-panel.sh` opens `127.0.0.1:8090/chat`), and the repo also ships an **optional GTK3 + WebKit2 shell** (`shell/tlh_shell.py`; you install the GTK/WebKit dependencies yourself, and it is not part of the default setup flow). Chat, console, tool approvals and trust levels all share the same panel and frontend. The Linux build lives on the `linux` branch and is installed differently from Windows (`install-linux.sh` / `setup-linux.sh` + a systemd user service); see [Linux](#linux-linux-branch) below. Everything runs on your machine: no account, no cloud connection.
 
-> Current version **v0.2.5** · Aimed at **everyone running LLMs locally with llama.cpp**: a single GPU with little VRAM, multiple GPUs with plenty of VRAM, and MoE setups are all supported.
+> Current version **v0.3.0** · Aimed at **everyone running LLMs locally with llama.cpp**: a single GPU with little VRAM, multiple GPUs with plenty of VRAM, and MoE setups are all supported.
+> v0.3.0: **control plane moved into the panel** (prompt assembly, context trimming, summarisation, tool loop, stream parsing and session writes are server-side; the browser only renders events); new headless CLI (`python -m panel.cli`), server-side approval/disconnect finishing, attachment uploads and image-id storage.
 > v0.2.5: security and data-integrity fixes (approval policy is no longer silently widened; Stop cancels queued tools; SSRF render fallback; `edit` encoding guard; multi-window session conflict protection; recommendation/VRAM estimate fixes; GTK floating-console blank fix).
 > v0.2.4: **new default appearance — white theme + blue accent** (old accent-colour semantics are migrated once); each model card can set its own display name / avatar / chat background / theme colour / accent colour in the console's "Model appearance"; the floating console's title bar follows the theme, and native menus / window titles follow the UI language; pre-release audit fixes (shell timeout, non-ASCII token, theme variables, workspace-confirmation bypass, etc.); internal modularisation refactor (no behaviour change).
 > v0.2.3.1: UI language (Simplified Chinese / English, switched in Settings, for both chat and console); bilingual README; English backend API errors and tool results; dynamic tuning reference based on local hardware and the current model; console display fixes.
@@ -376,7 +377,7 @@ python -m unittest discover -s tests -v
 ```
 
 - **Pure-logic unit tests**: GGUF header parsing, one-click recommendation (KV / VRAM budget / offload / tps), paths and path escapes, config read/write, model slots and naming, trust policy, avatar storage, user profile not entering the context
-- **API smoke tests**: spin up a temporary panel (random port + temporary conf/data) and check static pages, `state` / `tools` / `skins` / `sessions`, `fs/mkdir` / `fs/move`, `tools/exec`, and 404 for unknown routes; real sessions are untouched
+- **API smoke tests**: spin up a temporary panel (random port + temporary conf/data) and check static pages, `state` / `tools` / `skins` / `sessions`, `fs/mkdir` / `fs/move`, 404 for the removed `tools/exec`, and unknown routes; real sessions are untouched
 - Python standard library only — no pytest, internet or model files required. A few tests do start **loopback** servers, short-lived subprocesses (up to 30 s) and hardware-probe stubs; all local, no internet
 
 ## Known limitations

@@ -400,9 +400,9 @@ window.UI_I18N_EN = {
   "标准": "Standard",
   "宽松": "Lenient",
   "自定义": "Custom",
-  "保守 · 每次必问，最多 3 步": "Conservative · ask every time, up to 3 steps",
-  "标准 · 同类问一次，最多 8 步": "Standard · ask once per kind, up to 8 steps",
-  "宽松 · 只问高危，最多 15 步": "Lenient · high-risk only, up to 15 steps",
+  "保守 · 每次必问": "Conservative · ask every time",
+  "标准 · 同类问一次": "Standard · ask once per kind",
+  "宽松 · 只问高危": "Lenient · high-risk only",
   "每次写 / 删 / 执行都确认（读取不弹）": "Confirm every write / delete / exec (reads don't prompt)",
   "写 / 删 / 执行每类第一次问（读取不弹）": "Ask once per kind for write / delete / exec (reads don't prompt)",
   "只有执行命令 / 删除 / 工作区外写才问": "Ask only for exec / delete / writes outside the workspace",
@@ -412,8 +412,18 @@ window.UI_I18N_EN = {
   "同类问一次": "Once per kind",
   "只问高危": "High-risk only",
   "从不询问": "Never",
-  "从不询问（高危除外）": "Never (except high-risk)",
-  "最多步数": "Max steps",
+  "从不询问（仅越界会问）": "Never (only out-of-workspace still asks)",
+  "每轮每个工具各自的次数上限：0 = 每次都问，-1 = 不限":
+    "Per-tool limit per turn: 0 = ask every time, -1 = unlimited",
+  "询问：<b>{ask}</b> · 每轮限额：{limits}":
+    "Ask: <b>{ask}</b> · per-turn limits: {limits}",
+  "每轮每个工具各自的次数上限": "Per-tool limits per turn",
+  "要把「询问」改成「从不询问」吗？\n\n":
+    "Turn asking off for this card?\n\n",
+  "最后确认：确定关闭这张卡的所有审批提示？此选择会写进配置文件。":
+    "Final check: disable every approval prompt on this card? This is written to the config file.",
+  "这些工具的次数上限被设为 -1（不限）：{list}\n\n":
+    "These tools are set to -1 (unlimited): {list}\n\n",
   "保存": "Save",
   "这不是权限：权限决定能不能用工具，信任等级决定用的时候问不问、能连用几步。": "This is not a permission: permissions decide which tools can be used; trust decides whether to ask and how many steps can run in a row.",
   "当前卡片：{label}": "Current card: {label}",

@@ -185,7 +185,7 @@ I18N.register({
   "这张卡设为「从不询问」；但越界写 / 删除 / 执行命令属于高危，仍会各确认一次。": "This card is set to “never ask”; writing outside the workspace, deleting and shell commands are high-risk and will still ask each time.",
   "「只问高危」：越界写 / 删除 / 执行命令每次都会确认。": "“High-risk only”: writing outside the workspace, deleting and shell commands ask every time.",
   "本会话的工具权限：{perm}": "Tool permission for this chat: {perm}",
-  " · 信任等级：{trust}（{ask}，最多 {steps} 步）": " · Trust: {trust} ({ask}, up to {steps} steps)",
+  " · 信任等级：{trust}（{ask}）": " · Trust: {trust} ({ask})",
   " · 自动批准：{list}": " · Auto-approved: {list}",
   "（点击修改）": " (click to change)",
   "（这张卡上限 {perm}，已按上限收着）": " (card limit {perm}; clamped)",
@@ -246,8 +246,8 @@ I18N.register({
   "本会话内「{kind}」不再询问": "Do not ask again for “{kind}” in this chat",
   "本等级固定：本会话内「{kind}」只问一次，之后同类自动放行（🔒 菜单可清除已记住的批准）":
     "This trust level asks once for “{kind}” per chat, then allows similar actions (clear remembered approvals from the 🔒 menu).",
-  "信任等级：{trust} · {ask} · 最多 {steps} 步<br>不是权限——权限决定能不能用，信任等级只决定问不问、能连用几步":
-    "Trust: {trust} · {ask} · up to {steps} steps<br>Not permission — permission decides what can run; trust decides whether to ask and how many steps.",
+  "信任等级：{trust} · {ask}<br>不是权限——权限决定能不能用，信任等级只决定问不问、每个工具每轮能用几次":
+    "Trust: {trust} · {ask}<br>Not permission — permission decides what can run; trust decides whether to ask and how many times each tool may run per turn.",
   "执行命令每次都会确认一次，并写入审计日志 panel/data/shell-audit.log":
     "Command execution is always confirmed once and written to the audit log at panel/data/shell-audit.log",
   "允许": "Allow",

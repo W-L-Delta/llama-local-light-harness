@@ -10,7 +10,11 @@
 param(
     [switch]$Apply,
     [string]$Target = 'D:\llama.cpp',
-    [string]$Source = (Split-Path -Parent $PSScriptRoot)
+    [string]$Source = (Split-Path -Parent $PSScriptRoot),
+    # 覆盖前把目标里的旧文件备份到这个目录（默认按时间戳新建，放在临时区，不污染两棵树）。
+    # 传 -NoBackup 可以关掉；备份只在 -Apply 时发生。
+    [string]$BackupDir = '',
+    [switch]$NoBackup
 )
 
 $ErrorActionPreference = 'Stop'
@@ -71,11 +75,27 @@ $tlh = Get-Process tlh -ErrorAction SilentlyContinue | Where-Object {
 if ($tlh) { Write-Host "提示：目标 tlh.exe 正在运行，外壳文件会跳过（退出后再同步一次）" -ForegroundColor Yellow }
 
 $copied = 0; $failed = 0
+if (-not $NoBackup) {
+    if (-not $BackupDir) {
+        $BackupDir = Join-Path $env:TEMP ('tlh-sync-backup-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+    }
+    New-Item -ItemType Directory -Force -Path $BackupDir | Out-Null
+    Write-Host ("备份目录: " + $BackupDir) -ForegroundColor Cyan
+}
+$backedUp = 0
 foreach ($item in $changed) {
     if ($item.Rel -like 'chat-app\tlh.exe' -and $tlh) { continue }
     try {
         $dir = Split-Path -Parent $item.Dest
         if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+        # 覆盖前先留一份旧的：同步出错时能立刻对照/回滚
+        if ((-not $NoBackup) -and (Test-Path -LiteralPath $item.Dest)) {
+            $bk = Join-Path $BackupDir $item.Rel
+            $bkDir = Split-Path -Parent $bk
+            if (-not (Test-Path -LiteralPath $bkDir)) { New-Item -ItemType Directory -Force -Path $bkDir | Out-Null }
+            Copy-Item -LiteralPath $item.Dest -Destination $bk -Force
+            $backedUp++
+        }
         Copy-Item -LiteralPath $item.Src -Destination $item.Dest -Force
         $copied++
     } catch {
@@ -83,5 +103,6 @@ foreach ($item in $changed) {
         Write-Host ("  失败: " + $item.Rel + " -> " + $_.Exception.Message) -ForegroundColor Red
     }
 }
-Write-Host ("已复制: " + $copied + "，失败: " + $failed) -ForegroundColor Green
+Write-Host ("已复制: " + $copied + "，失败: " + $failed + "，备份: " + $backedUp) -ForegroundColor Green
+if (-not $NoBackup) { Write-Host ("回滚：把备份目录里的文件按相对路径拷回 " + $Target) -ForegroundColor Cyan }
 Write-Host "下一步：重启面板（open-panel / setup 安装的快捷方式）。在跑的 llama-server 仍是旧进程，重启后才用新启动参数。" -ForegroundColor Cyan

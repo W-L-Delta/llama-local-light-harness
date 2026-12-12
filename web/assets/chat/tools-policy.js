@@ -74,7 +74,7 @@
     return !(t === root || t.indexOf(root + "/") === 0);
   }
 
-  // ---------------- 信任等级：问不问 / 问多细 / 能连用几步 ----------------
+  // ---------------- 信任等级：问不问 / 每个工具每轮能用几次 ----------------
   // 工具分类只有一份：/api/tools 的 catalog 带 kind，这里不再自己维护映射
   // （审计 S1：两份映射漂移过，前端与后端对同一个工具判成不同类别）。
   const KIND_LABEL = { read: "读取", write: "写入", delete: "删除", exec: "执行命令", web: "联网", other: "其它" };
@@ -89,7 +89,7 @@
     return {
       level: c.trust || "standard",
       ask: c.trust_ask || "kind",
-      steps: Math.max(1, Math.min(50, Number(c.trust_steps) || 8)),
+      limits: c.trust_limits || {},
     };
   }
 
@@ -179,6 +179,15 @@
     return (PERM_RANK[mine] <= PERM_RANK[ceil]) ? mine : ceil;
   }
 
+  // 工具描述的语言：目录只有服务端那一份（catalog 同时给 desc 与 desc_en），
+  // 这里按界面语言挑一个——以前固定发中文，英文界面的模型收到的是中文描述。
+  function toolDesc(t) {
+    const lang = (window.I18N && typeof window.I18N.getLang === "function")
+      ? String(window.I18N.getLang() || "").toLowerCase() : "";
+    if (lang.startsWith("en") && t.desc_en) return t.desc_en;
+    return t.desc;
+  }
+
   function permTools() {
     const perm = effectivePerm();
     if (perm === "off") return null;
@@ -192,7 +201,7 @@
     if (!list.length) return null;
     return list.map((t) => ({
       type: "function",
-      function: { name: t.name, description: t.desc, parameters: t.parameters || { type: "object", properties: {} } },
+      function: { name: t.name, description: toolDesc(t), parameters: t.parameters || { type: "object", properties: {} } },
     }));
   }
 
@@ -212,9 +221,9 @@
           global: permText(toolCfg.ceiling || "full"), card: permText(cardCeiling()),
         }) : "";
     btn.title = I18N.t("本会话的工具权限：{perm}", { perm: permText(perm) }) + clamp +
-      I18N.t(" · 信任等级：{trust}（{ask}，最多 {steps} 步）",
+      I18N.t(" · 信任等级：{trust}（{ask}）",
              { trust: I18N.t(TRUST_LABEL[pol.level] || pol.level),
-               ask: I18N.t(ASK_LABEL[pol.ask] || pol.ask), steps: pol.steps }) +
+               ask: I18N.t(ASK_LABEL[pol.ask] || pol.ask) }) +
       (auto.length ? I18N.t(" · 自动批准：{list}", { list: auto.join(" / ") }) : "") + I18N.t("（点击修改）");
   }
 

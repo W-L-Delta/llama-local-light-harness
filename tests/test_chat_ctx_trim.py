@@ -27,18 +27,21 @@ class CtxTrimTest(unittest.TestCase):
                         "summarize.js 必须在 events.js 之前加载（按钮在加载时就绑定了）")
 
     def test_requests_slice_history_by_summary_cut(self):
-        text = read("tools.js")
-        # 两个组装消息的地方（正常轮 / 工具预算用完的收尾轮）都必须按裁剪点切
-        self.assertNotIn(".concat(convRef.messages.map(", text,
-                         "还有全量发送历史的地方：压缩等于没做")
-        self.assertEqual(text.count("convRef.messages.slice(ctxCut(convRef))"), 2,
-                         "组装请求的两处都应使用 slice(ctxCut(convRef))")
+        # 阶段 4：浏览器不再组装请求；裁剪在 prompt.assemble 里按 summary_up_to 切
+        tools = read("tools.js")
+        self.assertNotIn("convRef.messages.slice", tools, "浏览器不该再切历史")
+        prompt = (ROOT.parent / "panel" / "agent" / "prompt.py").read_text(encoding="utf-8")
+        self.assertIn("def ctx_cut(", prompt)
+        self.assertIn("history[cut:]", prompt)
 
     def test_summary_resets_ctx_usage(self):
+        # 阶段 4：摘要落库在服务端；浏览器只调端点、不再改 conv 或估算占用。
         text = read("summarize.js")
-        self.assertIn("convRef.ctxUsed = 0", text, "摘要后应让占用环按裁剪后的历史重算")
-        self.assertIn("estimateTokens(convRef, ctxCut(convRef))", text,
-                      "占用比例应基于裁剪后的历史估算")
+        self.assertIn("/api/agent/summarize", text)
+        self.assertNotIn("/v1/chat/completions", text, "浏览器不能直连推理服务")
+        self.assertNotIn("convRef.ctxUsed = 0", text)
+        sessions = (ROOT.parent / "panel" / "agent" / "sessions.py").read_text(encoding="utf-8")
+        self.assertIn('conv["ctxUsed"] = 0', sessions)
 
 
 if __name__ == "__main__":

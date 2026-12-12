@@ -1,0 +1,322 @@
+#!/usr/bin/env node
+// browser_sse_smoke.mjs —— 用无头浏览器验证「浏览器真的能消费服务端的事件流」。
+//
+// 为什么需要它：协议、事件顺序、审批、落库都有 Python 测试，但它们证明不了
+// `agent-client.js` 在真实浏览器里能不能把 `/api/agent/stream` 的 SSE 帧解出来——
+// 那是 fetch 流、TextDecoder 和跨 chunk 分帧的真实行为。
+//
+// 做法：CDP 起一个无头 Edge/Chrome，用 Page.addScriptToEvaluateOnNewDocument 把
+// agent-client.js 注入页面（和 chat.html 里加载的是同一份源码），再在页面上下文里
+// 调 streamAgentTurn() 打真面板。不碰聊天 UI，只验证「消费者」这一层。
+//
+// 用法：
+//   node scripts/dev/browser_sse_smoke.mjs --url http://127.0.0.1:8090/api/ping
+// 可选：--browser <exe> --cdp-port <n> --conv <id> --prompt <text> --timeout <ms>
+//
+// 成功输出一行 JSON 并以 0 退出；失败打印原因并以 1 退出。
+
+import { spawn } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const ROOT = join(HERE, "..", "..");
+const CLIENT = join(ROOT, "web", "assets", "chat", "agent-client.js");
+
+const DEFAULTS = {
+  "cdp-port": 9333,
+  timeout: 45000,
+  conv: "",
+  prompt: "浏览器冒烟：你好",
+};
+
+function parseArgs(argv) {
+  const out = { ...DEFAULTS };
+  for (let i = 0; i < argv.length; i += 1) {
+    const key = argv[i];
+    if (!key.startsWith("--")) continue;
+    out[key.slice(2)] = argv[i + 1];
+    i += 1;
+  }
+  return out;
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function waitForCdp(port, timeout) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    try {
+      const resp = await fetch(`http://127.0.0.1:${port}/json/version`);
+      if (resp.ok) return await resp.json();
+    } catch (e) { /* 还没起来 */ }
+    await sleep(200);
+  }
+  throw new Error("CDP 在超时内没有起来");
+}
+
+class Cdp {
+  constructor(ws) {
+    this.ws = ws;
+    this.seq = 0;
+    this.pending = new Map();
+    this.listeners = [];
+    ws.addEventListener("message", (ev) => {
+      let msg = null;
+      try { msg = JSON.parse(ev.data); } catch (e) { return; }
+      if (msg.id && this.pending.has(msg.id)) {
+        const { resolve, reject } = this.pending.get(msg.id);
+        this.pending.delete(msg.id);
+        if (msg.error) reject(new Error(msg.error.message || "CDP error"));
+        else resolve(msg.result);
+        return;
+      }
+      for (const fn of this.listeners) fn(msg);
+    });
+  }
+
+  send(method, params = {}, sessionId) {
+    const id = ++this.seq;
+    const payload = { id, method, params };
+    if (sessionId) payload.sessionId = sessionId;
+    this.ws.send(JSON.stringify(payload));
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+      setTimeout(() => {
+        if (this.pending.has(id)) {
+          this.pending.delete(id);
+          reject(new Error(`CDP 超时：${method}`));
+        }
+      }, 20000);
+    });
+  }
+
+  once(method) {
+    return new Promise((resolve) => {
+      const fn = (msg) => {
+        if (msg.method === method) {
+          this.listeners = this.listeners.filter((x) => x !== fn);
+          resolve(msg.params);
+        }
+      };
+      this.listeners.push(fn);
+    });
+  }
+}
+
+async function main() {
+  const args = parseArgs(process.argv.slice(2));
+  const browser = args.browser || "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe";
+  const port = Number(args["cdp-port"]);
+  const timeout = Number(args.timeout);
+  const url = args.url;
+  if (!url) throw new Error("缺少 --url");
+
+  const profile = mkdtempSync(join(tmpdir(), "dsh-cdp-"));
+  const proc = spawn(browser, [
+    "--headless=new",
+    "--disable-gpu",
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--disable-extensions",
+    `--remote-debugging-port=${port}`,
+    `--user-data-dir=${profile}`,
+    "about:blank",
+  ], { stdio: "ignore" });
+
+  let cdp = null;
+  try {
+    const version = await waitForCdp(port, Math.min(timeout, 20000));
+    const ws = new WebSocket(version.webSocketDebuggerUrl);
+    await new Promise((resolve, reject) => {
+      ws.addEventListener("open", resolve, { once: true });
+      ws.addEventListener("error", () => reject(new Error("CDP WebSocket 连接失败")), { once: true });
+    });
+    cdp = new Cdp(ws);
+
+    const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank" });
+    const { sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: true });
+    await cdp.send("Page.enable", {}, sessionId);
+    await cdp.send("Runtime.enable", {}, sessionId);
+
+    // 注入与 chat.html 完全相同的 agent-client.js
+    const source = readFileSync(CLIENT, "utf8");
+    await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source }, sessionId);
+
+    const loaded = cdp.once("Page.loadEventFired");
+    await cdp.send("Page.navigate", { url }, sessionId);
+    await Promise.race([loaded, sleep(15000)]);
+
+    const clientErrors = [];
+    cdp.listeners.push((msg) => {
+      if (msg.method === "Runtime.exceptionThrown") {
+        const d = msg.params && msg.params.exceptionDetails;
+        clientErrors.push((d && (d.text || (d.exception && d.exception.description))) || "unknown");
+      } else if (msg.method === "Runtime.consoleAPICalled" && msg.params.level === "error") {
+        clientErrors.push(msg.params.args.map((a) => a.value || a.description || "").join(" "));
+      }
+    });
+    const evaluate = async (expression) => {
+      const result = await cdp.send("Runtime.evaluate", {
+        expression, awaitPromise: true, returnByValue: true,
+      }, sessionId);
+      if (result.exceptionDetails) {
+        throw new Error("页面里执行失败：" + JSON.stringify(
+          result.exceptionDetails.text || result.exceptionDetails));
+      }
+      return result.result.value;
+    };
+    const waitFor = async (expression, ms = 30000) => {
+      const deadline = Date.now() + ms;
+      while (Date.now() < deadline) {
+        try {
+          if (await evaluate(expression)) return true;
+        } catch (e) { /* 页面还没就绪 */ }
+        await sleep(250);
+      }
+      return false;
+    };
+
+    const waitForSelector = (selector, ms = 45000) =>
+      waitFor(`!!document.querySelector(${JSON.stringify(selector)})`, ms);
+
+    if (String(args.mode || "module") === "chat" ||
+        String(args.mode || "").startsWith("approval") ||
+        String(args.mode || "") === "abort") {
+      // 真聊天页：开开关 → 往输入框发一句 → 等服务端把消息写回来
+      if (!(await waitFor("!!(window.state && window.conv && window.conv())", 30000))) {
+        throw new Error("聊天页没就绪（state/conv 拿不到）");
+      }
+      await evaluate(`(() => {
+        window.state.settings.serverAgent = true;
+        window.modelId = window.conv().model || window.modelId || "qwen";
+        const input = document.getElementById("input");
+        input.value = ${JSON.stringify(String(args.prompt))};
+        window.send();
+        return true;
+      })()`);
+
+      const mode = String(args.mode || "chat");
+      if (mode.startsWith("approval")) {
+        if (!(await waitForSelector("[data-yes]", 45000))) {
+          throw new Error("没等到审批弹窗");
+        }
+        const selector = mode === "approval-deny" ? "[data-no]" : "[data-yes]";
+        // 页面上可能同时叠着别的弹窗（首次运行会弹设置），所以只点**审批框**里的按钮：
+        // 它由 approveTool 渲染，body 里一定有 .approve-args。
+        // 另外弹窗元素先出现、onclick 后绑定，点一次可能落空 —— 点到它消失为止。
+        const click = `(() => {
+          const pre = document.querySelector(".dlg .approve-args");
+          const dlg = pre ? pre.closest(".dlg") : null;
+          if (!dlg) return false;
+          const btn = dlg.querySelector(${JSON.stringify(selector)});
+          if (btn) btn.click();
+          return !document.querySelector(".dlg .approve-args");
+        })()`;
+        let closed = false;
+        for (let i = 0; i < 60; i += 1) {
+          closed = await evaluate(click);
+          if (closed) break;
+          await sleep(250);
+        }
+        if (!closed) {
+          const info = await evaluate(`JSON.stringify({
+            count: document.querySelectorAll("[data-yes]").length,
+            titles: Array.from(document.querySelectorAll(".dlg-h")).map((n) => n.textContent),
+            agent: !!(window.state && window.state.settings && window.state.settings.serverAgent),
+            roles: (window.conv ? window.conv().messages : []).map((m) => m.role),
+            thread: ((document.querySelector("#thread") || {}).textContent || "").slice(-300),
+          })`);
+          throw new Error("审批弹窗点不掉：" + info + " | 页面错误：" + clientErrors.slice(0, 3).join(" ; "));
+        }
+      }
+      if (mode === "abort") {
+        // 给上游留出吐前几段的时间再点停止；太早停止等同"还没开始"，测不到中断落库
+        await sleep(Number(args["abort-after"] || 1200));
+        await evaluate("window.stopStream(); true");
+        await sleep(1500);
+        // 服务端是在断开之后才写中断占位的，页面要再拉一次才看得到
+        await evaluate("(window.loadState ? window.loadState().then(() => true) : true)");
+      }
+
+      const ok = await waitFor(
+        `window.conv().messages.some((m) => m.role === "assistant") && !window.busy`, 60000);
+      if (!ok) {
+        const diag = await evaluate(`JSON.stringify({
+          busy: !!window.busy,
+          roles: (window.conv ? window.conv().messages : []).map((m) => m.role),
+          dialog: !!document.querySelector("[data-yes]"),
+          thread: ((document.querySelector("#thread") || {}).textContent || "").slice(0, 300),
+          ctrl: !!window.ctrl,
+        })`);
+        throw new Error("聊天页没有出现回答：" + diag);
+      }
+      const messages = JSON.parse(await evaluate("JSON.stringify(window.conv().messages)"));
+      const assistant = messages.filter((m) => m.role === "assistant").pop() || {};
+      const user = messages.filter((m) => m.role === "user").pop() || {};
+      if (!user.content) throw new Error("提问没有落库：" + JSON.stringify(messages));
+      if (!assistant.content && !assistant.interrupted && !assistant.failed) {
+        throw new Error("助手消息是空的：" + JSON.stringify(assistant));
+      }
+      console.log(JSON.stringify({
+        ok: true, mode: mode, user: user.content, content: assistant.content,
+        interrupted: !!assistant.interrupted, failed: !!assistant.failed,
+        roles: messages.map((m) => m.role),
+        tools: messages.filter((m) => m.role === "tool").map((m) => m.content),
+      }));
+      return 0;
+    }
+
+    const expression = `(async () => {
+      const events = [];
+      await window.streamAgentTurn({
+        conv: ${JSON.stringify(String(args.conv || ""))},
+        prompt: ${JSON.stringify(String(args.prompt))},
+        onEvent: (e) => events.push({ type: e.type, data: e.data }),
+      });
+      return JSON.stringify(events);
+    })()`;
+    const result = await cdp.send("Runtime.evaluate", {
+      expression,
+      awaitPromise: true,
+      returnByValue: true,
+    }, sessionId);
+    if (result.exceptionDetails) {
+      throw new Error("页面里执行失败：" + JSON.stringify(result.exceptionDetails.text || result.exceptionDetails));
+    }
+    const events = JSON.parse(result.result.value);
+    const types = events.map((e) => e.type);
+    const problems = [];
+    if (types[0] !== "turn.started") problems.push("第一帧不是 turn.started: " + types.join(","));
+    if (!types.includes("turn.finished")) problems.push("没有收到 turn.finished");
+    if (!types.includes("message.delta")) problems.push("没有收到任何 message.delta");
+    if (problems.length) throw new Error(problems.join(" / "));
+
+    const finished = events[events.length - 1].data || {};
+    console.log(JSON.stringify({
+      ok: true,
+      types,
+      finish_reason: finished.finish_reason,
+      content: (finished.message || {}).content || "",
+    }));
+    return 0;
+  } finally {
+    if (cdp) {
+      try { cdp.ws.close(); } catch (e) { /* ignore */ }
+    }
+    proc.kill();
+    await sleep(300);
+    try { rmSync(profile, { recursive: true, force: true }); } catch (e) { /* ignore */ }
+  }
+}
+
+main().then((code) => process.exit(code)).catch((err) => {
+  const message = err && err.message ? err.message : String(err);
+  // 退出码 3 = 环境问题（浏览器起不来/连不上 CDP），调用方应当 skip 而不是判红；
+  // 其余失败都是"我们的代码真的有问题"。
+  const envProblem = /CDP 在超时内没有起来|CDP WebSocket 连接失败|spawn|ENOENT/i.test(message);
+  console.error("浏览器冒烟失败：" + message);
+  process.exit(envProblem ? 3 : 1);
+});

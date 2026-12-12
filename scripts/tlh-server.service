@@ -1,0 +1,36 @@
+[Unit]
+# llama.cpp 推理服务（用户级 systemd）
+# 安装：cp scripts/tlh-server.service ~/.config/systemd/user/
+#       systemctl --user daemon-reload
+#       systemctl --user enable --now tlh-server
+Description=TL Harness (llama-local-light-harness)
+After=network.target
+
+[Service]
+Type=simple
+# 安装脚本会把下面三处的 %h/llama-local 和 %BACKEND% 换成真实路径；
+# %h 是 systemd 的用户 home 占位符，未替换的模板直接启用会找不到程序。
+# LD_LIBRARY_PATH 指向 bin/<backend>/：预编译包的 llama-server 和 CUDA/Vulkan
+# 运行库都解压在这一层（start-llama.sh 启动时也会把自己所在目录前置进去）。
+# 注意 WorkingDirectory 不能加引号：systemd 不剥这一项的引号，
+# 会报 `WorkingDirectory= path is not absolute` + `bad unit file setting`，
+# 单元直接起不来（2026-12-05 用 systemd-analyze verify 实测）。
+WorkingDirectory=%h/llama-local
+Environment="LD_LIBRARY_PATH=%h/llama-local/bin/%BACKEND%"
+ExecStart=/usr/bin/env bash "%h/llama-local/scripts/start-llama.sh" --foreground
+
+# 挂了 3 秒后自动重启，比 Windows 那边的 3 分钟计划任务快得多
+Restart=on-failure
+RestartSec=3
+# 模型加载慢，给足停止时间
+TimeoutStopSec=30
+KillMode=mixed
+
+# 让服务能用到显卡
+# NVIDIA：通常不需要额外配置；若用容器或特殊驱动，可解开下面两行
+# Environment=CUDA_VISIBLE_DEVICES=0
+# AMD：确保用户在 video/render 组
+# SupplementaryGroups=video render
+
+[Install]
+WantedBy=default.target

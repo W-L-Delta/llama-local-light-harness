@@ -34,15 +34,17 @@ class DeadCodeTest(unittest.TestCase):
 
 
 class StreamControllerTest(unittest.TestCase):
-    def test_stream_round_takes_caller_signal(self):
-        self.assertIn("async function streamRound(messages, bub, tools, signal)", TOOLS_JS)
-        self.assertIn("signal: signal,", TOOLS_JS)
-        self.assertNotIn("signal: ctrl.signal", TOOLS_JS)
-        self.assertIn("streamRound(msgs, bub, roundTools, myCtrl.signal)", TOOLS_JS)
+    """阶段 4：浏览器控制面已删除，只剩"交给服务端"这一条路。"""
 
-    def test_turn_files_declared_before_finalizer(self):
-        self.assertLess(TOOLS_JS.index("const turnFiles = [];"),
-                        TOOLS_JS.index("const finalizeInterrupted ="))
+    def test_old_loop_is_gone(self):
+        for name in ("streamRound", "finalizeInterrupted", "cancelPendingTools",
+                     "permissionSignature", "permissionNoticeForTurn", "clipToolOutput("):
+            self.assertNotIn(name, TOOLS_JS, f"{name} 还在 tools.js 里")
+
+    def test_send_delegates_to_the_server_plane(self):
+        self.assertIn("return window.agentSend(opts);", TOOLS_JS)
+        self.assertNotIn("/v1/chat/completions", TOOLS_JS, "浏览器不该再直连推理服务")
+        self.assertNotIn("/v1/chat/completions", TOOLS_JS)
 
 
 class FocusPollingTest(unittest.TestCase):

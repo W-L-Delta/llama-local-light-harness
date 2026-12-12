@@ -9,17 +9,45 @@ from core.recommend import quant_bpp
 
 TRUST_LEVELS = ("conservative", "standard", "lenient", "custom")
 TRUST_ASK_MODES = ("always", "kind", "risk", "never")
-TRUST_PRESETS = {
-    "conservative": {"ask": "always", "steps": 3},
-    "standard": {"ask": "kind", "steps": 8},
-    "lenient": {"ask": "risk", "steps": 15},
+# 每轮每个工具各自的调用上限（用户定稿）。
+# 0 = 每次都问；-1 = 不限。达上限后不熔断，改为"每次调用都询问"。
+TOOL_LIMITS = {
+    "conservative": {
+        "list": 5, "glob": 2, "grep": 3, "read": 5, "todo": 3,
+        "write": 1, "edit": 1, "apply_patch": 1, "delete": 0,
+        "web_search": 1, "web_fetch": 1, "shell": 0,
+    },
+    "standard": {
+        "list": 10, "glob": 6, "grep": 8, "read": 15, "todo": 8,
+        "write": 4, "edit": 5, "apply_patch": 3, "delete": 2,
+        "web_search": 4, "web_fetch": 5, "shell": 2,
+    },
+    "lenient": {
+        "list": 20, "glob": 12, "grep": 16, "read": 30, "todo": 15,
+        "write": 8, "edit": 10, "apply_patch": 6, "delete": 4,
+        "web_search": 10, "web_fetch": 15, "shell": 5,
+    },
 }
+DEFAULT_LIMITS = TOOL_LIMITS["standard"]
+LIMIT_MIN, LIMIT_MAX = -1, 999
+TRUST_PRESETS = {k: {"ask": a} for k, a in
+                 (("conservative", "always"), ("standard", "kind"),
+                  ("lenient", "risk"))}
+TRUST_PRESETS["conservative"]["limits"] = TOOL_LIMITS["conservative"]
+TRUST_PRESETS["standard"]["limits"] = TOOL_LIMITS["standard"]
+TRUST_PRESETS["lenient"]["limits"] = TOOL_LIMITS["lenient"]
 TRUST_LABELS = {"conservative": "保守", "standard": "标准", "lenient": "宽松", "custom": "自定义"}
 TRUST_ASK_LABELS = {"always": "每次都问", "kind": "同类问一次", "risk": "只问高危",
-                    "never": "从不询问（高危除外）"}
+                    "never": "从不询问（越界路径仍会问）"}
 # 已知工具调用比较稳的家族（只用于「自动判定」，不参与安全边界）
 KNOWN_TOOL_FAMILIES = ("qwen", "llama", "deepseek", "mistral", "glm", "gemma",
                        "granite", "phi", "minicpm", "internlm")
+
+
+def _limit(raw, default: int) -> int:
+    """单个工具的上限：夹到 [-1, 999]；读不出来就用默认值。"""
+    value = _as_int(raw, default)
+    return max(LIMIT_MIN, min(LIMIT_MAX, value))
 
 
 def _as_int(value, default: int) -> int:
@@ -38,10 +66,13 @@ def trust_policy(values: dict, role: str) -> dict:
         ask = cfg_get(values, section, "trust_ask", "kind").strip().lower()
         if ask not in TRUST_ASK_MODES:
             ask = "kind"
-        steps = max(1, min(50, _as_int(cfg_get(values, section, "trust_steps", "8"), 8)))
+        limits = {name: _limit(cfg_get(values, section, "limit_" + name, str(default)),
+                               default)
+                  for name, default in DEFAULT_LIMITS.items()}
     else:
-        ask, steps = TRUST_PRESETS[level]["ask"], TRUST_PRESETS[level]["steps"]
-    return {"level": level, "ask": ask, "steps": steps,
+        ask = TRUST_PRESETS[level]["ask"]
+        limits = dict(TOOL_LIMITS[level])
+    return {"level": level, "ask": ask, "limits": limits,
             "label": TRUST_LABELS[level], "ask_label": TRUST_ASK_LABELS[ask],
             "explicit": bool(raw)}
 

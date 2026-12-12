@@ -322,15 +322,13 @@ def check(conv: str, name: str, args: dict, level: str, role: str,
         info["reason"] = "本会话已选择始终允许这个工具"
         return info
 
-    # 「从不询问」不等于「不设防」：执行命令 / 删除 / 工作区外写是 README 定义的三类高危，
-    # 在 never 下仍各确认一次。以前只堵了 shell，full 下越界 write/edit/delete 直接放行
-    # （审计 P0-1）。工作区内的 write/edit 是 mid，保持安静；越界那类上一段已经拦掉了。
-    if ask == "never" and risk == "high":
-        info.update(needs_confirm=True,
-                    reason="从不询问 + 高危（执行命令 / 删除）：仍强制确认一次")
-        return info
+    # C 方案（用户定稿）：`never` 是真的不弹窗，连 shell / delete 也不例外。
+    # 仍有两道底线不在这里：
+    #   1) 越界路径在更上面就被拦下，每条都要确认；
+    #   2) 每工具限额超限时的强制审批（executor.force_confirm）。
+    # 选这个档需要在控制台二次确认——不可逆操作从此不再逐次询问。
     if ask == "never":
-        info["reason"] = "这张卡设置为从不询问"
+        info["reason"] = "这张卡设置为从不询问（越界路径仍会问）"
         return info
     if ask == "always":
         info.update(needs_confirm=True, reason="这张卡设置为每次都问")
@@ -442,6 +440,47 @@ def request(conv: str, name: str, args: dict, level: str, role: str,
             "kind": verdict["kind"], "risk": verdict["risk"], "level": level,
             "role": role, "reason": verdict["reason"]})
     return {**verdict, "ticket": tid, "expires_at": int(now + TICKET_TTL)}
+
+
+def wait_decided(ticket: str, timeout: float = TICKET_TTL, step: float = 0.1,
+                 should_stop=None) -> str:
+    """等一张票据被决定（服务端控制面要在事件流里等用户点按钮）。
+
+    返回：
+    - ``"allow"``   用户点了允许；
+    - ``"deny"``    用户点了拒绝；
+    - ``"timeout"`` 过期或超过 ``timeout``；
+    - ``"gone"``    票据早就不在了（已被核销/清理）；
+    - ``"aborted"`` ``should_stop()`` 返回真（用户取消/连接断开）。
+
+    这里只**等**，不做判定：真正的放行仍然在 `consume()`——票据是「在 A 目录、按 write
+    级别、用这张卡执行」的一次性授权，等到了也不等于可以执行。
+    """
+    tid = str(ticket or "").strip()
+    if not tid:
+        return "gone"
+    deadline = time.time() + max(0.0, float(timeout))
+    while True:
+        with _TICKET_LOCK:
+            rec = _TICKETS.get(tid)
+            if not rec:
+                return "gone"
+            allow = rec.get("allow")
+            expires = float(rec.get("expires") or 0)
+        if allow is True:
+            return "allow"
+        if allow is False:
+            return "deny"
+        now = time.time()
+        if now > expires or now > deadline:
+            return "timeout"
+        if should_stop is not None:
+            try:
+                if should_stop():
+                    return "aborted"
+            except Exception:  # noqa: BLE001 - 回调坏了就当没取消
+                pass
+        time.sleep(max(0.01, float(step)))
 
 
 def decide(ticket: str, allow: bool, remember: bool = False) -> dict:

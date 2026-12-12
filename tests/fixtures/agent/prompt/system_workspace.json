@@ -1,0 +1,416 @@
+{
+  "version": 1,
+  "proto": 0,
+  "generated_by": "scripts/dev/record_prompt_fixtures.cjs",
+  "note": "golden：由当前浏览器控制面录制，prompt.py 必须逐字节复现",
+  "cases": [
+    {
+      "name": "workspace/no-folder-no-note/off",
+      "input": {
+        "model_prompt": "你是助手。",
+        "user_system": "",
+        "perm": "off",
+        "workspace_folder": "",
+        "include_listing": false,
+        "workspace_note": "",
+        "sys_override": false,
+        "sys_override_text": "",
+        "dir_listing": ""
+      },
+      "expect": {
+        "system": "你是助手。"
+      }
+    },
+    {
+      "name": "workspace/no-folder-no-note/read",
+      "input": {
+        "model_prompt": "你是助手。",
+        "user_system": "",
+        "perm": "read",
+        "workspace_folder": "",
+        "include_listing": false,
+        "workspace_note": "",
+        "sys_override": false,
+        "sys_override_text": "",
+        "dir_listing": ""
+      },
+      "expect": {
+        "system": "你是助手。"
+      }
+    },
+    {
+      "name": "workspace/no-folder-no-note/write",
+      "input": {
+        "model_prompt": "你是助手。",
+        "user_system": "",
+        "perm": "write",
+        "workspace_folder": "",
+        "include_listing": false,
+        "workspace_note": "",
+        "sys_override": false,
+        "sys_override_text": "",
+        "dir_listing": ""
+      },
+      "expect": {
+        "system": "你是助手。\n\n写长文（小说、报告等）请分章：先用 write 写第一章，之后用 write 的 append=true 追加后续章节，不要一次写完整篇。\n已写入文件的内容不会保留在对话上下文里；需要引用前面章节时，用 read 读回相关部分。"
+      }
+    },
+    {
+      "name": "workspace/no-folder-no-note/full",
+      "input": {
+        "model_prompt": "你是助手。",
+        "user_system": "",
+        "perm": "full",
+        "workspace_folder": "",
+        "include_listing": false,
+        "workspace_note": "",
+        "sys_override": false,
+        "sys_override_text": "",
+        "dir_listing": ""
+      },
+      "expect": {
+        "system": "你是助手。\n\n写长文（小说、报告等）请分章：先用 write 写第一章，之后用 write 的 append=true 追加后续章节，不要一次写完整篇。\n已写入文件的内容不会保留在对话上下文里；需要引用前面章节时，用 read 读回相关部分。"
+      }
+    },
+    {
+      "name": "workspace/no-folder-with-note/off",
+      "input": {
+        "model_prompt": "你是助手。",
+        "user_system": "",
+        "perm": "off",
+        "workspace_folder": "",
+        "include_listing": false,
+        "workspace_note": "配置里的工作区不存在或不可访问：D:/nope",
+        "sys_override": false,
+        "sys_override_text": "",
+        "dir_listing": ""
+      },
+      "expect": {
+        "system": "你是助手。"
+      }
+    },
+    {
+      "name": "workspace/no-folder-with-note/read",
+      "input": {
+        "model_prompt": "你是助手。",
+        "user_system": "",
+        "perm": "read",
+        "workspace_folder": "",
+        "include_listing": false,
+        "workspace_note": "配置里的工作区不存在或不可访问：D:/nope",
+        "sys_override": false,
+        "sys_override_text": "",
+        "dir_listing": ""
+      },
+      "expect": {
+        "system": "你是助手。\n\n注意：配置里的工作区不存在或不可访问：D:/nope"
+      }
+    },
+    {
+      "name": "workspace/no-folder-with-note/write",
+      "input": {
+        "model_prompt": "你是助手。",
+        "user_system": "",
+        "perm": "write",
+        "workspace_folder": "",
+        "include_listing": false,
+        "workspace_note": "配置里的工作区不存在或不可访问：D:/nope",
+        "sys_override": false,
+        "sys_override_text": "",
+        "dir_listing": ""
+      },
+      "expect": {
+        "system": "你是助手。\n\n注意：配置里的工作区不存在或不可访问：D:/nope\n\n写长文（小说、报告等）请分章：先用 write 写第一章，之后用 write 的 append=true 追加后续章节，不要一次写完整篇。\n已写入文件的内容不会保留在对话上下文里；需要引用前面章节时，用 read 读回相关部分。"
+      }
+    },
+    {
+      "name": "workspace/no-folder-with-note/full",
+      "input": {
+        "model_prompt": "你是助手。",
+        "user_system": "",
+        "perm": "full",
+        "workspace_folder": "",
+        "include_listing": false,
+        "workspace_note": "配置里的工作区不存在或不可访问：D:/nope",
+        "sys_override": false,
+        "sys_override_text": "",
+        "dir_listing": ""
+      },
+      "expect": {
+        "system": "你是助手。\n\n注意：配置里的工作区不存在或不可访问：D:/nope\n\n写长文（小说、报告等）请分章：先用 write 写第一章，之后用 write 的 append=true 追加后续章节，不要一次写完整篇。\n已写入文件的内容不会保留在对话上下文里；需要引用前面章节时，用 read 读回相关部分。"
+      }
+    },
+    {
+      "name": "workspace/folder-no-listing/off",
+      "input": {
+        "model_prompt": "你是助手。",
+        "user_system": "",
+        "perm": "off",
+        "workspace_folder": "D:/w",
+        "include_listing": false,
+        "workspace_note": "这段备注在有 folder 时必须被忽略",
+        "sys_override": false,
+        "sys_override_text": "",
+        "dir_listing": ""
+      },
+      "expect": {
+        "system": "你是助手。"
+      }
+    },
+    {
+      "name": "workspace/folder-no-listing/read",
+      "input": {
+        "model_prompt": "你是助手。",
+        "user_system": "",
+        "perm": "read",
+        "workspace_folder": "D:/w",
+        "include_listing": false,
+        "workspace_note": "这段备注在有 folder 时必须被忽略",
+        "sys_override": false,
+        "sys_override_text": "",
+        "dir_listing": ""
+      },
+      "expect": {
+        "system": "你是助手。"
+      }
+    },
+    {
+      "name": "workspace/folder-no-listing/write",
+      "input": {
+        "model_prompt": "你是助手。",
+        "user_system": "",
+        "perm": "write",
+        "workspace_folder": "D:/w",
+        "include_listing": false,
+        "workspace_note": "这段备注在有 folder 时必须被忽略",
+        "sys_override": false,
+        "sys_override_text": "",
+        "dir_listing": ""
+      },
+      "expect": {
+        "system": "你是助手。\n\n写长文（小说、报告等）请分章：先用 write 写第一章，之后用 write 的 append=true 追加后续章节，不要一次写完整篇。\n已写入文件的内容不会保留在对话上下文里；需要引用前面章节时，用 read 读回相关部分。"
+      }
+    },
+    {
+      "name": "workspace/folder-no-listing/full",
+      "input": {
+        "model_prompt": "你是助手。",
+        "user_system": "",
+        "perm": "full",
+        "workspace_folder": "D:/w",
+        "include_listing": false,
+        "workspace_note": "这段备注在有 folder 时必须被忽略",
+        "sys_override": false,
+        "sys_override_text": "",
+        "dir_listing": ""
+      },
+      "expect": {
+        "system": "你是助手。\n\n写长文（小说、报告等）请分章：先用 write 写第一章，之后用 write 的 append=true 追加后续章节，不要一次写完整篇。\n已写入文件的内容不会保留在对话上下文里；需要引用前面章节时，用 read 读回相关部分。"
+      }
+    },
+    {
+      "name": "workspace/folder-listing/off",
+      "input": {
+        "model_prompt": "你是助手。",
+        "user_system": "",
+        "perm": "off",
+        "workspace_folder": "D:/w",
+        "include_listing": true,
+        "workspace_note": "",
+        "sys_override": false,
+        "sys_override_text": "",
+        "dir_listing": "docs\\\nsrc\\\nREADME.md\nnotes.txt"
+      },
+      "expect": {
+        "system": "你是助手。"
+      }
+    },
+    {
+      "name": "workspace/folder-listing/read",
+      "input": {
+        "model_prompt": "你是助手。",
+        "user_system": "",
+        "perm": "read",
+        "workspace_folder": "D:/w",
+        "include_listing": true,
+        "workspace_note": "",
+        "sys_override": false,
+        "sys_override_text": "",
+        "dir_listing": "docs\\\nsrc\\\nREADME.md\nnotes.txt"
+      },
+      "expect": {
+        "system": "你是助手。\n\n目录内容（顶层，最多 80 项；仅供定位文件，不要主动罗列）：\ndocs\\\nsrc\\\nREADME.md\nnotes.txt"
+      }
+    },
+    {
+      "name": "workspace/folder-listing/write",
+      "input": {
+        "model_prompt": "你是助手。",
+        "user_system": "",
+        "perm": "write",
+        "workspace_folder": "D:/w",
+        "include_listing": true,
+        "workspace_note": "",
+        "sys_override": false,
+        "sys_override_text": "",
+        "dir_listing": "docs\\\nsrc\\\nREADME.md\nnotes.txt"
+      },
+      "expect": {
+        "system": "你是助手。\n\n目录内容（顶层，最多 80 项；仅供定位文件，不要主动罗列）：\ndocs\\\nsrc\\\nREADME.md\nnotes.txt\n\n写长文（小说、报告等）请分章：先用 write 写第一章，之后用 write 的 append=true 追加后续章节，不要一次写完整篇。\n已写入文件的内容不会保留在对话上下文里；需要引用前面章节时，用 read 读回相关部分。"
+      }
+    },
+    {
+      "name": "workspace/folder-listing/full",
+      "input": {
+        "model_prompt": "你是助手。",
+        "user_system": "",
+        "perm": "full",
+        "workspace_folder": "D:/w",
+        "include_listing": true,
+        "workspace_note": "",
+        "sys_override": false,
+        "sys_override_text": "",
+        "dir_listing": "docs\\\nsrc\\\nREADME.md\nnotes.txt"
+      },
+      "expect": {
+        "system": "你是助手。\n\n目录内容（顶层，最多 80 项；仅供定位文件，不要主动罗列）：\ndocs\\\nsrc\\\nREADME.md\nnotes.txt\n\n写长文（小说、报告等）请分章：先用 write 写第一章，之后用 write 的 append=true 追加后续章节，不要一次写完整篇。\n已写入文件的内容不会保留在对话上下文里；需要引用前面章节时，用 read 读回相关部分。"
+      }
+    },
+    {
+      "name": "workspace/folder-empty-listing/off",
+      "input": {
+        "model_prompt": "你是助手。",
+        "user_system": "",
+        "perm": "off",
+        "workspace_folder": "D:/w",
+        "include_listing": true,
+        "workspace_note": "",
+        "sys_override": false,
+        "sys_override_text": "",
+        "dir_listing": ""
+      },
+      "expect": {
+        "system": "你是助手。"
+      }
+    },
+    {
+      "name": "workspace/folder-empty-listing/read",
+      "input": {
+        "model_prompt": "你是助手。",
+        "user_system": "",
+        "perm": "read",
+        "workspace_folder": "D:/w",
+        "include_listing": true,
+        "workspace_note": "",
+        "sys_override": false,
+        "sys_override_text": "",
+        "dir_listing": ""
+      },
+      "expect": {
+        "system": "你是助手。"
+      }
+    },
+    {
+      "name": "workspace/folder-empty-listing/write",
+      "input": {
+        "model_prompt": "你是助手。",
+        "user_system": "",
+        "perm": "write",
+        "workspace_folder": "D:/w",
+        "include_listing": true,
+        "workspace_note": "",
+        "sys_override": false,
+        "sys_override_text": "",
+        "dir_listing": ""
+      },
+      "expect": {
+        "system": "你是助手。\n\n写长文（小说、报告等）请分章：先用 write 写第一章，之后用 write 的 append=true 追加后续章节，不要一次写完整篇。\n已写入文件的内容不会保留在对话上下文里；需要引用前面章节时，用 read 读回相关部分。"
+      }
+    },
+    {
+      "name": "workspace/folder-empty-listing/full",
+      "input": {
+        "model_prompt": "你是助手。",
+        "user_system": "",
+        "perm": "full",
+        "workspace_folder": "D:/w",
+        "include_listing": true,
+        "workspace_note": "",
+        "sys_override": false,
+        "sys_override_text": "",
+        "dir_listing": ""
+      },
+      "expect": {
+        "system": "你是助手。\n\n写长文（小说、报告等）请分章：先用 write 写第一章，之后用 write 的 append=true 追加后续章节，不要一次写完整篇。\n已写入文件的内容不会保留在对话上下文里；需要引用前面章节时，用 read 读回相关部分。"
+      }
+    },
+    {
+      "name": "workspace/folder-listing-fell-back/off",
+      "input": {
+        "model_prompt": "你是助手。",
+        "user_system": "",
+        "perm": "off",
+        "workspace_folder": "D:/w",
+        "include_listing": true,
+        "workspace_note": "",
+        "sys_override": false,
+        "sys_override_text": "",
+        "dir_listing": ""
+      },
+      "expect": {
+        "system": "你是助手。"
+      }
+    },
+    {
+      "name": "workspace/folder-listing-fell-back/read",
+      "input": {
+        "model_prompt": "你是助手。",
+        "user_system": "",
+        "perm": "read",
+        "workspace_folder": "D:/w",
+        "include_listing": true,
+        "workspace_note": "",
+        "sys_override": false,
+        "sys_override_text": "",
+        "dir_listing": ""
+      },
+      "expect": {
+        "system": "你是助手。"
+      }
+    },
+    {
+      "name": "workspace/folder-listing-fell-back/write",
+      "input": {
+        "model_prompt": "你是助手。",
+        "user_system": "",
+        "perm": "write",
+        "workspace_folder": "D:/w",
+        "include_listing": true,
+        "workspace_note": "",
+        "sys_override": false,
+        "sys_override_text": "",
+        "dir_listing": ""
+      },
+      "expect": {
+        "system": "你是助手。\n\n写长文（小说、报告等）请分章：先用 write 写第一章，之后用 write 的 append=true 追加后续章节，不要一次写完整篇。\n已写入文件的内容不会保留在对话上下文里；需要引用前面章节时，用 read 读回相关部分。"
+      }
+    },
+    {
+      "name": "workspace/folder-listing-fell-back/full",
+      "input": {
+        "model_prompt": "你是助手。",
+        "user_system": "",
+        "perm": "full",
+        "workspace_folder": "D:/w",
+        "include_listing": true,
+        "workspace_note": "",
+        "sys_override": false,
+        "sys_override_text": "",
+        "dir_listing": ""
+      },
+      "expect": {
+        "system": "你是助手。\n\n写长文（小说、报告等）请分章：先用 write 写第一章，之后用 write 的 append=true 追加后续章节，不要一次写完整篇。\n已写入文件的内容不会保留在对话上下文里；需要引用前面章节时，用 read 读回相关部分。"
+      }
+    }
+  ]
+}

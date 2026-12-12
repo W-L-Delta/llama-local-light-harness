@@ -1,0 +1,329 @@
+(function () {
+// agent-render.js —— 把服务端事件渲染成聊天气泡（阶段 2 的接线层）
+//
+// 设计文档 §5.1：浏览器只渲染事件，不再组装 prompt。这里消费
+// `/api/agent/stream` 的协议事件，复用现有的渲染件（md / addRow / renderTrace /
+// appendMsgMeta），所以 Markdown、思考块、工具卡片、代码高亮都还是原来那套。
+//
+// `tools.js` 的 `send()` 直接调它：浏览器侧只有这一条控制面路径。
+// 返回 null 只表示"这一轮接不了"（连模型失败 / 页面装配缺失），不再是回落开关。
+
+  const PAINT_MS = 50;
+
+  // 统计"开关打开了、却仍然走了旧路径"的次数。
+  // 设计文档 §6 阶段 3 的退出标准之一是「日志中旧路径调用为 0」，总得先量得出来。
+  let agentFallbacks = 0;
+
+  function noteAgentFallback(reason) {
+    agentFallbacks += 1;
+    window.__agentFallbacks = agentFallbacks;
+    try {
+      if (typeof window.uiLog === "function") {
+        window.uiLog("[agent] 开关已开但回落到旧控制面：" + String(reason || "unknown"));
+      }
+    } catch (e) { /* 日志失败不影响主流程 */ }
+  }
+
+  // 事件 → 动作（纯函数，node 里可测；st 累积本轮的正文与思考）
+  function planAgentEvent(ev, st) {
+    const state = st || { answer: "", reasoning: "", tools: {} };
+    const type = ev && ev.type;
+    const data = (ev && ev.data) || {};
+    if (type === "message.delta") {
+      const text = String(data.text || "");
+      if (!text) return [];
+      if (data.channel === "reasoning") {
+        state.reasoning += text;
+        return [{ kind: "reasoning", text: text }];
+      }
+      state.answer += text;
+      return [{ kind: "content", text: text }];
+    }
+    if (type === "tool.call") {
+      state.tools[data.call_id] = { name: data.name, arguments: data.arguments || {} };
+      return [{ kind: "toolCall", callId: data.call_id, name: data.name }];
+    }
+    if (type === "tool.result") {
+      const call = state.tools[data.call_id] || {};
+      return [{
+        kind: "toolResult", callId: data.call_id, name: call.name || "",
+        arguments: call.arguments || {},
+        ok: !!data.ok, output: String(data.output || ""), truncated: !!data.truncated,
+      }];
+    }
+    if (type === "tool.approval") {
+      return [{
+        kind: "approval", callId: data.call_id, name: data.name,
+        arguments: data.arguments || {}, ticket: data.ticket || "",
+        reason: data.reason || "", risks: data.risks || [],
+        expiresIn: Number(data.expires_in) || 0,
+      }];
+    }
+    if (type === "usage") {
+      return [{ kind: "usage", prompt: Number(data.prompt_tokens) || 0,
+                completion: Number(data.completion_tokens) || 0 }];
+    }
+    if (type === "error") {
+      return [{ kind: "error", code: data.code || "", message: data.message || "",
+                errorId: data.error_id || "" }];
+    }
+    if (type === "turn.finished") {
+      return [{ kind: "finished", finishReason: data.finish_reason || "stop",
+                message: data.message || {} }];
+    }
+    return [];
+  }
+
+  function el(id) {
+    if (typeof $ === "function") return $(id);
+    return document.getElementById(id);
+  }
+
+  function t(key) {
+    try {
+      if (window.I18N && typeof window.I18N.t === "function") return window.I18N.t(key);
+      if (typeof I18N !== "undefined" && I18N && typeof I18N.t === "function") return I18N.t(key);
+    } catch (e) { /* 没有词表就用原文 */ }
+    return key;
+  }
+
+  // 审批：服务端已经把票据签好了，这里只管弹现有的审批框、把决定回传。
+  // 任何一个环节失败都当作"拒绝"（fail-closed）——票据在服务端会自己过期。
+  async function handleAgentApproval(action) {
+    let allow = false;
+    let remember = false;
+    try {
+      if (typeof window.approveTool === "function") {
+        const ans = await window.approveTool(action.name, action.arguments || {},
+          { reason: action.reason, risks: action.risks || [] });
+        allow = !!(ans && ans.ok);
+        remember = !!(ans && ans.remember);
+      }
+    } catch (e) {
+      allow = false;
+    }
+    try {
+      if (typeof window.apiPost === "function" && action.ticket) {
+        await window.apiPost("/api/tools/confirm/decide",
+          { ticket: action.ticket, allow: allow, remember: remember });
+      }
+    } catch (e) { /* 决定没送到：服务端会等到超时并拒绝，不会放行 */ }
+    return allow;
+  }
+
+  // 把待发图片上传到服务端，拿回 id 列表。任何一张失败就整体放弃（fail-closed）：
+  // 少传一张图比"以为传了、模型没看到"要好解释。
+  async function uploadPendingImages(atts) {
+    const ids = [];
+    for (const att of atts) {
+      if (!att || att.kind !== "image") continue;
+      const got = await window.apiPost("/api/agent/upload", { name: att.name, data: att.url });
+      if (!got || !got.id) throw new Error("上传附件失败");
+      ids.push(got.id);
+    }
+    return ids;
+  }
+
+  // 服务端控制面的一轮。返回 null = 这种情况不接（由 send() 走老路径）。
+  async function agentSend(opts) {
+    const o = opts || {};
+    const regen = !!o.regen;                      // 重新生成：提问已在会话里，只重跑回答
+    if (!window.modelId) {
+      // 还没选模型：先按老路径的做法连一次，连上再继续走服务端控制面。
+      // 这样"没模型"就不再是回落到旧循环的理由了。
+      try {
+        if (typeof window.connect === "function") await window.connect();
+      } catch (e) { /* 连不上就交给下面的判断 */ }
+      if (!window.modelId) return null;
+    }
+    if (window.busy) return false;
+
+    const convRef = window.conv();
+    if (!convRef) return false;
+    const fromQueue = !!o.fromQueue;
+    const text = regen ? "" : String((fromQueue ? o.text : (el("input") && el("input").value.trim())) || "");
+    const atts = regen ? [] : (fromQueue ? [] : ((window.pendingAtts || []).slice()));
+    const textFiles = atts.filter((a) => a && a.kind === "text")
+      .map((a) => ({ name: a.name, text: a.text }));
+    if (!regen && !text && !atts.length) return false;
+    if (o.convId && String(convRef.id) !== String(o.convId)) return false;
+
+    let attachmentIds = [];
+    if (atts.length) {
+      try {
+        attachmentIds = await uploadPendingImages(atts);
+      } catch (err) {
+        if (typeof window.toast === "function") window.toast(t("附件上传失败：") + (err.message || err));
+        return false;                            // 不动输入框与待发附件，让用户重试
+      }
+    }
+
+    // 上锁（与 send() 相同的顺序：先占住再 await）
+    const myCtrl = new AbortController();
+    window.streamingConv = convRef.id;
+    window.ctrl = myCtrl;
+    window.setBusy(true);
+
+    if (!fromQueue && !regen) {
+      // 等待期间（上传附件等 await）用户可能已经开始打下一句：
+      // 只有输入框还是刚才那句时才清空，否则会吞掉他新打的字。
+      const input = el("input");
+      const untouched = input && input.value.trim() === text;
+      if (untouched) {
+        input.value = "";
+        if (typeof window.autoGrow === "function") window.autoGrow();
+        convRef.draft = "";
+      }
+      if (input) input.focus();
+    }
+    if (!regen) {
+      // 注意：这里**不**往 conv.messages 里塞消息、也不 save()。
+      // 会话所有权已经归服务端（loop 的 session sink 会写），浏览器再写一遍就是重复落库。
+      // 但提问的气泡要立刻画出来：否则整轮流式期间用户看不到自己刚问了什么
+      // （这一条只是 DOM，不落库；结束后 loadState 会用服务端的版本重画）。
+      const imageUrls = atts.filter((a) => a && a.kind === "image").map((a) => a.url);
+      if (typeof window.addRow === "function") {
+        window.addRow("user", text, imageUrls.length ? imageUrls : null, null, null, "");
+      }
+      if (atts.length) {
+        window.pendingAtts = [];
+        if (typeof window.renderAttach === "function") window.renderAttach();
+      }
+    }
+    if (typeof window.scrollBottom === "function") window.scrollBottom();
+    const bub = window.addRow("assistant", "", null, null, null, window.modelId);
+
+    const st = { answer: "", reasoning: "", tools: {} };
+    let serverMeta = null;   // turn.finished 里带回来的服务端 meta（含 tok/s）
+    let think = null, thinkBody = null, painted = false, paintTimer = 0, dirty = false;
+
+    const paint = () => {
+      paintTimer = 0;
+      if (!dirty) return;
+      dirty = false;
+      if (!think && st.reasoning) {
+        const det = document.createElement("details");
+        det.className = "think";
+        det.innerHTML = "<summary>" + window.esc(t("思考中…")) + "</summary><div class=\"body\"></div>";
+        bub.appendChild(det);
+        think = det;
+        thinkBody = det.querySelector(".body");
+      }
+      if (think && thinkBody) thinkBody.textContent = st.reasoning;
+      if (st.answer) {
+        const thinkHTML = think ? think.outerHTML : "";
+        bub.innerHTML = thinkHTML + window.md(st.answer, { noMath: true });
+        if (thinkHTML) {
+          think = bub.querySelector("details.think");
+          thinkBody = think ? think.querySelector(".body") : null;
+          if (thinkBody) thinkBody.textContent = st.reasoning;
+        }
+      }
+      if (typeof window.scrollBottom === "function") window.scrollBottom();
+      painted = true;
+    };
+    const schedule = () => {
+      dirty = true;
+      if (paintTimer) return;
+      paintTimer = setTimeout(paint, PAINT_MS);
+    };
+
+    let usage = null, failure = "", finishReason = "stop";
+    try {
+      await window.streamAgentTurn({
+        conv: convRef.id,
+        prompt: text,
+        regen: regen,
+        attachments: attachmentIds,
+        files: textFiles,
+        signal: myCtrl.signal,
+        onEvent: (ev) => {
+          for (const action of planAgentEvent(ev, st)) {
+            if (action.kind === "content" || action.kind === "reasoning") schedule();
+            else if (action.kind === "toolResult") {
+              if (typeof window.renderTrace === "function") {
+                window.renderTrace(bub, {
+                  id: action.callId,
+                  function: { name: action.name, arguments: JSON.stringify(action.arguments || {}) },
+                }, action.output);
+              }
+              if (typeof window.scrollBottom === "function") window.scrollBottom();
+            } else if (action.kind === "approval") {
+              // 不 await：服务端在等这张票，事件流此时本来就不会再往下走；
+              // 弹窗是模态的，等它回来再 decide 即可。
+              void handleAgentApproval(action);
+            } else if (action.kind === "usage") {
+              usage = { p: action.prompt, c: action.completion, t: action.prompt + action.completion };
+            } else if (action.kind === "error") {
+              failure = action.message || action.code;
+            } else if (action.kind === "finished") {
+              finishReason = action.finishReason;
+              // 服务端算好的 meta（含 tok/s）：先用它画，别等 loadState 重绘才出现速度
+              if (action.message && action.message.meta) serverMeta = action.message.meta;
+              if (action.finishReason === "error") failure = action.message.failure || failure;
+            }
+          }
+        },
+      });
+    } catch (err) {
+      if (err && err.name === "AbortError") finishReason = "abort";
+      else { finishReason = "error"; failure = String((err && err.message) || err); }
+    } finally {
+      if (paintTimer) { clearTimeout(paintTimer); paintTimer = 0; }
+      paint();
+      if (window.ctrl === myCtrl) { window.ctrl = null; window.streamingConv = null; window.setBusy(false); }
+    }
+
+    // ---- 流式结束：整段重绘（与旧路径 streamRound 的收尾一致）----
+    // 流式期间为了不卡主线程用的是 noMath:true；结束后必须用 md() 重排一遍，
+    // 否则公式（KaTeX）与代码块增强都不会生效。sanitizeAnswer 也在这里做，
+    // 清掉漏进正文的 </think> 残留。
+    if (typeof window.sanitizeAnswer === "function") st.answer = window.sanitizeAnswer(st.answer);
+    if (st.answer || st.reasoning) {
+      const thinkHtml = st.reasoning && typeof window.buildThink === "function"
+        ? window.buildThink(st.reasoning) : "";
+      bub.innerHTML = thinkHtml + (typeof window.md === "function" ? window.md(st.answer) : "");
+      if (typeof window.enhanceCode === "function") window.enhanceCode(bub);
+    } else if (!st.answer && !st.reasoning && finishReason !== "abort" && finishReason !== "error") {
+      // 旧路径的兜底：一个字都没有时给个能看懂的解释，别留空气泡
+      bub.innerHTML = '<span style="color:var(--dim2)">'
+        + window.esc(t("（空回复，可能是 max_tokens 太小被思考吃光）")) + "</span>";
+    }
+    if (finishReason === "length") {
+      const warn = document.createElement("div");
+      warn.style.cssText = "color:var(--amber);font-size:11.5px;margin-top:8px";
+      warn.textContent = t("⚠ 达到 max_tokens 上限被截断（当前 {n}），可在控制台这张卡上改大")
+        .replace("{n}", String(typeof window.maxtokFor === "function" ? window.maxtokFor(window.modelId) : ""));
+      bub.appendChild(warn);
+    }
+
+    const pTok = usage ? usage.p : 0, cTok = usage ? usage.c : 0;
+    const meta = serverMeta || { p: pTok, c: cTok, t: pTok + cTok, ms: 0, spd: 0, ttft: 0, at: Date.now() };
+    if (typeof window.appendMsgMeta === "function") window.appendMsgMeta(bub, meta, st.answer, true);
+    if (failure && finishReason === "error" && typeof window.toast === "function") {
+      window.toast(t("请求失败：") + failure);
+    }
+    // 从服务端重新取一次：消息与标题都是后端写的，这里只负责显示
+    try {
+      if (typeof window.loadState === "function") {
+        await window.loadState();
+        if (typeof window.renderChat === "function") window.renderChat();
+        if (typeof window.renderConvs === "function") window.renderConvs();
+        if (typeof window.refreshCtx === "function") window.refreshCtx();
+      }
+    } catch (e) { /* 重载失败不影响本轮已经显示的内容 */ }
+    // 队列（P2-16）：本轮结束后由队列模块决定是否自动发下一条。
+    // 停止/失败要暂停，且必须带「这一轮所属会话 id」，不能拿当前会话顶替。
+    if (typeof window.queueAfterTurn === "function") {
+      try { window.queueAfterTurn(finishReason === "abort", convRef.id, finishReason === "error"); }
+      catch (e) { /* 队列出错不能吞掉这一轮的结果 */ }
+    }
+    return true;
+  }
+
+  // ---- 显式导出：classic script 之间只通过这份清单通信 ----
+  window.planAgentEvent = planAgentEvent;
+  window.noteAgentFallback = noteAgentFallback;
+  window.handleAgentApproval = handleAgentApproval;
+  window.agentSend = agentSend;
+})();

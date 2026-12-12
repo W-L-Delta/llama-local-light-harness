@@ -1,0 +1,280 @@
+{
+  "version": 1,
+  "proto": 0,
+  "generated_by": "scripts/dev/record_prompt_fixtures.cjs",
+  "note": "golden：由当前浏览器控制面录制，prompt.py 必须逐字节复现",
+  "cases": [
+    {
+      "name": "prompts/nomodel-nouser-off",
+      "input": {
+        "model_prompt": "",
+        "user_system": "",
+        "perm": "off",
+        "workspace_folder": "",
+        "include_listing": false,
+        "workspace_note": "",
+        "sys_override": false,
+        "sys_override_text": "",
+        "dir_listing": ""
+      },
+      "expect": {
+        "system": ""
+      }
+    },
+    {
+      "name": "prompts/nomodel-nouser-read",
+      "input": {
+        "model_prompt": "",
+        "user_system": "",
+        "perm": "read",
+        "workspace_folder": "",
+        "include_listing": false,
+        "workspace_note": "",
+        "sys_override": false,
+        "sys_override_text": "",
+        "dir_listing": ""
+      },
+      "expect": {
+        "system": ""
+      }
+    },
+    {
+      "name": "prompts/nomodel-nouser-write",
+      "input": {
+        "model_prompt": "",
+        "user_system": "",
+        "perm": "write",
+        "workspace_folder": "",
+        "include_listing": false,
+        "workspace_note": "",
+        "sys_override": false,
+        "sys_override_text": "",
+        "dir_listing": ""
+      },
+      "expect": {
+        "system": "写长文（小说、报告等）请分章：先用 write 写第一章，之后用 write 的 append=true 追加后续章节，不要一次写完整篇。\n已写入文件的内容不会保留在对话上下文里；需要引用前面章节时，用 read 读回相关部分。"
+      }
+    },
+    {
+      "name": "prompts/nomodel-nouser-full",
+      "input": {
+        "model_prompt": "",
+        "user_system": "",
+        "perm": "full",
+        "workspace_folder": "",
+        "include_listing": false,
+        "workspace_note": "",
+        "sys_override": false,
+        "sys_override_text": "",
+        "dir_listing": ""
+      },
+      "expect": {
+        "system": "写长文（小说、报告等）请分章：先用 write 写第一章，之后用 write 的 append=true 追加后续章节，不要一次写完整篇。\n已写入文件的内容不会保留在对话上下文里；需要引用前面章节时，用 read 读回相关部分。"
+      }
+    },
+    {
+      "name": "prompts/model-nouser-off",
+      "input": {
+        "model_prompt": "你是助手。",
+        "user_system": "",
+        "perm": "off",
+        "workspace_folder": "",
+        "include_listing": false,
+        "workspace_note": "",
+        "sys_override": false,
+        "sys_override_text": "",
+        "dir_listing": ""
+      },
+      "expect": {
+        "system": "你是助手。"
+      }
+    },
+    {
+      "name": "prompts/model-nouser-read",
+      "input": {
+        "model_prompt": "你是助手。",
+        "user_system": "",
+        "perm": "read",
+        "workspace_folder": "",
+        "include_listing": false,
+        "workspace_note": "",
+        "sys_override": false,
+        "sys_override_text": "",
+        "dir_listing": ""
+      },
+      "expect": {
+        "system": "你是助手。"
+      }
+    },
+    {
+      "name": "prompts/model-nouser-write",
+      "input": {
+        "model_prompt": "你是助手。",
+        "user_system": "",
+        "perm": "write",
+        "workspace_folder": "",
+        "include_listing": false,
+        "workspace_note": "",
+        "sys_override": false,
+        "sys_override_text": "",
+        "dir_listing": ""
+      },
+      "expect": {
+        "system": "你是助手。\n\n写长文（小说、报告等）请分章：先用 write 写第一章，之后用 write 的 append=true 追加后续章节，不要一次写完整篇。\n已写入文件的内容不会保留在对话上下文里；需要引用前面章节时，用 read 读回相关部分。"
+      }
+    },
+    {
+      "name": "prompts/model-nouser-full",
+      "input": {
+        "model_prompt": "你是助手。",
+        "user_system": "",
+        "perm": "full",
+        "workspace_folder": "",
+        "include_listing": false,
+        "workspace_note": "",
+        "sys_override": false,
+        "sys_override_text": "",
+        "dir_listing": ""
+      },
+      "expect": {
+        "system": "你是助手。\n\n写长文（小说、报告等）请分章：先用 write 写第一章，之后用 write 的 append=true 追加后续章节，不要一次写完整篇。\n已写入文件的内容不会保留在对话上下文里；需要引用前面章节时，用 read 读回相关部分。"
+      }
+    },
+    {
+      "name": "prompts/nomodel-user-off",
+      "input": {
+        "model_prompt": "",
+        "user_system": "回答尽量简短。",
+        "perm": "off",
+        "workspace_folder": "",
+        "include_listing": false,
+        "workspace_note": "",
+        "sys_override": false,
+        "sys_override_text": "",
+        "dir_listing": ""
+      },
+      "expect": {
+        "system": "回答尽量简短。"
+      }
+    },
+    {
+      "name": "prompts/nomodel-user-read",
+      "input": {
+        "model_prompt": "",
+        "user_system": "回答尽量简短。",
+        "perm": "read",
+        "workspace_folder": "",
+        "include_listing": false,
+        "workspace_note": "",
+        "sys_override": false,
+        "sys_override_text": "",
+        "dir_listing": ""
+      },
+      "expect": {
+        "system": "回答尽量简短。"
+      }
+    },
+    {
+      "name": "prompts/nomodel-user-write",
+      "input": {
+        "model_prompt": "",
+        "user_system": "回答尽量简短。",
+        "perm": "write",
+        "workspace_folder": "",
+        "include_listing": false,
+        "workspace_note": "",
+        "sys_override": false,
+        "sys_override_text": "",
+        "dir_listing": ""
+      },
+      "expect": {
+        "system": "回答尽量简短。\n\n写长文（小说、报告等）请分章：先用 write 写第一章，之后用 write 的 append=true 追加后续章节，不要一次写完整篇。\n已写入文件的内容不会保留在对话上下文里；需要引用前面章节时，用 read 读回相关部分。"
+      }
+    },
+    {
+      "name": "prompts/nomodel-user-full",
+      "input": {
+        "model_prompt": "",
+        "user_system": "回答尽量简短。",
+        "perm": "full",
+        "workspace_folder": "",
+        "include_listing": false,
+        "workspace_note": "",
+        "sys_override": false,
+        "sys_override_text": "",
+        "dir_listing": ""
+      },
+      "expect": {
+        "system": "回答尽量简短。\n\n写长文（小说、报告等）请分章：先用 write 写第一章，之后用 write 的 append=true 追加后续章节，不要一次写完整篇。\n已写入文件的内容不会保留在对话上下文里；需要引用前面章节时，用 read 读回相关部分。"
+      }
+    },
+    {
+      "name": "prompts/model-user-off",
+      "input": {
+        "model_prompt": "你是助手。",
+        "user_system": "回答尽量简短。",
+        "perm": "off",
+        "workspace_folder": "",
+        "include_listing": false,
+        "workspace_note": "",
+        "sys_override": false,
+        "sys_override_text": "",
+        "dir_listing": ""
+      },
+      "expect": {
+        "system": "你是助手。\n\n回答尽量简短。"
+      }
+    },
+    {
+      "name": "prompts/model-user-read",
+      "input": {
+        "model_prompt": "你是助手。",
+        "user_system": "回答尽量简短。",
+        "perm": "read",
+        "workspace_folder": "",
+        "include_listing": false,
+        "workspace_note": "",
+        "sys_override": false,
+        "sys_override_text": "",
+        "dir_listing": ""
+      },
+      "expect": {
+        "system": "你是助手。\n\n回答尽量简短。"
+      }
+    },
+    {
+      "name": "prompts/model-user-write",
+      "input": {
+        "model_prompt": "你是助手。",
+        "user_system": "回答尽量简短。",
+        "perm": "write",
+        "workspace_folder": "",
+        "include_listing": false,
+        "workspace_note": "",
+        "sys_override": false,
+        "sys_override_text": "",
+        "dir_listing": ""
+      },
+      "expect": {
+        "system": "你是助手。\n\n回答尽量简短。\n\n写长文（小说、报告等）请分章：先用 write 写第一章，之后用 write 的 append=true 追加后续章节，不要一次写完整篇。\n已写入文件的内容不会保留在对话上下文里；需要引用前面章节时，用 read 读回相关部分。"
+      }
+    },
+    {
+      "name": "prompts/model-user-full",
+      "input": {
+        "model_prompt": "你是助手。",
+        "user_system": "回答尽量简短。",
+        "perm": "full",
+        "workspace_folder": "",
+        "include_listing": false,
+        "workspace_note": "",
+        "sys_override": false,
+        "sys_override_text": "",
+        "dir_listing": ""
+      },
+      "expect": {
+        "system": "你是助手。\n\n回答尽量简短。\n\n写长文（小说、报告等）请分章：先用 write 写第一章，之后用 write 的 append=true 追加后续章节，不要一次写完整篇。\n已写入文件的内容不会保留在对话上下文里；需要引用前面章节时，用 read 读回相关部分。"
+      }
+    }
+  ]
+}

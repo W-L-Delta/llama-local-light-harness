@@ -26,6 +26,10 @@ def post_0_open_app(h, path, payload, A):
 def post_1_sessions(h, path, payload, A):
     if not isinstance(payload, dict) or not isinstance(payload.get("workspaces"), list):
         return h._error("会话数据格式不对：需要 {workspaces: [...]}", 400)
+    if payload.get("uiOnly"):
+        # 浏览器只写 UI 状态：消息/摘要/裁剪点必须用服务端已有值，客户端不能覆盖。
+        from core import panelsess
+        payload = panelsess.merge_ui_state(payload)
     # 多窗口 CAS（审计 S3/P2-2）：整包写必须带 baseUpdatedAt。不传就退化成
     # last-writer-wins，B 窗口的旧快照会把 A 窗口刚建的会话从索引里挤掉。
     # 缺失 → 428（客户端需要先重新加载再写），而不是静默覆盖。
@@ -375,7 +379,7 @@ ROUTES = {
     "/api/web/config": post_10_web_config,
     "/api/debug/log": post_11_debug_log,
     "/api/tools/config": post_14_tools_config,
-    "/api/tools/exec": post_15_tools_exec,
+    # 工具执行只允许 agent 执行面调用 ctl.exec_tool()；HTTP 不再暴露可伪造 level/workspace 的入口。
     "/api/tools/check": post_15_tools_check,
     "/api/tools/confirm/request": post_15b_tools_confirm_request,
     "/api/tools/confirm/decide": post_15c_tools_confirm_decide,

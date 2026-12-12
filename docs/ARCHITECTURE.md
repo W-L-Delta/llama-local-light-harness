@@ -34,11 +34,13 @@
 
 **发一条消息**：
 
-1. 页面把 `conv.messages` 加上系统提示词、模型提示词、历史摘要、工具定义，POST 到 8080
-2. 模型流式返回；若返回 `tool_calls`，页面逐个调用面板的 `/api/tools/exec`
-3. 面板校验权限与路径，执行工具，把结果回传页面
-4. 页面把工具结果作为 `tool` 消息塞回请求，进入下一轮，直到模型给出正文
-5. 每轮结束把 `usage` 记进会话的 `ctxUsed`（上下文环的数据来源）
+1. 页面只发 `conv` + `prompt`（+ 附件 id / 文本附件）到面板的 `/api/agent/stream`
+2. 面板的 `agent.loop` 组装 prompt、直连 8080 推理服务并解析 SSE
+3. 若模型返回 `tool_calls`，`agent.executor` 在服务端走审批并调用 `ctl.exec_tool`
+4. 面板把工具结果放回下一轮请求，直到模型给出正文
+5. 面板把消息、usage/meta 写进会话；页面只消费事件并 `loadState()` 重画
+
+旧路径（浏览器直连 8080、自己跑工具循环、整包写会话）已经删除。
 
 **改一个参数**：控制台 → `POST /api/apply` → 写入 `llama.conf.ini`（先备份）→ 停止旧进程 → 按新参数重启 → 轮询 `/health` 就绪。
 
@@ -117,15 +119,19 @@ extra_args = --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU
   - `POST /api/tools/check` 按工具种类 + 权限级别 + 这张卡的信任策略算出「要不要问人」
   - 要问时 `POST /api/tools/confirm/request` 签一张**一次性票据**（绑定会话 + 工具 + 参数哈希 + 级别 + 模型卡 + 工作区），
     用户点允许后 `POST /api/tools/confirm/decide` 回填
-  - `POST /api/tools/exec` 只认票据：没票 / 过期（5 分钟）/ 被拒 / 参数、工作区、级别或模型卡被改过，一律拒绝执行；工作区按 realpath+normcase 归一化后比对（末尾斜杠、大小写不误伤，真的换目录一定拒绝）
+  - 票据只由 agent 执行面在 `ctl.exec_tool()` 内部消费；HTTP **不再**暴露
+    `/api/tools/exec`。参数、工作区、级别或模型卡被改过，票据一律失效；工作区按
+    realpath+normcase 归一化后比对（末尾斜杠、大小写不误伤，真的换目录一定拒绝）
   - 「本会话始终允许」（`confirm/grant` 与 `confirm/revoke`）和「同类已问过」存在服务端
     `panel/data/approval-state.json`，不再混在客户端可整体覆盖的会话快照里
   - 全程写 `panel/data/approval.log`（asked / decided / consumed / refused / grant / revoke，JSONL + 轮转）
 - 联网：SSRF 白名单式校验 + 逐跳重定向检查 + 结果相关性打分
 
-### 前端不做持久化
+### 前端不做消息持久化
 
-页面把状态整份 POST 给 `/api/sessions`，写盘全部在面板里，分两层（v0.2.5 起）：
+会话消息由服务端 `agent.sessions` 写入。页面保存时发 `uiOnly: true` 的整包快照（settings /
+工作区 / 草稿 / 队列 / perm / 标题），服务端按会话 id 把磁盘上的 `messages`、`summary`、
+`summaryUpTo` 补回去，**客户端提交的消息会被忽略**。写盘仍分两层（v0.2.5 起）：
 
 | 文件 | 内容 |
 |---|---|
@@ -219,6 +225,57 @@ Permissions-Policy: camera=(), microphone=(), geolocation=()
 任务计划程序启动控制台程序时会先分配一个控制台窗口（即使 `-WindowStyle Hidden` 也会闪一下）。
 解决办法是让**任务动作本身**是 GUI 子系统程序：`windowless-runner.exe`（PE subsystem = 2）
 以 `CREATE_NO_WINDOW` 拉起 `powershell.exe`，全程不创建控制台。
+
+## 控制面（C 方案：在服务端）
+
+会话的控制面（prompt 组装、上下文裁剪、摘要、工具循环、流式解析、会话写入）在
+**面板**里，浏览器只负责渲染事件与 UI 状态。设计依据见仓库外的 `C-控制面迁移设计.md`，
+验收与已知差异见 `docs/agent-mode-verification.md`。
+
+### 模块与依赖方向
+
+```
+panel/api/agent.py  POST /api/agent/run | /stream | /upload | /summarize | /delete
+      │                GET  /api/agent/attachment?id=...
+      │                （薄适配：不收 level/workspace，权威由 view 推导）
+      ▼
+panel/agent/loop.py  run_turn()：多轮工具、步数、中断、强制收尾轮
+      ├─ events.py      协议 v1：7 种事件 + tool.approval，顺序/终止校验
+      ├─ prompt.py      纯函数：system 组装、历史→消息、权限提醒、附件围栏
+      ├─ transport.py   上游 SSE 解析 + 流式 HTTP + 非流式 complete()
+      ├─ executor.py    包 ctl.exec_tool + 审批两阶段 + 输出预算裁剪
+      ├─ sessions.py    会话写入（CAS 重试、串行化、摘要落地）
+      ├─ summarize.py   上下文估算 + 摘要决策/文本构造
+      ├─ view.py        从会话与配置推导 perm/workspace/role（不信请求体）
+      └─ runtime.py     CLI 与 API 共用的装配层
+panel/cli.py        无头入口：python -m panel.cli --prompt "..."
+```
+
+依赖只允许自上而下：`api/cli → loop → {prompt, transport, executor, sessions, events}`；
+`prompt`/`events` 是纯函数，不 import 面板其它模块；`loop` 不 import `api`。
+
+### 浏览器侧
+
+- `web/assets/chat/agent-client.js`：把 `/api/agent/stream` 的帧解成事件；
+- `web/assets/chat/agent-render.js`：事件 → 气泡/工具卡片，审批弹窗、图片上传、重新生成；
+- `web/assets/chat/tools.js` 的 `send()`：只把一轮交给 `agentSend`，不再有第二条控制面；
+- `summarize.js`：手动摘要按钮只调 `/api/agent/summarize`，压缩与落库在服务端。
+
+### 会话所有权
+
+写入方是服务端（`sessions.py`，走既有 CAS）。浏览器不再整包写消息，只保留草稿/队列/滚动；
+一轮结束后 `loadState()` 重新取服务端版本。多窗口靠 CAS：进程内用 `RLock` 串行化，
+跨进程靠 `baseUpdatedAt` 比对。
+
+### 安全边界
+
+- 请求体里的 `level` / `workspace` / `role` **没有代码路径去读**（`_prepare()` 整个丢掉），
+  权威由 `view.resolve()` 从会话与模型卡推导；旧 `/api/tools/exec` 入口已删除；
+- 无头（CLI）默认只到 `read`，`--allow-write` / `--allow-full` 只降不升；
+- 需要人工审批的调用：事件流里发 `tool.approval` 等前端决定，无头模式一律拒绝并写审计；
+- 附件：图片走 `/api/agent/upload`（magic bytes 判类型、8MB 上限、id 为十六进制），
+  会话里只存 `attachment_ids` + 页面 URL；`prompt` 组装请求时才由 resolver 编码成
+  `image_url`。文本附件在服务端拼成代码围栏。
 
 ## 进程与计划任务
 

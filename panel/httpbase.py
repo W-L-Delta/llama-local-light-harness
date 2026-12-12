@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import select
+import socket
 import threading
 import urllib.parse
 from http.server import BaseHTTPRequestHandler
@@ -17,6 +19,11 @@ from core.panelfs import _sanitize_json
 # 线程数拉爆。超限直接回 503，不启动 handler；读请求很快，16 个槽位够用。
 CONCURRENCY_LIMIT = 16
 _SLOTS = threading.BoundedSemaphore(CONCURRENCY_LIMIT)
+# 长连接（SSE）单独计量。一次流式对话可能持续几分钟，不能一直占着上面的短请求槽位——
+# 否则 16 个聊天窗口就能把面板饿死（所有 API 一起 503）。
+# 流式请求在发完响应头后立刻把短槽位还回去，改用这里的额度。
+STREAM_LIMIT = 8
+_STREAM_SLOTS = threading.BoundedSemaphore(STREAM_LIMIT)
 # 空闲 keep-alive 连接最长占一个线程的时间（秒）。BaseHTTPRequestHandler 从
 # StreamRequestHandler 继承这个类属性并设置 socket 超时。
 IDLE_TIMEOUT = 30
@@ -86,10 +93,27 @@ class PanelHTTPBase(BaseHTTPRequestHandler):
             except Exception:  # noqa: BLE001  回不出 503 也不能把线程拖在这里
                 pass
             return
+        self._slot = slots
         try:
             super().handle_one_request()
         finally:
-            slots.release()
+            self._release_request_slot()
+
+    def _release_request_slot(self) -> None:
+        """归还短请求槽位；可以重复调用（流式路径会提前还一次）。
+
+        记着自己当初拿到的是哪个信号量：测试会在处理期间替换全局 `_SLOTS`，
+        到 finally 里重新读全局就会 release 到别的对象上（CI 报过
+        "Semaphore released too many times"）。
+        """
+        slot = getattr(self, "_slot", None)
+        if slot is None:
+            return
+        self._slot = None
+        try:
+            slot.release()
+        except ValueError:  # 已经还过一次
+            pass
 
     def log_message(self, fmt, *args):  # 安静一点
         return
@@ -118,6 +142,84 @@ class PanelHTTPBase(BaseHTTPRequestHandler):
         try:
             self.wfile.write(body)
         except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    # ---- 流式输出（SSE） ----
+    #
+    # `_send()` 每次都写 Content-Length，所以现在**发不出**流式响应。下面三个方法补上
+    # 长连接路径；设计文档 §9 要求「每连接一个线程或轻量事件循环，明确上限并拒绝超额」，
+    # 所以进流式后立刻把短请求槽位还回去，改用 STREAM_LIMIT 单独计量。
+    def _stream_start(self, content_type: str = "text/event-stream; charset=utf-8",
+                      extra: list[tuple[str, str]] | None = None) -> bool:
+        """开始一个长响应：无 Content-Length、`Connection: close`、逐块 flush。
+
+        返回 False 表示长连接额度已满（已经回过 503），调用方直接返回即可。
+        """
+        stream_slots = _STREAM_SLOTS
+        if not stream_slots.acquire(blocking=False):
+            self.close_connection = True
+            self._error("长连接已达上限，请稍后再试", 503)
+            return False
+        self._stream_slot = stream_slots
+        self.close_connection = True
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Cache-Control", "no-store")
+        # 有反代时别让它攒着：SSE 必须逐块到达
+        self.send_header("X-Accel-Buffering", "no")
+        self.send_header("Connection", "close")
+        for name, value in SECURITY_HEADERS:
+            self.send_header(name, value)
+        for name, value in extra or []:
+            self.send_header(name, value)
+        self.end_headers()
+        try:
+            self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        # 关键：长连接不再占用短请求槽位，否则几个聊天窗口就能把面板饿死
+        self._release_request_slot()
+        return True
+
+    def _client_gone(self) -> bool:
+        """对端是否已经关闭连接（FIN 到达）。
+
+        只看写失败是不够的：SSE 的帧很小，浏览器关掉标签页之后，接下来几次
+        `wfile.write` 仍会成功（进内核缓冲），服务端会以为用户还在看，
+        把整轮跑完——"点停止"于是变成了"界面断开但模型继续生成"。
+        这里对请求 socket 做一次非阻塞探活：可读且读到 EOF 就是关了。
+        """
+        sock = getattr(self, "connection", None)
+        if sock is None:
+            return False
+        try:
+            readable, _, _ = select.select([sock], [], [], 0)
+            if not readable:
+                return False
+            return sock.recv(1, socket.MSG_PEEK) == b""
+        except (OSError, ValueError):
+            return True
+
+    def _stream_write(self, text: str) -> bool:
+        """写一块并 flush；客户端已经断开时返回 False（调用方据此停掉上游）。"""
+        if self._client_gone():
+            return False
+        try:
+            self.wfile.write(text.encode("utf-8"))
+            self.wfile.flush()
+            return True
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            return False
+
+    def _stream_end(self) -> None:
+        """结束长响应：归还长连接额度（可重复调用）。"""
+        slot = getattr(self, "_stream_slot", None)
+        if slot is None:
+            return
+        self._stream_slot = None
+        try:
+            slot.release()
+        except ValueError:
             pass
 
     def _lang(self) -> str:

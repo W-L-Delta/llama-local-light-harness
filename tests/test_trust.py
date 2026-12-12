@@ -13,27 +13,43 @@ class TrustPolicyTest(unittest.TestCase):
         pol = trust_policy({}, "base")
         self.assertEqual(pol["level"], "standard")
         self.assertEqual(pol["ask"], "kind")
-        self.assertEqual(pol["steps"], 8)
+        # 标准档：每工具各自的每轮上限
+        self.assertEqual(pol["limits"]["read"], 15)
+        self.assertEqual(pol["limits"]["write"], 4)
+        self.assertEqual(pol["limits"]["shell"], 2)
         self.assertFalse(pol["explicit"])
 
     def test_explicit_level(self):
         values = {"gpu": {"trust": "conservative"}}
         pol = trust_policy(values, "base")
         self.assertEqual(pol["ask"], "always")
-        self.assertEqual(pol["steps"], 3)
+        self.assertEqual(pol["limits"]["read"], 5)
+        self.assertEqual(pol["limits"]["delete"], 0, "保守级：删除每次都问")
+        self.assertEqual(pol["limits"]["shell"], 0, "保守级：执行命令每次都问")
         self.assertTrue(pol["explicit"])
 
-    def test_custom_clamps_steps(self):
-        values = {"gpu": {"trust": "custom", "trust_ask": "risk", "trust_steps": "999"}}
+    def test_custom_reads_per_tool_limits(self):
+        values = {"gpu": {"trust": "custom", "trust_ask": "risk",
+                          "limit_read": "40", "limit_shell": "0"}}
         pol = trust_policy(values, "base")
         self.assertEqual(pol["ask"], "risk")
-        self.assertEqual(pol["steps"], 50)
+        self.assertEqual(pol["limits"]["read"], 40)
+        self.assertEqual(pol["limits"]["shell"], 0)
+        self.assertEqual(pol["limits"]["write"], 4, "没写的工具回落标准值")
+
+    def test_custom_clamps_limits(self):
+        values = {"gpu": {"trust": "custom", "trust_ask": "kind",
+                          "limit_read": "99999", "limit_write": "-1", "limit_edit": "-9"}}
+        pol = trust_policy(values, "base")
+        self.assertEqual(pol["limits"]["read"], 999, "上限夹到 999")
+        self.assertEqual(pol["limits"]["write"], -1, "-1 = 不限，保留")
+        self.assertEqual(pol["limits"]["edit"], -1, "比 -1 更小也夹到 -1")
 
     def test_custom_bad_ask_falls_back(self):
-        values = {"gpu": {"trust": "custom", "trust_ask": "nope", "trust_steps": "abc"}}
+        values = {"gpu": {"trust": "custom", "trust_ask": "nope"}}
         pol = trust_policy(values, "base")
         self.assertEqual(pol["ask"], "kind")
-        self.assertEqual(pol["steps"], 8)
+        self.assertEqual(pol["limits"]["read"], 15)
 
     def test_unknown_level_falls_back(self):
         self.assertEqual(trust_policy({"gpu": {"trust": "wat"}}, "base")["level"], "standard")

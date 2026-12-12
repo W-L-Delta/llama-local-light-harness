@@ -69,6 +69,42 @@ class SessionCasTest(unittest.TestCase):
         post_sys.post_1_sessions(h, "", {"nope": 1}, app)
         self.assertEqual(h.out[1], 400)
 
+    def test_ui_only_keeps_server_messages_and_summary(self):
+        h, app = _H(), _app()
+        app.save_sessions.return_value = 10
+        existing = {
+            "workspaces": [{
+                "id": "w1",
+                "convs": [{
+                    "id": "c1",
+                    "messages": [{"role": "user", "content": "服务端消息"}],
+                    "summary": "旧摘要",
+                    "summaryUpTo": 3,
+                }],
+            }],
+        }
+        payload = {
+            "baseUpdatedAt": 0,
+            "uiOnly": True,
+            "workspaces": [{
+                "id": "w1",
+                "convs": [{
+                    "id": "c1", "draft": "草稿",
+                    "messages": [{"role": "user", "content": "浏览器旧消息"}],
+                    "summary": "浏览器旧摘要", "summaryUpTo": 0,
+                }],
+            }],
+        }
+        with mock.patch("core.panelsess.load_sessions", return_value=existing):
+            post_sys.post_1_sessions(h, "", payload, app)
+        self.assertEqual(h.out[1], 200)
+        saved = app.save_sessions.call_args[0][0]
+        conv = saved["workspaces"][0]["convs"][0]
+        self.assertEqual(conv["messages"], [{"role": "user", "content": "服务端消息"}])
+        self.assertEqual(conv["summary"], "旧摘要")
+        self.assertEqual(conv["summaryUpTo"], 3)
+        self.assertEqual(conv["draft"], "草稿")
+
 
 if __name__ == "__main__":
     unittest.main()

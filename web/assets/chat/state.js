@@ -142,7 +142,8 @@
     try { localStorage.setItem(CACHE_KEY, JSON.stringify(snapshot)); } catch (e) {}
     try {
       const r = await fetch("/api/sessions", {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(snapshot),
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(stateSnapshot(true)),
       });
       if (r.status === 409) {
         // 另一个窗口先写了：不能用旧快照覆盖（否则它的新会话会被归档）。
@@ -175,7 +176,7 @@
   }
   window.addEventListener("beforeunload", () => {
     if (!dirty) return;
-    try { navigator.sendBeacon("/api/sessions", new Blob([JSON.stringify(stateSnapshot())], { type: "application/json" })); } catch (e) {}
+    try { navigator.sendBeacon("/api/sessions", new Blob([JSON.stringify(stateSnapshot(true))], { type: "application/json" })); } catch (e) {}
   });
 
   const ws = () => state.workspaces.find((w) => w.id === state.activeWs);
@@ -192,12 +193,28 @@
     try { const c = conv(); if (c && c.model) model = c.model; } catch (e) {}
     return baseForModel(model) || panelBase;
   }
-  // 落盘前把 base 摘掉：它是派生值，写进会话文件只会在下次打开时误导 boot
-  function stateSnapshot() {
+  // 落盘前把 base 摘掉：它是派生值，写进会话文件只会在下次打开时误导 boot。
+  // uiOnly=true 时连消息/摘要一起摘掉：服务端 `/api/sessions` 会用磁盘上的值补回，
+  // 浏览器不再拥有会话消息（避免旧窗口/旧缓存把服务端刚写的内容覆盖掉）。
+  function stateSnapshot(uiOnly) {
     if (!state || !state.settings) return state;
     const copy = Object.assign({}, state, { settings: Object.assign({}, state.settings) });
     copy.baseUpdatedAt = syncedAt;   // 多窗口 CAS：服务端只接受基于最新版本的整包写
     delete copy.settings.base;
+    if (uiOnly) {
+      copy.uiOnly = true;
+      copy.workspaces = (state.workspaces || []).map((w) => {
+        const wsCopy = Object.assign({}, w);
+        wsCopy.convs = (w.convs || []).map((c) => {
+          const convCopy = Object.assign({}, c);
+          delete convCopy.messages;
+          delete convCopy.summary;
+          delete convCopy.summaryUpTo;
+          return convCopy;
+        });
+        return wsCopy;
+      });
+    }
     return copy;
   }
 

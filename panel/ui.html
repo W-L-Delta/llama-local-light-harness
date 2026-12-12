@@ -374,12 +374,10 @@
           <option value="always" data-i18n="每次都问">每次都问</option>
           <option value="kind" data-i18n="同类问一次">同类问一次</option>
           <option value="risk" data-i18n="只问高危">只问高危</option>
-          <option value="never" data-i18n="从不询问（高危除外）">从不询问（高危除外）</option>
+          <option value="never" data-i18n="从不询问（仅越界会问）">从不询问（仅越界会问）</option>
         </select>
       </label>
-      <label><span data-i18n="最多步数">最多步数</span>
-        <input id="trustSteps" type="number" min="1" max="50" step="1" value="8">
-      </label>
+      <div id="trustLimits" class="trust-limits" style="display:none;flex-basis:100%"></div>
       <button class="btn" id="trustSave" type="button" data-i18n="保存">保存</button>
     </div>
     <div class="trust-tools">
