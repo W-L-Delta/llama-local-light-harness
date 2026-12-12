@@ -69,7 +69,20 @@ class AgentRenderJsTest(unittest.TestCase):
         self.assertIn('def tools_for(level: str, lang: str = "zh")', tools)
         self.assertIn("DESC_EN.get(t[\"name\"])", tools)
 
-    def test_regenerate_defers_to_server(self):
+    def test_old_loop_is_frozen_and_reachable_only_by_choice(self):
+        """旧控制面只剩"用户显式关掉开关"这一条路：加标注、并锁住弃权条件。"""
+        tools = (ROOT / "web" / "assets" / "chat" / "tools.js").read_text(encoding="utf-8")
+        render = (ROOT / "web" / "assets" / "chat" / "agent-render.js").read_text(encoding="utf-8")
+        self.assertIn("旧控制面", tools)
+        self.assertIn("自阶段 4 起冻结", tools)
+        # agentSend 的弃权点只允许这三处：模块缺失、开关关掉、连模型失败
+        nulls = [line.strip() for line in render.splitlines() if "return null" in line]
+        self.assertEqual(len(nulls), 3, nulls)
+        self.assertTrue(any("serverAgentEnabled !== " in n or "serverAgentEnabled !==" in n
+                            or "serverAgentEnabled" in n for n in nulls))
+        # 没模型时要先自己连，不能把这个当成回落理由
+        self.assertIn("window.connect", render)
+
         """重新生成时浏览器不能先 splice+save：会话写入方是服务端，两边都删会打架。"""
         render = (ROOT / "web" / "assets" / "chat" / "render-msg.js").read_text(encoding="utf-8")
         self.assertIn("window.serverAgentEnabled(state && state.settings)", render)

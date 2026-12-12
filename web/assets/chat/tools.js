@@ -174,18 +174,25 @@
   }
 
   async function send(opts) {
-    // 服务端控制面（阶段 2 的并行路径）：开关打开且这一轮它肯接，就让位给它。
-    // 返回 null 表示「这种情况我不接」（重新生成 / 带附件 / 队列任务），原样走下面的老实现。
+    // 服务端控制面（默认路径）：开关打开且这一轮它肯接，就让位给它。
+    // 返回 null 只表示"这一轮不接"——现在只剩两种情况：设置里显式关掉了开关，
+    // 或者 agentSend 在连模型失败后放弃。
     if (typeof window.agentSend === "function") {
       const handled = await window.agentSend(opts);
       if (handled !== null) return handled;
-      // 开关开着却回落到旧路径：这种情况要能被数出来（阶段 3 退出标准是「为 0」）
       if (typeof window.noteAgentFallback === "function"
           && typeof window.serverAgentEnabled === "function"
           && window.serverAgentEnabled(state && state.settings)) {
         window.noteAgentFallback("send");
       }
     }
+
+    // ========================================================================
+    // ⚠️ 下面这一整套是**旧控制面**，自阶段 4 起冻结：
+    //    - 只在设置里关掉「工具循环走面板（实验）」时才执行；
+    //    - 不要再往这里加功能。新行为请加到 panel/agent/* 与服务端；
+    //    - 它还留着是因为"关机开关"必须真的能关回去，等这个开关退役时整段删除。
+    // ========================================================================
     const regen = !!(opts && opts.regen);   // 重新生成：提问已经在会话里了，只重跑这一轮
     const fromQueue = !!(opts && opts.fromQueue);   // 队列任务：正文来自队列，不动输入框
     const wantConv = (opts && opts.convId) ? String(opts.convId) : "";

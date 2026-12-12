@@ -130,7 +130,14 @@
     const regen = !!o.regen;                      // 重新生成：提问已在会话里，只重跑回答
     if (typeof window.serverAgentEnabled !== "function") return null;
     if (!window.serverAgentEnabled(window.state && window.state.settings)) return null;
-    if (!window.modelId) return null;            // 没有模型时交给老路径去 connect()
+    if (!window.modelId) {
+      // 还没选模型：先按老路径的做法连一次，连上再继续走服务端控制面。
+      // 这样"没模型"就不再是回落到旧循环的理由了。
+      try {
+        if (typeof window.connect === "function") await window.connect();
+      } catch (e) { /* 连不上就交给下面的判断 */ }
+      if (!window.modelId) return null;
+    }
     if (window.busy) return false;
 
     const convRef = window.conv();
