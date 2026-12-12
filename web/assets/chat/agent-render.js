@@ -271,6 +271,29 @@
       if (window.ctrl === myCtrl) { window.ctrl = null; window.streamingConv = null; window.setBusy(false); }
     }
 
+    // ---- 流式结束：整段重绘（与旧路径 streamRound 的收尾一致）----
+    // 流式期间为了不卡主线程用的是 noMath:true；结束后必须用 md() 重排一遍，
+    // 否则公式（KaTeX）与代码块增强都不会生效。sanitizeAnswer 也在这里做，
+    // 清掉漏进正文的 </think> 残留。
+    if (typeof window.sanitizeAnswer === "function") st.answer = window.sanitizeAnswer(st.answer);
+    if (st.answer || st.reasoning) {
+      const thinkHtml = st.reasoning && typeof window.buildThink === "function"
+        ? window.buildThink(st.reasoning) : "";
+      bub.innerHTML = thinkHtml + (typeof window.md === "function" ? window.md(st.answer) : "");
+      if (typeof window.enhanceCode === "function") window.enhanceCode(bub);
+    } else if (!st.answer && !st.reasoning && finishReason !== "abort" && finishReason !== "error") {
+      // 旧路径的兜底：一个字都没有时给个能看懂的解释，别留空气泡
+      bub.innerHTML = '<span style="color:var(--dim2)">'
+        + window.esc(t("（空回复，可能是 max_tokens 太小被思考吃光）")) + "</span>";
+    }
+    if (finishReason === "length") {
+      const warn = document.createElement("div");
+      warn.style.cssText = "color:var(--amber);font-size:11.5px;margin-top:8px";
+      warn.textContent = t("⚠ 达到 max_tokens 上限被截断（当前 {n}），可在控制台这张卡上改大")
+        .replace("{n}", String(typeof window.maxtokFor === "function" ? window.maxtokFor(window.modelId) : ""));
+      bub.appendChild(warn);
+    }
+
     const pTok = usage ? usage.p : 0, cTok = usage ? usage.c : 0;
     const meta = { p: pTok, c: cTok, t: pTok + cTok, ms: 0, spd: 0, ttft: 0, at: Date.now() };
     if (typeof window.appendMsgMeta === "function") window.appendMsgMeta(bub, meta, st.answer, true);

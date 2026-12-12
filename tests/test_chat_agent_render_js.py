@@ -99,6 +99,23 @@ class AgentRenderJsTest(unittest.TestCase):
         self.assertIn("files: textFiles", render)
         self.assertIn("body.files", client)
 
+    def test_final_render_matches_the_old_path(self):
+        """流式期间用 noMath 省性能，结束后必须整段重绘（公式/代码增强才生效）。
+
+        旧 `streamRound` 收尾就是 `bub.innerHTML = buildThink(reasoning) + md(answer)`
+        + `enhanceCode(bub)`；少了这一段，含公式的回答会显示成原始 `$...$`。
+        """
+        render = read("agent-render.js")
+        self.assertIn("window.md(st.answer)", render, "收尾必须用 md 重排（公式）")
+        self.assertIn("window.enhanceCode(bub)", render, "收尾要跑代码块增强")
+        self.assertIn("window.buildThink(st.reasoning)", render, "思考块要整段重建")
+        self.assertIn("window.sanitizeAnswer(st.answer)", render, "收尾要清 think 残片")
+        # 流式期间那一次必须仍然是 noMath（否则每个 token 都跑 KaTeX）
+        self.assertIn("noMath: true", render)
+        # 截断提示与空回复兜底也别丢
+        self.assertIn('finishReason === "length"', render)
+        self.assertIn("（空回复，可能是 max_tokens 太小被思考吃光）", render)
+
     def test_approval_decision_is_sent_back(self):
         """审批弹窗的决定必须回传给服务端，否则请求会一直等到超时。"""
         render = read("agent-render.js")
