@@ -144,6 +144,37 @@ class ToolResult(Event):
 
 
 @dataclass(frozen=True)
+class ToolApproval(Event):
+    """需要人工审批：服务端已经把票据发出来了，等前端回 `tool.approval` 的决定。
+
+    这是**非终止**事件：之后仍然会有同 `call_id` 的 `tool.result`（无论批没批）。
+    `ticket` 交给前端去调 `/api/tools/confirm/decide`；`risks` 是给弹窗用的人话标签。
+    """
+
+    TYPE: ClassVar[str] = "tool.approval"
+
+    call_id: str
+    name: str
+    arguments: dict[str, Any] = field(default_factory=dict)
+    ticket: str = ""
+    reason: str = ""
+    risks: tuple[str, ...] = ()
+    expires_in: int = 0
+
+    def encode(self) -> dict[str, Any]:
+        return {
+            "type": self.TYPE,
+            "call_id": self.call_id,
+            "name": self.name,
+            "arguments": dict(self.arguments),
+            "ticket": self.ticket,
+            "reason": self.reason,
+            "risks": list(self.risks),
+            "expires_in": int(self.expires_in),
+        }
+
+
+@dataclass(frozen=True)
 class Usage(Event):
     """token 用量：至多一次；上游没给就不发。"""
 
@@ -215,7 +246,8 @@ class ErrorEvent(Event):
 
 EVENT_TYPES: dict[str, type[Event]] = {
     cls.TYPE: cls
-    for cls in (TurnStarted, MessageDelta, ToolCall, ToolResult, Usage, TurnFinished, ErrorEvent)
+    for cls in (TurnStarted, MessageDelta, ToolCall, ToolResult, ToolApproval, Usage, TurnFinished,
+                ErrorEvent)
 }
 
 
@@ -277,6 +309,11 @@ def validate(events: Sequence[Event]) -> None:
             if ev.call_id in calls:
                 raise ProtocolError(f"tool.call 的 call_id 重复：{ev.call_id!r}")
             calls[ev.call_id] = False
+        elif kind == "tool.approval":
+            if ev.call_id not in calls:
+                raise ProtocolError(f"tool.approval 没有对应的 tool.call：{ev.call_id!r}")
+            if calls[ev.call_id]:
+                raise ProtocolError(f"tool.call {ev.call_id!r} 已经出过 tool.result，不能再要审批")
         elif kind == "tool.result":
             if ev.call_id not in calls:
                 raise ProtocolError(f"tool.result 没有对应的 tool.call：{ev.call_id!r}")
@@ -365,6 +402,18 @@ class Builder:
             raise ProtocolError(f"tool.call {call_id!r} 只能有一个 tool.result")
         self._calls[call_id] = True
         return ToolResult(call_id=call_id, ok=ok, output=output, truncated=truncated)
+
+    def tool_approval(self, call_id: str, name: str, arguments: dict[str, Any] | None = None,
+                      *, ticket: str = "", reason: str = "", risks: Sequence[str] = (),
+                      expires_in: int = 0) -> ToolApproval:
+        self._guard("tool.approval")
+        if call_id not in self._calls:
+            raise ProtocolError(f"tool.approval 没有对应的 tool.call：{call_id!r}")
+        if self._calls[call_id]:
+            raise ProtocolError(f"tool.call {call_id!r} 已经出过 tool.result，不能再要审批")
+        return ToolApproval(call_id=call_id, name=name, arguments=dict(arguments or {}),
+                            ticket=ticket, reason=reason, risks=tuple(risks),
+                            expires_in=expires_in)
 
     def usage(self, prompt_tokens: int, completion_tokens: int, reasoning_tokens: int = 0) -> Usage:
         self._guard("usage")

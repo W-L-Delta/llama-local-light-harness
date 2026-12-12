@@ -22,6 +22,7 @@
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping
 
@@ -51,6 +52,9 @@ class ToolOutcome:
     ok: bool
     output: str
     truncated: bool = False
+    # 非空表示「需要人工审批」：调用方（loop）把它变成 tool.approval 事件，
+    # 再用 resume(pending) 等用户决定。此时 output 是空串，工具还没执行。
+    pending: dict[str, Any] | None = None
 
 
 class Executor:
@@ -66,16 +70,22 @@ class Executor:
         runner: Callable[[dict[str, Any]], Mapping[str, Any]] | None = None,
         precheck: Callable[..., Mapping[str, Any]] | None = None,
         refuser: Callable[..., None] | None = None,
+        requester: Callable[..., Mapping[str, Any]] | None = None,
+        waiter: Callable[..., str] | None = None,
+        interactive: bool = False,
         lang: str = "zh",
     ) -> None:
         self.view = view
         self.headless = bool(headless)
         self.allow_write = bool(allow_write)
         self.allow_full = bool(allow_full)
+        self.interactive = bool(interactive)
         self.lang = str(lang or "zh")
         self._runner = runner
         self._precheck = precheck
         self._refuser = refuser
+        self._requester = requester or _default_requester
+        self._waiter = waiter or _default_waiter
         self._budget = TOOL_BUDGET
         self.calls = 0
 
@@ -133,26 +143,56 @@ class Executor:
         verdict = self._check(tool, args)
         if verdict.get("needs_confirm"):
             reason = str(verdict.get("reason") or "需要人工审批")
-            self._refuse(tool, reason)
-            return self._render(
-                tool,
-                ok=False,
-                error=f"需要人工审批，但无头模式不会自动同意（{reason}）",
-                hint="在面板里先授予该工具，或改用不需要审批的工具；事件流里的审批交互还没接线",
-            )
+            if not self.interactive:
+                self._refuse(tool, reason)
+                return self._render(
+                    tool,
+                    ok=False,
+                    error=f"需要人工审批，但无头模式不会自动同意（{reason}）",
+                    hint="在面板里先授予该工具，或改用不需要审批的工具；事件流里的审批交互还没接线",
+                )
+            return self._pending(tool, args, verdict)
 
+        return self._execute(tool, args)
+
+    def resume(self, pending: Mapping[str, Any], *, signal: CancelSignal | None = None) -> ToolOutcome:
+        """等用户对一张票据的决定，再决定执行还是拒绝。
+
+        `pending` 就是 `run()` 返回里那个 `pending` 字典。判定权威仍然是执行面的
+        `consume()`：这里等到 `allow` 只说明"可以去试"，票据不匹配照样会被拒。
+        """
+        ticket = str(pending.get("ticket") or "")
+        tool = str(pending.get("name") or "")
+        args = dict(pending.get("arguments") or {})
+        decision = self._wait(ticket, signal)
+        if decision == "aborted":
+            raise ExecutionCancelled("已取消")
+        if decision == "allow":
+            return self._execute(tool, args, ticket=ticket)
+        reason = {
+            "deny": "用户拒绝执行",
+            "timeout": "审批超时，已拒绝执行",
+            "gone": "审批票据已失效，已拒绝执行",
+        }.get(decision, "审批未通过，已拒绝执行")
+        self._refuse(tool, reason)
+        return self._render(tool, ok=False, error=reason,
+                            hint="需要的话重新发起；票据是一次性的，参数改过也要重新批准")
+
+    # -- 内部 ----------------------------------------------------------
+
+    def _execute(self, tool: str, args: Mapping[str, Any], *, ticket: str = "") -> ToolOutcome:
         self.calls += 1
         try:
             result = self._call_runner({
                 "name": tool,
-                "args": args,
+                "args": dict(args),
                 # 下面三个是**服务端推导**的权威值；任何调用方都无法覆盖
                 "level": self.level,
                 "workspace": self.view.workspace,
                 "role": self.view.role,
                 "conv": self.view.conv,
                 "lang": self.lang,
-                "ticket": "",
+                "ticket": ticket,
             })
         except ExecutionCancelled:
             raise
@@ -170,7 +210,38 @@ class Executor:
             hint=str(result.get("hint") or ""),
         )
 
-    # -- 内部 ----------------------------------------------------------
+    def _pending(self, tool: str, args: Mapping[str, Any],
+                 verdict: Mapping[str, Any]) -> ToolOutcome:
+        """签发票据并返回"等审批"的结果；由 loop 变成 `tool.approval` 事件。"""
+        request = self._requester(
+            self.view.conv, tool, dict(args), self.level, self.view.role, self.view.workspace
+        )
+        ticket = str(request.get("ticket") or "")
+        if not ticket:
+            reason = str(request.get("error") or "无法申请审批票据")
+            self._refuse(tool, reason)
+            return self._render(tool, ok=False, error=reason,
+                                hint="稍后重试；一直失败就看 panel/data/approval.log")
+        expires_at = _int_or(request.get("expires_at"), 0)
+        expires_in = max(0, expires_at - int(time.time())) if expires_at else 0
+        risks = verdict.get("risks") or ()
+        return ToolOutcome(ok=False, output="", pending={
+            "ticket": ticket,
+            "name": tool,
+            "arguments": dict(args),
+            "reason": str(verdict.get("reason") or ""),
+            "risks": [str(x) for x in risks] if isinstance(risks, (list, tuple)) else [],
+            "expires_in": expires_in,
+        })
+
+    def _wait(self, ticket: str, signal: CancelSignal | None) -> str:
+        should_stop = None
+        if signal is not None:
+            should_stop = lambda: bool(signal.aborted)  # noqa: E731 - 只是转发一个属性
+        try:
+            return str(self._waiter(ticket, should_stop=should_stop))
+        except Exception:  # noqa: BLE001 - 等审批挂了也不能放行
+            return "gone"
 
     def _level_block(self, name: str) -> ToolOutcome | None:
         """档位闸门：比当前上限高的工具先去问审批是错的（用户批了也执行不了）。
@@ -241,6 +312,25 @@ class Executor:
             return text, False
         self._budget -= cap
         return text[:cap] + TRUNCATE_NOTE, True
+
+
+def _default_requester(*args: Any, **kwargs: Any) -> Mapping[str, Any]:
+    from core import approval
+
+    return approval.request(*args, **kwargs)
+
+
+def _default_waiter(ticket: str, should_stop: Any = None) -> str:
+    from core import approval
+
+    return approval.wait_decided(ticket, should_stop=should_stop)
+
+
+def _int_or(raw: Any, default: int) -> int:
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return default
 
 
 def _lower(mine: str, ceiling: str) -> str:

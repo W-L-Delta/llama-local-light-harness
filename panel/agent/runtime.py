@@ -160,7 +160,7 @@ def kwargs_from_card(card: Mapping[str, Any] | None) -> dict[str, Any] | None:
 
 
 def make_executor(view: SessionView, allow_write: bool = False, allow_full: bool = False,
-                  *, headless: bool = True) -> Executor:
+                  *, headless: bool = True, interactive: bool = False) -> Executor:
     from core import approval
 
     return Executor(
@@ -168,6 +168,7 @@ def make_executor(view: SessionView, allow_write: bool = False, allow_full: bool
         headless=headless,
         allow_write=allow_write,
         allow_full=allow_full,
+        interactive=interactive,
         precheck=approval.check,
         refuser=approval.refuse,
     )

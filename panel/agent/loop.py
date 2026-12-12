@@ -191,6 +191,17 @@ def run_turn(
                 steps_left -= 1
                 try:
                     outcome = executor.run(name, args, signal=signal)
+                    if outcome.pending:
+                        # 需要人工审批：先把票据发给前端，再等它回决定（不阻塞事件流）
+                        pending = outcome.pending
+                        yield builder.tool_approval(
+                            call["id"], name, args,
+                            ticket=str(pending.get("ticket") or ""),
+                            reason=str(pending.get("reason") or ""),
+                            risks=tuple(pending.get("risks") or ()),
+                            expires_in=int(pending.get("expires_in") or 0),
+                        )
+                        outcome = executor.resume(pending, signal=signal)
                 except ExecutionCancelled:
                     yield builder.tool_result(call["id"], False, CANCEL_NOTE, False)
                     _append_tool(msgs_history, session, call["id"], CANCEL_NOTE)

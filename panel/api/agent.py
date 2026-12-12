@@ -25,9 +25,13 @@ MAX_PROMPT = 20000
 
 
 def post_0_agent_run(h, path, payload, A):  # noqa: N802 - 路由函数命名跟随其它 handler
-    """非流式：跑完整个回合，一次性返回收尾消息与事件类型序列。"""
+    """非流式：跑完整个回合，一次性返回收尾消息与事件类型序列。
+
+    注意这里 **不开交互式审批**：非流式请求没法把 `tool.approval` 送到用户面前，
+    等 300 秒票据只会把请求挂死。需要写操作请用 `/api/agent/stream`。
+    """
     try:
-        ctx = _prepare(payload)
+        ctx = _prepare(payload, interactive=False)
     except runtime.RuntimeError_ as exc:
         return h._error(str(exc), 400)
 
@@ -65,7 +69,7 @@ def post_1_agent_stream(h, path, payload, A):  # noqa: N802
 # ---------------------------------------------------------------- 内部
 
 
-def _prepare(payload) -> dict:
+def _prepare(payload, *, interactive: bool = True) -> dict:
     """校验请求体并装配好 `run_turn` 的参数。"""
     if not isinstance(payload, dict):
         raise runtime.RuntimeError_("请求体必须是 JSON 对象")
@@ -86,8 +90,9 @@ def _prepare(payload) -> dict:
         "tools": runtime.tools_schema(view),
         "chat_template_kwargs": runtime.thinking_kwargs(view),
         "transport": runtime.make_transport(),
-        # 交互式：档位用会话的，需要人工审批的调用一律先拒绝（事件流里的审批交互在阶段 3 接线）
-        "executor": runtime.make_executor(view, headless=False),
+        # 交互式：档位用会话的；需要人工审批的调用会先发 tool.approval 事件，
+        # 等前端调 /api/tools/confirm/decide 再继续（loop 负责等，见 agent/loop.py）。
+        "executor": runtime.make_executor(view, headless=False, interactive=interactive),
         "summary_up_to": max(0, summary_up_to),
         "session": None,
     }

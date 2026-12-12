@@ -444,6 +444,47 @@ def request(conv: str, name: str, args: dict, level: str, role: str,
     return {**verdict, "ticket": tid, "expires_at": int(now + TICKET_TTL)}
 
 
+def wait_decided(ticket: str, timeout: float = TICKET_TTL, step: float = 0.1,
+                 should_stop=None) -> str:
+    """等一张票据被决定（服务端控制面要在事件流里等用户点按钮）。
+
+    返回：
+    - ``"allow"``   用户点了允许；
+    - ``"deny"``    用户点了拒绝；
+    - ``"timeout"`` 过期或超过 ``timeout``；
+    - ``"gone"``    票据早就不在了（已被核销/清理）；
+    - ``"aborted"`` ``should_stop()`` 返回真（用户取消/连接断开）。
+
+    这里只**等**，不做判定：真正的放行仍然在 `consume()`——票据是「在 A 目录、按 write
+    级别、用这张卡执行」的一次性授权，等到了也不等于可以执行。
+    """
+    tid = str(ticket or "").strip()
+    if not tid:
+        return "gone"
+    deadline = time.time() + max(0.0, float(timeout))
+    while True:
+        with _TICKET_LOCK:
+            rec = _TICKETS.get(tid)
+            if not rec:
+                return "gone"
+            allow = rec.get("allow")
+            expires = float(rec.get("expires") or 0)
+        if allow is True:
+            return "allow"
+        if allow is False:
+            return "deny"
+        now = time.time()
+        if now > expires or now > deadline:
+            return "timeout"
+        if should_stop is not None:
+            try:
+                if should_stop():
+                    return "aborted"
+            except Exception:  # noqa: BLE001 - 回调坏了就当没取消
+                pass
+        time.sleep(max(0.01, float(step)))
+
+
 def decide(ticket: str, allow: bool, remember: bool = False) -> dict:
     """回填用户决定；允许时顺手记录「始终允许」或「同类已问过」。"""
     tid = str(ticket or "")
