@@ -3,6 +3,7 @@
 I18N.register({
   "TL Harness": "TL Harness",
   "本地对话": "Local chat",
+  "工具循环走面板（实验）": "Tool loop runs in the panel (experimental)",
   "工作区": "Workspaces",
   "新建工作区": "New workspace",
   "会话": "Conversations",

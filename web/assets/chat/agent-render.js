@@ -37,6 +37,14 @@
         ok: !!data.ok, output: String(data.output || ""), truncated: !!data.truncated,
       }];
     }
+    if (type === "tool.approval") {
+      return [{
+        kind: "approval", callId: data.call_id, name: data.name,
+        arguments: data.arguments || {}, ticket: data.ticket || "",
+        reason: data.reason || "", risks: data.risks || [],
+        expiresIn: Number(data.expires_in) || 0,
+      }];
+    }
     if (type === "usage") {
       return [{ kind: "usage", prompt: Number(data.prompt_tokens) || 0,
                 completion: Number(data.completion_tokens) || 0 }];
@@ -63,6 +71,30 @@
       if (typeof I18N !== "undefined" && I18N && typeof I18N.t === "function") return I18N.t(key);
     } catch (e) { /* 没有词表就用原文 */ }
     return key;
+  }
+
+  // 审批：服务端已经把票据签好了，这里只管弹现有的审批框、把决定回传。
+  // 任何一个环节失败都当作"拒绝"（fail-closed）——票据在服务端会自己过期。
+  async function handleAgentApproval(action) {
+    let allow = false;
+    let remember = false;
+    try {
+      if (typeof window.approveTool === "function") {
+        const ans = await window.approveTool(action.name, action.arguments || {},
+          { reason: action.reason, risks: action.risks || [] });
+        allow = !!(ans && ans.ok);
+        remember = !!(ans && ans.remember);
+      }
+    } catch (e) {
+      allow = false;
+    }
+    try {
+      if (typeof window.apiPost === "function" && action.ticket) {
+        await window.apiPost("/api/tools/confirm/decide",
+          { ticket: action.ticket, allow: allow, remember: remember });
+      }
+    } catch (e) { /* 决定没送到：服务端会等到超时并拒绝，不会放行 */ }
+    return allow;
   }
 
   // 服务端控制面的一轮。返回 null = 这种情况不接（由 send() 走老路径）。
@@ -150,6 +182,10 @@
                 }, action.output);
               }
               if (typeof window.scrollBottom === "function") window.scrollBottom();
+            } else if (action.kind === "approval") {
+              // 不 await：服务端在等这张票，事件流此时本来就不会再往下走；
+              // 弹窗是模态的，等它回来再 decide 即可。
+              void handleAgentApproval(action);
             } else if (action.kind === "usage") {
               usage = { p: action.prompt, c: action.completion, t: action.prompt + action.completion };
             } else if (action.kind === "error") {
@@ -191,5 +227,6 @@
 
   // ---- 显式导出：classic script 之间只通过这份清单通信 ----
   window.planAgentEvent = planAgentEvent;
+  window.handleAgentApproval = handleAgentApproval;
   window.agentSend = agentSend;
 })();

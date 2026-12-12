@@ -54,6 +54,17 @@ eq(R.planAgentEvent({ type: "tool.result", data: { call_id: "ghost", ok: false, 
   [{ kind: "toolResult", callId: "ghost", name: "", arguments: {}, ok: false, output: "x",
      truncated: false }], "孤立 result 不崩");
 
+// ---- 审批事件 ----
+eq(R.planAgentEvent({ type: "tool.approval", data: {
+  call_id: "c1", name: "write", arguments: { path: "a.md" },
+  ticket: "tk-1", reason: "写文件", risks: ["高风险"], expires_in: 300,
+} }, st),
+  [{ kind: "approval", callId: "c1", name: "write", arguments: { path: "a.md" },
+     ticket: "tk-1", reason: "写文件", risks: ["高风险"], expiresIn: 300 }], "tool.approval");
+eq(R.planAgentEvent({ type: "tool.approval", data: { call_id: "c2", name: "shell" } }, st),
+  [{ kind: "approval", callId: "c2", name: "shell", arguments: {}, ticket: "",
+     reason: "", risks: [], expiresIn: 0 }], "approval 缺字段也不崩");
+
 // ---- usage / error / finished ----
 eq(R.planAgentEvent({ type: "usage",
   data: { prompt_tokens: 3, completion_tokens: 2, type: "usage" } }, st),
@@ -84,8 +95,37 @@ const clientSrc = fs.readFileSync(
   path.join(__dirname, "..", "..", "web", "assets", "chat", "agent-client.js"), "utf8");
 ok(clientSrc.includes("/api/agent/stream"), "客户端打的是 /api/agent/stream");
 
-if (process.exitCode) {
-  console.error("\n有断言失败（通过 " + passed + " 项）");
-} else {
-  console.log("agent-render.js: " + passed + " 项断言全部通过");
-}
+// ---- 审批回传（异步）：拿不到审批框时必须拒绝 ----
+(async () => {
+  const calls = [];
+  R.approveTool = undefined;
+  R.apiPost = async (url, body) => { calls.push([url, body]); return {}; };
+  ok(await R.handleAgentApproval({ name: "write", arguments: {}, ticket: "tk" }) === false,
+    "没有审批框时默认拒绝");
+  eq(calls, [["/api/tools/confirm/decide",
+              { ticket: "tk", allow: false, remember: false }]], "仍然把拒绝回传给服务端");
+
+  R.approveTool = async () => ({ ok: true, remember: true });
+  calls.length = 0;
+  ok(await R.handleAgentApproval({ name: "write", arguments: {}, ticket: "tk2" }) === true,
+    "用户允许");
+  eq(calls, [["/api/tools/confirm/decide",
+              { ticket: "tk2", allow: true, remember: true }]], "允许也回传");
+
+  // 弹框抛错 / 决定送不出去：都当拒绝，不能放行
+  R.approveTool = async () => { throw new Error("boom"); };
+  calls.length = 0;
+  ok(await R.handleAgentApproval({ name: "write", arguments: {}, ticket: "tk3" }) === false,
+    "弹框抛错按拒绝处理");
+
+  R.approveTool = async () => ({ ok: true });
+  R.apiPost = async () => { throw new Error("offline"); };
+  ok(await R.handleAgentApproval({ name: "write", arguments: {}, ticket: "tk4" }) === true,
+    "决定送不出去不影响本地返回值（服务端会超时拒绝）");
+
+  if (process.exitCode) {
+    console.error("\n有断言失败（通过 " + passed + " 项）");
+  } else {
+    console.log("agent-render.js: " + passed + " 项断言全部通过");
+  }
+})();

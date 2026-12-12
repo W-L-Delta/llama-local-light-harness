@@ -40,6 +40,22 @@ class AgentRenderJsTest(unittest.TestCase):
         self.assertIn('typeof window.agentSend === "function"', tools)
         self.assertIn("if (handled !== null) return handled;", tools)
 
+    def test_settings_toggle_round_trip(self):
+        """开关必须能读出来、存回去，并且真有那个 checkbox（否则永远点不到）。"""
+        markup = (ROOT / "web" / "assets" / "chat" / "events-settings.js").read_text(encoding="utf-8")
+        loader = (ROOT / "web" / "assets" / "chat" / "settings.js").read_text(encoding="utf-8")
+        self.assertIn('id="sServerAgent"', markup)
+        self.assertIn('serverAgent: $("sServerAgent").checked', markup)
+        self.assertIn("s.serverAgent = draft.serverAgent;", markup)
+        self.assertIn('$("sServerAgent").checked = s.serverAgent === true;', loader)
+
+    def test_approval_decision_is_sent_back(self):
+        """审批弹窗的决定必须回传给服务端，否则请求会一直等到超时。"""
+        render = (ROOT / "web" / "assets" / "chat" / "agent-render.js").read_text(encoding="utf-8")
+        self.assertIn("/api/tools/confirm/decide", render)
+        self.assertIn("window.approveTool", render)
+        self.assertIn("void handleAgentApproval(action);", render)
+
 
 if __name__ == "__main__":
     unittest.main()
