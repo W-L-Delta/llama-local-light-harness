@@ -59,6 +59,16 @@ class AgentRenderJsTest(unittest.TestCase):
         self.assertNotIn("window.save()", render)
         self.assertIn("window.loadState", render, "写完之后要从服务端重新加载")
 
+    def test_tool_descriptions_follow_the_language(self):
+        """工具目录只有服务端一份；前端按界面语言在 desc / desc_en 里挑，
+        两条路径（旧 JS 循环与新服务端循环）必须一致，否则同一个界面语言会看到两种描述。"""
+        policy = (ROOT / "web" / "assets" / "chat" / "tools-policy.js").read_text(encoding="utf-8")
+        tools = (ROOT / "panel" / "tools.py").read_text(encoding="utf-8")
+        self.assertIn("t.desc_en", policy)
+        self.assertIn("function toolDesc(t)", policy)
+        self.assertIn('def tools_for(level: str, lang: str = "zh")', tools)
+        self.assertIn("DESC_EN.get(t[\"name\"])", tools)
+
     def test_regenerate_defers_to_server(self):
         """重新生成时浏览器不能先 splice+save：会话写入方是服务端，两边都删会打架。"""
         render = (ROOT / "web" / "assets" / "chat" / "render-msg.js").read_text(encoding="utf-8")

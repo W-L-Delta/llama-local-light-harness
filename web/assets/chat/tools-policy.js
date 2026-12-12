@@ -179,6 +179,15 @@
     return (PERM_RANK[mine] <= PERM_RANK[ceil]) ? mine : ceil;
   }
 
+  // 工具描述的语言：目录只有服务端那一份（catalog 同时给 desc 与 desc_en），
+  // 这里按界面语言挑一个——以前固定发中文，英文界面的模型收到的是中文描述。
+  function toolDesc(t) {
+    const lang = (window.I18N && typeof window.I18N.getLang === "function")
+      ? String(window.I18N.getLang() || "").toLowerCase() : "";
+    if (lang.startsWith("en") && t.desc_en) return t.desc_en;
+    return t.desc;
+  }
+
   function permTools() {
     const perm = effectivePerm();
     if (perm === "off") return null;
@@ -192,7 +201,7 @@
     if (!list.length) return null;
     return list.map((t) => ({
       type: "function",
-      function: { name: t.name, description: t.desc, parameters: t.parameters || { type: "object", properties: {} } },
+      function: { name: t.name, description: toolDesc(t), parameters: t.parameters || { type: "object", properties: {} } },
     }));
   }
 

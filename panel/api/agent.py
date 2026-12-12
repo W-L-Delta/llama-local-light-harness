@@ -124,6 +124,7 @@ def _prepare(payload, *, interactive: bool = True) -> dict:
 
     conv = str(payload.get("conv") or "").strip()
     view = runtime.resolve_view(conv)
+    lang = _lang(payload.get("lang"))
     summary_up_to = _int_or(payload.get("summary_up_to"), 0)
 
     from agent import sessions
@@ -167,7 +168,7 @@ def _prepare(payload, *, interactive: bool = True) -> dict:
         "history": history,
         "summary": summary,
         "prompt_input": runtime.prompt_input_for(view),
-        "tools": runtime.tools_schema(view),
+        "tools": runtime.tools_schema(view, lang),
         "chat_template_kwargs": runtime.thinking_kwargs(view),
         "transport": runtime.make_transport(),
         # 交互式：档位用会话的；需要人工审批的调用会先发 tool.approval 事件，
@@ -263,6 +264,12 @@ def _tool_calls(events) -> list[dict]:
             calls[event.call_id]["output"] = event.output
             calls[event.call_id]["truncated"] = event.truncated
     return list(calls.values())
+
+
+def _lang(raw) -> str:
+    """工具描述用哪种语言：只认 zh / en，其它一律按中文（不影响任何判定）。"""
+    text = str(raw or "").strip().lower()
+    return "en" if text.startswith("en") else "zh"
 
 
 def _int_or(raw, default: int) -> int:

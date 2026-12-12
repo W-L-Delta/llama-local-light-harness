@@ -498,5 +498,26 @@ class TextAttachmentContractCase(AgentApiContractCase):
         self.assertIn("太大", body["error"])
 
 
+class LanguageContractCase(AgentApiContractCase):
+    """工具描述的语言：目录只有服务端一份，界面语言决定用 desc 还是 desc_en。"""
+
+    scripts = [[answer_round("ok")[0], answer_round("ok")[1]]]
+
+    def test_zh_descriptions_by_default(self):
+        status, _ = self._post_json("/api/agent/run", {"prompt": "看看工具"})
+        self.assertEqual(status, 200)
+        descs = [t["function"]["description"] for t in self.upstream.requests[0].get("tools") or []]
+        self.assertTrue(descs)
+        self.assertTrue(any("列出目录" in d for d in descs), descs)
+
+    def test_en_descriptions_when_asked(self):
+        status, _ = self._post_json("/api/agent/run", {"prompt": "list tools", "lang": "en"})
+        self.assertEqual(status, 200)
+        descs = [t["function"]["description"] for t in self.upstream.requests[0].get("tools") or []]
+        self.assertTrue(descs)
+        self.assertFalse(any("列出目录" in d for d in descs), "英文界面不该再收到中文描述")
+        self.assertTrue(all(d.isascii() for d in descs), descs)
+
+
 if __name__ == "__main__":
     unittest.main()

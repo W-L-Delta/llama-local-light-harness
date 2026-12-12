@@ -61,6 +61,8 @@
     const body = { conv: String(o.conv || ""), prompt: String(o.prompt || "") };
     if (o.summaryUpTo) body.summary_up_to = Number(o.summaryUpTo) || 0;
     if (o.regen) body.regen = true;   // 重新生成：服务端把最后一轮丢掉重跑，浏览器不用改写会话
+    // 工具描述用哪种语言：目录只有服务端一份，这里只告诉它界面语言
+    if (window.I18N && typeof window.I18N.getLang === "function") body.lang = window.I18N.getLang();
     // 附件只传 id：图片由服务端编码（不再把 data URL 塞进请求体，也不塞进会话 JSON）
     if (o.attachments && o.attachments.length) body.attachments = o.attachments.slice();
     // 文本附件的正文进请求体，服务端拼成围栏（与旧路径逐字一致）

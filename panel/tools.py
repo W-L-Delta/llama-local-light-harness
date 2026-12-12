@@ -260,19 +260,27 @@ def level_of(name: str) -> int:
     return LEVELS.get((name or "").strip().lower(), 0)
 
 
-def tools_for(level: str) -> list[dict]:
-    """当前等级下允许使用的工具（OpenAI tools 格式）。"""
+def tools_for(level: str, lang: str = "zh") -> list[dict]:
+    """当前等级下允许使用的工具（OpenAI tools 格式）。
+
+    `lang` 只影响 description：英文界面下用 `desc_en`，否则用中文 `desc`。
+    目录只有这一份（`TOOLS`），前端/CLI/服务端都从这里取——不要再各自维护映射。
+    """
+    use_en = str(lang or "").strip().lower().startswith("en")
     cur = level_of(level)
     out = []
     for t in TOOLS:
         if not _tool_available(t):
             continue
         if level_of(t["level"]) <= cur:
+            desc = t["desc"]
+            if use_en:
+                desc = DESC_EN.get(t["name"]) or t["desc"]
             out.append({
                 "type": "function",
                 "function": {
                     "name": t["name"],
-                    "description": t["desc"],
+                    "description": desc,
                     "parameters": t["params"],
                 },
             })

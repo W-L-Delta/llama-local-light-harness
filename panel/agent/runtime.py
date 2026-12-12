@@ -113,14 +113,17 @@ def path_sep(path: str) -> str:
 # ---------------------------------------------------------------- 请求
 
 
-def tools_schema(view: SessionView):
-    """按**有效档位**取工具 schema（不是 CLI/API 的上限）。"""
+def tools_schema(view: SessionView, lang: str = "zh"):
+    """按**有效档位**取工具 schema（不是 CLI/API 的上限）。
+
+    `lang` 只决定工具描述用中文还是英文——目录本身仍然只有服务端那一份。
+    """
     if view.effective_perm == "off":
         return None
     try:
         import tools as local_tools
 
-        return local_tools.tools_for(view.effective_perm) or None
+        return local_tools.tools_for(view.effective_perm, lang) or None
     except Exception:  # noqa: BLE001 - 取不到就不带工具，而不是崩
         return None
 

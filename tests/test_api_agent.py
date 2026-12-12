@@ -94,7 +94,7 @@ def patch_runtime(case, *, transport=None, executor=None, view=VIEW):
         mock.patch.object(api_agent.runtime, "resolve_view", lambda conv="": view),
         mock.patch.object(api_agent.runtime, "prompt_input_for",
                           lambda v: PromptInput(model_prompt="你是助手。")),
-        mock.patch.object(api_agent.runtime, "tools_schema", lambda v: None),
+        mock.patch.object(api_agent.runtime, "tools_schema", lambda v, lang="zh": None),
         mock.patch.object(api_agent.runtime, "thinking_kwargs", lambda v: None),
         mock.patch.object(api_agent.runtime, "make_transport",
                           lambda *a, **k: transport or FakeTransport([[StreamEnd(finish_reason="stop")]])),
