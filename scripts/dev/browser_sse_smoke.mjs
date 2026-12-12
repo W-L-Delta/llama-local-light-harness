@@ -25,6 +25,13 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..", "..");
 const CLIENT = join(ROOT, "web", "assets", "chat", "agent-client.js");
 
+// Node 20（CI 的 windows 测试镜像）没有全局 WebSocket；CDP 需要它。
+// 这是测试环境缺失，不是产品失败：以 3 退出，Python 侧按 skip 处理。
+if (typeof WebSocket === "undefined") {
+  console.error("浏览器冒烟跳过：当前 Node 没有全局 WebSocket（需要 Node 21+）");
+  process.exit(3);
+}
+
 const DEFAULTS = {
   "cdp-port": 9333,
   timeout: 45000,
@@ -316,7 +323,7 @@ main().then((code) => process.exit(code)).catch((err) => {
   const message = err && err.message ? err.message : String(err);
   // 退出码 3 = 环境问题（浏览器起不来/连不上 CDP），调用方应当 skip 而不是判红；
   // 其余失败都是"我们的代码真的有问题"。
-  const envProblem = /CDP 在超时内没有起来|CDP WebSocket 连接失败|spawn|ENOENT/i.test(message);
+  const envProblem = /CDP 在超时内没有起来|CDP WebSocket 连接失败|spawn|ENOENT|WebSocket is not defined/i.test(message);
   console.error("浏览器冒烟失败：" + message);
   process.exit(envProblem ? 3 : 1);
 });
