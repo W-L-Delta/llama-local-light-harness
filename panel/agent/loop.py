@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import json
 import secrets
+import time
 from itertools import count
 from typing import Any, Iterator, Mapping, Sequence
 
@@ -87,6 +88,7 @@ def run_turn(
     调用方负责消费事件、把 `turn.finished.message` 落库（或直接用 `session` 回调）。
     """
     builder = Builder()
+    timing = _Timing()
     turn = turn_id or f"t_{next(_TURN_IDS):04d}"
     yield builder.started(turn, view.conv, view.alias)
 
@@ -107,7 +109,7 @@ def run_turn(
 
     for _round in range(max_rounds):
         if _aborted(signal):
-            yield from _finish_abort(builder, session, turn, "", "", "", usage_seen)
+            yield from _finish_abort(builder, session, turn, "", "", "", usage_seen, timing)
             return
         messages = assemble(
             system=system, summary=summary, perm_note=perm_note,
@@ -125,41 +127,42 @@ def run_turn(
                     end = item
                     continue
                 if isinstance(item, MessageDelta):
+                    timing.mark_first()
                     if item.channel == "reasoning":
                         reasoning += item.text
                     else:
                         answer += item.text
                     yield item
         except StreamAborted:
-            yield from _finish_abort(builder, session, turn, answer, reasoning, "", usage_seen)
+            yield from _finish_abort(builder, session, turn, answer, reasoning, "", usage_seen, timing)
             return
         except StreamInterrupted as exc:
             if not answer and not reasoning:
                 yield from _fail(builder, session, turn, "upstream_interrupted", str(exc),
-                                 error_id_factory, usage_seen)
+                                 error_id_factory, usage_seen, timing)
                 return
-            yield from _finish_abort(builder, session, turn, answer, reasoning, str(exc), usage_seen)
+            yield from _finish_abort(builder, session, turn, answer, reasoning, str(exc), usage_seen, timing)
             return
         except TransportError as exc:
             yield from _fail(builder, session, turn, _error_code(exc), str(exc),
-                             error_id_factory, usage_seen)
+                             error_id_factory, usage_seen, timing)
             return
 
         if end is None:
             yield from _fail(builder, session, turn, "upstream_empty", "上游没有返回结束标记",
-                             error_id_factory, usage_seen)
+                             error_id_factory, usage_seen, timing)
             return
         if end.usage and not usage_sent:
             usage_sent = True
             usage_seen = end.usage
             yield _usage_event(builder, end.usage)
         if end.interrupted:
-            yield from _finish_abort(builder, session, turn, answer, reasoning, end.failure, usage_seen)
+            yield from _finish_abort(builder, session, turn, answer, reasoning, end.failure, usage_seen, timing)
             return
 
         calls = [c for c in (end.tool_calls or []) if isinstance(c, Mapping)]
         if not calls:
-            message = _final_message(view, sanitize_answer(answer), reasoning, usage_seen)
+            message = _final_message(view, sanitize_answer(answer), reasoning, usage_seen, timing)
             _persist(session, message)
             yield builder.finished(turn, _finish_reason(end.finish_reason), message,
                                    usage=_usage_payload(usage_seen))
@@ -181,7 +184,7 @@ def run_turn(
             args = _parse_arguments(call["function"].get("arguments"))
             if _aborted(signal):
                 yield from _cancel_calls(builder, session, msgs_history,
-                                         assistant_msg["tool_calls"][index:], turn, usage_seen)
+                                         assistant_msg["tool_calls"][index:], turn, usage_seen, timing)
                 return
             yield builder.tool_call(call["id"], name, args)
             if steps_left <= 0:
@@ -207,7 +210,7 @@ def run_turn(
                     _append_tool(msgs_history, session, call["id"], CANCEL_NOTE)
                     yield from _cancel_calls(builder, session, msgs_history,
                                              assistant_msg["tool_calls"][index + 1:],
-                                             turn, usage_seen)
+                                             turn, usage_seen, timing)
                     return
             yield builder.tool_result(call["id"], outcome.ok, outcome.output, outcome.truncated)
             _append_tool(msgs_history, session, call["id"], outcome.output)
@@ -240,27 +243,28 @@ def run_turn(
                 end = item
                 continue
             if isinstance(item, MessageDelta):
+                timing.mark_first()
                 if item.channel == "reasoning":
                     reasoning += item.text
                 else:
                     answer += item.text
                 yield item
     except StreamAborted:
-        yield from _finish_abort(builder, session, turn, answer, reasoning, "", usage_seen)
+        yield from _finish_abort(builder, session, turn, answer, reasoning, "", usage_seen, timing)
         return
     except StreamInterrupted as exc:
-        yield from _finish_abort(builder, session, turn, answer, reasoning, str(exc), usage_seen)
+        yield from _finish_abort(builder, session, turn, answer, reasoning, str(exc), usage_seen, timing)
         return
     except TransportError as exc:
         yield from _fail(builder, session, turn, _error_code(exc), str(exc),
-                         error_id_factory, usage_seen)
+                         error_id_factory, usage_seen, timing)
         return
 
     if end is not None and end.usage and not usage_sent:
         usage_sent = True
         usage_seen = end.usage
         yield _usage_event(builder, end.usage)
-    message = _final_message(view, sanitize_answer(answer), reasoning, usage_seen)
+    message = _final_message(view, sanitize_answer(answer), reasoning, usage_seen, timing)
     _persist(session, message)
     yield builder.finished(turn, _finish_reason(None if end is None else end.finish_reason),
                            message, usage=_usage_payload(usage_seen))
@@ -270,14 +274,16 @@ def run_turn(
 
 
 def _finish_abort(builder: Builder, session: Any, turn: str, answer: str, reasoning: str,
-                  failure: str, usage: Mapping[str, Any] | None) -> Iterator[Event]:
-    message = _abort_message(sanitize_answer(answer), reasoning, failure)
+                  failure: str, usage: Mapping[str, Any] | None,
+                  timing: "_Timing | None" = None) -> Iterator[Event]:
+    message = _abort_message(sanitize_answer(answer), reasoning, failure, timing)
     _persist(session, message)
     yield builder.finished(turn, "abort", message, usage=_usage_payload(usage))
 
 
 def _fail(builder: Builder, session: Any, turn: str, code: str, detail: str,
-          error_id_factory, usage: Mapping[str, Any] | None) -> Iterator[Event]:
+          error_id_factory, usage: Mapping[str, Any] | None,
+          timing: "_Timing | None" = None) -> Iterator[Event]:
     """失败收尾：先发 error（只给编号），再发 finish_reason=error 的 turn.finished。"""
     factory = error_id_factory or _default_error_id
     error_id = str(factory())
@@ -289,14 +295,15 @@ def _fail(builder: Builder, session: Any, turn: str, code: str, detail: str,
 
 def _cancel_calls(builder: Builder, session: Any, msgs_history: list[dict[str, Any]],
                   pending: Sequence[Mapping[str, Any]], turn: str,
-                  usage: Mapping[str, Any] | None) -> Iterator[Event]:
+                  usage: Mapping[str, Any] | None,
+                  timing: "_Timing | None" = None) -> Iterator[Event]:
     """取消剩余工具：每个 call 都要有 result，历史里也要补上占位。"""
     for call in pending:
         yield builder.tool_call(call["id"], str(call["function"].get("name") or ""),
                                 _parse_arguments(call["function"].get("arguments")))
         yield builder.tool_result(call["id"], False, CANCEL_NOTE, False)
         _append_tool(msgs_history, session, call["id"], CANCEL_NOTE)
-    yield from _finish_abort(builder, session, turn, "", "", "", usage)
+    yield from _finish_abort(builder, session, turn, "", "", "", usage, timing)
 
 
 # ---------------------------------------------------------------- 消息形状
@@ -378,18 +385,20 @@ def _parse_arguments(raw: Any) -> dict[str, Any]:
 
 
 def _final_message(view: SessionView, answer: str, reasoning: str,
-                   usage: Mapping[str, Any] | None) -> dict[str, Any]:
+                   usage: Mapping[str, Any] | None,
+                   timing: "_Timing | None" = None) -> dict[str, Any]:
     message: dict[str, Any] = {
-        "role": "assistant", "content": answer, "model": view.alias, "meta": _meta(usage),
+        "role": "assistant", "content": answer, "model": view.alias, "meta": _meta(usage, timing),
     }
     if reasoning:
         message["reasoning"] = cap_reasoning(reasoning)
     return message
 
 
-def _abort_message(answer: str, reasoning: str, failure: str = "") -> dict[str, Any]:
+def _abort_message(answer: str, reasoning: str, failure: str = "",
+                   timing: "_Timing | None" = None) -> dict[str, Any]:
     message: dict[str, Any] = {
-        "role": "assistant", "content": answer, "interrupted": True, "meta": _meta(None),
+        "role": "assistant", "content": answer, "interrupted": True, "meta": _meta(None, timing),
     }
     if reasoning:
         message["reasoning"] = cap_reasoning(reasoning)
@@ -398,18 +407,48 @@ def _abort_message(answer: str, reasoning: str, failure: str = "") -> dict[str, 
     return message
 
 
-def _failed_message(failure: str) -> dict[str, Any]:
+def _failed_message(failure: str, timing: "_Timing | None" = None) -> dict[str, Any]:
     return {
         "role": "assistant", "content": "", "failed": True,
-        "failure": str(failure)[:600], "meta": _meta(None),
+        "failure": str(failure)[:600], "meta": _meta(None, timing),
     }
 
 
-def _meta(usage: Mapping[str, Any] | None) -> dict[str, Any]:
+class _Timing:
+    """一轮的计时：总耗时 / 首字延迟 / 解码速度（写进落库的 meta，刷新后仍在）。
+
+    旧路径用浏览器的 performance.now() 量；控制面搬到服务端之后只能在这里量。
+    速度按"首字之后"算，与旧路径的 decodeTps(completion, decode_ms) 同口径。
+    """
+
+    __slots__ = ("t0", "first", "end")
+
+    def __init__(self) -> None:
+        self.t0 = time.monotonic()
+        self.first = 0.0
+        self.end = 0.0
+
+    def mark_first(self) -> None:
+        """第一个 delta 到达（思考通道也算：用户已经看到东西了）。"""
+        if not self.first:
+            self.first = time.monotonic()
+
+    def meta(self, completion: int) -> dict[str, Any]:
+        self.end = self.end or time.monotonic()
+        ms = max(1, int(round((self.end - self.t0) * 1000)))
+        ttft = int(round((self.first - self.t0) * 1000)) if self.first else 0
+        decode_ms = (self.end - self.first) * 1000 if self.first else 0
+        spd = round(completion / (decode_ms / 1000), 1) if decode_ms > 0 and completion else 0
+        return {"ms": ms, "spd": spd, "ttft": max(0, ttft), "at": int(time.time() * 1000)}
+
+
+def _meta(usage: Mapping[str, Any] | None,
+          timing: "_Timing | None" = None) -> dict[str, Any]:
     prompt = _int_or((usage or {}).get("prompt_tokens"), 0)
     completion = _int_or((usage or {}).get("completion_tokens"), 0)
-    return {"p": prompt, "c": completion, "t": prompt + completion,
-            "ms": 0, "spd": 0, "ttft": 0, "at": 0}
+    extra = timing.meta(completion) if timing is not None else {
+        "ms": 0, "spd": 0, "ttft": 0, "at": 0}
+    return {"p": prompt, "c": completion, "t": prompt + completion, **extra}
 
 
 def _usage_event(builder: Builder, usage: Mapping[str, Any]):

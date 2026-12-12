@@ -98,6 +98,51 @@ def kinds(events):
     return [e.type for e in events]
 
 
+class TimingCase(unittest.TestCase):
+    """消息底部要显示「x tok/s」：速度必须由服务端算好并落库。
+
+    旧路径是浏览器用 performance.now() 量的；搬到服务端后如果 `_meta` 写死 0，
+    这条信息就永久消失了（刷新后也一样，因为重绘读的是落库的 meta）。
+    """
+
+    def test_meta_records_speed_and_latency(self):
+        t = lp._Timing()
+        now = lp.time.monotonic()
+        t.t0, t.first = now - 2.0, now - 1.0       # 整轮 2s，其中解码 1s
+        t.end = now
+        meta = t.meta(100)                          # 1s 出 100 token
+        self.assertEqual(meta["ms"], 2000)
+        self.assertEqual(meta["ttft"], 1000)
+        self.assertAlmostEqual(meta["spd"], 100.0, places=1)
+        self.assertGreater(meta["at"], 0)
+
+    def test_no_first_token_means_no_speed(self):
+        t = lp._Timing()
+        t.end = t.t0 + 0.5                          # 一个字都没出
+        meta = t.meta(0)
+        self.assertEqual(meta["ttft"], 0)
+        self.assertEqual(meta["spd"], 0)
+        self.assertGreater(meta["ms"], 0)
+
+    def test_persisted_message_carries_timing(self):
+        session = FakeSession()
+        t = FakeTransport([[delta("好"), StreamEnd(
+            finish_reason="stop", usage={"prompt_tokens": 10, "completion_tokens": 1})]])
+        events, _, session = run(t, session=session)
+        meta = events[-1].message["meta"]
+        self.assertGreaterEqual(meta["ms"], 1)
+        self.assertGreater(meta["at"], 0)
+        self.assertIn("spd", meta)
+        self.assertEqual(session.messages[-1]["meta"]["ms"], meta["ms"])
+
+    def test_abort_still_records_elapsed_time(self):
+        session = FakeSession()
+        t = FakeTransport([[delta("半截"), StreamAborted("用户取消", 0)]])
+        _, _, session = run(t, session=session)
+        self.assertEqual(session.messages[-1]["interrupted"], True)
+        self.assertGreaterEqual(session.messages[-1]["meta"]["ms"], 1)
+
+
 class SingleRoundCase(unittest.TestCase):
     def test_plain_answer(self):
         session = FakeSession()
