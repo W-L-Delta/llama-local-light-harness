@@ -71,8 +71,6 @@ function makeCtx() {
   vm.runInContext(read("pure.js"), ctx, { filename: "pure.js" });
   vm.runInContext(read("render-msg.js"), ctx, { filename: "render-msg.js" });
   vm.runInContext(read("send.js"), ctx, { filename: "send.js" });
-  vm.runInContext(injectExports(read("tools.js"), "tools.js", ["permissionSignature"]),
-    ctx, { filename: "tools.js" });
   hoist(ctx);   // pure.js 的 systemOverride 等是 buildSystem 的自由变量，靠这一步提升成全局
   return ctx;
 }
@@ -480,12 +478,7 @@ async function main() {
   }
   files["messages.json"] = msgCases;
 
-  const noticeCases = [];
-  for (const scenario of buildNoticeSuite()) {
-    const recorded = recordNotice(ctx, scenario);
-    noticeCases.push({ name: scenario.name, input: recorded.input, expect: recorded.expect });
-  }
-  files["notices.json"] = noticeCases;
+  // notices.json 已冻结（依赖阶段 4 删除的 tools.js#permissionSignature）
 
   let changed = 0;
   for (const fname of Object.keys(files)) {

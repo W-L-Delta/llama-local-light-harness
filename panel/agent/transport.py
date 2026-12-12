@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""上游流式传输：SSE 解析 + HTTP。对应 `web/assets/chat/tools.js:40` 的 `streamRound()`。
+"""上游流式传输：SSE 解析 + HTTP。对应迁移前 `web/assets/chat/tools.js` 里 `streamRound()` 的那段流式循环（该文件已在阶段 4 删除）。
 
 分两层，**纯解析层不做 IO**（可对着录制的字节流做分块测试）：
 
