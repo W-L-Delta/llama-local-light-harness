@@ -123,7 +123,7 @@
   /* ---------- layout ---------- */
   main {
     display: grid; gap: 16px;
-    grid-template-columns: minmax(0, 1.12fr) minmax(0, .88fr);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.06fr);
     grid-template-areas:
       "left  right"
       "logs  logs";
