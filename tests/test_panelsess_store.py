@@ -282,6 +282,60 @@ class SessionStoreTest(unittest.TestCase):
             panelsess.save_sessions({"nope": 1})
 
 
+class UiStateTitleMergeTest(unittest.TestCase):
+    """浏览器整包保存不能把服务端标题覆盖回「新会话」（2026-12-13 标题回归）。"""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="panel-title-"))
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.tmp, ignore_errors=True))
+        self._old = (
+            panelsess.SESS_FILE, panelsess.MSG_DIR,
+            panelsess.SESS_BACKUP_DIR, panelsess.DELETED_DIR,
+        )
+        panelsess.SESS_FILE = self.tmp / "chat-sessions.json"
+        panelsess.MSG_DIR = self.tmp / "session-messages"
+        panelsess.SESS_BACKUP_DIR = self.tmp / "backups"
+        panelsess.DELETED_DIR = panelsess.SESS_BACKUP_DIR / "deleted"
+        panelsess._FINGERPRINTS.clear()
+        panelsess._INDEX_FP = ""
+
+    def tearDown(self):
+        (panelsess.SESS_FILE, panelsess.MSG_DIR,
+         panelsess.SESS_BACKUP_DIR, panelsess.DELETED_DIR) = self._old
+        panelsess._FINGERPRINTS.clear()
+        panelsess._INDEX_FP = ""
+
+    def _seed(self, title: str) -> None:
+        payload = make_payload([make_conv("c1", title=title)])
+        panelsess.save_sessions(payload)
+
+    def _ui_payload(self, title: str):
+        p = make_payload([make_conv("c1", title=title)])
+        p["uiOnly"] = True
+        p.pop("updatedAt", None)
+        return p
+
+    def test_stale_default_title_does_not_clobber(self):
+        self._seed("第一轮的问题")
+        merged = panelsess.merge_ui_state(self._ui_payload("新会话"))
+        conv = merged["workspaces"][0]["convs"][0]
+        self.assertEqual(conv["title"], "第一轮的问题")
+
+    def test_explicit_rename_wins(self):
+        self._seed("第一轮的问题")
+        merged = panelsess.merge_ui_state(self._ui_payload("我自己改的名字"))
+        conv = merged["workspaces"][0]["convs"][0]
+        self.assertEqual(conv["title"], "我自己改的名字")
+
+    def test_new_conversation_keeps_client_title(self):
+        self._seed("第一轮的问题")
+        p = make_payload([make_conv("c1", title="第一轮的问题"), make_conv("c2", title="新会话")])
+        p["uiOnly"] = True
+        merged = panelsess.merge_ui_state(p)
+        convs = merged["workspaces"][0]["convs"]
+        self.assertEqual([c["title"] for c in convs], ["第一轮的问题", "新会话"])
+
+
 class AtomicWriteRetryTest(unittest.TestCase):
     """Windows 并发读时 os.replace 会 WinError 5（CI 六线程用例抓到过）：写盘要短暂重试。"""
 

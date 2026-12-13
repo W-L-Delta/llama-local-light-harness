@@ -87,8 +87,7 @@
     return key;
   }
 
-  // 审批：服务端已经把票据签好了，这里只管弹现有的审批框、把决定回传。
-  // 任何一个环节失败都当作"拒绝"（fail-closed）——票据在服务端会自己过期。
+  // 审批：只管弹框并回传决定；任何环节失败都当拒绝（票据服务端会过期）
   async function handleAgentApproval(action) {
     let allow = false;
     let remember = false;
@@ -111,8 +110,7 @@
     return allow;
   }
 
-  // 把待发图片上传到服务端，拿回 id 列表。任何一张失败就整体放弃（fail-closed）：
-  // 少传一张图比"以为传了、模型没看到"要好解释。
+  // 上传待发图片拿 id；任何一张失败就整体放弃（fail-closed）
   async function uploadPendingImages(atts) {
     const ids = [];
     for (const att of atts) {
@@ -129,8 +127,7 @@
     const o = opts || {};
     const regen = !!o.regen;                      // 重新生成：提问已在会话里，只重跑回答
     if (!window.modelId) {
-      // 还没选模型：先按老路径的做法连一次，连上再继续走服务端控制面。
-      // 这样"没模型"就不再是回落到旧循环的理由了。
+      // 还没选模型：先连一次，连上再继续；不因此回落旧循环
       try {
         if (typeof window.connect === "function") await window.connect();
       } catch (e) { /* 连不上就交给下面的判断 */ }
@@ -180,10 +177,11 @@
       if (input) input.focus();
     }
     if (!regen) {
-      // 注意：这里**不**往 conv.messages 里塞消息、也不 save()。
-      // 会话所有权已经归服务端（loop 的 session sink 会写），浏览器再写一遍就是重复落库。
-      // 但提问的气泡要立刻画出来：否则整轮流式期间用户看不到自己刚问了什么
-      // （这一条只是 DOM，不落库；结束后 loadState 会用服务端的版本重画）。
+      // 第一轮提问定标题（旧 autoTitle 同款），否则浏览器保存会把标题覆盖回「新会话」
+      if (typeof window.autoTitle === "function") {
+        window.autoTitle(convRef, text || (textFiles[0] && textFiles[0].name) || t("图片"));
+      }
+      // 不往 conv.messages 塞消息、也不 save()（服务端拥有会话）；提问气泡立刻画，结束后重绘
       const imageUrls = atts.filter((a) => a && a.kind === "image").map((a) => a.url);
       // 文本附件也带展示元数据（旧 umsg.files）：气泡下面才有「📄 名称（N 字）」芯片
       const fileMeta = textFiles.length
