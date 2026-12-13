@@ -71,6 +71,17 @@ class OffloadTest(unittest.TestCase):
         self.assertEqual(cfg["ngl"], 32)
         self.assertGreaterEqual(cfg["nmoe"], 16)
 
+    def test_moe_defaults_to_cpu_moe_when_too_big(self):
+        """MoE 整模型装不下 → 默认把专家整块放内存（界面「专家放内存」），不砍 ngl。"""
+        avail = 5000 * 0.1 + 500 + 400 + 1
+        cfg = pick_offload(5000, 500, 32, 32, avail, 400, 0, False)
+        self.assertEqual(cfg, {"ngl": 32, "nmoe": 32})
+
+    def test_moe_full_fit_keeps_experts_on_gpu(self):
+        """装得下就全上卡：不要无谓地把专家挪到内存（大显存机器更快）。"""
+        cfg = pick_offload(5000, 500, 32, 32, 99999, 400, 0, False)
+        self.assertEqual(cfg, {"ngl": 32, "nmoe": 0})
+
 
 class EstimateTest(unittest.TestCase):
     def test_tps_full_offload(self):

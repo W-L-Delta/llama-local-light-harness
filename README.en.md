@@ -87,7 +87,7 @@ The model can call these tools (executed by the panel; llama.cpp itself is not i
   tool limit; the advanced section also covers KV and `extra_args`) → preview table (current vs suggested, each row editable) → **writes this card only**
   - Reads the GGUF header for real KV math: layer count, Q heads, KV heads, hidden size, training context, expert count
   - Available VRAM = total VRAM − usage of other resident instances − 400 MB headroom
-  - For MoE it prefers `--n-cpu-moe` (experts on CPU, attention layers on GPU); if you insist on "everything in VRAM" and it doesn't fit, it says so honestly
+  - When a MoE model doesn't fit in VRAM it **automatically ticks "experts in RAM"** (`--cpu-moe`: experts in system memory, every attention layer on the GPU) — no guesswork; if the whole model fits, everything goes on the GPU
   - For speed it uses this card's measured tok/s first, and only falls back to a rough bandwidth estimate when there is none
 - **Model trust level** card: four-tier pills, the actual asking policy / step count, and the basis for auto-detection
 - **Service status**: GPU / RAM bars, context, quantization, PID, keepalive, next check; after changing parameters click "Apply and restart"

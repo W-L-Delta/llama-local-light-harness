@@ -53,12 +53,31 @@ def _nmoe_count(extra: str) -> int | None:
     return -1 if _NMOE_FLAG_RE.search(extra or "") else None
 
 
-def _cpu_moe(values: dict, role: str) -> bool:
-    """这张卡是否把 MoE 专家放到 CPU（--cpu-moe / --n-cpu-moe N / override-tensor）。
+def _conf_truthy(values: dict, role: str, key: str) -> bool:
+    """卡段的一等布尔字段（W7-07：``cpu_moe`` 等），跟启动器同一口径。"""
+    section = "gpu" if role == "base" else role
+    return str(cfg_get(values, section, key, "false") or "").strip().lower() in (
+        "true", "1", "yes", "on")
 
-    推荐自己写的就是 ``--n-cpu-moe N``，必须和 ``--cpu-moe`` 一样被识别，
-    否则 8GB 卡会被估成 33GB 显存。
+
+def _conf_nmoe(values: dict, role: str) -> int:
+    """卡段的 ``n_cpu_moe``（0 = 不启用）。"""
+    section = "gpu" if role == "base" else role
+    try:
+        return int(str(cfg_get(values, section, "n_cpu_moe", "0") or "0").strip())
+    except (TypeError, ValueError):
+        return 0
+
+
+def _cpu_moe(values: dict, role: str) -> bool:
+    """这张卡是否把 MoE 专家放到 CPU。
+
+    三个来源都算：一等字段 ``cpu_moe`` / ``n_cpu_moe``（W7-07，一键推荐现在写这里）、
+    ``extra_args`` 里的 ``--cpu-moe`` / ``--n-cpu-moe N``，以及 ``--override-tensor``。
+    只认 extra_args 的话，推荐改成写字段后 8GB 卡会被重新估成 33GB 显存。
     """
+    if _conf_truthy(values, role, "cpu_moe") or _conf_nmoe(values, role) > 0:
+        return True
     extra = _extra_args(values, role)
     return ("--cpu-moe" in extra or "--override-tensor" in extra
             or _nmoe_count(extra) is not None)
@@ -82,18 +101,20 @@ def _model_layers(info: dict) -> int:
 def _moe_weights_split(values: dict, role: str, info: dict) -> tuple[float, float, float]:
     """MoE 卸载时权重怎么分：(GPU 占比, 内存占比, 内存侧 KV 的层数基准)。
 
-    - ``--cpu-moe`` / ``--override-tensor``：专家整块下 CPU，沿用实测口径
-      （GPU 约文件体积的 5%，内存约 90%；KV 层数基准保持原来的 48 层经验值）。
-    - ``--n-cpu-moe N``：只有前 N 层的专家下 CPU，按 N/层数 线性折算——比例 1 时
-      正好退化成 ``--cpu-moe`` 的 0.05/0.9；注意力/输出层仍按比例留在 GPU。
+    - ``--cpu-moe`` / ``--override-tensor`` / 卡段 ``cpu_moe = true``：专家整块下 CPU，
+      沿用实测口径（GPU 约文件体积的 5%，内存约 90%；KV 层数基准保持原来的 48 层经验值）。
+    - ``--n-cpu-moe N`` / 卡段 ``n_cpu_moe = N``：只有前 N 层的专家下 CPU，按 N/层数
+      线性折算——比例 1 时正好退化成 ``--cpu-moe`` 的 0.05/0.9；注意力/输出层仍按比例留在 GPU。
     """
     extra = _extra_args(values, role)
-    if "--cpu-moe" in extra or "--override-tensor" in extra:
+    layers = _model_layers(info)
+    if (_conf_truthy(values, role, "cpu_moe") or "--cpu-moe" in extra
+            or "--override-tensor" in extra):
         return 0.05, 0.9, 48.0
-    nmoe = _nmoe_count(extra)
+    conf_nmoe = _conf_nmoe(values, role)
+    nmoe = conf_nmoe if conf_nmoe > 0 else _nmoe_count(extra)
     if nmoe is None:
         return 1.0, 0.0, 0.0
-    layers = _model_layers(info)
     ratio = 1.0
     if nmoe >= 0 and layers > 0:
         ratio = max(0.0, min(1.0, nmoe / float(layers)))
