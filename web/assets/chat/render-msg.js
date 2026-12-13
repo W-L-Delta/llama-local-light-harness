@@ -288,8 +288,12 @@
     const c = conv();
     const ui = lastUserIndex(c);
     if (ui < 0) return;
-    // 会话写入方是服务端：丢回答也由它做（浏览器 splice + save 会和服务端打架，
-    // 本地先删一遍之后服务端再删就变成"没有可重新生成的一轮"）
+    // 与迁移前的顺序一致：**先把旧回答从视图里去掉，再重新生成**（旧实现是
+    // `splice(ui + 1)` → `renderChat()` → `send({regen:true})`）。服务端在 regen
+    // 分支里也会 `drop_after_last_user()`，两边各管各的：浏览器只同步视图、不保存，
+    // 避免又变成浏览器整包写会话。
+    c.messages.splice(ui + 1);      // 丢掉这轮的回答（含工具消息），提问保留
+    if (typeof renderChat === "function") renderChat();
     await send({ regen: true });
   }
   async function deleteRound() {

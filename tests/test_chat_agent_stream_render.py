@@ -1,0 +1,65 @@
+# -*- coding: utf-8 -*-
+"""服务端控制面流式渲染：重新生成顺序 + 工具轨迹位置（2026-12-13 用户反馈）。
+
+迁移前（浏览器控制面）的行为：
+- 「重新生成」= 先 `splice(ui + 1)` 丢掉旧回答 → `renderChat()` → 再 `send({regen:true})`，
+  所以旧回答在重新生成开始前就消失；
+- 每一轮上游请求一个 assistant 气泡，`renderTrace()` 把工具轨迹追加到 #thread，
+  下一轮再开新气泡，轨迹自然落在两轮文字之间。
+
+迁移后回归成了「一个气泡跑完整轮」+「先重新生成、结束时才删旧的」。这里用静态守卫
+把两个顺序钉住，防止再退回去。
+"""
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+RENDER_MSG = (ROOT / "web" / "assets" / "chat" / "render-msg.js").read_text(encoding="utf-8")
+AGENT_RENDER = (ROOT / "web" / "assets" / "chat" / "agent-render.js").read_text(encoding="utf-8")
+
+
+class RegenerateOrderTest(unittest.TestCase):
+    def test_old_answer_is_dropped_before_sending(self):
+        start = RENDER_MSG.index("async function regenerateAnswer()")
+        block = RENDER_MSG[start:start + 1200]
+        splice_at = block.index("c.messages.splice(ui + 1)")
+        render_at = block.index('if (typeof renderChat === "function") renderChat();')
+        send_at = block.index("await send({ regen: true })")
+        self.assertLess(splice_at, render_at, "先丢掉旧回答，再重画")
+        self.assertLess(render_at, send_at, "重画完成后才开始重新生成")
+
+    def test_browser_does_not_save_the_dropped_round(self):
+        """会话写入方是服务端：浏览器只同步视图，不能自己 save()。"""
+        start = RENDER_MSG.index("async function regenerateAnswer()")
+        block = RENDER_MSG[start:start + 1200]
+        self.assertNotIn("save()", block)
+
+
+class ToolTracePlacementTest(unittest.TestCase):
+    def test_one_bubble_per_round(self):
+        self.assertIn("let bubble = window.addRow(\"assistant\"", AGENT_RENDER)
+        self.assertIn("const startRound = () =>", AGENT_RENDER)
+        self.assertIn("if (roundDone) startRound();", AGENT_RENDER)
+        self.assertIn("let roundDone = false;", AGENT_RENDER)
+
+    def test_tool_trace_is_appended_between_rounds(self):
+        """renderTrace 追加到 #thread（下一轮的新气泡会排在它后面），不能塞进气泡里。"""
+        self.assertIn("window.renderTrace(bubble, {", AGENT_RENDER)
+        self.assertIn("roundDone = true;", AGENT_RENDER)
+
+    def test_text_buffers_are_per_round(self):
+        self.assertIn("roundReasoning += action.text", AGENT_RENDER)
+        self.assertIn("roundAnswer += action.text", AGENT_RENDER)
+
+    def test_meta_only_on_the_last_bubble(self):
+        self.assertIn("window.appendMsgMeta(bubble, meta, roundAnswer, true)", AGENT_RENDER)
+        self.assertNotIn("appendMsgMeta(bub,", AGENT_RENDER)
+
+    def test_no_stale_single_bubble_reference(self):
+        """旧的单气泡变量叫 bub；留着任何一处都会把工具轨迹又写回底部/被覆盖。"""
+        self.assertNotIn("bub.innerHTML", AGENT_RENDER)
+        self.assertNotIn("renderTrace(bub,", AGENT_RENDER)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -74,13 +74,17 @@ class AgentRenderJsTest(unittest.TestCase):
         self.assertIn("模型还没连上，稍后再试", render)
         self.assertIn("window.connect", render)
 
-    def test_regenerate_does_not_splice_locally(self):
-        """重新生成交给服务端：浏览器本地 splice + save() 会和服务端打架。"""
+    def test_regenerate_drops_the_old_answer_locally(self):
+        """重新生成沿用迁移前的顺序：先本地去掉旧回答、重画，再请求服务端。
+
+        浏览器**不保存**（保存仍是服务端的事），所以只 splice 视图 + renderChat，
+        然后 `send({ regen: true })`；服务端 regen 分支自己会 drop_after_last_user()。
+        """
         render = read("render-msg.js")
         block = render.split("async function regenerateAnswer")[-1].split("async function deleteRound")[0]
+        self.assertIn("c.messages.splice(ui + 1)", block, "旧回答要先从视图里去掉")
         self.assertIn("await send({ regen: true });", block)
-        self.assertNotIn("c.messages.splice(", block, "本地不该再删消息")
-        self.assertNotIn("\n    save();", block, "本地不该再写会话")
+        self.assertNotIn("\n    save();", block, "浏览器不写会话，保存归服务端")
 
     def test_attachments_go_through_upload(self):
         """图片附件必须先上传拿 id，再把 id 发给事件流端点。"""
@@ -99,16 +103,17 @@ class AgentRenderJsTest(unittest.TestCase):
         self.assertIn("body.files", client)
 
     def test_final_render_matches_the_old_path(self):
-        """流式期间用 noMath 省性能，结束后必须整段重绘（公式/代码增强才生效）。
+        """流式期间用 noMath 省性能，每轮结束后必须把这一轮整段重绘（公式/代码增强才生效）。
 
-        旧 `streamRound` 收尾就是 `bub.innerHTML = buildThink(reasoning) + md(answer)`
-        + `enhanceCode(bub)`；少了这一段，含公式的回答会显示成原始 `$...$`。
+        旧 `streamRound` 每轮收尾就是 `bub.innerHTML = buildThink(reasoning) + md(answer)`
+        + `enhanceCode(bub)`；迁移后一开始只用一个气泡跑完整轮，2026-12-13 按旧逻辑
+        改回「一轮一个气泡」，所以这里是逐轮收尾（`roundAnswer` / `roundReasoning`）。
         """
         render = read("agent-render.js")
-        self.assertIn("window.md(st.answer)", render, "收尾必须用 md 重排（公式）")
-        self.assertIn("window.enhanceCode(bub)", render, "收尾要跑代码块增强")
-        self.assertIn("window.buildThink(st.reasoning)", render, "思考块要整段重建")
-        self.assertIn("window.sanitizeAnswer(st.answer)", render, "收尾要清 think 残片")
+        self.assertIn("window.md(text)", render, "收尾必须用 md 重排（公式）")
+        self.assertIn("window.enhanceCode(bubble)", render, "收尾要跑代码块增强")
+        self.assertIn("window.buildThink(roundReasoning)", render, "思考块要整段重建")
+        self.assertIn("window.sanitizeAnswer(roundAnswer)", render, "收尾要清 think 残片")
         # 流式期间那一次必须仍然是 noMath（否则每个 token 都跑 KaTeX）
         self.assertIn("noMath: true", render)
         # 服务端 meta（含 tok/s）要直接用在流式结束那一帧，别等重绘

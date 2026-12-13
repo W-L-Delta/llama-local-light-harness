@@ -65,13 +65,15 @@ class BundleBudgetCase(unittest.TestCase):
 
         2026-12-12 上调到 16KB：agent-render 现在还要处理审批弹窗、附件上传、
         以及流结束后的整段重绘（公式/代码增强/截断提示，和旧路径收尾一致）。
+        2026-12-13 再上调到 18KB：按迁移前的「一轮一个气泡」恢复渲染
+        （startRound / finalizeRound 两个小工具），工具轨迹才能落在两轮之间。
         这些都还是"消费事件 + 调既有渲染件"，没有长出循环或 prompt 组装。
         再往上就要警惕了：那说明有控制面逻辑被搬回了浏览器。
         """
         files = sources()
         for name in ("assets/chat/agent-client.js", "assets/chat/agent-render.js"):
             self.assertIn(name, files, f"{name} 不见了")
-            self.assertLess(files[name], 16_000, f"{name} 变胖了，检查是不是又长出了控制面逻辑")
+            self.assertLess(files[name], 18_000, f"{name} 变胖了，检查是不是又长出了控制面逻辑")
 
     def test_no_build_step_added(self):
         """零构建步骤是硬约束：web/ 下不允许出现打包产物或 package.json。"""
