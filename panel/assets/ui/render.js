@@ -59,25 +59,36 @@
     const d = state.data;
     if (!d) return;
     const box = $("#modelList");
+    const list = Object.values(d.models);
+    // 卡片超过 6 张时默认折叠第 7 张起（用户要求 2026-12-13）；
+    // state.modelsExpanded 为 null 表示「按默认走」，点过按钮后按用户的选择来
+    const FOLD_AFTER = 6;
+    const folded = list.length > FOLD_AFTER;
+    const selIdx = list.findIndex((m) => m.role === state.selected);
+    const autoExpand = folded && selIdx >= FOLD_AFTER;   // 选中的卡在折叠区：自动展开
+    const expanded = folded && (state.modelsExpanded === null || state.modelsExpanded === undefined
+      ? autoExpand
+      : !!state.modelsExpanded);
     // 签名里要带上常驻池状态：卡片上渲染了常驻勾选框/端口/显存，
     // 只比 models 字段的话，开常驻、启动实例后卡片不会重建（看起来像没生效）
-    const sig = Object.keys(d.models).map((k) => [
-      d.models[k].role, d.models[k].exists, d.models[k].size, d.models[k].alias,
-      d.models[k].ngl, d.models[k].ctx,
-      d.loaded && d.loaded.id === d.models[k].alias,
+    const sig = list.map((m) => [
+      m.role, m.exists, m.size, m.alias, m.ngl, m.ctx,
+      d.loaded && d.loaded.id === m.alias,
     ].join("|")).join(";") + "||" + JSON.stringify(d.pool || {});
     if (box.dataset.sig === sig) {
+      box.classList.toggle("show-all", expanded);
+      syncModelsFoldButton();
       box.querySelectorAll(".model").forEach((el) => {
         el.classList.toggle("selected", el.dataset.role === state.selected);
       });
       return;
     }
     box.dataset.sig = sig;
-    if (!Object.values(d.models).length) {
+    if (!list.length) {
       box.innerHTML = `<p style="grid-column:1/-1;color:#8a97a8;font-size:12px;margin:0">${esc(T("models 目录里没有可用的 .gguf 模型，放入文件后刷新即可。"))}</p>`;
       return;
     }
-    box.innerHTML = Object.values(d.models).map((m) => {
+    box.innerHTML = list.map((m, i) => {
       const running = (d.loaded && d.loaded.id === m.alias);
       // 没配置、或配了但文件不在磁盘上，都当作「空卡槽」展示，
       // 免得新用户看到一堆「文件不存在」的红字像报错
@@ -85,8 +96,8 @@
       const name = isEmpty ? T("空卡槽") : m.label;
       const meta = isEmpty
         ? (m.empty
-            ? T("未配置模型 · 在下方「扫描」列表里选一个 gguf")
-            : T("原文件不在磁盘上：{file} · 重新选一个", { file: esc(String(m.file || "").split(/[\\/]/).pop()) }))
+            ? T("未配置模型 · 点「＋ 新建模型卡」填路径，或手动改配置")
+            : T("原文件不在磁盘上：{file} · 请改配置里的路径或新建一张卡", { file: esc(String(m.file || "").split(/[\\/]/).pop()) }))
         : fmtGB(m.size) + " · ctx " + fmtNum(m.ctx) + " · ngl " + m.ngl;
       const pool = d.pool || {};
       const inst = (pool.instances || {})[m.role] || null;
@@ -108,7 +119,7 @@
                     : T(" · 端口 {port} 被占用", { port: inst.port }))
                 : ((pool.models || []).includes(m.role) ? T(" · 未启动（端口 {port}）", { port: inst.port }) : "")))
         : "";
-      return `<div class="model ${m.role === state.selected ? "selected" : ""} ${isEmpty ? "missing" : ""} ${isEmpty ? "empty-slot" : ""}" data-role="${esc(m.role)}" role="button" tabindex="0">
+      return `<div class="model ${folded && i >= FOLD_AFTER ? "beyond-fold" : ""} ${m.role === state.selected ? "selected" : ""} ${isEmpty ? "missing" : ""} ${isEmpty ? "empty-slot" : ""}" data-role="${esc(m.role)}" role="button" tabindex="0">
         ${m.builtin === false ? `<span class="m-del" data-del="${esc(m.role)}" title="${esc(T("删除这张模型卡"))}">×</span>` : ""}
         <div class="m-top">
           <span class="m-name">${(running || resident) ? '<i class="run-dot"></i>' : ""}${esc(name)}</span>
@@ -119,6 +130,34 @@
         ${(box || instMeta) ? `<div class="m-poolrow">${box}${instMeta ? `<span class="m-instmeta">${instMeta.replace(/^ · /, "")}</span>` : ""}</div>` : ""}
       </div>`;
     }).join("");
+    box.classList.toggle("show-all", expanded);
+    syncModelsFoldButton();
+  }
+
+  // 折叠按钮：模型卡超过 6 张才出现；文案跟展开状态走（用户要求 2026-12-13）
+  function syncModelsFoldButton() {
+    const more = $("#btnMoreModels");
+    const d = state.data;
+    if (!more || !d) return;
+    const list = Object.values(d.models);
+    const folded = list.length > 6;
+    const expanded = $("#modelList").classList.contains("show-all");
+    more.classList.toggle("hidden", !folded);
+    if (folded) {
+      more.textContent = expanded
+        ? T("收起多出的模型卡")
+        : T("再显示 {n} 张模型卡", { n: list.length - 6 });
+    }
+  }
+
+  const moreModelsBtn = $("#btnMoreModels");
+  if (moreModelsBtn) {
+    moreModelsBtn.addEventListener("click", () => {
+      const box = $("#modelList");
+      state.modelsExpanded = !box.classList.contains("show-all");
+      box.dataset.sig = "";     // 强制重建：beyond-fold 类在重建时算
+      renderModels();
+    });
   }
 
   // 审计 S6：没设 [panel] token 时提示一次（共享主机风险），不阻断使用。

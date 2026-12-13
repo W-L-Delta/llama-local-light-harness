@@ -71,9 +71,9 @@ extra_args = --cpu-moe
 llama.cpp 支持把一个大模型拆成 *-00001-of-00002.gguf / *-00002-of-00002.gguf 两片：
 只要把**第一片**配成模型文件，--model 传第一片，其余分片按命名自动加载。
 
-- 扫描页/新建卡只展示第一片（split_primary），非第一片不会出现在可选模型里；
+- 新建卡弹窗只展示第一片（split_primary），非第一片不会出现在可选模型里；
   模型卡尺寸按整组求和（只看第一片会把 33GB 报成 22GB，推荐参数会过于乐观）
-- 后端 /api/models/new、/api/models/assign 直接拒绝非第一片，提示选第一片
+- 后端 /api/models/new 直接拒绝非第一片，提示选第一片
 - 视觉投影匹配先去掉分片后缀再比名字；mmproj-F16.gguf 这种**通用投影名**（Unsloth
   的 Qwen4 就是）没有模型信息时视为通用投影，用户显式选中即可，维度由 llama-server
   启动时校验；带模型名的投影仍旧按名字匹配、拒绝跨模型
@@ -107,7 +107,7 @@ extra_args = --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU
 - 控制台「模型参数」卡里能直接改这两项，保存走 `/api/apply`，会重启该模型；
   `build_models` 同时下发 `mtp/mtp_ok/mtp_size`，前端据此显示「草稿文件额外占约 X GB，
   一键推荐未计入」——推荐算法目前不把 MTP 开销算进去
-- 扫描页把 `mtp-*.gguf` 标记成草稿文件、不进主模型列表；后端也拒绝把它当主模型
+- 新建卡弹窗把 `mtp-*.gguf` 标记成草稿文件、不进主模型下拉；后端也拒绝把它当主模型
 
 ### 工具调用的信任边界
 

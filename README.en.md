@@ -80,7 +80,7 @@ The model can call these tools (executed by the panel; llama.cpp itself is not i
 
 ### Console
 
-- **Model cards**: add / delete / scan the `models\` directory / one-click slot assignment; shows size, quantization, ctx, ngl and whether it is running
+- **Model cards**: add / delete (cards past the 6th are collapsed by default, expandable); shows size, quantization, ctx, ngl and whether it is running
 - **Model parameters** (per card): GPU layers, context, threads/concurrency, KV quantization (K/V separately), Flash Attn,
   vision projector, web access toggle, `max_tokens`, sampling parameters, model prompt
 - **One-click recommendation**: questionnaire (use case / speed↔quality / context per session / concurrency / allow overflow / vision / web access /

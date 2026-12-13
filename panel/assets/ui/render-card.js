@@ -1,94 +1,6 @@
 // render-card.js —— 控制台模块
 // 说明：与同目录模块共享全局作用域（classic script），加载顺序见 HTML。
 
-  // ---------------- 扫描 models 目录 ----------------
-  let scanCache = null;
-
-  async function doScan() {
-    const box = $("#scanBox");
-    $("#scanHint").textContent = T("扫描中…");
-    try {
-      const r = await fetch("/api/models/scan", { cache: "no-store" });
-      const j = await r.json();
-      if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
-      scanCache = j;
-      renderScan(j);
-      const shown = scanVisible(j.files);
-      const un = shown.filter((f) => !f.configured_as).length;
-      $("#scanHint").textContent = T("扫描到 {n} 个 gguf，其中 {u} 个未配置", { n: shown.length, u: un });
-    } catch (e) {
-      $("#scanHint").style.color = "var(--red)";
-      $("#scanHint").textContent = T("扫描失败：{msg}", { msg: e.message });
-    }
-  }
-
-  // 只列主模型：视觉投影 / MTP / Engram 都是附件，不在这里出现（W3-03）
-  function scanVisible(files) {
-    return (files || []).filter((f) => !f.mmproj && !f.mtp && !f.engram && f.split_primary !== false);
-  }
-
-  function renderScan(j) {
-    const box = $("#scanBox");
-    const slots = (j.slots || []).map((s) => `<option value="${esc(s.role)}">${esc(s.label)}</option>`).join("");
-    const files = scanVisible(j.files)
-      .slice().sort((a, b) => (a.configured_as ? 1 : 0) - (b.configured_as ? 1 : 0) || b.size - a.size);
-    if (!files.length) {
-      box.innerHTML = '<div class="hint">' + esc(T("目录里没有 gguf 文件")) + "</div>";
-      box.style.display = "";
-      return;
-    }
-    box.innerHTML = files.map((f, i) => {
-      const done = !!f.configured_as;
-      const tag = `<span class="scan-tag">${esc(f.quant || "?")}</span>`
-        + (f.split_total > 1 ? `<span class="scan-tag">${esc(T("分片 {n}/{total}", { n: f.split_no || 1, total: f.split_total }))}</span>` : "");
-      const state = done
-        ? `<span class="scan-tag ok">${esc(T("已配置 → {label}", { label: f.role_label || f.configured_as }))}</span>`
-        : `<select data-slot="${i}">${slots}</select>
-           <button class="btn" data-assign="${i}" data-kind="model">${esc(T("写入配置"))}</button>`;
-      return `<div class="scan-row">
-        <span class="nm" title="${esc(f.rel)}">${esc(f.rel)}</span>
-        ${tag}
-        <span class="sz">${(f.size / 1024 ** 3).toFixed(2)} GB</span>
-        ${state}
-      </div>`;
-    }).join("");
-    box.style.display = "";
-    box.querySelectorAll("[data-assign]").forEach((btn) => {
-      btn.onclick = async () => {
-        const i = Number(btn.getAttribute("data-assign"));
-        const f = files[i];
-        const sel = box.querySelector('[data-slot="' + i + '"]');
-        const role = sel ? sel.value : "";
-        const kind = btn.getAttribute("data-kind");
-        btn.disabled = true;
-        btn.textContent = T("写入中…");
-        try {
-          const body = { role, rel: f.rel };
-          const r = await fetch("/api/models/assign", {
-            method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(body),
-          });
-          const jr = await r.json();
-          if (!r.ok) throw new Error(jr.error || ("HTTP " + r.status));
-          scanCache = jr.scan || scanCache;
-          renderScan(scanCache);
-          $("#scanHint").textContent = T("{name} 已写入配置，重启后生效", { name: f.name });
-          refresh();
-        } catch (e) {
-          btn.disabled = false;
-          btn.textContent = T("失败：{msg}", { msg: e.message });
-        }
-      };
-    });
-  }
-
-  // 语言切换后：扫描结果还在的话用新语言重画一次
-  function rerenderScanIfOpen() {
-    if (scanCache && $("#scanBox").style.display !== "none") renderScan(scanCache);
-  }
-
-  $("#btnScan").addEventListener("click", doScan);
-
   // ---------------- 新建模型卡 ----------------
   async function newModelCard() {
     let files = [];
@@ -97,7 +9,7 @@
       const j = await r.json();
       if (r.ok) files = j.files || [];
     } catch (e) {}
-    const models = files.filter((f) => !f.mmproj && !f.mtp && f.split_primary !== false);
+    const models = files.filter((f) => !f.mmproj && !f.mtp && !f.engram && f.split_primary !== false);
     let mmprojs = files.filter((f) => f.mmproj);
 
     // 与后端一致的「名字+版本」规范化，用于自动配对投影
@@ -137,7 +49,7 @@
           </label>
           <label>${esc(T("模型文件"))}
             <select id="nmFile">
-              ${modelOpts || '<option value="">' + esc(T("（没扫描到 gguf，请先点「扫描」或手填路径）")) + "</option>"}
+              ${modelOpts || '<option value="">' + esc(T("（下拉为空时直接手填下面的路径）")) + "</option>"}
             </select>
           </label>
           <label>${esc(T("或手动填路径（相对仓库根，或绝对路径）"))}

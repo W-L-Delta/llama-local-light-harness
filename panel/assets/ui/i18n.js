@@ -48,7 +48,6 @@
       if (typeof window.renderStatus === "function") window.renderStatus();
       if (typeof window.renderTrust === "function") window.renderTrust();
       if (typeof window.refreshTips === "function") window.refreshTips();
-      if (typeof window.rerenderScanIfOpen === "function") window.rerenderScanIfOpen();
       if (typeof window.rerenderRecommendIfOpen === "function") window.rerenderRecommendIfOpen();
       if (typeof window.renderLogs === "function") window.renderLogs();
       syncRuntimeDefaults();
