@@ -340,12 +340,17 @@ def build_state() -> dict:
     pid, uptime = resolve_pid_uptime()
 
     models_all = build_models(values)
-    # 所有槽位都给前端：没有模型文件的槽位由前端显示成「空卡槽」，
-    # 这样新用户/没下载模型时页面不会空着，也看得出该往哪配。
+    # 所有槽位都给前端：没有模型文件的空槽由前端过滤掉（不再显示「空卡槽」，2026-12-13）
     models = models_all
     active = cfg_get(values, "models", "active", "base").lower()
     if models and active not in models:
         active = next(iter(models))
+    # 激活卡是空槽 / 文件不在磁盘上（比如清空后的 base）：页面显示落到第一张可用卡，
+    # 只影响展示，不改写配置（真正启动前 ops 会再兜底一次）
+    from modelcards import card_available, first_available_role
+
+    if models and not card_available(models.get(active)):
+        active = first_available_role(values, models) or active
 
     roles = {m["path"] for m in models_all.values() if m["path"]}
     others = []

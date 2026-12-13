@@ -188,10 +188,7 @@
   }
   .model:hover { transform: translateY(-1px); border-color: var(--line-strong); }
   .model.selected { border-color: var(--accent); background: linear-gradient(180deg, var(--accent-soft), var(--accent-faint)); box-shadow: 0 0 0 1px var(--accent-border); }
-  .model.missing { opacity: .5; }
-  .model.empty-slot{border-style:dashed;opacity:.9;background:transparent}
-  .model.empty-slot .m-name{color:var(--dim);font-weight:500}
-  .model.empty-slot .m-slot{font-size:10.5px;color:var(--dim2);border:1px solid var(--line2);border-radius:4px;padding:1px 5px}
+  .model.missing { opacity: .6; border-style: dashed; }
   .m-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .m-name { font-weight: 650; font-size: 13.5px; }
   .m-badge {

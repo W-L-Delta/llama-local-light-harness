@@ -36,16 +36,14 @@ window.UI_I18N_EN = {
 
   // ---------------- 模型卡 ----------------
   "加载的模型": "Loaded models",
+  "还没有模型卡 · 点「＋ 新建模型卡」添加一张": "No model cards yet · click ＋ New model card to add one",
+  "原文件不在磁盘上：{file} · 请改配置里的路径或删除这张卡": "File not on disk: {file} · update the path in the config or delete this card",
   "同一时刻只能常驻一个模型": "Only one model can be resident at a time",
   "让多个模型同时占着显存，切模型就不用重启": "Keep several models in VRAM so switching doesn't need a restart",
   "多模型常驻": "Multi-model residency",
   "＋ 新建模型卡": "＋ New model card",
   "再显示 {n} 张模型卡": "Show {n} more model cards",
   "收起多出的模型卡": "Collapse extra model cards",
-  "models 目录里没有可用的 .gguf 模型，放入文件后刷新即可。": "No usable .gguf models in the models directory. Add files and refresh.",
-  "空卡槽": "Empty slot",
-  "未配置模型 · 点「＋ 新建模型卡」填路径，或手动改配置": "No model configured · use New model card to add a path, or edit the config manually",
-  "原文件不在磁盘上：{file} · 请改配置里的路径或新建一张卡": "File not on disk: {file} · update the path in the config or create a new card",
   "（下拉为空时直接手填下面的路径）": "(dropdown empty? enter the path below)",
   "原文件不在磁盘上：{file} · 重新选一个": "File not on disk: {file} · choose another",
   "勾选后这个模型会一直占着显存": "Keep this model in VRAM while checked",
@@ -73,7 +71,6 @@ window.UI_I18N_EN = {
   "把 base 的模型、参数、别名搬成一张普通卡？转换后 base 变成空占位槽；旧会话仍用同一个模型 ID，不用重选。": "Move base's model, parameters and alias into a regular card? Base becomes an empty placeholder slot; existing chats keep the same model ID, no need to switch.",
   "base 已转成普通卡：{role}": "base converted to a regular card: {role}",
   "转换失败：{msg}": "Conversion failed: {msg}",
-  "占位槽 · 不参与启动，可以忽略": "Placeholder slot · not used for launching; safe to ignore",
   "这张卡是空槽，没有模型文件，不能应用启动参数": "This is an empty slot with no model file; launch parameters can't be applied",
 
   // ---------------- 新建模型卡 ----------------

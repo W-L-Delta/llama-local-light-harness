@@ -75,9 +75,15 @@ class PromoteEntryTest(unittest.TestCase):
         self.assertIn("/api/models/promote-base", ACTIONS)
 
     def test_placeholders_and_promote_labels_are_translated(self):
-        for key in ("转成普通卡", "占位槽 · 不参与启动，可以忽略",
+        for key in ("转成普通卡", "还没有模型卡 · 点「＋ 新建模型卡」添加一张",
                     "base 已转成普通卡：{role}", "转换失败：{msg}"):
             self.assertIn(f'"{key}"', EN)
+
+    def test_empty_slots_are_hidden(self):
+        # 空槽（没有模型文件的卡）不进模型列表；一张都没有时显示「还没有模型卡」
+        self.assertIn(".filter((m) => !m.empty)", RENDER)
+        self.assertIn("还没有模型卡 · 点「＋ 新建模型卡」添加一张", RENDER)
+        self.assertNotIn('T("空卡槽")', RENDER)
 
     def test_apply_and_restart_skip_empty_slot(self):
         self.assertIn("card_available", OPS)
