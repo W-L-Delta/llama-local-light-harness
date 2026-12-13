@@ -154,7 +154,9 @@
   }
 
   // 用户消息底栏：发出时间 + 复制；只有被中断的那一轮才多一个「删除这条提问」
-  function appendUserMeta(bub, msg) {
+  // `interruptedRound` 由 renderChat 推导（下一条 assistant 是否 interrupted/failed），
+  // 不再只依赖服务端给提问打的标记——断线时那个标记可能来不及写。
+  function appendUserMeta(bub, msg, interruptedRound) {
     if (!bub || !msg) return;
     const box = document.createElement("div");
     box.className = "umsg-meta";
@@ -162,7 +164,7 @@
     box.innerHTML =
       (at ? '<span class="atime" title="' + esc(I18N.t("发出时间")) + '">' + fmtClock(at) + "</span>" : "")
       + '<button class="copy" type="button" title="' + esc(I18N.t("复制这条提问的原文")) + '">⧉ ' + esc(I18N.t("复制")) + "</button>"
-      + (msg.interrupted
+      + ((msg.interrupted || interruptedRound)
         ? '<button class="act delq" type="button" title="' + esc(I18N.t("删除这条提问和未完成的回答，避免污染上下文")) + '">✕ '
           + esc(I18N.t("删除这条提问")) + "</button>"
         : "");
@@ -186,7 +188,7 @@
 
   // 删除「半路停止」的那一轮：消息由服务端拥有，浏览器只发下标，落库后重载。
   async function deleteInterruptedTurn(userMsg) {
-    if (busy || !userMsg || !userMsg.interrupted) return;
+    if (busy || !userMsg) return;
     const c = conv();
     const idx = c.messages.indexOf(userMsg);
     if (idx < 0) return;
@@ -205,7 +207,10 @@
     }
   }
 
-  function appendMsgMeta(bub, meta, text, isLast) {
+  // canDelete 默认跟 isLast 一致；中断的最后一轮要能删但不能重新生成，
+  // 所以单独给一个开关（用户反馈：中途停止后没有删除入口了）。
+  function appendMsgMeta(bub, meta, text, isLast, canDelete) {
+    if (canDelete === undefined) canDelete = isLast;
     if (!bub || !meta) return;
     const tok = Math.max(0, Number(meta.t) || 0);
     const ms = Math.max(0, Number(meta.ms) || 0);
@@ -224,8 +229,8 @@
       + esc(I18N.t("复制")) + "</button>"
       // 只有最后一条回答能重新生成/删除：中间的轮次一改，后面的对话和工具调用就接不上了
       + (isLast ? '<button class="act regen" type="button" title="' + esc(I18N.t("重新生成这条回答"))
-                  + '">↻ ' + esc(I18N.t("重新生成")) + "</button>"
-                + '<button class="act del" type="button" title="' + esc(I18N.t("删除这一轮（提问+回答）"))
+                  + '">↻ ' + esc(I18N.t("重新生成")) + "</button>" : "")
+      + (canDelete ? '<button class="act del" type="button" title="' + esc(I18N.t("删除这一轮（提问+回答）"))
                   + '">✕ ' + esc(I18N.t("删除本轮")) + "</button>" : "")
       + (tok ? '<span class="tok" title="' + esc(I18N.t("prompt {p} · completion {c}", { p: pTok, c: cTok }))
               + '">⚡ ' + fmtTok(tok) + " tok</span>" : "")
@@ -388,9 +393,15 @@
       // 历史回答：用量条跟思考过程一样从消息里恢复（只有最后一条显示重新生成/删除）；
       // 被中断的那条不提供重新生成，删除入口放在对应的提问上
       if (bub && m.role === "assistant" && m.meta) {
-        appendMsgMeta(bub, m.meta, m.content, i === c.messages.length - 1 && !m.interrupted);
+        appendMsgMeta(bub, m.meta, m.content,
+          i === c.messages.length - 1 && !m.interrupted,   // 中断的最后一轮不给「重新生成」
+          i === c.messages.length - 1);                     // 但「删除本轮」要有
       }
-      if (bub && m.role === "user") appendUserMeta(bub, m);
+      if (bub && m.role === "user") {
+        const next = c.messages[i + 1];
+        appendUserMeta(bub, m, !!(next && next.role === "assistant"
+          && (next.interrupted || next.failed)));
+      }
       if (bub && m.interrupted) appendInterruptedMark(bub, m);
       if (m.role === "assistant" && Array.isArray(m.created)) m.created.forEach((f) => renderFilePill(frag, f));
       if (m.tool_calls) {
@@ -425,7 +436,23 @@
   window.deleteRound = deleteRound;
   window.toApiMessage = toApiMessage;
   window.renderChat = renderChat;
+  // 回答结束后滚到哪：设置里可选「回答最底部」（默认）或「回答开头」。
+  function scrollAfterReply() {
+    const mode = (window.state && window.state.settings
+      && window.state.settings.scrollAfterReply) || "bottom";
+    if (mode === "top") {
+      const rows = document.querySelectorAll("#thread .row.assistant");
+      const last = rows[rows.length - 1];
+      if (last && typeof last.scrollIntoView === "function") {
+        last.scrollIntoView({ block: "start", behavior: "smooth" });
+      }
+      return;
+    }
+    scrollBottom();
+  }
+
   window.scrollBottom = scrollBottom;
+  window.scrollAfterReply = scrollAfterReply;
   // 可变量用访问器导出：别的文件赋值也能落到本文件的闭包里
   Object.defineProperty(window, "toolBudgetLeft", {
     get: () => toolBudgetLeft, set: (v) => { toolBudgetLeft = v; }, configurable: true,

@@ -1,3 +1,26 @@
+  // 方向键滚动会话：输入框/文本域里不抢（那里方向键是移光标）。
+  // PageUp/PageDown 走一屏，Home/End 直接到头尾。
+  document.addEventListener("keydown", (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const t = e.target;
+    const tag = (t && t.tagName ? t.tagName : "").toLowerCase();
+    if (tag === "input" || tag === "textarea" || tag === "select"
+      || (t && t.isContentEditable)) return;
+    const box = document.getElementById("chatScroll");
+    if (!box) return;
+    const page = Math.max(160, Math.round(box.clientHeight * 0.85));
+    let dy = 0;
+    if (e.key === "ArrowDown") dy = 64;
+    else if (e.key === "ArrowUp") dy = -64;
+    else if (e.key === "PageDown") dy = page;
+    else if (e.key === "PageUp") dy = -page;
+    else if (e.key === "Home") { box.scrollTop = 0; e.preventDefault(); return; }
+    else if (e.key === "End") { box.scrollTop = box.scrollHeight; e.preventDefault(); return; }
+    else return;
+    box.scrollBy({ top: dy, behavior: "smooth" });
+    e.preventDefault();
+  });
+
 // init.js —— 对话页模块
 // 说明：与同目录模块共享全局作用域（classic script），加载顺序见 HTML。
 

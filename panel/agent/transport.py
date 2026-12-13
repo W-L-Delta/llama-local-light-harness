@@ -74,6 +74,9 @@ class StreamEnd:
     finish_reason: str | None = None
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
     usage: dict[str, Any] | None = None
+    # llama.cpp 最后一块给的权威计时（predicted_per_second / prompt_ms）。
+    # 速度用它算：不受客户端写回压影响，也不含工具执行时间。
+    timings: dict[str, Any] | None = None
     interrupted: bool = False
     failure: str = ""
 
@@ -249,6 +252,7 @@ class HttpTransport:
         calls: list[dict[str, Any]] = []
         usage: dict[str, Any] | None = None
         finish: str | None = None
+        timings: dict[str, Any] | None = None
 
         done = threading.Event()
         # 阻塞读时 signal 只在 chunk 之间检查；关掉响应体才能把 read 从 socket 上叫醒。
@@ -285,9 +289,11 @@ class HttpTransport:
                         break
                     for parsed in parser.feed(chunk):
                         usage, finish = _absorb(parsed, calls, usage, finish)
+                        timings = _timings_of(parsed) or timings
                         yield from _deltas(parsed)
                 for parsed in parser.close():
                     usage, finish = _absorb(parsed, calls, usage, finish)
+                    timings = _timings_of(parsed) or timings
                     yield from _deltas(parsed)
         finally:
             done.set()
@@ -296,8 +302,23 @@ class HttpTransport:
             finish_reason=finish,
             tool_calls=[c for c in calls if isinstance(c, dict)],
             usage=usage,
+            timings=timings,
             interrupted=False,
         )
+
+
+def _timings_of(parsed: Mapping[str, Any]) -> dict[str, Any] | None:
+    """上游最后一块里的 `timings`（llama.cpp 专有；没有就 None）。"""
+    raw = parsed.get("timings")
+    if not isinstance(raw, Mapping):
+        return None
+    out: dict[str, Any] = {}
+    for key in ("prompt_ms", "predicted_ms", "predicted_per_second",
+                "prompt_per_second", "predicted_n", "prompt_n"):
+        value = raw.get(key)
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            out[key] = float(value)
+    return out or None
 
 
 def _read_chunk(response: Any, size: int) -> bytes:
