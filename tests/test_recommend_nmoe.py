@@ -60,8 +60,13 @@ class ExtraWithoutNmoeTest(unittest.TestCase):
             tuning._extra_with_moe("--n-cpu-moe 37 --threads 8", 0), "--threads 8")
 
 
-class RecommendCardIdempotentTest(unittest.TestCase):
-    """连着点两次「一键推荐」不能把上一轮的 nmoe 值/flag 重复写进去。"""
+class RecommendCardMoeDefaultTest(unittest.TestCase):
+    """MoE 装不下显存时，一键推荐直接勾「专家放内存」（一等字段），不再写 extra_args。
+
+    2026-12-13：推荐以前把 ``--n-cpu-moe N`` 塞进 ``extra_args``，界面上
+    ``cpu_moe`` / ``n_cpu_moe`` 永远是 false/0，而启动器又按「手写优先」忽略字段——
+    看到的和实际跑的不是一回事。现在改成写字段，并把 extra_args 里的旧 flag 清掉。
+    """
 
     INFO = {
         "path": "", "size": SIZE_BYTES, "ngl": LAYERS, "ctx": 32768,
@@ -76,35 +81,60 @@ class RecommendCardIdempotentTest(unittest.TestCase):
         "ram_channels": 2, "ram_bw_gbs": 50.0, "cpu_threads": 16, "disk_free_gb": 100,
     }
     ANSWERS = {"purposes": ["chat"], "quality": 60, "ctx_per": 32768, "sessions": 1,
-               "offload": True, "vision": False, "web": False}
+               "offload": False, "vision": False, "web": False}
 
-    def _recommend(self, extra):
+    def _recommend(self, extra, meta=None, hw=None, info=None):
         cur = {"parallel": 1, "flash_attn": True, "vision": False, "web": False,
                "extra_args": extra}
         with mock.patch.object(tuning, "parse_conf", return_value={}), \
              mock.patch.object(tuning, "all_roles", return_value=["base"]), \
-             mock.patch.object(tuning, "build_models", return_value={"base": self.INFO}), \
-             mock.patch.object(tuning, "gguf_meta", return_value=self.META), \
+             mock.patch.object(tuning, "build_models", return_value={"base": info or self.INFO}), \
+             mock.patch.object(tuning, "gguf_meta", return_value=meta or self.META), \
              mock.patch.object(tuning, "card_settings", return_value=cur), \
-             mock.patch.object(tuning, "hardware_snapshot", return_value=self.HW), \
+             mock.patch.object(tuning, "hardware_snapshot", return_value=hw or self.HW), \
              mock.patch.object(tuning, "load_bench", return_value={}):
             return tuning.recommend_card({"model": "base", "answers": self.ANSWERS})
 
-    def test_old_nmoe_value_is_consumed(self):
-        result = self._recommend("--threads 8 --n-cpu-moe 37")
-        tokens = result["proposed"]["extra_args"].split()
-        # 旧值 37 只能作为新 flag 的值出现，不能当孤立参数留在前面
-        self.assertEqual(tokens.count("--n-cpu-moe"), 1)
-        self.assertEqual(tokens[:2], ["--threads", "8"])
-        self.assertNotIn("37", tokens[:-1])
+    def test_moe_card_gets_cpu_moe_field(self):
+        p = self._recommend("--threads 8 --n-cpu-moe 37")["proposed"]
+        self.assertEqual(p["cpu_moe"], "true", "MoE 装不下时应该勾「专家放内存」")
+        self.assertEqual(p["n_cpu_moe"], "0")
+        self.assertEqual(p["n_gpu_layers"], str(LAYERS), "注意力层应该全在 GPU")
+        # 旧 flag 必须清掉：留着会被启动器的「手写优先」拿去盖掉字段
+        self.assertEqual(p["extra_args"], "--threads 8")
+        self.assertNotIn("--n-cpu-moe", p["extra_args"])
 
     def test_recommend_twice_is_idempotent(self):
-        first = self._recommend("--threads 8 --n-cpu-moe=37")["proposed"]["extra_args"]
-        second = self._recommend(first)["proposed"]["extra_args"]
-        self.assertEqual(second, first)
-        tokens = second.split()
-        self.assertEqual(tokens.count("--n-cpu-moe"), 1)
-        self.assertEqual(tokens.count(tokens[-1]), 1, "nmoe 值不能重复出现")
+        first = self._recommend("--threads 8 --n-cpu-moe=37")["proposed"]
+        second = self._recommend(first["extra_args"])["proposed"]
+        self.assertEqual(second["extra_args"], first["extra_args"])
+        self.assertEqual(second["cpu_moe"], "true")
+        self.assertEqual(second["n_cpu_moe"], "0")
+
+    def test_non_moe_card_keeps_experts_on_gpu(self):
+        meta = dict(self.META, experts=0, experts_used=0)
+        p = self._recommend("", meta=meta)["proposed"]
+        self.assertEqual(p["cpu_moe"], "false")
+        self.assertEqual(p["n_cpu_moe"], "0")
+
+    def test_moe_that_fits_fully_stays_on_gpu(self):
+        hw = dict(self.HW, vram_free_mb=90000)
+        p = self._recommend("", hw=hw)["proposed"]
+        self.assertEqual(p["cpu_moe"], "false", "装得下就全上卡，不要无谓地下放专家")
+        self.assertEqual(p["n_gpu_layers"], str(LAYERS))
+
+    def test_moe_reason_mentions_detection(self):
+        r = self._recommend("")
+        joined = " ".join(r["reasons"] + r["notes"])
+        self.assertIn("MoE", joined)
+        self.assertIn("专家", joined)
+
+    def test_engram_table_without_mode_is_called_out(self):
+        """Engram 表位置没选时，推荐必须提示，否则表会跟着 -ngl 进显存撑爆。"""
+        info = dict(self.INFO, engram_present=True, engram_embedded=True,
+                    engram_size=11 * 1024 ** 3, engram_mode="")
+        r = self._recommend("", info=info)
+        self.assertTrue(any("Engram" in n for n in r["notes"]), r["notes"])
 
 
 class CpuMoeEstimateTest(unittest.TestCase):
@@ -143,6 +173,19 @@ class CpuMoeEstimateTest(unittest.TestCase):
         # ngl=48：没上 GPU 的层为 0，内存里只有 90% 专家权重
         self.assertEqual(ram, int(SIZE_MB * 0.9))
 
+    def test_cpu_moe_conf_field_is_recognized(self):
+        """一键推荐改成写字段后，估算必须认 cpu_moe，否则 8GB 卡又被估成满卡显存。"""
+        values = {"gpu": {"cpu_moe": "true"}}
+        vram = panelhwinfo.estimate_vram_mb(values, "base", self.INFO)
+        self.assertEqual(vram, int(SIZE_MB * 0.05 + KV_8192_48))
+
+    def test_n_cpu_moe_conf_field_splits_experts(self):
+        values = {"gpu": {"n_cpu_moe": "37"}}
+        vram = panelhwinfo.estimate_vram_mb(values, "base", self.INFO)
+        ram = panelhwinfo.estimate_ram_mb(values, "base", self.INFO)
+        self.assertEqual(vram, self._est("--n-cpu-moe 37")[0])
+        self.assertEqual(ram, self._est("--n-cpu-moe 37")[1])
+
     def test_override_tensor_behavior_unchanged(self):
         self.assertEqual(self._est("--override-tensor exps=CPU"), self._est("--cpu-moe"))
 
@@ -154,6 +197,47 @@ class CpuMoeEstimateTest(unittest.TestCase):
             ram = panelhwinfo.estimate_ram_mb(values, "base", info)
         self.assertLess(vram, SIZE_MB * 0.5)
         self.assertGreater(ram, SIZE_MB * 0.5)
+
+
+class RecommendApplyMoeFieldTest(unittest.TestCase):
+    """推荐的结果要落进卡段的一等字段（cpu_moe / n_cpu_moe），不是只写 extra_args。"""
+
+    def setUp(self):
+        self.updates = []
+        self.info = {"path": "C:/models/m.gguf", "vision_ok": False, "sampling": {},
+                     "threads": 8, "parallel": 1, "batch_size": "", "ubatch_size": "",
+                     "threads_batch": "", "cont_batching": True, "mtp": False,
+                     "mtp_model": "", "engram_mode": "", "engram_path_cfg": "",
+                     "cpu_moe": False, "n_cpu_moe": 0}
+        patches = [
+            mock.patch.object(tuning, "parse_conf", lambda: {"models": {"active": "base"}}),
+            mock.patch.object(tuning, "all_roles", lambda v: {"base": {}}),
+            mock.patch.object(tuning, "build_models", lambda v: {"base": self.info}),
+            mock.patch.object(tuning, "backup_conf", lambda: None),
+            mock.patch.object(tuning, "update_conf", lambda upd: self.updates.append(upd)),
+            mock.patch.object(tuning, "log", lambda *a, **k: None),
+        ]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+
+    def _apply(self, **extra):
+        apply = {"n_gpu_layers": 48, "ctx_size": 32768, "parallel": 1,
+                 "cache_type_k": "q8_0", "cache_type_v": "q4_0",
+                 "flash_attn": "on", "extra_args": ""}
+        apply.update(extra)
+        return tuning.apply_recommend({"model": "base", "apply": apply})
+
+    def test_writes_cpu_moe_field(self):
+        result = self._apply(cpu_moe="true", n_cpu_moe="0")
+        self.assertTrue(result.get("ok"), result)
+        self.assertEqual(self.updates[0]["gpu"]["cpu_moe"], "true")
+        self.assertEqual(self.updates[0]["gpu"]["n_cpu_moe"], "0")
+
+    def test_both_set_is_rejected(self):
+        with self.assertRaises(ValueError):
+            self._apply(cpu_moe="true", n_cpu_moe="37")
+        self.assertEqual(self.updates, [])
 
 
 if __name__ == "__main__":

@@ -127,6 +127,7 @@
     vision: { true: "开", false: "关" },
     web: { true: "开", false: "关" },
     flash_attn: { on: "开", off: "关" },
+    cpu_moe: { true: "开", false: "关" },
   };
   function recShow(key, val) {
     const map = REC_SHOW[key];
@@ -174,6 +175,10 @@
     const c = r.current || {};
     const rows = [
       ["n_gpu_layers", T("GPU 层数"), "number"],
+      ...(Number(p.n_cpu_moe) > 0
+        ? [["n_cpu_moe", T("专家放内存的层数（0=不启用）"), "number"]]
+        : []),
+      ["cpu_moe", T("专家全放内存"), "bool"],
       ["ctx_size", T("总上下文"), "number"],
       ["parallel", T("并发槽"), "number"],
       ["cache_type_k", "KV K", "kv"],

@@ -504,6 +504,10 @@ def recommend_card(payload: dict) -> dict:
     split = engram_budget(info)
     weights_mb = split["weights_mb"]
     engram_gpu_mb = split["gpu_mb"]
+    if info.get("engram_present") and not split["mode"]:
+        notes.append(
+            f"这张卡有 Engram 表（约 {split['engram_mb'] / 1024:.1f} GB）但位置还没选："
+            "先在「Engram」里选 SSD 或内存再应用，否则整张表会跟着 -ngl 进显存")
     layers = int(meta.get("layers") or 0) or 99
     experts = int(meta.get("experts") or 0)
     experts_used = int(meta.get("experts_used") or 0)
@@ -544,10 +548,19 @@ def recommend_card(payload: dict) -> dict:
         break
 
     ngl, nmoe = config["ngl"], config["nmoe"]
+    # MoE 的卸载口径落到一等字段（cpu_moe / n_cpu_moe，W7-07）：
+    # 以前写成 extra_args 里的 `--n-cpu-moe N`，界面「专家放内存」永远是 false/0，
+    # 而启动器又按「手写优先」忽略字段——用户看到的和实际跑的不是一回事。
+    is_moe = bool(experts > 1)
+    cpu_moe = bool(is_moe and nmoe >= layers)
+    n_cpu_moe = int(nmoe) if (is_moe and not cpu_moe and nmoe > 0) else 0
     # GPU 份额：砍 ngl 时按层数比例；MoE 下把专家放 CPU 后只剩注意力/输出层
     share = gpu_share(ngl, layers, nmoe=nmoe, experts=experts)
-    if nmoe and experts:
-        notes.append(f"专家层放 CPU（--n-cpu-moe {nmoe}/{layers}）：显存换速度，注意力层仍全在 GPU")
+    if cpu_moe:
+        notes.append(f"检测到 MoE（{experts} 专家 / {experts_used} 激活）："
+                     f"专家默认放内存，{ngl}/{layers} 层注意力仍在 GPU")
+    elif nmoe and experts:
+        notes.append(f"专家层部分放 CPU（--n-cpu-moe {nmoe}/{layers}）：显存换速度，注意力层仍全在 GPU")
     if ngl < layers and not nmoe:
         notes.append(f"显存只够 {ngl}/{layers} 层上 GPU，其余走 CPU")
     if not offload_ok and ngl < layers:
@@ -561,7 +574,10 @@ def recommend_card(payload: dict) -> dict:
     if split["vram_warning"]:
         notes.append("Engram 表放显存放不下时 llama-server 会启动失败；装不下就改 SSD 或内存。")
 
-    extra = _extra_with_moe(cur.get("extra_args") or "", nmoe)
+    # MoE 的专家口径只写字段；extra_args 里残留的 `--n-cpu-moe` / `--cpu-moe`
+    # 必须清掉，否则启动器看到「手写优先」又会盖掉字段（W7-07 的坑）
+    extra = (_extra_without_nmoe(str(cur.get("extra_args") or "")) if is_moe
+             else str(cur.get("extra_args") or ""))
 
     # 速度：优先用这张卡实测过的 tok/s（同一张卡，ctx 不同也给个数，只是标注出来）
     bench = load_bench().get(role) or {}
@@ -603,6 +619,8 @@ def recommend_card(payload: dict) -> dict:
         "cache_type_v": ctv,
         "flash_attn": "on",
         "max_tokens": str(profile["max_tokens"]),
+        "cpu_moe": "true" if cpu_moe else "false",
+        "n_cpu_moe": str(n_cpu_moe),
         "extra_args": extra,
         "vision": "true" if vision else "false",
         "web": "true" if want_web else "false",
@@ -616,6 +634,9 @@ def recommend_card(payload: dict) -> dict:
     ]
     if hw["vram_others_mb"]:
         reasons.append(f"已扣除其它常驻实例占用的 {hw['vram_others_mb']} MiB")
+    if cpu_moe:
+        reasons.append(f"整模型装不进显存 → 自动勾选「专家放内存」（{experts} 专家 / {experts_used} 激活），"
+                       "注意力层仍全上 GPU；新手不用自己判断")
 
     return {
         "role": role,
@@ -633,6 +654,8 @@ def recommend_card(payload: dict) -> dict:
             "cache_type_v": info.get("ctv"),
             "flash_attn": "on" if cur["flash_attn"] else "off",
             "max_tokens": str(info.get("max_tokens")),
+            "cpu_moe": "true" if info.get("cpu_moe") else "false",
+            "n_cpu_moe": str(as_int(info.get("n_cpu_moe"), 0)),
             "extra_args": cur.get("extra_args") or "",
             "vision": "true" if cur["vision"] else "false",
             "web": "true" if cur["web"] else "false",
@@ -697,7 +720,15 @@ def apply_recommend(payload: dict) -> dict:
     fa = "on" if str(p.get("flash_attn") or "on").lower() in ("on", "true", "1", "yes") else "off"
     vision = "true" if str(p.get("vision") or "false").lower() in ("true", "1", "yes", "on") else "false"
     web = "true" if str(p.get("web") or "false").lower() in ("true", "1", "yes", "on") else "false"
+    # MoE 卸载（W7-07）：一键推荐把「专家放内存」写成一等字段，不再塞进 extra_args。
+    # 只在 payload 真带了这两个键时才覆盖，避免旧调用方把卡上已有的值清掉。
+    want_cpu_moe = str(p.get("cpu_moe") or "false").strip().lower() in ("true", "1", "yes", "on")
+    want_n_cpu_moe = _int("n_cpu_moe", 0, 256)
     info = build_models(values).get(role) or {}
+    eff_cpu_moe = want_cpu_moe if "cpu_moe" in p else bool(info.get("cpu_moe"))
+    eff_n_cpu_moe = want_n_cpu_moe if "n_cpu_moe" in p else as_int(info.get("n_cpu_moe"), 0)
+    if eff_cpu_moe and eff_n_cpu_moe:
+        raise ValueError("--cpu-moe 与 --n-cpu-moe 只能二选一")
     if vision == "true" and not info.get("vision_ok"):
         raise ValueError("这张卡没有可用的 mmproj，不能开视觉")
     extra_args = str(p.get("extra_args") or "").replace("\n", " ").strip()
@@ -714,6 +745,10 @@ def apply_recommend(payload: dict) -> dict:
         "web": web,
         "extra_args": extra_args,
     }}
+    if "cpu_moe" in p:
+        updates[section]["cpu_moe"] = "true" if eff_cpu_moe else "false"
+    if "n_cpu_moe" in p:
+        updates[section]["n_cpu_moe"] = str(eff_n_cpu_moe)
     for key in SAMPLING_KEYS:
         raw = p.get(key)
         if raw in (None, ""):
@@ -745,8 +780,8 @@ def apply_recommend(payload: dict) -> dict:
         "no_op_offload": bool(info.get("no_op_offload")),
         "mlock": bool(info.get("mlock")),
         "no_mmap": bool(info.get("no_mmap")),
-        "cpu_moe": bool(info.get("cpu_moe")),
-        "n_cpu_moe": as_int(info.get("n_cpu_moe"), 0),
+        "cpu_moe": eff_cpu_moe,
+        "n_cpu_moe": eff_n_cpu_moe,
         "engram_mode": str(info.get("engram_mode") or ""),
         "engram_path": str(info.get("engram_path_cfg") or ""),
     }

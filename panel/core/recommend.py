@@ -75,7 +75,14 @@ def need_mb(weights_mb: float, kv_total_mb: float, ngl: int, layers: int, *,
 def pick_offload(weights_mb: float, kv_total_mb: float, layers: int, experts: int,
                  avail_mb: float, buffer_mb: float, mmproj_mb: float,
                  allow_offload: bool, extra_gpu_mb: float = 0.0) -> dict | None:
-    """在给定预算下挑卸载方案：MoE 优先专家下 CPU，否则从满层往下降。
+    """在给定预算下挑卸载方案：MoE 默认「专家放内存」，普通模型从满层往下降。
+
+    顺序（2026-12-13 改）：
+    1. 整模型装得下显存 → 全上卡（最快，专家不动）；
+    2. 装不下且是 MoE → **默认把专家整块放内存**（`cpu_moe`），注意力层仍全留 GPU。
+       新手不需要理解 MoE/显存换算，也不该看到「ngl=8」这种把注意力层赶下卡的结果；
+    3. 只有用户明确允许溢出、且全放内存也装不下时，才逐层找 ``--n-cpu-moe N``；
+    4. 普通模型维持原来的「从满层往下降」。
 
     返回 {"ngl": int, "nmoe": int}；装不下返回 None（调用方决定缩 ctx 还是放弃）。
     """
@@ -84,11 +91,21 @@ def pick_offload(weights_mb: float, kv_total_mb: float, layers: int, experts: in
                        experts=experts, buffer_mb=buffer_mb, mmproj_mb=mmproj_mb,
                        extra_gpu_mb=extra_gpu_mb) <= avail_mb
 
-    # MoE 优先「专家放 CPU」：注意力层全留 GPU 比砍 ngl 快得多
-    if experts and allow_offload:
-        for nmoe_try in range(1, layers + 1):
-            if fits(layers, nmoe_try):
-                return {"ngl": layers, "nmoe": nmoe_try}
+    # 1. 整模型装得下：全上卡，专家留在 GPU
+    if fits(layers, 0):
+        return {"ngl": layers, "nmoe": 0}
+
+    # 2. MoE 装不下：默认专家整块放内存（界面上就是勾「专家放内存」）
+    if experts:
+        if fits(layers, layers):
+            return {"ngl": layers, "nmoe": layers}
+        # 3. 用户明确允许溢出时的折中：专家部分留 GPU，逐层试
+        if allow_offload:
+            for nmoe_try in range(layers - 1, 0, -1):
+                if fits(layers, nmoe_try):
+                    return {"ngl": layers, "nmoe": nmoe_try}
+
+    # 4. 普通模型：从满层往下降
     for ngl_try in range(layers, -1, -1):
         if fits(ngl_try, 0):
             return {"ngl": ngl_try, "nmoe": 0}
