@@ -375,6 +375,18 @@ def merge_ui_state(payload: dict) -> dict:
     data = load_sessions()
     if not isinstance(data, dict):
         return payload
+    # settings 也不能被「不带 settings 的 UI 保存」清空：老缓存/旧客户端可能整包里没有
+    # settings（或只有部分键），照单全收会把总工作区、语言等全局设置抹掉
+    # （2026-12-13 会话标题修复脚本就曾这么清过一次）。磁盘值兜底，客户端带了才覆盖。
+    disk_settings = data.get("settings")
+    if isinstance(disk_settings, dict):
+        incoming = payload.get("settings")
+        if not isinstance(incoming, dict):
+            payload["settings"] = dict(disk_settings)
+        else:
+            merged = dict(disk_settings)
+            merged.update(incoming)
+            payload["settings"] = merged
     existing: dict[str, dict] = {}
     for w in data.get("workspaces") or []:
         if not isinstance(w, dict):
