@@ -9,7 +9,7 @@
 
 Windows 上是原生窗口（WinForms + WebView2）；**Linux 上默认走浏览器入口**（`open-panel.sh` 打开 `127.0.0.1:8090/chat`），仓库里另带一个**可选的 GTK3 + WebKit2 外壳**（`shell/tlh_shell.py`，需要自己装 GTK/WebKit 依赖，不属于 setup 默认流程）。对话、控制台、工具审批、信任等级都是同一套面板和前端。Linux 版在 `linux` 分支，安装方式与 Windows 不同（`install-linux.sh` / `setup-linux.sh` + systemd 用户服务），详见下方「[Linux](#linuxlinux-分支)」一节。全部跑在本机，不需要账号，不连云端。
 
-> 当前版本 **v0.3.0** · 面向**所有用 llama.cpp 本地跑 LLM 的用户**：单卡小显存、多卡大显存、MoE 都适用。
+> 当前版本 **v0.3.0（开发中，尚未发布；最新发布版 v0.2.5）** · 面向**所有用 llama.cpp 本地跑 LLM 的用户**：单卡小显存、多卡大显存、MoE 都适用。
 > v0.3.0：**控制面迁到面板**（prompt 组装、上下文裁剪、摘要、工具循环、流式解析、会话写入都在服务端；
 > 浏览器只渲染事件）；新增无头 CLI（`python -m panel.cli`）、服务端审批/断线收尾、附件上传与图片 id 存储。
 > v0.2.5：安全与数据完整性修复（审批策略不再被静默放大、停止按钮取消排队工具、SSRF 渲染兜底、`edit` 编码保护、多窗口会话冲突保护、推荐/显存估算修正、GTK 浮出空白修复）。
