@@ -388,9 +388,26 @@ class _SessionSink:
         title = self.title if self.written == 0 else None
         sessions.append(self.conv, message, title=title)
         self.written += 1
-        if message.get("interrupted"):
-            # 中断轮：提问上也要带标记，否则前端不给「删除这一轮」的入口
+        if message.get("interrupted") or message.get("failed"):
+            # 中断 / 失败都要让提问能「删除这一轮」：旧路径失败时也会给提问打这个标记
             sessions.mark_last_user_interrupted(self.conv)
+
+    def rollback_user(self) -> bool:
+        """请求还没真正开始就被中止：删掉刚写的提问（旧 `rollbackBeforeStart()`）。
+
+        只有「这一轮除了提问什么都没写」时才回滚；已经写了回答/工具消息就保持现状，
+        避免把真实历史删掉。
+        """
+        if self.written != 1:
+            return False
+        from agent import sessions
+
+        try:
+            sessions.delete_turn(self.conv)
+        except Exception:  # noqa: BLE001 - 回滚失败就保留提问，不影响收尾
+            return False
+        self.written = 0
+        return True
 
 
 def _make_session(conv: str, title: str = ""):

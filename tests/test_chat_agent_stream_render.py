@@ -80,5 +80,14 @@ class CreatedFilePillTest(unittest.TestCase):
         self.assertIn("window.renderFilePill", AGENT_RENDER)
 
 
+class AbortRollbackUiTest(unittest.TestCase):
+    """「请求还没发出就被停」时，输入框和待发附件要还回去（旧 rollbackBeforeStart）。"""
+
+    def test_rolled_back_turn_restores_the_composer(self):
+        self.assertIn("action.message.rolled_back", AGENT_RENDER)
+        self.assertIn("window.pendingAtts = atts.slice()", AGENT_RENDER)
+        self.assertIn('input.value = text', AGENT_RENDER)
+
+
 if __name__ == "__main__":
     unittest.main()

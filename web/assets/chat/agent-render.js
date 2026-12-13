@@ -194,17 +194,15 @@
       }
     }
     if (typeof window.scrollBottom === "function") window.scrollBottom();
-    // 每轮上游请求一个气泡（与迁移前 `send()` 的循环一致）：这一轮的正文先画，
-    // tool.result 由 renderTrace 追加到 #thread，下一轮再开新气泡——工具轨迹于是
-    // 天然落在「本轮文字之后、下一轮文字之前」。只用一个气泡的话，轨迹会全堆到最下方
-    // （用户反馈 2026-12-13）。
+    // 一轮一个气泡（迁移前 send() 循环）：轨迹在 #thread，下一轮新气泡排在它后面
     let bubble = window.addRow("assistant", "", null, null, null, window.modelId);
     let roundAnswer = "", roundReasoning = "";
 
     const st = { answer: "", reasoning: "", tools: {} };
     let serverMeta = null;   // turn.finished 里带回来的服务端 meta（含 tok/s）
-    let think = null, thinkBody = null, painted = false, paintTimer = 0, dirty = false;
-    let roundDone = false;   // 收到 tool.result：本轮到此为止，下一段正文要开新气泡
+    let rolledBack = false;  // 服务端把提问回滚了（请求还没真正发出就被停）
+    let think = null, thinkBody = null, paintTimer = 0, dirty = false;
+    let roundDone = false;   // tool.result 后换气泡
 
     const paint = () => {
       paintTimer = 0;
@@ -229,14 +227,13 @@
         }
       }
       if (typeof window.scrollBottom === "function") window.scrollBottom();
-      painted = true;
     };
     const schedule = () => {
       dirty = true;
       if (paintTimer) return;
       paintTimer = setTimeout(paint, PAINT_MS);
     };
-    // 本轮定稿：Markdown / 公式 / 代码块按最终排版重排（旧路径在每轮流结束时做同样的事）
+    // 本轮定稿（旧路径每轮流结束时同样重排）
     const finalizeRound = () => {
       if (!roundAnswer && !roundReasoning) return;
       const text = typeof window.sanitizeAnswer === "function"
@@ -246,7 +243,7 @@
         + (typeof window.md === "function" ? window.md(text) : "");
       if (typeof window.enhanceCode === "function") window.enhanceCode(bubble);
     };
-    // 下一轮开始：先给上一轮收尾；上一轮只有工具没有正文时把空气泡去掉（旧路径同样这么做）
+    // 下轮开始：给上一轮收尾；只有工具没正文时去掉空气泡
     const startRound = () => {
       if (!roundAnswer && !roundReasoning) {
         const row = bubble.closest ? bubble.closest(".row") : null;
@@ -272,7 +269,7 @@
         onEvent: (ev) => {
           for (const action of planAgentEvent(ev, st)) {
             if (action.kind === "content" || action.kind === "reasoning") {
-              // 工具跑完之后又来正文 = 新的一轮：换气泡，别把上一轮的文字盖掉
+              // 工具之后又来正文 = 新一轮：换气泡
               if (roundDone) startRound();
               if (action.kind === "reasoning") roundReasoning += action.text;
               else roundAnswer += action.text;
@@ -283,7 +280,7 @@
                 function: { name: action.name, arguments: JSON.stringify(action.arguments || {}) },
               };
               if (typeof window.renderTrace === "function") window.renderTrace(bubble, tc, action.output);
-              // 写/改成功立刻画文件药丸（旧 settle 的 renderFilePill；服务端也会存进 message.created）
+              // 写/改成功的文件药丸
               const made = typeof window.createdPath === "function"
                 ? window.createdPath(tc, action.output) : "";
               if (made && typeof window.renderFilePill === "function") {
@@ -305,6 +302,8 @@
               finishReason = action.finishReason;
               // 服务端算好的 meta（含 tok/s）：先用它画，别等 loadState 重绘才出现速度
               if (action.message && action.message.meta) serverMeta = action.message.meta;
+              // 请求还没真正发出就被停：服务端把提问回滚了，输入框/附件要还回去
+              if (action.message && action.message.rolled_back) rolledBack = true;
               if (action.finishReason === "error") failure = action.message.failure || failure;
             }
           }
@@ -317,6 +316,19 @@
       if (paintTimer) { clearTimeout(paintTimer); paintTimer = 0; }
       paint();
       if (window.ctrl === myCtrl) { window.ctrl = null; window.streamingConv = null; window.setBusy(false); }
+    }
+
+    // 提问被回滚（请求还没真正发出就停了）：输入框/待发附件还回去（旧 rollbackBeforeStart）
+    if (rolledBack && !regen && !fromQueue) {
+      const input = el("input");
+      if (input && !input.value.trim()) {
+        input.value = text;
+        if (typeof window.autoGrow === "function") window.autoGrow();
+      }
+      if (atts.length) {
+        window.pendingAtts = atts.slice();
+        if (typeof window.renderAttach === "function") window.renderAttach();
+      }
     }
 
     // ---- 流式结束：整段重绘（与旧路径 streamRound 的收尾一致）----
@@ -342,7 +354,7 @@
 
     const pTok = usage ? usage.p : 0, cTok = usage ? usage.c : 0;
     const meta = serverMeta || { p: pTok, c: cTok, t: pTok + cTok, ms: 0, spd: 0, ttft: 0, at: Date.now() };
-    // meta / 复制按钮只挂在最后一条（旧路径 settle() 也只给最终回答挂）
+    // meta 只挂最后一条（旧 settle() 同款）
     if (typeof window.appendMsgMeta === "function") window.appendMsgMeta(bubble, meta, roundAnswer, true);
     if (failure && finishReason === "error" && typeof window.toast === "function") {
       window.toast(t("请求失败：") + failure);

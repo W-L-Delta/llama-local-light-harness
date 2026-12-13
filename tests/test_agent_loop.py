@@ -87,6 +87,19 @@ class FakeSession:
         self.messages.append(message)
 
 
+class RollbackSession(FakeSession):
+    """带 `rollback_user()` 的假落库层（真实现是 `_SessionSink.rollback_user`）。"""
+
+    def __init__(self):
+        super().__init__()
+        self.rolled_back = 0
+
+    def rollback_user(self):
+        self.rolled_back += 1
+        self.messages = []
+        return True
+
+
 def run(transport, executor=None, session=None, view=None, tools=None, **kw):
     executor = executor or FakeExecutor([])
     events = list(lp.run_turn(
@@ -314,6 +327,41 @@ class WrittenFilesCase(unittest.TestCase):
         ex = FakeExecutor([ToolOutcome(ok=False, output="❌ write 失败：越界")])
         _, _, session = run(t, executor=ex, session=FakeSession(), tools=TOOLS)
         self.assertNotIn("created", session.messages[-1])
+
+
+class AbortBeforeStartCase(unittest.TestCase):
+    """请求还没真正发出就被停：提问要回滚（旧 `rollbackBeforeStart()`）。"""
+
+    class _Aborted:
+        aborted = True
+
+    def test_abort_before_the_request_rolls_the_question_back(self):
+        session = RollbackSession()
+        events, _, session = run(FakeTransport([[]]), session=session, signal=self._Aborted())
+        self.assertEqual(session.messages, [], "还没发出请求就停：不能留下孤儿提问")
+        self.assertEqual(session.rolled_back, 1)
+        finished = events[-1]
+        self.assertEqual(finished.finish_reason, "abort")
+        self.assertTrue(finished.message.get("rolled_back"), "前端据此把输入框还回去")
+
+    def test_without_rollback_support_the_question_stays(self):
+        """落库层不支持回滚时退化成「中断占位」，不能丢提问。"""
+        session = FakeSession()
+        run(FakeTransport([[]]), session=session, signal=self._Aborted())
+        self.assertEqual([m["role"] for m in session.messages], ["assistant"])
+        self.assertTrue(session.messages[-1]["interrupted"])
+
+
+class AbortUsageCase(unittest.TestCase):
+    """中断轮要带已经收到的 usage（旧 `finalizeInterrupted` 用 res.usage）。"""
+
+    def test_interrupted_turn_keeps_the_usage_it_saw(self):
+        session = FakeSession()
+        t = FakeTransport([[StreamEnd(finish_reason="stop", interrupted=True,
+                                      usage={"prompt_tokens": 7, "completion_tokens": 3})]])
+        _, _, session = run(t, session=session)
+        meta = session.messages[-1]["meta"]
+        self.assertEqual((meta["p"], meta["c"], meta["t"]), (7, 3, 10))
 
 
 class ToolLimitCase(unittest.TestCase):

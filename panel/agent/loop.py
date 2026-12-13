@@ -104,8 +104,12 @@ def run_turn(
         # 每轮一份计时：多轮工具对话不能把整轮时间摊到最后一轮 token 上
         timing = _Timing()
         if _aborted(signal):
+            # 请求还没真正发出（第 0 轮、除了提问什么都没写）：把提问回滚掉，
+            # 与旧 `rollbackBeforeStart()` 一致；之后的轮次已有真实历史，只补中断占位。
+            rolled_back = _round == 0 and _rollback_user(session)
             yield from _finish_abort(builder, session, turn, "", "", "", usage_seen, timing,
-                                     created=created)
+                                     created=created, persist=not rolled_back,
+                                     rolled_back=rolled_back)
             return
         messages = assemble(
             system=system, summary=summary, perm_note=perm_note,
@@ -285,9 +289,13 @@ def run_turn(
 def _finish_abort(builder: Builder, session: Any, turn: str, answer: str, reasoning: str,
                   failure: str, usage: Mapping[str, Any] | None,
                   timing: "_Timing | None" = None,
-                  created: Sequence[Mapping[str, str]] | None = None) -> Iterator[Event]:
-    message = _abort_message(sanitize_answer(answer), reasoning, failure, timing, created)
-    _persist(session, message)
+                  created: Sequence[Mapping[str, str]] | None = None,
+                  persist: bool = True,
+                  rolled_back: bool = False) -> Iterator[Event]:
+    message = _abort_message(sanitize_answer(answer), reasoning, failure, timing,
+                             created, usage=usage, rolled_back=rolled_back)
+    if persist:
+        _persist(session, message)
     yield builder.finished(turn, "abort", message, usage=_usage_payload(usage))
 
 
@@ -459,9 +467,13 @@ def _final_message(view: SessionView, answer: str, reasoning: str,
 
 def _abort_message(answer: str, reasoning: str, failure: str = "",
                    timing: "_Timing | None" = None,
-                   created: Sequence[Mapping[str, str]] | None = None) -> dict[str, Any]:
+                   created: Sequence[Mapping[str, str]] | None = None,
+                   usage: Mapping[str, Any] | None = None,
+                   rolled_back: bool = False) -> dict[str, Any]:
     message: dict[str, Any] = {
-        "role": "assistant", "content": answer, "interrupted": True, "meta": _meta(None, timing),
+        "role": "assistant", "content": answer, "interrupted": True,
+        # 中断轮也要带已收到的 usage（旧路径 `finalizeInterrupted` 用的是 res.usage）
+        "meta": _meta(usage, timing),
     }
     if reasoning:
         message["reasoning"] = cap_reasoning(reasoning)
@@ -469,6 +481,9 @@ def _abort_message(answer: str, reasoning: str, failure: str = "",
         message["failure"] = str(failure)[:200]
     if created:
         message["created"] = [dict(item) for item in created]
+    if rolled_back:
+        # 提问已经被回滚：前端据此把输入框/待发附件还回去（旧 rollbackBeforeStart）
+        message["rolled_back"] = True
     return message
 
 
@@ -555,6 +570,20 @@ def _persist(session: Any, message: Mapping[str, Any]) -> None:
     if session is None:
         return
     session.append(dict(message))
+
+
+def _rollback_user(session: Any) -> bool:
+    """撤回「这一轮刚写的提问」（旧 `rollbackBeforeStart()`）。
+
+    只有落库层确认这一轮除了提问什么都没写时才成功；失败就保留提问，不影响收尾。
+    """
+    rollback = getattr(session, "rollback_user", None)
+    if not callable(rollback):
+        return False
+    try:
+        return bool(rollback())
+    except Exception:  # noqa: BLE001 - 回滚失败不能挡住中断收尾
+        return False
 
 
 def _int_or(raw: Any, default: int) -> int:
