@@ -33,6 +33,18 @@
     return base + sep + name;
   }
 
+  // 已有工作区但没有总工作区时，用第一个工作区目录的父目录作为总工作区。
+  // 这样「设置丢了/旧版配置升级」不会每次进入都弹窗；新建工作区仍会落到这个根下。
+  function rootFromWorkspaces() {
+    const first = (state.workspaces || []).find((w) => String(w.folder || "").trim());
+    if (!first) return "";
+    const folder = String(first.folder).trim().replace(/[\\/]+$/, "");
+    const cut = Math.max(folder.lastIndexOf("/"), folder.lastIndexOf("\\"));
+    if (cut <= 1) return "";
+    const parent = folder.slice(0, cut);
+    return parent && !isFilesystemRoot(parent) ? parent : "";
+  }
+
 
   function isUnderRoot(folder, root) {
     if (!folder || !root) return false;
@@ -292,6 +304,16 @@
   async function ensureRootAndMigrate() {
     let root = rootWorkspace();
     if (!root) {
+      // 老配置 / 设置被清过：已经有工作区目录时从它的父目录恢复总工作区，
+      // 不再每次进入页面都弹「选择总工作区」（2026-12-13 用户反馈）
+      const inferred = rootFromWorkspaces();
+      if (inferred) {
+        state.settings.rootWorkspace = inferred;
+        root = inferred;
+        save();
+      }
+    }
+    if (!root) {
       root = await askRoot("");
       if (!root) {
         toast("未设置总工作区，可稍后在设置里补选");
@@ -353,6 +375,7 @@
 
   // ---- 显式导出：classic script 之间只通过这份清单通信 ----
   window.rootWorkspace = rootWorkspace;
+  window.rootFromWorkspaces = rootFromWorkspaces;
   window.wsFolderName = wsFolderName;
   window.isFilesystemRoot = isFilesystemRoot;
   window.cleanRootPath = cleanRootPath;

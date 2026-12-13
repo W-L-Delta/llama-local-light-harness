@@ -335,6 +335,23 @@ class UiStateTitleMergeTest(unittest.TestCase):
         convs = merged["workspaces"][0]["convs"]
         self.assertEqual([c["title"] for c in convs], ["第一轮的问题", "新会话"])
 
+    def test_ui_save_without_settings_keeps_disk_settings(self):
+        """不带 settings 的 UI 保存不能把总工作区等全局设置清空（2026-12-13 教训）。"""
+        self._seed("第一轮的问题")
+        p = self._ui_payload("第一轮的问题")
+        p.pop("settings", None)
+        merged = panelsess.merge_ui_state(p)
+        self.assertEqual(merged["settings"]["rootWorkspace"], "D:/ws")
+
+    def test_ui_save_partial_settings_merges_with_disk(self):
+        self._seed("第一轮的问题")
+        p = self._ui_payload("第一轮的问题")
+        p["settings"] = {"language": "zh"}      # 只带一个键
+        merged = panelsess.merge_ui_state(p)
+        self.assertEqual(merged["settings"]["language"], "zh")
+        self.assertEqual(merged["settings"]["rootWorkspace"], "D:/ws")
+        self.assertEqual(merged["settings"]["userName"], "u")
+
 
 class AtomicWriteRetryTest(unittest.TestCase):
     """Windows 并发读时 os.replace 会 WinError 5（CI 六线程用例抓到过）：写盘要短暂重试。"""
