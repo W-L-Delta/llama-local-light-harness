@@ -66,6 +66,25 @@ extra_args = --cpu-moe
 
 启动时按「模型段 → 全局段 → 内置默认」三级回退，所以只写差异即可。
 
+### base 只是「默认卡」，可以退化成空占位槽
+
+`base` 是配置里唯一的**内置卡**（文件键 `[model] model`、启动参数段 `[gpu]`、
+别名 `[server] alias`），历史上是单模型配置的默认入口。2026-12-13 起支持把它
+「转成普通卡」：`POST /api/models/promote-base` 把模型文件、`[gpu]` 参数、
+别名和显示层 sidecar 搬成一张自建卡（别名保持不变，旧会话不用重选模型），
+再把 `[model] model/mmproj`、`[server] alias` 清掉——此后 base 就是空槽。
+
+空槽不承担任何作用：
+
+- 选卡/回退（`ops._apply`、`agent.view._default_card`、删卡后的 `[models] active` 回退）
+  一律跳过空槽，落到第一张有模型的卡；
+- `[models] active` 指向空槽时，重启前会自动改到第一张可用卡
+  （`modelcards.card_available / first_available_role`）；
+- 聊天页模型下拉过滤 `empty / 文件不存在` 的卡；
+- 常驻池本来就不收空卡；控制台选中空槽时「应用并重启 / 一键推荐」禁用。
+
+一张有模型的卡都没有时，应用/重启会明确报错，而不是尝试起一个空服务。
+
 ### 分片 GGUF 与视觉投影
 
 llama.cpp 支持把一个大模型拆成 *-00001-of-00002.gguf / *-00002-of-00002.gguf 两片：

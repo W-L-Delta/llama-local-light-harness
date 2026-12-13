@@ -112,6 +112,24 @@ class _RestartApp:
     def pool_cfg(self, values):
         return {"enabled": False, "models": []}
 
+    # 2026-12-13：重启前要先确认激活卡不是空槽（base 被清空时自动落到第一张可用卡）
+    def build_models(self, values):
+        return {"base": {"exists": True, "empty": False}}
+
+    def cfg_get(self, values, section, key, default=""):
+        return "base"
+
+    @staticmethod
+    def card_available(info):
+        return bool(info) and not info.get("empty") and bool(info.get("exists"))
+
+    @staticmethod
+    def first_available_role(values, models=None):
+        return "base"
+
+    def conf_set_active(self, role):
+        self.active_set = role
+
 
 class RestartBusyRouteTest(unittest.TestCase):
     def test_busy_returns_409_not_202(self):

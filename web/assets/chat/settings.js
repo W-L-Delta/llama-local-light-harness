@@ -32,11 +32,13 @@
         if (m.avatar) avatars[m.alias] = m.avatar;
       });
       cfgMaxTok = map; cfgVision = vis; cfgPrompt = prompts; cfgNames = names; cfgAvatars = avatars;
-      // 收集所有配置过的模型，供下拉框列全（已载入/未载入）
+      // 收集所有配置过的模型，供下拉框列全（已载入/未载入）。
+      // 空槽 / 文件不在磁盘上的卡不列：它们启动不了，选进去只会报错（base 清空后就是空槽）
       const cat = [];
       Object.keys(j.models || {}).forEach((k) => {
         const m = j.models[k];
         if (!m || !m.alias) return;
+        if (m.empty || !m.exists) return;
         cat.push({ id: m.alias, label: m.display_name || m.label || m.alias, role: k, exists: !!m.exists,
                    family: m.family || "", avatar: m.avatar || "",
                    vision: !!m.vision, web: m.web !== false,

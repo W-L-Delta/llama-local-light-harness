@@ -236,7 +236,17 @@
       btnStop.textContent = poolMode ? T("停止全部") : T("停止");
       btnStop.title = poolMode ? T("停掉全部常驻实例（常驻集合保留）") : T("停止 llama-server");
     }
+    // 选中的是空槽（如清空后的 base）：没有模型文件，禁用「应用并重启 / 一键推荐」，
+    // 免得点了才被后端拒（2026-12-13）
+    const selCard = state.data && state.data.models ? state.data.models[state.selected] : null;
+    const emptySel = !!(selCard && (selCard.empty || !selCard.exists));
     ["#btnApply", "#btnRestart", "#btnStop", "#btnTest"].forEach((s) => { $(s).disabled = busy; });
+    ["#btnApply", "#btnRecommend"].forEach((s) => {
+      const btn = $(s);
+      if (!btn) return;
+      btn.disabled = busy || emptySel;
+      btn.title = emptySel ? T("这张卡是空槽，没有模型文件，不能应用启动参数") : "";
+    });
 
   }
 
