@@ -445,6 +445,16 @@ window.UI_I18N_EN = {
   "信任等级已改：{label}": "Trust level changed: {label}",
   "放宽到「{label}」：{desc}\n\n模型误操作的机会会变大，确定改吗？": "Relax to \"{label}\": {desc}\n\nModels are more likely to act by mistake. Continue?",
 
+  // ---------------- 控制台分区 ----------------
+  "本卡设置": "This model",
+  "按模型生效；启动参数改完点「应用并重启」": "Applies to this model; press Apply & restart after changing launch parameters",
+  "权限与外观": "Access & look",
+  "信任、工具上限与对话页显示": "Trust, tool limits and chat-page appearance",
+  "运行状态": "Runtime",
+  "服务、测速与调参建议": "Service, benchmark and tuning hints",
+  "诊断": "Diagnostics",
+  "命令审计与运行日志": "Command audit and runtime logs",
+
   // ---------------- 服务状态 ----------------
   "服务状态": "Service status",
   "加载中": "Loading",
