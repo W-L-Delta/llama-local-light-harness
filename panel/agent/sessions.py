@@ -82,8 +82,21 @@ def append_many(conv_id: str, messages: Sequence[Mapping[str, Any]], *,
             bucket = []
             conv["messages"] = bucket
         bucket.extend(pending)          # 已经复制过，不会污染调用方
-        if title:
+        # 标题只在还是默认值时才写：迁移前 `autoTitle()` 是 `if (c.title === "新会话")`。
+        # 无条件写会让「用户改过的标题」被下一条消息冲掉（2026-12-13 回归）。
+        if title and str(conv.get("title") or "").strip() in ("", "新会话"):
             conv["title"] = str(title)[:120]
+        # 上下文占用：旧路径每轮把真实 usage 写回 `conv.ctxUsed`（tools.js:406），
+        # 占用环才不会退回字符估算。中断/失败轮没有可用用量，跳过（与旧路径一致）。
+        for item in pending:
+            if str(item.get("role") or "") != "assistant":
+                continue
+            if item.get("interrupted") or item.get("failed"):
+                continue
+            meta = item.get("meta")
+            total = int(meta.get("t") or 0) if isinstance(meta, Mapping) else 0
+            if total > 0:
+                conv["ctxUsed"] = total
 
         payload = dict(data)
         payload["baseUpdatedAt"] = int(data.get("updatedAt") or 0)

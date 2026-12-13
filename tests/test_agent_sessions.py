@@ -56,6 +56,27 @@ class SessionsCase(unittest.TestCase):
     def _messages(self):
         return sessions.load_messages("c1")
 
+    def _conv(self):
+        return panelsess.load_sessions()["workspaces"][0]["convs"][0]
+
+    def test_title_is_only_set_while_default(self):
+        """迁移前 `autoTitle()` 只在标题还是「新会话」时改名。"""
+        sessions.append("c1", {"role": "user", "content": "一"}, title="一")
+        self.assertEqual(self._conv()["title"], "一")
+        sessions.append("c1", {"role": "user", "content": "二"}, title="二")
+        self.assertEqual(self._conv()["title"], "一", "用户改过的标题不能被下一条消息冲掉")
+
+    def test_ctx_used_follows_the_last_real_usage(self):
+        """上下文占用要写回真实 usage（旧路径 tools.js:406），否则占用环退回字符估算。"""
+        sessions.append("c1", {"role": "assistant", "content": "答",
+                               "meta": {"p": 100, "c": 20, "t": 120}})
+        self.assertEqual(self._conv()["ctxUsed"], 120)
+        sessions.append("c1", {"role": "assistant", "content": "", "interrupted": True,
+                               "meta": {"p": 0, "c": 0, "t": 0}})
+        sessions.append("c1", {"role": "assistant", "content": "", "failed": True,
+                               "meta": {"p": 0, "c": 0, "t": 0}})
+        self.assertEqual(self._conv()["ctxUsed"], 120, "中断/失败轮不能用 0 覆盖")
+
     def test_append_writes_message(self):
         out = sessions.append("c1", {"role": "user", "content": "你好"})
         self.assertTrue(out["ok"])

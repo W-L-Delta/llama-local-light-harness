@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import json
+import time
 
 from agent import runtime
 from agent.events import encode
@@ -282,7 +283,10 @@ def _prepare(payload, *, interactive: bool = True, persist_user: bool = True) ->
     except ValueError as exc:
         raise runtime.RuntimeError_(str(exc)) from exc
 
-    user_message: dict = {"role": "user", "content": content}
+    # `at` = 实际发出去/被模型收到的时间（迁移前是浏览器 `Date.now()`，tools.js:294）；
+    # 少了它，用户气泡底栏的「发出时间」会整条消失。
+    user_message: dict = {"role": "user", "content": content,
+                          "at": int(time.time() * 1000)}
     attachment_ids = _attachment_ids(payload.get("attachments"))
     if attachment_ids:
         from agent import attachments

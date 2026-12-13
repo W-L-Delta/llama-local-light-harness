@@ -35,6 +35,7 @@
 from __future__ import annotations
 
 import json
+import re
 import secrets
 import time
 from itertools import count
@@ -50,6 +51,9 @@ from agent.view import SessionView
 LIMIT_ASK = "本轮 {tool} 已调用 {n} 次（上限 {limit}），继续执行需要你确认"
 LIMIT_ASK_ZERO = "本轮 {tool} 每调用一次都需要确认（上限 0）"
 CANCEL_NOTE = "（已取消：用户停止）"
+
+# write/edit 的参数正文超过这个长度才裁剪（旧 `tools-ui.js` 的 TRIM_KEEP）
+TRIM_KEEP = 400
 
 FINAL_WARNING = ("【系统提醒】本轮工具回合已达上限，这一轮不允许再调用工具。"
                  "请直接用已经拿到的信息回答用户；信息不足就明说。")
@@ -91,6 +95,8 @@ def run_turn(
     msgs_history = list(history) + [dict(user_message)]
     usage_seen: Mapping[str, Any] | None = None
     usage_sent = False
+    # 本轮新建/修改的文件（旧路径的 turnFiles → msg.created，前端画文件药丸）
+    created: list[dict[str, str]] = []
 
     system = build_system(prompt_input) if prompt_input is not None else ""
 
@@ -98,7 +104,8 @@ def run_turn(
         # 每轮一份计时：多轮工具对话不能把整轮时间摊到最后一轮 token 上
         timing = _Timing()
         if _aborted(signal):
-            yield from _finish_abort(builder, session, turn, "", "", "", usage_seen, timing)
+            yield from _finish_abort(builder, session, turn, "", "", "", usage_seen, timing,
+                                     created=created)
             return
         messages = assemble(
             system=system, summary=summary, perm_note=perm_note,
@@ -123,14 +130,16 @@ def run_turn(
                         answer += item.text
                     yield item
         except StreamAborted:
-            yield from _finish_abort(builder, session, turn, answer, reasoning, "", usage_seen, timing)
+            yield from _finish_abort(builder, session, turn, answer, reasoning, "", usage_seen, timing,
+                                 created=created)
             return
         except StreamInterrupted as exc:
             if not answer and not reasoning:
                 yield from _fail(builder, session, turn, "upstream_interrupted", str(exc),
                                  error_id_factory, usage_seen, timing)
                 return
-            yield from _finish_abort(builder, session, turn, answer, reasoning, str(exc), usage_seen, timing)
+            yield from _finish_abort(builder, session, turn, answer, reasoning, str(exc), usage_seen, timing,
+                                     created=created)
             return
         except TransportError as exc:
             yield from _fail(builder, session, turn, _error_code(exc), str(exc),
@@ -146,12 +155,14 @@ def run_turn(
             usage_seen = end.usage
             yield _usage_event(builder, end.usage)
         if end.interrupted:
-            yield from _finish_abort(builder, session, turn, answer, reasoning, end.failure, usage_seen, timing)
+            yield from _finish_abort(builder, session, turn, answer, reasoning, end.failure, usage_seen, timing,
+                                     created=created)
             return
 
         calls = [c for c in (end.tool_calls or []) if isinstance(c, Mapping)]
         if not calls:
-            message = _final_message(view, sanitize_answer(answer), reasoning, usage_seen, timing)
+            message = _final_message(view, sanitize_answer(answer), reasoning, usage_seen, timing,
+                                     created=created)
             _persist(session, message)
             yield builder.finished(turn, _finish_reason(end.finish_reason), message,
                                    usage=_usage_payload(usage_seen))
@@ -166,14 +177,18 @@ def run_turn(
         if reasoning:
             assistant_msg["reasoning"] = cap_reasoning(reasoning)
         msgs_history.append(assistant_msg)
-        _persist(session, assistant_msg)
+        # 落库推迟到这轮工具跑完：write/edit 的参数要等执行结果才知道能不能裁剪
+        # （旧路径 `trimWrittenArgs`，tools.js:536），裁剪后再按原顺序写盘。
+        round_tools: list[dict[str, Any]] = []
 
         for index, call in enumerate(assistant_msg["tool_calls"]):
             name = str(call["function"].get("name") or "")
             args = _parse_arguments(call["function"].get("arguments"))
             if _aborted(signal):
+                _persist_round(session, assistant_msg, round_tools)
                 yield from _cancel_calls(builder, session, msgs_history,
-                                         assistant_msg["tool_calls"][index:], turn, usage_seen, timing)
+                                         assistant_msg["tool_calls"][index:], turn, usage_seen, timing,
+                                         created=created)
                 return
             yield builder.tool_call(call["id"], name, args)
             counts[name] = counts.get(name, 0) + 1
@@ -197,14 +212,24 @@ def run_turn(
                     )
                     outcome = executor.resume(pending, signal=signal)
             except ExecutionCancelled:
+                _persist_round(session, assistant_msg, round_tools)
                 yield builder.tool_result(call["id"], False, CANCEL_NOTE, False)
                 _append_tool(msgs_history, session, call["id"], CANCEL_NOTE)
                 yield from _cancel_calls(builder, session, msgs_history,
                                          assistant_msg["tool_calls"][index + 1:],
-                                         turn, usage_seen, timing)
+                                         turn, usage_seen, timing, created=created)
                 return
             yield builder.tool_result(call["id"], outcome.ok, outcome.output, outcome.truncated)
-            _append_tool(msgs_history, session, call["id"], outcome.output)
+            # 旧路径在工具成功后做两件事：把写/改的正文参数裁成摘要（省上下文），
+            # 并记下新建文件给前端画药丸。顺序与旧 `tools.js` 一致。
+            _trim_written_args(call, args, outcome)
+            item = _created_item(name, outcome)
+            if item:
+                created.append(item)
+            result_msg = {"role": "tool", "tool_call_id": call["id"], "content": outcome.output}
+            msgs_history.append(result_msg)
+            round_tools.append(result_msg)
+        _persist_round(session, assistant_msg, round_tools)
 
 
     # 轮数用尽仍在调工具：强制一轮不带 tools 的收尾，保证一定有回答
@@ -232,7 +257,8 @@ def run_turn(
                     answer += item.text
                 yield item
     except StreamAborted:
-        yield from _finish_abort(builder, session, turn, answer, reasoning, "", usage_seen, timing)
+        yield from _finish_abort(builder, session, turn, answer, reasoning, "", usage_seen, timing,
+                                 created=created)
         return
     except StreamInterrupted as exc:
         yield from _finish_abort(builder, session, turn, answer, reasoning, str(exc), usage_seen, timing)
@@ -246,7 +272,8 @@ def run_turn(
         usage_sent = True
         usage_seen = end.usage
         yield _usage_event(builder, end.usage)
-    message = _final_message(view, sanitize_answer(answer), reasoning, usage_seen, timing)
+    message = _final_message(view, sanitize_answer(answer), reasoning, usage_seen, timing,
+                             created=created)
     _persist(session, message)
     yield builder.finished(turn, _finish_reason(None if end is None else end.finish_reason),
                            message, usage=_usage_payload(usage_seen))
@@ -257,8 +284,9 @@ def run_turn(
 
 def _finish_abort(builder: Builder, session: Any, turn: str, answer: str, reasoning: str,
                   failure: str, usage: Mapping[str, Any] | None,
-                  timing: "_Timing | None" = None) -> Iterator[Event]:
-    message = _abort_message(sanitize_answer(answer), reasoning, failure, timing)
+                  timing: "_Timing | None" = None,
+                  created: Sequence[Mapping[str, str]] | None = None) -> Iterator[Event]:
+    message = _abort_message(sanitize_answer(answer), reasoning, failure, timing, created)
     _persist(session, message)
     yield builder.finished(turn, "abort", message, usage=_usage_payload(usage))
 
@@ -291,17 +319,64 @@ def _error_text(code: str) -> str:
 def _cancel_calls(builder: Builder, session: Any, msgs_history: list[dict[str, Any]],
                   pending: Sequence[Mapping[str, Any]], turn: str,
                   usage: Mapping[str, Any] | None,
-                  timing: "_Timing | None" = None) -> Iterator[Event]:
+                  timing: "_Timing | None" = None,
+                  created: Sequence[Mapping[str, str]] | None = None) -> Iterator[Event]:
     """取消剩余工具：每个 call 都要有 result，历史里也要补上占位。"""
     for call in pending:
         yield builder.tool_call(call["id"], str(call["function"].get("name") or ""),
                                 _parse_arguments(call["function"].get("arguments")))
         yield builder.tool_result(call["id"], False, CANCEL_NOTE, False)
         _append_tool(msgs_history, session, call["id"], CANCEL_NOTE)
-    yield from _finish_abort(builder, session, turn, "", "", "", usage, timing)
+    yield from _finish_abort(builder, session, turn, "", "", "", usage, timing, created=created)
 
 
 # ---------------------------------------------------------------- 消息形状
+
+
+def _persist_round(session: Any, assistant_msg: Mapping[str, Any],
+                   tool_msgs: Sequence[Mapping[str, Any]]) -> None:
+    """按「assistant(tool_calls) → tool…」的顺序落库（与旧 `send()` 的 save 顺序一致）。"""
+    _persist(session, assistant_msg)
+    for message in tool_msgs:
+        _persist(session, message)
+
+
+def _created_item(name: str, outcome: ToolOutcome) -> dict[str, str] | None:
+    """write/edit 成功后返回本轮新建/修改的文件（旧 `createdPath()`，tools-ui.js:107）。"""
+    if not outcome.ok or name not in ("write", "edit"):
+        return None
+    match = re.search(r"已(?:写入|追加|修改)\s+([^（\n]+)", str(outcome.output or ""))
+    if not match:
+        return None
+    path = match.group(1).strip()
+    return {"path": path, "name": path.replace("\\", "/").rsplit("/", 1)[-1]}
+
+
+def _trim_written_args(call: dict[str, Any], args: Mapping[str, Any],
+                       outcome: ToolOutcome) -> None:
+    """把 write/edit 的正文参数换成 `{path, chars, appended, trimmed}`（旧 `trimWrittenArgs`）。
+
+    迁移后浏览器不再组装历史，这一步必须由服务端做：否则每写一个文件，历史里就会
+    多留一整份正文（assistant 参数一份、tool 结果一份），上下文白白翻倍。
+    """
+    if not outcome.ok:
+        return
+    fn = call.get("function")
+    if not isinstance(fn, dict):
+        return
+    if str(fn.get("name") or "") not in ("write", "edit"):
+        return
+    content = args.get("content") if isinstance(args.get("content"), str) else ""
+    new_text = args.get("new") if isinstance(args.get("new"), str) else ""
+    if len(content) < TRIM_KEEP and len(new_text) < TRIM_KEEP:
+        return
+    slim = {
+        "path": str(args.get("path") or args.get("file") or ""),
+        "chars": len(content) or len(new_text),
+        "appended": bool(args.get("append")),
+        "trimmed": True,
+    }
+    fn["arguments"] = json.dumps(slim, ensure_ascii=False)
 
 
 def _local_failure(name: str, error: str, hint: str) -> ToolOutcome:
@@ -370,17 +445,21 @@ def _parse_arguments(raw: Any) -> dict[str, Any]:
 
 def _final_message(view: SessionView, answer: str, reasoning: str,
                    usage: Mapping[str, Any] | None,
-                   timing: "_Timing | None" = None) -> dict[str, Any]:
+                   timing: "_Timing | None" = None,
+                   created: Sequence[Mapping[str, str]] | None = None) -> dict[str, Any]:
     message: dict[str, Any] = {
         "role": "assistant", "content": answer, "model": view.alias, "meta": _meta(usage, timing),
     }
     if reasoning:
         message["reasoning"] = cap_reasoning(reasoning)
+    if created:
+        message["created"] = [dict(item) for item in created]
     return message
 
 
 def _abort_message(answer: str, reasoning: str, failure: str = "",
-                   timing: "_Timing | None" = None) -> dict[str, Any]:
+                   timing: "_Timing | None" = None,
+                   created: Sequence[Mapping[str, str]] | None = None) -> dict[str, Any]:
     message: dict[str, Any] = {
         "role": "assistant", "content": answer, "interrupted": True, "meta": _meta(None, timing),
     }
@@ -388,6 +467,8 @@ def _abort_message(answer: str, reasoning: str, failure: str = "",
         message["reasoning"] = cap_reasoning(reasoning)
     if failure:
         message["failure"] = str(failure)[:200]
+    if created:
+        message["created"] = [dict(item) for item in created]
     return message
 
 

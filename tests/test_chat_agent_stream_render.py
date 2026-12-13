@@ -44,7 +44,7 @@ class ToolTracePlacementTest(unittest.TestCase):
 
     def test_tool_trace_is_appended_between_rounds(self):
         """renderTrace 追加到 #thread（下一轮的新气泡会排在它后面），不能塞进气泡里。"""
-        self.assertIn("window.renderTrace(bubble, {", AGENT_RENDER)
+        self.assertIn("window.renderTrace(bubble, tc, action.output)", AGENT_RENDER)
         self.assertIn("roundDone = true;", AGENT_RENDER)
 
     def test_text_buffers_are_per_round(self):
@@ -59,6 +59,25 @@ class ToolTracePlacementTest(unittest.TestCase):
         """旧的单气泡变量叫 bub；留着任何一处都会把工具轨迹又写回底部/被覆盖。"""
         self.assertNotIn("bub.innerHTML", AGENT_RENDER)
         self.assertNotIn("renderTrace(bub,", AGENT_RENDER)
+
+
+class FailureHintTest(unittest.TestCase):
+    """输出被截断时要有「怎么办」的提示（旧 catch 里的 failure-hint）。"""
+
+    def test_truncated_failure_adds_a_hint(self):
+        self.assertIn("FAILURE_TRUNCATED_RE", RENDER_MSG)
+        self.assertIn("failure-hint", RENDER_MSG)
+        self.assertIn("看起来是模型输出被截断", RENDER_MSG)
+        i18n = (ROOT / "web" / "assets" / "chat" / "i18n.js").read_text(encoding="utf-8")
+        self.assertIn("看起来是模型输出被截断", i18n, "英文词条也要在（i18n.js 里已有）")
+
+
+class CreatedFilePillTest(unittest.TestCase):
+    """写完文件要立刻有药丸可点（旧 settle 里的 renderFilePill）。"""
+
+    def test_streaming_path_renders_the_pill(self):
+        self.assertIn("window.createdPath", AGENT_RENDER)
+        self.assertIn("window.renderFilePill", AGENT_RENDER)
 
 
 if __name__ == "__main__":

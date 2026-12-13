@@ -350,11 +350,22 @@ class PersistenceContractCase(AgentApiContractCase):
         index = json.loads((self.data / "chat-sessions.json").read_text(encoding="utf-8"))
         conv = index["workspaces"][0]["convs"][0]
         self.assertEqual(conv["title"], "第一句 问题", "标题要跟消息一起落库（浏览器不再整包写）")
+        # 上下文占用要写回真实 usage（9 + 3），否则占用环退回字符估算
+        self.assertEqual(conv["ctxUsed"], 12)
 
         stored = json.loads((self.data / "session-messages" / "c1.json").read_text(encoding="utf-8"))
         self.assertEqual([m["role"] for m in stored["messages"]], ["user", "assistant"])
         self.assertEqual(stored["messages"][0]["content"], "第一句   问题")   # 原文保留
         self.assertEqual(stored["messages"][-1]["content"], "写进会话")
+        # 用户提问要带发出时间（旧路径 `at: Date.now()`），否则气泡底栏没有时间
+        self.assertIsInstance(stored["messages"][0].get("at"), int)
+        self.assertGreater(stored["messages"][0]["at"], 0)
+
+        # 第二条消息不能把标题改掉：用户可能已经手动改过名字
+        status2, _ = self._post_json("/api/agent/run", {"prompt": "第二句"})
+        self.assertEqual(status2, 200)
+        index = json.loads((self.data / "chat-sessions.json").read_text(encoding="utf-8"))
+        self.assertEqual(index["workspaces"][0]["convs"][0]["title"], "第一句 问题")
 
 
 class InterruptContractCase(AgentApiContractCase):

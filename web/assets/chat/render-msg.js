@@ -126,8 +126,17 @@
   }
 
   // 请求失败（非用户中止）：气泡里显示落库的失败原因；刷新后按消息里的 failure 重画。
+  // 输出被截断（工具调用参数不完整）时补一句「怎么办」——迁移前在 catch 里按同一组关键词判断。
+  const FAILURE_TRUNCATED_RE = /parse tool call|parse_error|missing closing quote|truncat/i;
   function failureNote(msg) {
     return I18N.t("请求失败：{msg}", { msg: String((msg && msg.failure) || "").slice(0, 600) });
+  }
+  function failureHint(msg) {
+    const text = String((msg && msg.failure) || "");
+    if (!FAILURE_TRUNCATED_RE.test(text)) return "";
+    const n = typeof window.maxtokFor === "function"
+      ? window.maxtokFor(msg.model || window.modelId) : "";
+    return I18N.t("看起来是模型输出被截断（单次生成上限 {n} token），工具调用参数不完整。可以把任务拆小（例如分章写入），或在设置里调大 max_tokens。", { n: n });
   }
   function appendFailureMark(bub, msg) {
     if (!bub || !msg || bub.querySelector(".failure-mark")) return;
@@ -135,6 +144,13 @@
     d.className = "failure-mark";
     d.textContent = failureNote(msg);
     bub.appendChild(d);
+    const hint = failureHint(msg);
+    if (hint) {
+      const h = document.createElement("div");
+      h.className = "failure-hint";
+      h.textContent = hint;
+      bub.appendChild(h);
+    }
   }
 
   // 用户消息底栏：发出时间 + 复制；只有被中断的那一轮才多一个「删除这条提问」

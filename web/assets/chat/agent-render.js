@@ -278,11 +278,18 @@
               else roundAnswer += action.text;
               schedule();
             } else if (action.kind === "toolResult") {
-              if (typeof window.renderTrace === "function") {
-                window.renderTrace(bubble, {
-                  id: action.callId,
-                  function: { name: action.name, arguments: JSON.stringify(action.arguments || {}) },
-                }, action.output);
+              const tc = {
+                id: action.callId,
+                function: { name: action.name, arguments: JSON.stringify(action.arguments || {}) },
+              };
+              if (typeof window.renderTrace === "function") window.renderTrace(bubble, tc, action.output);
+              // 写/改成功立刻画文件药丸（旧 settle 的 renderFilePill；服务端也会存进 message.created）
+              const made = typeof window.createdPath === "function"
+                ? window.createdPath(tc, action.output) : "";
+              if (made && typeof window.renderFilePill === "function") {
+                window.renderFilePill(document.getElementById("thread"), {
+                  path: made, name: made.replace(/\\/g, "/").split("/").pop(),
+                });
               }
               roundDone = true;
               if (typeof window.scrollBottom === "function") window.scrollBottom();

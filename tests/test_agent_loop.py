@@ -10,6 +10,7 @@
 """
 
 import sys
+import json
 import unittest
 from unittest import mock
 from pathlib import Path
@@ -263,6 +264,56 @@ class ToolRoundCase(unittest.TestCase):
         events, _, _ = run(t, executor=FakeExecutor([ToolOutcome(ok=True, output="x")]),
                            tools=TOOLS)
         self.assertEqual([e.call_id for e in events if e.type == "tool.call"], ["call_1"])
+
+
+class WrittenFilesCase(unittest.TestCase):
+    """write/edit：参数正文裁剪 + 本轮新建文件（旧 `trimWrittenArgs` / `createdPath`）。
+
+    迁移后浏览器不再组装历史，这两件事只能由服务端做；否则每写一个文件，历史里会
+    多留一整份正文，而且写完文件后前端再也没有「打开文件」的药丸。
+    """
+
+    def _run(self, name, output, args):
+        t = FakeTransport([
+            [StreamEnd(finish_reason="tool_calls",
+                       tool_calls=[call(name=name, args=json.dumps(args, ensure_ascii=False))])],
+            [delta("写好了"), StreamEnd(finish_reason="stop")],
+        ])
+        ex = FakeExecutor([ToolOutcome(ok=True, output=output)])
+        _, _, session = run(t, executor=ex, session=FakeSession(), tools=TOOLS)
+        return session
+
+    def test_big_write_arguments_are_trimmed(self):
+        body = "x" * 800
+        session = self._run("write", "已写入 D:/ws/a.txt（800 字节）",
+                            {"path": "D:/ws/a.txt", "content": body})
+        slim = json.loads(session.messages[0]["tool_calls"][0]["function"]["arguments"])
+        self.assertTrue(slim["trimmed"])
+        self.assertEqual(slim["chars"], 800)
+        self.assertEqual(slim["path"], "D:/ws/a.txt")
+        self.assertNotIn(body, json.dumps(session.messages, ensure_ascii=False))
+
+    def test_small_write_is_kept(self):
+        session = self._run("write", "已写入 D:/ws/a.txt（5 字节）",
+                            {"path": "D:/ws/a.txt", "content": "hello"})
+        args = json.loads(session.messages[0]["tool_calls"][0]["function"]["arguments"])
+        self.assertEqual(args["content"], "hello")
+
+    def test_created_file_is_recorded_on_the_final_message(self):
+        session = self._run("write", "已写入 D:/ws/sub/a.txt（5 字节）",
+                            {"path": "D:/ws/sub/a.txt", "content": "hello"})
+        self.assertEqual(session.messages[-1]["created"],
+                         [{"path": "D:/ws/sub/a.txt", "name": "a.txt"}])
+
+    def test_failed_write_is_not_created(self):
+        t = FakeTransport([
+            [StreamEnd(finish_reason="tool_calls",
+                       tool_calls=[call(name="write", args='{"path":"a","content":"x"}')])],
+            [delta("没写成"), StreamEnd(finish_reason="stop")],
+        ])
+        ex = FakeExecutor([ToolOutcome(ok=False, output="❌ write 失败：越界")])
+        _, _, session = run(t, executor=ex, session=FakeSession(), tools=TOOLS)
+        self.assertNotIn("created", session.messages[-1])
 
 
 class ToolLimitCase(unittest.TestCase):
