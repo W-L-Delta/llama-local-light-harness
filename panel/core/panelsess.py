@@ -366,6 +366,11 @@ def merge_ui_state(payload: dict) -> dict:
 
     `state.js` 仍会带 workspaces/convs/drafts/settings，但不应再拥有消息。
     这里按会话 id 把消息、摘要、裁剪点从磁盘补回去；新会话保持空。
+
+    标题也以服务端为准：浏览器手里可能还是旧值（例如新建会话后一直没刷新，
+    `conv.title` 仍是「新会话」），整包保存会把服务端已经按第一轮提问写好的标题
+    覆盖回「新会话」，下一轮服务端又会拿最新提问命名 → 标题变成最后一次提问
+    （2026-12-13 用户反馈）。只有浏览器 **明确改名**（非默认值）时才采用。
     """
     data = load_sessions()
     if not isinstance(data, dict):
@@ -389,6 +394,10 @@ def merge_ui_state(payload: dict) -> dict:
             conv["messages"] = old.get("messages") or []
             conv["summary"] = old.get("summary") or ""
             conv["summaryUpTo"] = old.get("summaryUpTo") or 0
+            old_title = str(old.get("title") or "").strip()
+            new_title = str(conv.get("title") or "").strip()
+            if old_title and old_title != "新会话" and new_title in ("", "新会话"):
+                conv["title"] = old.get("title")
     return payload
 
 

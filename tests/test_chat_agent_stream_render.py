@@ -97,5 +97,18 @@ class AttachmentChipTest(unittest.TestCase):
         self.assertIn('window.addRow("user", text, imageUrls.length ? imageUrls : null, fileMeta', AGENT_RENDER)
 
 
+class SessionTitleUiTest(unittest.TestCase):
+    """第一轮提问定标题（2026-12-13 回归）：发送路径必须调用 autoTitle。
+
+    不调用的话浏览器整包保存会把服务端标题覆盖回「新会话」，服务端下一轮又用最新
+    提问命名 → 会话标题变成最后一次提问。
+    """
+
+    def test_agent_send_sets_the_title_on_first_message(self):
+        self.assertIn("window.autoTitle(convRef", AGENT_RENDER)
+        send = (ROOT / "web" / "assets" / "chat" / "send.js").read_text(encoding="utf-8")
+        self.assertIn('if (c.title === "新会话")', send)
+
+
 if __name__ == "__main__":
     unittest.main()
