@@ -194,32 +194,38 @@
       }
     }
     if (typeof window.scrollBottom === "function") window.scrollBottom();
-    const bub = window.addRow("assistant", "", null, null, null, window.modelId);
+    // 每轮上游请求一个气泡（与迁移前 `send()` 的循环一致）：这一轮的正文先画，
+    // tool.result 由 renderTrace 追加到 #thread，下一轮再开新气泡——工具轨迹于是
+    // 天然落在「本轮文字之后、下一轮文字之前」。只用一个气泡的话，轨迹会全堆到最下方
+    // （用户反馈 2026-12-13）。
+    let bubble = window.addRow("assistant", "", null, null, null, window.modelId);
+    let roundAnswer = "", roundReasoning = "";
 
     const st = { answer: "", reasoning: "", tools: {} };
     let serverMeta = null;   // turn.finished 里带回来的服务端 meta（含 tok/s）
     let think = null, thinkBody = null, painted = false, paintTimer = 0, dirty = false;
+    let roundDone = false;   // 收到 tool.result：本轮到此为止，下一段正文要开新气泡
 
     const paint = () => {
       paintTimer = 0;
       if (!dirty) return;
       dirty = false;
-      if (!think && st.reasoning) {
+      if (!think && roundReasoning) {
         const det = document.createElement("details");
         det.className = "think";
         det.innerHTML = "<summary>" + window.esc(t("思考中…")) + "</summary><div class=\"body\"></div>";
-        bub.appendChild(det);
+        bubble.appendChild(det);
         think = det;
         thinkBody = det.querySelector(".body");
       }
-      if (think && thinkBody) thinkBody.textContent = st.reasoning;
-      if (st.answer) {
+      if (think && thinkBody) thinkBody.textContent = roundReasoning;
+      if (roundAnswer) {
         const thinkHTML = think ? think.outerHTML : "";
-        bub.innerHTML = thinkHTML + window.md(st.answer, { noMath: true });
+        bubble.innerHTML = thinkHTML + window.md(roundAnswer, { noMath: true });
         if (thinkHTML) {
-          think = bub.querySelector("details.think");
+          think = bubble.querySelector("details.think");
           thinkBody = think ? think.querySelector(".body") : null;
-          if (thinkBody) thinkBody.textContent = st.reasoning;
+          if (thinkBody) thinkBody.textContent = roundReasoning;
         }
       }
       if (typeof window.scrollBottom === "function") window.scrollBottom();
@@ -229,6 +235,29 @@
       dirty = true;
       if (paintTimer) return;
       paintTimer = setTimeout(paint, PAINT_MS);
+    };
+    // 本轮定稿：Markdown / 公式 / 代码块按最终排版重排（旧路径在每轮流结束时做同样的事）
+    const finalizeRound = () => {
+      if (!roundAnswer && !roundReasoning) return;
+      const text = typeof window.sanitizeAnswer === "function"
+        ? window.sanitizeAnswer(roundAnswer) : roundAnswer;
+      bubble.innerHTML = (roundReasoning && typeof window.buildThink === "function"
+        ? window.buildThink(roundReasoning) : "")
+        + (typeof window.md === "function" ? window.md(text) : "");
+      if (typeof window.enhanceCode === "function") window.enhanceCode(bubble);
+    };
+    // 下一轮开始：先给上一轮收尾；上一轮只有工具没有正文时把空气泡去掉（旧路径同样这么做）
+    const startRound = () => {
+      if (!roundAnswer && !roundReasoning) {
+        const row = bubble.closest ? bubble.closest(".row") : null;
+        if (row) row.remove();
+      } else {
+        finalizeRound();
+      }
+      if (paintTimer) { clearTimeout(paintTimer); paintTimer = 0; dirty = false; }
+      bubble = window.addRow("assistant", "", null, null, null, window.modelId);
+      roundAnswer = ""; roundReasoning = "";
+      roundDone = false; think = null; thinkBody = null; painted = false;
     };
 
     let usage = null, failure = "", finishReason = "stop";
@@ -242,14 +271,20 @@
         signal: myCtrl.signal,
         onEvent: (ev) => {
           for (const action of planAgentEvent(ev, st)) {
-            if (action.kind === "content" || action.kind === "reasoning") schedule();
-            else if (action.kind === "toolResult") {
+            if (action.kind === "content" || action.kind === "reasoning") {
+              // 工具跑完之后又来正文 = 新的一轮：换气泡，别把上一轮的文字盖掉
+              if (roundDone) startRound();
+              if (action.kind === "reasoning") roundReasoning += action.text;
+              else roundAnswer += action.text;
+              schedule();
+            } else if (action.kind === "toolResult") {
               if (typeof window.renderTrace === "function") {
-                window.renderTrace(bub, {
+                window.renderTrace(bubble, {
                   id: action.callId,
                   function: { name: action.name, arguments: JSON.stringify(action.arguments || {}) },
                 }, action.output);
               }
+              roundDone = true;
               if (typeof window.scrollBottom === "function") window.scrollBottom();
             } else if (action.kind === "approval") {
               // 不 await：服务端在等这张票，事件流此时本来就不会再往下走；
@@ -281,28 +316,27 @@
     // 流式期间为了不卡主线程用的是 noMath:true；结束后必须用 md() 重排一遍，
     // 否则公式（KaTeX）与代码块增强都不会生效。sanitizeAnswer 也在这里做，
     // 清掉漏进正文的 </think> 残留。
-    if (typeof window.sanitizeAnswer === "function") st.answer = window.sanitizeAnswer(st.answer);
-    if (st.answer || st.reasoning) {
-      const thinkHtml = st.reasoning && typeof window.buildThink === "function"
-        ? window.buildThink(st.reasoning) : "";
-      bub.innerHTML = thinkHtml + (typeof window.md === "function" ? window.md(st.answer) : "");
-      if (typeof window.enhanceCode === "function") window.enhanceCode(bub);
-    } else if (!st.answer && !st.reasoning && finishReason !== "abort" && finishReason !== "error") {
+    const lastRoundHadText = !!(roundAnswer || roundReasoning);
+    if (lastRoundHadText) {
+      // 最后一轮定稿；前面的轮次在 startRound() 里已经定稿过了
+      finalizeRound();
+    } else if (!roundDone && finishReason !== "abort" && finishReason !== "error") {
       // 旧路径的兜底：一个字都没有时给个能看懂的解释，别留空气泡
-      bub.innerHTML = '<span style="color:var(--dim2)">'
+      bubble.innerHTML = '<span style="color:var(--dim2)">'
         + window.esc(t("（空回复，可能是 max_tokens 太小被思考吃光）")) + "</span>";
     }
-    if (finishReason === "length") {
+    if (finishReason === "length" && lastRoundHadText) {
       const warn = document.createElement("div");
       warn.style.cssText = "color:var(--amber);font-size:11.5px;margin-top:8px";
       warn.textContent = t("⚠ 达到 max_tokens 上限被截断（当前 {n}），可在控制台这张卡上改大")
         .replace("{n}", String(typeof window.maxtokFor === "function" ? window.maxtokFor(window.modelId) : ""));
-      bub.appendChild(warn);
+      bubble.appendChild(warn);
     }
 
     const pTok = usage ? usage.p : 0, cTok = usage ? usage.c : 0;
     const meta = serverMeta || { p: pTok, c: cTok, t: pTok + cTok, ms: 0, spd: 0, ttft: 0, at: Date.now() };
-    if (typeof window.appendMsgMeta === "function") window.appendMsgMeta(bub, meta, st.answer, true);
+    // meta / 复制按钮只挂在最后一条（旧路径 settle() 也只给最终回答挂）
+    if (typeof window.appendMsgMeta === "function") window.appendMsgMeta(bubble, meta, roundAnswer, true);
     if (failure && finishReason === "error" && typeof window.toast === "function") {
       window.toast(t("请求失败：") + failure);
     }
