@@ -9,6 +9,7 @@ import json
 import os
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 _LOCKS: dict[str, threading.RLock] = {}
@@ -21,13 +22,29 @@ def _lock_for(path: Path) -> threading.RLock:
         return _LOCKS.setdefault(key, threading.RLock())
 
 
+def _replace_with_retry(tmp: str, path: Path) -> None:
+    """Windows：目标文件被别的线程/进程读着时 os.replace 会 WinError 5。
+
+    Python 的 open 不带 FILE_SHARE_DELETE，读完成前替换会失败；读是瞬时的，
+    短暂重试即可（和 panelsess._atomic_write 同一个处理）。
+    """
+    for attempt in range(6):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if attempt == 5:
+                raise
+            time.sleep(0.02 * (attempt + 1))
+
+
 def _write_locked(path: Path, data) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(data, fh, ensure_ascii=False, indent=1)
-        os.replace(tmp, path)
+        _replace_with_retry(tmp, path)
     finally:
         if os.path.exists(tmp):
             try:
