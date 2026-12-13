@@ -128,6 +128,7 @@
     web: { true: "开", false: "关" },
     flash_attn: { on: "开", off: "关" },
     cpu_moe: { true: "开", false: "关" },
+    engram_mode: { "": "不启用", ssd: "SSD 分页", ram: "内存", vram: "显存" },
   };
   function recShow(key, val) {
     const map = REC_SHOW[key];
@@ -147,6 +148,11 @@
     } else if (kind === "tools") {
       ctl = '<select data-rec-key="' + key + '">' + [["off", "关闭"], ["read", "只读"], ["write", "可写"], ["full", "可执行"]]
         .map(([v, l]) => '<option value="' + v + '"' + (v === init ? " selected" : "") + ">" + esc(T(l)) + "</option>").join("") + "</select>";
+    } else if (kind === "engram") {
+      ctl = '<select data-rec-key="' + key + '">'
+        + [["", "不启用"], ["ssd", "SSD 分页"], ["ram", "内存"], ["vram", "显存"]]
+          .map(([v, l]) => '<option value="' + v + '"' + (v === init ? " selected" : "") + ">" + esc(T(l)) + "</option>").join("")
+        + "</select>";
     } else if (kind === "bool") {
       ctl = '<label class="rec-row"><input type="checkbox" data-rec-key="' + key + '"'
         + (init === "true" ? " checked" : "") + "> " + esc(T("开")) + "</label>";
@@ -179,6 +185,9 @@
         ? [["n_cpu_moe", T("专家放内存的层数（0=不启用）"), "number"]]
         : []),
       ["cpu_moe", T("专家全放内存"), "bool"],
+      ...(p.engram_mode !== undefined
+        ? [["engram_mode", T("Engram 位置"), "engram"]]
+        : []),
       ["ctx_size", T("总上下文"), "number"],
       ["parallel", T("并发槽"), "number"],
       ["cache_type_k", "KV K", "kv"],

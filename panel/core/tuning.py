@@ -500,17 +500,36 @@ def recommend_card(payload: dict) -> dict:
             "gpu_missing": True,
         }
     avail = hw["vram_free_mb"]
+    layers = int(meta.get("layers") or 0) or 99
+    experts = int(meta.get("experts") or 0)
+    experts_used = int(meta.get("experts_used") or 0)
+    # Engram 表位置（2026-12-13 用户规则）：内存能同时装下「专家 + 整张表」就全放内存，
+    # 装不下就整张表走 SSD 分页（不把表塞进显存——那是 W3-05 的 vram_warning 场景）。
+    engram_mb = float(info.get("engram_size") or 0) / (1024.0 * 1024.0)
+    cur_engram = str(info.get("engram_mode") or "").strip().lower()
+    auto_engram = ""
+    experts_ram_mb = 0.0
+    if info.get("engram_present") and engram_mb > 0:
+        backbone_mb = float(info.get("weights_size") or 0) / (1024.0 * 1024.0)
+        experts_ram_mb = 0.9 * backbone_mb if experts > 1 else 0.0
+        ram_total_mb = float(hw.get("ram_total_gb") or 0) * 1024.0
+        ram_used_mb = float(hw.get("ram_used_gb") or 0) * 1024.0
+        # 留出系统/面板余量：至少 1 GiB，机器越大按 10% 留
+        ram_reserve_mb = max(1024.0, 0.1 * ram_total_mb)
+        ram_free_mb = max(0.0, ram_total_mb - ram_used_mb - ram_reserve_mb)
+        auto_engram = "ram" if experts_ram_mb + engram_mb <= ram_free_mb else "ssd"
+        info = dict(info, engram_mode=auto_engram)
     # Engram（W3-05）：主干权重与表分开；表放显存的部分不随 ngl 缩放
     split = engram_budget(info)
     weights_mb = split["weights_mb"]
     engram_gpu_mb = split["gpu_mb"]
-    if info.get("engram_present") and not split["mode"]:
-        notes.append(
-            f"这张卡有 Engram 表（约 {split['engram_mb'] / 1024:.1f} GB）但位置还没选："
-            "先在「Engram」里选 SSD 或内存再应用，否则整张表会跟着 -ngl 进显存")
-    layers = int(meta.get("layers") or 0) or 99
-    experts = int(meta.get("experts") or 0)
-    experts_used = int(meta.get("experts_used") or 0)
+    if auto_engram == "ram":
+        with_whom = "，和专家一起" if experts > 1 else ""
+        notes.append(f"Engram 表（{engram_mb / 1024:.1f} GB）内存装得下{with_whom}："
+                     "整张表放内存，不走 SSD 分页")
+    elif auto_engram == "ssd":
+        notes.append(f"Engram 表（{engram_mb / 1024:.1f} GB）放不进内存"
+                     f"（专家已占约 {experts_ram_mb / 1024:.1f} GB）→ 整张表走 SSD 分页")
 
     mmproj_mb = 0.0
     vision = False
@@ -626,6 +645,8 @@ def recommend_card(payload: dict) -> dict:
         "web": "true" if want_web else "false",
     }
     proposed.update(profile["sampling"])
+    if auto_engram:
+        proposed["engram_mode"] = auto_engram
 
     reasons = [
         f"用途：{'/'.join(purposes)} → 采样偏向「{purpose}」，max_tokens {profile['max_tokens']}",
@@ -656,6 +677,7 @@ def recommend_card(payload: dict) -> dict:
             "max_tokens": str(info.get("max_tokens")),
             "cpu_moe": "true" if info.get("cpu_moe") else "false",
             "n_cpu_moe": str(as_int(info.get("n_cpu_moe"), 0)),
+            "engram_mode": cur_engram,
             "extra_args": cur.get("extra_args") or "",
             "vision": "true" if cur["vision"] else "false",
             "web": "true" if cur["web"] else "false",
@@ -729,6 +751,11 @@ def apply_recommend(payload: dict) -> dict:
     eff_n_cpu_moe = want_n_cpu_moe if "n_cpu_moe" in p else as_int(info.get("n_cpu_moe"), 0)
     if eff_cpu_moe and eff_n_cpu_moe:
         raise ValueError("--cpu-moe 与 --n-cpu-moe 只能二选一")
+    want_engram = str(p.get("engram_mode") or "").strip().lower()
+    if "engram_mode" in p and want_engram not in ("", "ssd", "ram", "vram"):
+        raise ValueError("Engram 位置只能是 ssd / ram / vram")
+    eff_engram = (want_engram if "engram_mode" in p
+                  else str(info.get("engram_mode") or "").strip().lower())
     if vision == "true" and not info.get("vision_ok"):
         raise ValueError("这张卡没有可用的 mmproj，不能开视觉")
     extra_args = str(p.get("extra_args") or "").replace("\n", " ").strip()
@@ -749,6 +776,8 @@ def apply_recommend(payload: dict) -> dict:
         updates[section]["cpu_moe"] = "true" if eff_cpu_moe else "false"
     if "n_cpu_moe" in p:
         updates[section]["n_cpu_moe"] = str(eff_n_cpu_moe)
+    if "engram_mode" in p:
+        updates[section]["engram_mode"] = eff_engram
     for key in SAMPLING_KEYS:
         raw = p.get(key)
         if raw in (None, ""):
@@ -782,7 +811,7 @@ def apply_recommend(payload: dict) -> dict:
         "no_mmap": bool(info.get("no_mmap")),
         "cpu_moe": eff_cpu_moe,
         "n_cpu_moe": eff_n_cpu_moe,
-        "engram_mode": str(info.get("engram_mode") or ""),
+        "engram_mode": eff_engram,
         "engram_path": str(info.get("engram_path_cfg") or ""),
     }
     guard = apply_guard(effective, extra_args, as_bool(payload.get("force")))

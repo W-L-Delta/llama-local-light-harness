@@ -129,12 +129,28 @@ class RecommendCardMoeDefaultTest(unittest.TestCase):
         self.assertIn("MoE", joined)
         self.assertIn("专家", joined)
 
-    def test_engram_table_without_mode_is_called_out(self):
-        """Engram 表位置没选时，推荐必须提示，否则表会跟着 -ngl 进显存撑爆。"""
+    def test_engram_table_mode_is_auto_decided_to_ssd_when_ram_is_short(self):
+        """专家 + 整张表放不进内存 → 整张表走 SSD 分页（不塞显存）。"""
         info = dict(self.INFO, engram_present=True, engram_embedded=True,
-                    engram_size=11 * 1024 ** 3, engram_mode="")
+                    engram_size=11 * 1024 ** 3, weights_size=22 * 1024 ** 3,
+                    engram_mode="")
         r = self._recommend("", info=info)
-        self.assertTrue(any("Engram" in n for n in r["notes"]), r["notes"])
+        self.assertEqual(r["proposed"]["engram_mode"], "ssd")
+        self.assertIn("SSD", " ".join(r["notes"]))
+
+    def test_engram_table_mode_is_auto_decided_to_ram_when_it_fits(self):
+        """内存够装「专家 + 整张表」→ 全放内存，不用 SSD 分页。"""
+        info = dict(self.INFO, engram_present=True, engram_embedded=True,
+                    engram_size=11 * 1024 ** 3, weights_size=22 * 1024 ** 3,
+                    engram_mode="")
+        hw = dict(self.HW, ram_total_gb=128, ram_used_gb=8)
+        r = self._recommend("", info=info, hw=hw)
+        self.assertEqual(r["proposed"]["engram_mode"], "ram")
+        self.assertIn("内存", " ".join(r["notes"]))
+
+    def test_non_engram_card_proposes_no_engram_mode(self):
+        r = self._recommend("")
+        self.assertNotIn("engram_mode", r["proposed"])
 
 
 class CpuMoeEstimateTest(unittest.TestCase):
@@ -237,6 +253,16 @@ class RecommendApplyMoeFieldTest(unittest.TestCase):
     def test_both_set_is_rejected(self):
         with self.assertRaises(ValueError):
             self._apply(cpu_moe="true", n_cpu_moe="37")
+        self.assertEqual(self.updates, [])
+
+    def test_writes_engram_mode(self):
+        result = self._apply(engram_mode="ssd")
+        self.assertTrue(result.get("ok"), result)
+        self.assertEqual(self.updates[0]["gpu"]["engram_mode"], "ssd")
+
+    def test_bad_engram_mode_is_rejected(self):
+        with self.assertRaises(ValueError):
+            self._apply(engram_mode="disk")
         self.assertEqual(self.updates, [])
 
 
