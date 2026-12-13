@@ -59,10 +59,14 @@ class ChatSyntaxJsTest(unittest.TestCase):
                      ".tok-type{color:#4ec9b0}", ".tok-var,.tok-key,.tok-attr,.tok-prop{color:#9cdcfe}"):
             self.assertIn(rule, css, rule)
 
-    def test_copy_button_is_readable_on_the_fixed_dark_block(self):
+    def test_copy_button_follows_the_theme(self):
+        """按钮已经移到代码块**外面**（自己的 `.code-head` 一行），所以要走主题变量，
+        不再用「深色底 + 浅灰字」去凑 #1e1e1e 的代码块（2026-12-13 用户反馈）。"""
         css = CSS.read_text(encoding="utf-8")
-        self.assertIn("background:rgba(30,30,30,.92)", css)
-        self.assertIn("color:#ccc", css)
+        self.assertIn(".code-head{display:flex;justify-content:flex-end", css)
+        self.assertIn("color:var(--dim);background:var(--field)", css)
+        self.assertIn(".code-copy:hover{color:var(--accent);border-color:var(--accent)}", css)
+        self.assertNotIn("background:rgba(30,30,30,.92)", css)
 
 
 if __name__ == "__main__":

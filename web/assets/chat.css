@@ -263,11 +263,11 @@
   .code-wrap{margin:8px 0}
   .code-head{display:flex;justify-content:flex-end;align-items:center;gap:6px;margin-bottom:4px}
   .code-wrap pre{margin:0}
-  .code-copy{font:11px/1 ui-monospace,Consolas,monospace;
-    color:#ccc;background:rgba(30,30,30,.92);border:1px solid rgba(255,255,255,.18);border-radius:5px;
-    padding:3px 7px;cursor:pointer;opacity:.8;transition:opacity .12s}
+  .code-copy{display:inline-flex;align-items:center;gap:4px;font:11px/1 ui-monospace,Consolas,monospace;
+    color:var(--dim);background:var(--field);border:1px solid var(--line2);border-radius:6px;
+    padding:2px 8px;cursor:pointer;opacity:.9;transition:opacity .12s,color .12s,border-color .12s}
   .code-head:hover .code-copy,.code-copy:focus-visible{opacity:1}
-  .code-copy:hover{color:#fff;border-color:rgba(255,255,255,.4)}
+  .code-copy:hover{color:var(--accent);border-color:var(--accent)}
   .code-copy.ok{color:#2fbf8f;border-color:rgba(47,191,143,.55)}
   /* 长行必须有横向滚动条：Windows 的 overlay 滚动条平时是隐藏的，显式给一条窄的 */
   .bub pre{scrollbar-width:thin}
