@@ -43,6 +43,13 @@ class CodeCopyLayoutTest(unittest.TestCase):
         self.assertIn(".code-wrap{margin:8px 0}", CSS)
         self.assertIn(".code-wrap pre{margin:0}", CSS)
 
+    def test_button_follows_the_theme_colors(self):
+        """按钮在代码块外面，必须跟主题色走（深灰实心胶囊在浅色主题下很突兀）。"""
+        self.assertIn("color:var(--dim);background:var(--field)", CSS)
+        self.assertIn(".code-copy:hover{color:var(--accent);border-color:var(--accent)}", CSS)
+        self.assertNotIn("rgba(30,30,30,.92)", CSS)
+        self.assertNotIn("color:#ccc;background:", CSS)
+
 
 if __name__ == "__main__":
     unittest.main()
