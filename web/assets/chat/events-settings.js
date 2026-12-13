@@ -67,6 +67,12 @@
       <label class="dlg-tip" style="display:flex;align-items:center;gap:7px;margin:-4px 0 10px">
         <input type="checkbox" id="sShowSpaces"> <span data-i18n="代码块里用「·」显示行首缩进">代码块里用「·」显示行首缩进</span>
       </label>
+      <div class="fld"><label data-i18n="回答结束后滚动到">回答结束后滚动到</label>
+        <select id="sScrollReply">
+          <option value="bottom" data-i18n="回答的最底部">回答的最底部</option>
+          <option value="top" data-i18n="回答的开头">回答的开头</option>
+        </select>
+      </div>
       <div class="hintx" id="sumHint">—</div>
       <div class="fld"><label data-i18n="新会话默认工具权限">新会话默认工具权限</label>
         <select id="sToolLevel">
@@ -242,6 +248,7 @@
         userName: ($("sUserName").value || "").trim(),
         userAvatar: userAvatarDraft || "",
         showSpaces: $("sShowSpaces").checked,
+        scrollAfterReply: $("sScrollReply").value === "top" ? "top" : "bottom",
         accent: accentCustom ? ($("sAccent").value || "") : "",
     accentColor: accentColorCustom ? ($("sAccentColor").value || "") : "",
         includeListing: $("sWsListing").checked,
@@ -264,6 +271,7 @@
       s.userName = draft.userName;
       s.userAvatar = draft.userAvatar;
       s.showSpaces = draft.showSpaces;
+      s.scrollAfterReply = draft.scrollAfterReply;
       s.skin = draft.skin;
       s.accent = draft.accent;
     s.accentColor = draft.accentColor;

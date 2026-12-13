@@ -369,6 +369,7 @@
         if (typeof window.refreshCtx === "function") window.refreshCtx();
       }
     } catch (e) { /* 重载失败不影响本轮已经显示的内容 */ }
+    if (typeof window.scrollAfterReply === "function") window.scrollAfterReply();
     // 队列（P2-16）：本轮结束后由队列模块决定是否自动发下一条。
     // 停止/失败要暂停，且必须带「这一轮所属会话 id」，不能拿当前会话顶替。
     if (typeof window.queueAfterTurn === "function") {

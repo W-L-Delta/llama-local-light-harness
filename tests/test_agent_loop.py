@@ -11,6 +11,7 @@
 
 import sys
 import json
+import time
 import unittest
 from unittest import mock
 from pathlib import Path
@@ -150,6 +151,39 @@ class TimingCase(unittest.TestCase):
                                executor=FakeExecutor([ToolOutcome(ok=True, output="读到了")]))
         self.assertEqual(spy.call_count, 2)
         self.assertGreaterEqual(events[-1].message["meta"]["ms"], 1)
+
+    def test_upstream_timings_win_over_the_wall_clock(self):
+        """墙钟会被"写帧慢 → 上游被反压"污染；上游自己的 predicted_per_second 才是模型速度。
+
+        实测同一次生成：墙钟算出 3.4 tok/s，上游 timings 说 53.8 tok/s。
+        """
+        t = lp._Timing()
+        t.t0, t.first, t.end = 100.0, 100.5, 101.0     # 墙钟看起来只有 40 tok/s
+        t.absorb({"predicted_per_second": 53.8, "prompt_ms": 120.5})
+        meta = t.meta(21)
+        self.assertAlmostEqual(meta["spd"], 53.8, places=1)
+        self.assertEqual(meta["ttft"], 120, "首字延迟也用上游的 prompt_ms")
+        self.assertEqual(meta["ms"], 1000, "ms 仍是本轮墙钟（用户感知的等待）")
+
+    def test_tool_execution_time_is_not_in_the_round_timing(self):
+        """工具执行发生在"上一轮"里，最后一轮计时从新一轮开始算。
+
+        合成测试：让工具睡 1 秒，最终 meta.ms 必须仍是毫秒级——否则用户会看到
+        "用了工具速度就掉到个位数"（这正是之前的误判来源）。
+        """
+        class SlowExecutor(FakeExecutor):
+            def run(self, name, args, signal=None, force_confirm=""):
+                time.sleep(0.5)
+                return super().run(name, args, signal=signal, force_confirm=force_confirm)
+
+        t = FakeTransport([
+            [StreamEnd(finish_reason="tool_calls", tool_calls=[call()])],
+            [delta("答"), StreamEnd(finish_reason="stop", usage={"completion_tokens": 2})],
+        ])
+        events, _, _ = run(t, executor=SlowExecutor([ToolOutcome(ok=True, output="x")]),
+                           session=FakeSession(), tools=TOOLS)
+        self.assertLess(events[-1].message["meta"]["ms"], 400,
+                        "工具睡的 500ms 不该出现在最终 meta.ms 里")
 
     def test_no_first_token_means_no_speed(self):
         t = lp._Timing()
