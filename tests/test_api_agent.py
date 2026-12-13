@@ -431,5 +431,41 @@ class RouteCase(unittest.TestCase):
         self.assertIn("/api/agent/summarize", POST_ROUTES)
 
 
+class SessionSinkCase(unittest.TestCase):
+    """写入通道的两条旧语义：失败也给提问打标记；没真正发出时要能回滚提问。"""
+
+    def _patch(self, **patches):
+        for name, fn in patches.items():
+            p = mock.patch(f"agent.sessions.{name}", fn)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_failed_turn_marks_the_question(self):
+        marked = []
+        self._patch(append=lambda *a, **k: None,
+                    mark_last_user_interrupted=lambda conv, **k: marked.append(conv) or True)
+        sink = api_agent._SessionSink("c1")
+        sink.append({"role": "user", "content": "问"})
+        sink.append({"role": "assistant", "content": "", "failed": True})
+        self.assertEqual(marked, ["c1"], "失败也要有「删除这条提问」的入口")
+
+    def test_rollback_removes_the_lone_question(self):
+        deleted = []
+        self._patch(append=lambda *a, **k: None,
+                    delete_turn=lambda conv, **k: deleted.append(conv) or {"ok": True})
+        sink = api_agent._SessionSink("c1")
+        sink.append({"role": "user", "content": "问"})
+        self.assertTrue(sink.rollback_user())
+        self.assertEqual(deleted, ["c1"])
+
+    def test_rollback_refuses_after_more_messages(self):
+        self._patch(append=lambda *a, **k: None,
+                    delete_turn=lambda *a, **k: self.fail("已经写了回答就不该删"))
+        sink = api_agent._SessionSink("c1")
+        sink.append({"role": "user", "content": "问"})
+        sink.append({"role": "assistant", "content": "答"})
+        self.assertFalse(sink.rollback_user())
+
+
 if __name__ == "__main__":
     unittest.main()
