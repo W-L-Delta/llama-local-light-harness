@@ -15,6 +15,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "panel"))
 from core import panelsess  # noqa: E402
@@ -279,6 +280,28 @@ class SessionStoreTest(unittest.TestCase):
     def test_bad_payload_rejected(self):
         with self.assertRaises(ValueError):
             panelsess.save_sessions({"nope": 1})
+
+
+class AtomicWriteRetryTest(unittest.TestCase):
+    """Windows 并发读时 os.replace 会 WinError 5（CI 六线程用例抓到过）：写盘要短暂重试。"""
+
+    def test_permission_error_is_retried(self):
+        tmp = Path(tempfile.mkdtemp(prefix="panel-atomic-"))
+        self.addCleanup(lambda: __import__("shutil").rmtree(tmp, ignore_errors=True))
+        target = tmp / "x.json"
+        calls = {"n": 0}
+        real = panelsess.os.replace
+
+        def flaky(src, dst):
+            calls["n"] += 1
+            if calls["n"] < 3:
+                raise PermissionError(13, "file in use")
+            return real(src, dst)
+
+        with mock.patch.object(panelsess.os, "replace", flaky):
+            panelsess._atomic_write(target, '{"a": 1}')
+        self.assertEqual(calls["n"], 3, "前两次 WinError 5 要重试")
+        self.assertEqual(json.loads(target.read_text(encoding="utf-8")), {"a": 1})
 
 
 if __name__ == "__main__":

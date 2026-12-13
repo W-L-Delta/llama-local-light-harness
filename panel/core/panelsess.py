@@ -70,7 +70,17 @@ def _atomic_write(path: Path, text: str) -> None:
     tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
     try:
         tmp.write_text(text, encoding="utf-8")
-        os.replace(tmp, path)
+        # Windows：目标文件正被另一个线程读时 os.replace 会 WinError 5
+        # （Python 的 open 不带 FILE_SHARE_DELETE）。并发跑会话时会偶发
+        # （2026-12-13 CI 六线程用例抓到），读是瞬时的，短暂重试即可。
+        for attempt in range(6):
+            try:
+                os.replace(tmp, path)
+                break
+            except PermissionError:
+                if attempt == 5:
+                    raise
+                time.sleep(0.02 * (attempt + 1))
     finally:
         tmp.unlink(missing_ok=True)
 
