@@ -541,6 +541,48 @@ class PanelMutationSmokeTest(unittest.TestCase):
                 except OSError:
                     pass
 
+    def test_promote_base_turns_it_into_an_empty_slot(self):
+        """base → 普通卡：模型/参数/别名搬走，base 变成不参与启动的空槽（2026-12-13）。"""
+        conf_original = self.conf.read_text(encoding="utf-8")
+        model_file = self.tmp / "base-promote-test.gguf"
+        model_file.write_bytes(b"GGUF")
+        try:
+            conf_text = conf_original.replace(
+                "model = models/none.gguf",
+                "model = " + str(model_file),
+            ).replace(
+                "port = " + str(self.server_port),
+                "port = " + str(self.server_port) + "\nalias    = base-alias",
+            )
+            self.conf.write_text(conf_text, encoding="utf-8")
+
+            status, payload = self._json("/api/models/promote-base", "POST", {})
+            self.assertEqual(status, 200, payload)
+            role = payload.get("role")
+            self.assertTrue(role and role != "base")
+            self.assertEqual(payload.get("alias"), "base-alias")
+
+            status, state = self._json("/api/state")
+            self.assertEqual(status, 200)
+            self.assertTrue(state["models"]["base"]["empty"], "base 应该变成空槽")
+            self.assertTrue(state["models"][role]["exists"])
+            self.assertEqual(state["active"], role, "激活卡要跟着搬到新卡")
+
+            conf_after = self.conf.read_text(encoding="utf-8")
+            self.assertIn(role + " = ", conf_after)
+            self.assertNotIn("model = models/none.gguf", conf_after)
+            self.assertNotIn("alias    = base-alias", conf_after)   # 搬成 alias_<role>
+
+            # 已经是空槽了：再转换一次给 400，不重复建卡
+            status, payload = self._json("/api/models/promote-base", "POST", {})
+            self.assertEqual(status, 400)
+        finally:
+            self.conf.write_text(conf_original, encoding="utf-8")
+            try:
+                model_file.unlink(missing_ok=True)
+            except OSError:
+                pass
+
 
 if __name__ == "__main__":
     unittest.main()

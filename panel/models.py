@@ -43,9 +43,12 @@ from modelcards import (
     TOOL_LEVELS,
     all_roles,
     as_int,
+    available_roles,
     build_models,
+    card_available,
     card_settings,
     conf_delete,
+    first_available_role,
     scan_models,
 )
 
@@ -81,8 +84,11 @@ __all__ = [
     "TOOL_LEVELS",
     "all_roles",
     "as_int",
+    "available_roles",
     "build_models",
+    "card_available",
     "card_settings",
     "conf_delete",
+    "first_available_role",
     "scan_models",
 ]

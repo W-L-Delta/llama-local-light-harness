@@ -96,7 +96,9 @@
       const name = isEmpty ? T("空卡槽") : m.label;
       const meta = isEmpty
         ? (m.empty
-            ? T("未配置模型 · 点「＋ 新建模型卡」填路径，或手动改配置")
+            ? (m.role === "base"
+                ? T("占位槽 · 不参与启动，可以忽略")
+                : T("未配置模型 · 点「＋ 新建模型卡」填路径，或手动改配置"))
             : T("原文件不在磁盘上：{file} · 请改配置里的路径或新建一张卡", { file: esc(String(m.file || "").split(/[\\/]/).pop()) }))
         : fmtGB(m.size) + " · ctx " + fmtNum(m.ctx) + " · ngl " + m.ngl;
       const pool = d.pool || {};
@@ -127,6 +129,7 @@
         </div>
         <div class="m-meta">${running ? `<span class="m-run-txt">${esc(T("运行中"))}</span> · ` : (resident ? `<span class="m-run-txt">${esc(T("常驻中"))}</span> · ` : "")}${meta}</div>
         ${isEmpty ? "" : `<div class="m-alias"><code>${esc(m.alias)}</code><span class="m-copy" data-copy="${esc(m.alias)}">${esc(T("复制"))}</span></div>`}
+        ${m.role === "base" && !isEmpty ? `<button class="m-promote" type="button" data-promote="base" title="${esc(T("把 base 的模型、参数、别名搬成一张普通卡，base 变成空占位槽"))}">${esc(T("转成普通卡"))}</button>` : ""}
         ${(box || instMeta) ? `<div class="m-poolrow">${box}${instMeta ? `<span class="m-instmeta">${instMeta.replace(/^ · /, "")}</span>` : ""}</div>` : ""}
       </div>`;
     }).join("");

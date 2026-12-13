@@ -18,7 +18,8 @@ from core.panelproc import (CACHE_TYPES, health, http_json, loaded_model,
                             pool_cfg, pool_instance_cmd, pool_port_map,
                             server_port, set_keepalive)
 from core.tuning import save_bench
-from models import SAMPLING_KEYS, all_roles, as_int, build_models, save_vision
+from models import (SAMPLING_KEYS, all_roles, as_int, build_models, card_available,
+                    first_available_role, save_vision)
 
 
 class OpsMixin:
@@ -28,9 +29,21 @@ class OpsMixin:
             return self._error("已有操作在进行中，请稍候", 409)
 
         values = parse_conf()
-        role = str(payload.get("model") or cfg_get(values, "models", "active", "base")).lower()
+        models_now = build_models(values)
+        requested = str(payload.get("model") or "").strip().lower()
+        role = requested or str(cfg_get(values, "models", "active", "") or "").lower()
         if role not in all_roles(values):
             return self._error(f"未知模型: {role}")
+        if not card_available(models_now.get(role)):
+            if requested:
+                # 显式选中空槽（例如被清空的 base）：给明确提示，不写配置也不启动
+                return self._error(
+                    f"「{role}」是空槽（没有模型文件），不能应用启动参数；"
+                    "请选一张有模型的卡，或在「＋ 新建模型卡」里建一张", 400)
+            # 激活卡是空槽（例如 base 被清空）：自动落到第一张有模型的卡
+            role = first_available_role(values, models_now)
+            if not role:
+                return self._error("没有可用的模型卡（全是空槽或文件不存在），先配置一张模型卡", 409)
 
         section = "gpu" if role == "base" else role
         ngl = as_int(payload.get("ngl"), -1)

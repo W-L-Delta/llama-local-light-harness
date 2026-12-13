@@ -68,6 +68,13 @@ window.UI_I18N_EN = {
   "配置已写入（无需重启）": "Configuration written (no restart needed)",
   "删除模型卡「{role}」？\n只删除配置项，不会删模型文件。": "Delete model card \"{role}\"?\nOnly the config entry is removed; model files are kept.",
   "删除失败：{msg}": "Delete failed: {msg}",
+  "转成普通卡": "Convert to regular card",
+  "把 base 的模型、参数、别名搬成一张普通卡，base 变成空占位槽": "Move base's model, parameters and alias into a regular card; base becomes an empty placeholder slot",
+  "把 base 的模型、参数、别名搬成一张普通卡？转换后 base 变成空占位槽；旧会话仍用同一个模型 ID，不用重选。": "Move base's model, parameters and alias into a regular card? Base becomes an empty placeholder slot; existing chats keep the same model ID, no need to switch.",
+  "base 已转成普通卡：{role}": "base converted to a regular card: {role}",
+  "转换失败：{msg}": "Conversion failed: {msg}",
+  "占位槽 · 不参与启动，可以忽略": "Placeholder slot · not used for launching; safe to ignore",
+  "这张卡是空槽，没有模型文件，不能应用启动参数": "This is an empty slot with no model file; launch parameters can't be applied",
 
   // ---------------- 新建模型卡 ----------------
   "新建模型卡": "New model card",

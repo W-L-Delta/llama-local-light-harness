@@ -458,6 +458,9 @@
     color:var(--dim2);padding:2px 4px;border-radius:4px;z-index:2}
   .model .m-badge{margin-right:14px}
   .model .m-del:hover{color:var(--red);background:rgba(248,81,73,.12)}
+  .model .m-promote{margin-top:6px;padding:2px 9px;font-size:11px;border-radius:6px;
+    border:1px solid var(--line);background:var(--field);color:var(--dim);cursor:pointer}
+  .model .m-promote:hover{color:var(--text);border-color:var(--line-strong)}
   .model{position:relative}
   .banner {
     margin-bottom: 14px; padding: 9px 12px; border-radius: 10px; font-size: 12px;

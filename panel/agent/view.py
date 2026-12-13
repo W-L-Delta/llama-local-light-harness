@@ -198,16 +198,32 @@ def _find_conv(index: Mapping[str, Any], conv_id: str):
     return None
 
 
+def _card_usable(info: object) -> bool:
+    """这张卡有没有可用的模型文件（空槽 / 文件不在磁盘上都跳过）。
+
+    `exists` 缺省当作有模型：单测里的简化卡信息可能只带 path。
+    """
+    return (isinstance(info, dict) and not info.get("empty")
+            and info.get("exists", True) is not False)
+
+
 def _default_card(models: Mapping[str, Any],
                   active: str = "") -> tuple[str, dict[str, Any]]:
-    """会话没记模型时用哪张卡：配置里的激活卡 → base → 第一张。
+    """会话没记模型时用哪张卡：配置里的激活卡 → base → 第一张**有模型**的卡。
 
-    旧前端把模型选择存在全局（`modelId`），从不写进会话，所以老会话没有 `model`
-    字段是**正常状态**，不是错误。这里回落到"控制台当前激活的卡"，与旧路径一致。
+    空槽（例如被清空的 base）不参与选择；一张有模型的卡都没有时才退回旧行为，
+    让调用方拿到一张卡去报错（2026-12-13 用户要求：base 只做空占位槽）。
     """
     if not isinstance(models, Mapping) or not models:
         return "", {}
     order = [str(active or "").strip(), "base"]
+    for role in order:
+        if role and _card_usable(models.get(role)):
+            return role, models[role]
+    for role, info in models.items():
+        if _card_usable(info):
+            return str(role), info
+    # 全是空槽：退回原来的「激活卡 → base → 第一张」，只为让上层报清晰的错
     for role in order:
         if role and isinstance(models.get(role), dict):
             return role, models[role]

@@ -360,6 +360,23 @@
       navigator.clipboard?.writeText(copy.dataset.copy).then(() => toast(T("已复制模型 ID：{id}", { id: copy.dataset.copy })));
       return;
     }
+    const promote = ev.target.closest("[data-promote]");
+    if (promote) {
+      ev.stopPropagation();
+      const ok = window.confirm(T("把 base 的模型、参数、别名搬成一张普通卡？转换后 base 变成空占位槽；旧会话仍用同一个模型 ID，不用重选。"));
+      if (!ok) return;
+      try {
+        const jr = await api("/api/models/promote-base", {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+        });
+        toast(T("base 已转成普通卡：{role}", { role: jr.role || "" }));
+        if (jr.role) state.selected = jr.role;
+      } catch (err) {
+        toast(T("转换失败：{msg}", { msg: err.message }), true);
+      }
+      refresh();
+      return;
+    }
     const card = ev.target.closest(".model");
     if (!card) return;
     state.selected = card.dataset.role;

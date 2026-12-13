@@ -214,6 +214,15 @@ def post_20_restart(h, path, payload, A):
                    " 个，逐个停再起）；8080 单实例不受影响。")
         return h._json({"ok": True, "pool": True,
                            "message": message, "job": A.JOB.snapshot()}, 202)
+    # 单实例重启用 [models] active 起服务；激活卡是空槽（如被清空的 base）时先落到第一张
+    # 有模型的卡，一张都没有就明确报错，别让启动脚本去读一个空配置（2026-12-13）
+    models_now = A.build_models(values)
+    active = str(A.cfg_get(values, "models", "active", "") or "").lower()
+    if not A.card_available(models_now.get(active)):
+        nxt = A.first_available_role(values, models_now)
+        if not nxt:
+            return h._error("没有可用的模型卡（全是空槽或文件不存在），先配置一张模型卡", 409)
+        A.conf_set_active(nxt)
     if not A.JOB.start("restart", []):
         return h._error("已有操作在进行中，重启任务未启动", 409)
     return h._json({"ok": True, "job": A.JOB.snapshot()}, 202)

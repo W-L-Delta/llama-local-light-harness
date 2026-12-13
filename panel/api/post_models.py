@@ -56,10 +56,133 @@ def post_4_models_remove(h, path, payload, A):
         A.log(f"model card removed but sidecar cleanup failed: {exc}")
         cleaned = {}
     if A.cfg_get(A.parse_conf(), "models", "active", "base").lower() == key:
-        A.conf_set_active("base")
+        # 删掉的正好是激活卡：落到第一张「有模型」的卡；一张都没有才退回 base（空槽）
+        nxt = A.first_available_role(A.parse_conf()) or "base"
+        A.conf_set_active(nxt)
     A.log(f"model card removed: {key}")
     return h._json({"ok": True, "removed": key, "cleaned": cleaned,
                        "roles": list(A.all_roles(A.parse_conf()).keys())})
+
+
+def _promote_sidecars(src: str, dst: str, log) -> dict:
+    """把显示名/提示词/视觉开关/头像/主题色/背景从 src 搬到 dst，并清掉 src 的残留。"""
+    moved: dict = {}
+    from modelsidecar import (drop_role_data, load_avatars, load_names, load_prompts,
+                              load_vision, save_avatar, save_name, save_prompt, save_vision)
+
+    try:
+        names, prompts = load_names(), load_prompts()
+        avatars, vision = load_avatars(), load_vision()
+        if names.get(src):
+            save_name(dst, names[src])
+            moved["name"] = True
+        if prompts.get(src):
+            save_prompt(dst, prompts[src])
+            moved["prompt"] = True
+        if avatars.get(src):
+            save_avatar(dst, avatars[src])
+            moved["avatar"] = True
+        if vision.get(src):
+            save_vision(dst, True)
+            moved["vision"] = True
+        drop_role_data(src)
+    except Exception as exc:  # noqa: BLE001 - 显示层数据搬不过去不影响启动
+        log(f"promote base: sidecar 迁移失败：{exc}")
+
+    try:
+        from core import modellook
+
+        look = modellook.look_for(src)
+        if look.get("theme") or look.get("accent"):
+            modellook.save_color(dst, theme=look.get("theme") or "",
+                                 accent=look.get("accent") or "")
+            moved["theme"] = True
+        if look.get("background"):
+            modellook.save_background(dst, look["background"])
+            moved["background"] = True
+        modellook.save_color(src, theme="", accent="")
+        modellook.clear_background(src)
+    except Exception as exc:  # noqa: BLE001
+        log(f"promote base: 外观迁移失败：{exc}")
+    return moved
+
+
+def post_6_models_promote_base(h, path, payload, A):
+    """把 base 卡上的模型/参数/别名搬成一张普通卡，然后把 base 清空成纯占位槽。
+
+    为什么需要它（2026-12-13 用户要求）：base 是内置卡，不能删也不能换模型文件；
+    降级成空槽后，所有实际模型都是可编辑/可删除的普通卡。alias 保持原值，
+    旧会话里记录的 `model` 不变，聊天页不用重新选模型。
+    """
+    values = A.parse_conf()
+    info = A.build_models(values).get("base") or {}
+    rel = str(info.get("file") or "").strip()
+    if not rel:
+        return h._error("base 已经是空槽了，不需要转换", 400)
+    if not info.get("exists"):
+        return h._error("base 的模型文件不在磁盘上，先把路径改对再转换", 400)
+    roles = A.all_roles(values)
+    stem = A.model_base_name(rel) or Path(rel).stem
+    slug = A.re.sub(r"[^a-z0-9]+", "_", str(stem).lower()).strip("_")[:32]
+    if len(slug) < 2 or not A.ROLE_KEY_RE.match(slug):
+        slug = "base_model"
+    new_role = slug
+    n = 2
+    while new_role in roles or new_role in A.RESERVED_SECTIONS:
+        new_role = f"{slug[:28]}_{n}"
+        n += 1
+
+    base_sec = dict(values.get("gpu") or {})
+    new_sec = {k: v for k, v in base_sec.items() if k != "mmproj"}
+    # 视觉投影只搬与这个模型匹配的那份（[gpu] mmproj 可能是历史遗留的另一模型的投影）
+    mm = ""
+    for cand in (base_sec.get("mmproj"), (values.get("model") or {}).get("mmproj")):
+        cand = str(cand or "").strip()
+        if cand and A.mmproj_matches(rel, cand):
+            mm = cand
+            break
+    if mm:
+        new_sec["mmproj"] = mm
+    elif "vision" in new_sec:
+        new_sec["vision"] = "false"     # 没有匹配投影时别让新卡带着 vision=on 起不来
+
+    alias = str((values.get("server") or {}).get("alias") or "").strip() or new_role
+    updates = {
+        "model": {new_role: rel},
+        "server": {"alias_" + new_role: alias},
+        new_role: new_sec,
+    }
+    # 激活卡原来是 base 的话，转换后指向新卡
+    if str(A.cfg_get(values, "models", "active", "base") or "").lower() == "base":
+        updates["models"] = {"active": new_role}
+    # 常驻池里引用了 base 的话一起换成新卡（否则池子指向一个空槽）
+    pool = A.pool_cfg(values)
+    pool_updates = {}
+    if "base" in (pool.get("models") or []):
+        pool_updates["models"] = ",".join(
+            new_role if role == "base" else role for role in pool["models"])
+    ports = dict(pool.get("ports") or {})
+    if "base" in ports:
+        ports[new_role] = ports.pop("base")
+        pool_updates["ports"] = A.pool_ports_text(ports)
+    if pool_updates:
+        updates["pool"] = pool_updates
+
+    A.backup_conf()
+    try:
+        A.update_conf(updates)
+    except ValueError as exc:
+        return h._error(str(exc), 400)
+    try:
+        A.conf_delete({"model": ["model", "mmproj"], "server": ["alias"]})
+    except Exception as exc:  # noqa: BLE001
+        A.log(f"promote base: 新卡 {new_role} 已写入，但清空 base 失败：{exc}")
+        return h._error(f"新卡 {new_role} 已创建，但清空 base 失败：{exc}", 500)
+
+    moved = _promote_sidecars("base", new_role, A.log)
+    A.log(f"base promoted to model card: {new_role} (alias {alias})")
+    return h._json({"ok": True, "role": new_role, "alias": alias, "moved": moved,
+                    "roles": list(A.all_roles(A.parse_conf()).keys())})
 
 
 def post_7_models_new(h, path, payload, A):
@@ -389,6 +512,7 @@ def post_25_model_engram(h, path, payload, A):
 
 ROUTES = {
     "/api/models/remove": post_4_models_remove,
+    "/api/models/promote-base": post_6_models_promote_base,
     "/api/models/new": post_7_models_new,
     "/api/model-auto-mmproj": post_9_model_auto_mmproj,
     "/api/model-name": post_12_model_name,
