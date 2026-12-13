@@ -185,8 +185,11 @@
       // 但提问的气泡要立刻画出来：否则整轮流式期间用户看不到自己刚问了什么
       // （这一条只是 DOM，不落库；结束后 loadState 会用服务端的版本重画）。
       const imageUrls = atts.filter((a) => a && a.kind === "image").map((a) => a.url);
+      // 文本附件也带展示元数据（旧 umsg.files）：气泡下面才有「📄 名称（N 字）」芯片
+      const fileMeta = textFiles.length
+        ? textFiles.map((f) => ({ name: f.name, chars: (f.text || "").length })) : null;
       if (typeof window.addRow === "function") {
-        window.addRow("user", text, imageUrls.length ? imageUrls : null, null, null, "");
+        window.addRow("user", text, imageUrls.length ? imageUrls : null, fileMeta, null, "");
       }
       if (atts.length) {
         window.pendingAtts = [];
@@ -194,13 +197,13 @@
       }
     }
     if (typeof window.scrollBottom === "function") window.scrollBottom();
-    // 一轮一个气泡（迁移前 send() 循环）：轨迹在 #thread，下一轮新气泡排在它后面
+    // 一轮一个气泡：轨迹在 #thread，下一轮新气泡排在后面
     let bubble = window.addRow("assistant", "", null, null, null, window.modelId);
     let roundAnswer = "", roundReasoning = "";
 
     const st = { answer: "", reasoning: "", tools: {} };
     let serverMeta = null;   // turn.finished 里带回来的服务端 meta（含 tok/s）
-    let rolledBack = false;  // 服务端把提问回滚了（请求还没真正发出就被停）
+    let rolledBack = false;  // 服务端已回滚提问
     let think = null, thinkBody = null, paintTimer = 0, dirty = false;
     let roundDone = false;   // tool.result 后换气泡
 
@@ -233,7 +236,7 @@
       if (paintTimer) return;
       paintTimer = setTimeout(paint, PAINT_MS);
     };
-    // 本轮定稿（旧路径每轮流结束时同样重排）
+    // 本轮定稿
     const finalizeRound = () => {
       if (!roundAnswer && !roundReasoning) return;
       const text = typeof window.sanitizeAnswer === "function"
@@ -243,7 +246,7 @@
         + (typeof window.md === "function" ? window.md(text) : "");
       if (typeof window.enhanceCode === "function") window.enhanceCode(bubble);
     };
-    // 下轮开始：给上一轮收尾；只有工具没正文时去掉空气泡
+    // 下轮开始：收尾上一轮
     const startRound = () => {
       if (!roundAnswer && !roundReasoning) {
         const row = bubble.closest ? bubble.closest(".row") : null;
@@ -318,7 +321,7 @@
       if (window.ctrl === myCtrl) { window.ctrl = null; window.streamingConv = null; window.setBusy(false); }
     }
 
-    // 提问被回滚（请求还没真正发出就停了）：输入框/待发附件还回去（旧 rollbackBeforeStart）
+    // 提问被回滚：输入框/附件还回去
     if (rolledBack && !regen && !fromQueue) {
       const input = el("input");
       if (input && !input.value.trim()) {
@@ -354,7 +357,7 @@
 
     const pTok = usage ? usage.p : 0, cTok = usage ? usage.c : 0;
     const meta = serverMeta || { p: pTok, c: cTok, t: pTok + cTok, ms: 0, spd: 0, ttft: 0, at: Date.now() };
-    // meta 只挂最后一条（旧 settle() 同款）
+    // meta 只挂最后一条
     if (typeof window.appendMsgMeta === "function") window.appendMsgMeta(bubble, meta, roundAnswer, true);
     if (failure && finishReason === "error" && typeof window.toast === "function") {
       window.toast(t("请求失败：") + failure);

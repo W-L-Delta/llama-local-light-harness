@@ -89,5 +89,13 @@ class AbortRollbackUiTest(unittest.TestCase):
         self.assertIn('input.value = text', AGENT_RENDER)
 
 
+class AttachmentChipTest(unittest.TestCase):
+    """文本附件发送时也要带展示元数据，否则气泡下没有「📄 名称（N 字）」芯片。"""
+
+    def test_live_user_row_carries_files_metadata(self):
+        self.assertIn("const fileMeta = textFiles.length", AGENT_RENDER)
+        self.assertIn('window.addRow("user", text, imageUrls.length ? imageUrls : null, fileMeta', AGENT_RENDER)
+
+
 if __name__ == "__main__":
     unittest.main()
