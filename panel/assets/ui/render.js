@@ -59,7 +59,9 @@
     const d = state.data;
     if (!d) return;
     const box = $("#modelList");
-    const list = Object.values(d.models);
+    // 空卡槽（没有模型文件的卡，比如清空后的 base）不显示：没有模型卡时直接给空状态，
+    // 不再留一张「空卡槽」占位（用户要求 2026-12-13）
+    const list = Object.values(d.models).filter((m) => !m.empty);
     // 卡片超过 6 张时默认折叠第 7 张起（用户要求 2026-12-13）；
     // state.modelsExpanded 为 null 表示「按默认走」，点过按钮后按用户的选择来
     const FOLD_AFTER = 6;
@@ -85,27 +87,27 @@
     }
     box.dataset.sig = sig;
     if (!list.length) {
-      box.innerHTML = `<p style="grid-column:1/-1;color:#8a97a8;font-size:12px;margin:0">${esc(T("models 目录里没有可用的 .gguf 模型，放入文件后刷新即可。"))}</p>`;
+      // 一张模型卡都没有（全空槽，比如刚清空 base）：直接提示去新建，不留占位卡
+      box.classList.remove("show-all");
+      box.innerHTML = `<p style="grid-column:1/-1;color:#8a97a8;font-size:12px;margin:0">`
+        + esc(T("还没有模型卡 · 点「＋ 新建模型卡」添加一张")) + `</p>`;
+      syncModelsFoldButton();
       return;
     }
     box.innerHTML = list.map((m, i) => {
       const running = (d.loaded && d.loaded.id === m.alias);
-      // 没配置、或配了但文件不在磁盘上，都当作「空卡槽」展示，
-      // 免得新用户看到一堆「文件不存在」的红字像报错
-      const isEmpty = !!m.empty || !m.exists;
-      const name = isEmpty ? T("空卡槽") : m.label;
-      const meta = isEmpty
-        ? (m.empty
-            ? (m.role === "base"
-                ? T("占位槽 · 不参与启动，可以忽略")
-                : T("未配置模型 · 点「＋ 新建模型卡」填路径，或手动改配置"))
-            : T("原文件不在磁盘上：{file} · 请改配置里的路径或新建一张卡", { file: esc(String(m.file || "").split(/[\\/]/).pop()) }))
+      // 空槽已被过滤掉；这里只可能是「配了卡但模型文件不在磁盘上」的坏卡，照样显示，
+      // 让用户能删掉它或改路径，不至于凭空消失
+      const missing = !m.exists;
+      const name = m.label;
+      const meta = missing
+        ? T("原文件不在磁盘上：{file} · 请改配置里的路径或删除这张卡", { file: esc(String(m.file || "").split(/[\\/]/).pop()) })
         : fmtGB(m.size) + " · ctx " + fmtNum(m.ctx) + " · ngl " + m.ngl;
       const pool = d.pool || {};
       const inst = (pool.instances || {})[m.role] || null;
       const resident = !!(inst && inst.running);
-      const poolOn = !!pool.enabled && !isEmpty;
-      const box = poolOn && !isEmpty
+      const poolOn = !!pool.enabled && !missing;
+      const box = poolOn
         ? `<label class="m-pool" title="${esc(T("勾选后这个模型会一直占着显存"))}"><input type="checkbox" data-pool="${esc(m.role)}"${(pool.models || []).includes(m.role) ? " checked" : ""}><span>${esc(T("常驻"))}</span></label>`
         : "";
       const instMeta = poolOn && inst
@@ -121,15 +123,15 @@
                     : T(" · 端口 {port} 被占用", { port: inst.port }))
                 : ((pool.models || []).includes(m.role) ? T(" · 未启动（端口 {port}）", { port: inst.port }) : "")))
         : "";
-      return `<div class="model ${folded && i >= FOLD_AFTER ? "beyond-fold" : ""} ${m.role === state.selected ? "selected" : ""} ${isEmpty ? "missing" : ""} ${isEmpty ? "empty-slot" : ""}" data-role="${esc(m.role)}" role="button" tabindex="0">
+      return `<div class="model ${folded && i >= FOLD_AFTER ? "beyond-fold" : ""} ${m.role === state.selected ? "selected" : ""} ${missing ? "missing" : ""}" data-role="${esc(m.role)}" role="button" tabindex="0">
         ${m.builtin === false ? `<span class="m-del" data-del="${esc(m.role)}" title="${esc(T("删除这张模型卡"))}">×</span>` : ""}
         <div class="m-top">
           <span class="m-name">${(running || resident) ? '<i class="run-dot"></i>' : ""}${esc(name)}</span>
-          ${isEmpty ? `<span class="m-slot">${esc(m.role)}</span>` : `<span class="m-badge">${esc(quantOf(m.file))}</span>`}
+          ${missing ? `<span class="m-slot">${esc(m.role)}</span>` : `<span class="m-badge">${esc(quantOf(m.file))}</span>`}
         </div>
         <div class="m-meta">${running ? `<span class="m-run-txt">${esc(T("运行中"))}</span> · ` : (resident ? `<span class="m-run-txt">${esc(T("常驻中"))}</span> · ` : "")}${meta}</div>
-        ${isEmpty ? "" : `<div class="m-alias"><code>${esc(m.alias)}</code><span class="m-copy" data-copy="${esc(m.alias)}">${esc(T("复制"))}</span></div>`}
-        ${m.role === "base" && !isEmpty ? `<button class="m-promote" type="button" data-promote="base" title="${esc(T("把 base 的模型、参数、别名搬成一张普通卡，base 变成空占位槽"))}">${esc(T("转成普通卡"))}</button>` : ""}
+        <div class="m-alias"><code>${esc(m.alias)}</code><span class="m-copy" data-copy="${esc(m.alias)}">${esc(T("复制"))}</span></div>
+        ${m.role === "base" && !missing ? `<button class="m-promote" type="button" data-promote="base" title="${esc(T("把 base 的模型、参数、别名搬成一张普通卡，base 变成空占位槽"))}">${esc(T("转成普通卡"))}</button>` : ""}
         ${(box || instMeta) ? `<div class="m-poolrow">${box}${instMeta ? `<span class="m-instmeta">${instMeta.replace(/^ · /, "")}</span>` : ""}</div>` : ""}
       </div>`;
     }).join("");
@@ -142,7 +144,7 @@
     const more = $("#btnMoreModels");
     const d = state.data;
     if (!more || !d) return;
-    const list = Object.values(d.models);
+    const list = Object.values(d.models).filter((m) => !m.empty);   // 空槽不显示，也不参与折叠计数
     const folded = list.length > 6;
     const expanded = $("#modelList").classList.contains("show-all");
     more.classList.toggle("hidden", !folded);
