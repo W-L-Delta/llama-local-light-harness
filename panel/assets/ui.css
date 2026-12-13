@@ -142,7 +142,29 @@
     padding: 16px 16px 15px;
     box-shadow: 0 12px 30px rgba(0,0,0,.22);
   }
-  #logsCard { grid-area: logs; }
+  /* ---------- 分区：一组一张卡，内部只用分隔线 ---------- */
+  .group {
+    background: linear-gradient(180deg, var(--stripe), transparent 40%), var(--panel);
+    border: 1px solid var(--line-soft);
+    border-radius: var(--radius);
+    box-shadow: 0 12px 30px rgba(0,0,0,.22);
+    overflow: hidden;
+  }
+  .group-head { display: flex; align-items: baseline; gap: 10px; padding: 13px 16px 10px;
+    border-bottom: 1px solid var(--line-soft); }
+  .group-head h3 { margin: 0; font-size: 13px; font-weight: 650; letter-spacing: .4px; }
+  .group > .card { background: none; border: 0; border-radius: 0; box-shadow: none; padding: 14px 16px; }
+  .group > .card + .card { border-top: 1px solid var(--line-soft); }
+  .group .card-head h2 { font-size: 12.5px; color: var(--dim); }
+  /* 诊断区：审计与日志并排，各自限高滚动 */
+  .diag { grid-area: logs; }
+  .diag-body { display: grid; grid-template-columns: minmax(0, .92fr) minmax(0, 1.08fr); }
+  .diag-body > .card { background: none; border: 0; border-radius: 0; box-shadow: none; padding: 14px 16px; }
+  .diag-body > .card + .card { border-left: 1px solid var(--line-soft); }
+  @media (max-width: 1080px) {
+    .diag-body { grid-template-columns: minmax(0, 1fr); }
+    .diag-body > .card + .card { border-left: 0; border-top: 1px solid var(--line-soft); }
+  }
   .card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 13px; }
   /* 参数卡的操作按钮放表头，省得每次拖到底部 */
   .card-head.param-head { align-items: center; flex-wrap: wrap; row-gap: 8px; }
@@ -194,8 +216,9 @@
   .field > label b { color: var(--text); font-weight: 600; }
   .field .k { font-family: var(--mono); font-size: 10.5px; color: var(--dim); display: block; overflow-wrap: anywhere; word-break: break-word; }
   html[lang="en"] .field { grid-template-columns: 150px minmax(0, 1fr); }
-/* 右栏比左栏窄：模型外观卡搬到右栏后，标签列收窄一点，行距拉开 */
-#lookCard .field { grid-template-columns: 84px minmax(0, 1fr); margin-bottom: 16px; align-items: start; }
+  /* 模型外观与其它卡的字段列宽对齐（分组后不再需要收窄） */
+  #lookCard .field { grid-template-columns: 118px minmax(0, 1fr); margin-bottom: 16px; align-items: start; }
+  html[lang="en"] #lookCard .field { grid-template-columns: 150px minmax(0, 1fr); }
 #lookCard .field:last-child { margin-bottom: 0; }
 #lookCard .ctl input[type="text"] { width: 100%; }
   .ctl { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }

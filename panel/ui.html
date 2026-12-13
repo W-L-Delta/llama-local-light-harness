@@ -53,13 +53,13 @@
     <div id="scanBox" style="display:none;margin-top:10px"></div>
   </section>
 
-
+  <div class="group" id="settingsGroup">
+    <div class="group-head"><h3 data-i18n="本卡设置">本卡设置</h3><span class="hint" data-i18n="按模型生效；启动参数改完点「应用并重启」">按模型生效；启动参数改完点「应用并重启」</span></div>
   <!-- 参数 -->
   <section class="card" id="paramsCard">
     <div class="card-head param-head">
       <h2 data-i18n="启动参数">启动参数</h2>
       <span class="hint" id="sectHint" data-i18n="写入 [gpu] 段">写入 [gpu] 段</span>
-      <span class="hint" data-i18n="启动参数 · 改完要重启">启动参数 · 改完要重启</span>
       <span class="spacer"></span>
       <span class="hint" id="applyNote" data-i18n="改动写入 llama.conf.ini 后重启服务">改动写入 llama.conf.ini 后重启服务</span>
       <button class="btn" id="btnRecommend" type="button" title="按这台机器的硬件和你这张卡的用途，给出一套参数" data-i18n-title="按这台机器的硬件和你这张卡的用途，给出一套参数" data-i18n="一键推荐">一键推荐</button>
@@ -251,6 +251,7 @@
     </div>
   </section>
 
+  <!-- 请求参数 -->
   <section class="card" id="requestCard">
     <div class="card-head param-head">
       <h2 data-i18n="请求参数（保存即生效）">请求参数（保存即生效）</h2>
@@ -351,10 +352,12 @@
 
     </div>
   </section>
-
+  </div>
   </div>
 
   <div class="rightcol">
+  <div class="group" id="permsGroup">
+    <div class="group-head"><h3 data-i18n="权限与外观">权限与外观</h3><span class="hint" data-i18n="信任、工具上限与对话页显示">信任、工具上限与对话页显示</span></div>
   <!-- 信任等级 -->
   <section class="card" id="trustCard">
     <div class="card-head">
@@ -406,6 +409,65 @@
     <div class="trust-note" data-i18n="信任等级决定问不问、能连用几步；工具权限上限决定这张卡最多能用哪些工具。">信任等级决定问不问、能连用几步；工具权限上限决定这张卡最多能用哪些工具。</div>
   </section>
 
+  <!-- 模型外观 -->
+  <section class="card" id="lookCard">
+    <div class="card-head">
+      <h2 data-i18n="模型外观">模型外观</h2>
+      <span class="hint" data-i18n="只影响这一个模型卡在对话页的显示">只影响这一个模型卡在对话页的显示</span>
+    </div>
+
+    <div class="field">
+      <label><b data-i18n="显示名">显示名</b><span class="k" data-i18n="对话里显示的名字">对话里显示的名字</span></label>
+      <div class="ctl">
+        <input id="sModelName" type="text" maxlength="40" placeholder="留空则用模型 id，例如：小南" data-i18n-placeholder="留空则用模型 id，例如：小南" style="width:240px">
+        <span class="hint" id="nameHint" data-i18n="改完自动保存；对话程序的头像、模型列表、模型列表都会用它">改完自动保存；对话程序的头像、模型列表、模型列表都会用它</span>
+      </div>
+    </div>
+
+    <div class="field">
+      <label><b data-i18n="头像">头像</b><span class="k" data-i18n="对话里显示">对话里显示</span></label>
+      <div class="ctl avatar-row">
+        <img id="sModelAvatar" class="avatar-preview" alt="">
+        <button class="btn" id="btnAvatarUpload" type="button" data-i18n="上传…">上传…</button>
+        <button class="btn" id="btnAvatarReset" type="button" data-i18n="恢复默认">恢复默认</button>
+        <input type="file" id="avatarFile" accept="image/*" hidden>
+        <span class="hint" id="avatarHint" data-i18n="默认图标">默认图标</span>
+      </div>
+    </div>
+
+    <div class="field">
+      <label><b data-i18n="聊天背景">聊天背景</b><span class="k" data-i18n="只对这个模型生效">只对这个模型生效</span></label>
+      <div class="ctl avatar-row">
+        <img id="sModelBg" class="avatar-preview" alt="" style="width:132px;height:74px;border-radius:8px;object-fit:cover">
+        <button class="btn" id="btnBgUpload" type="button" data-i18n="上传…">上传…</button>
+        <button class="btn" id="btnBgReset" type="button" data-i18n="清除">清除</button>
+        <input type="file" id="bgFile" accept="image/*" hidden>
+        <span class="hint" id="bgHint" data-i18n="不传则只显示默认渐变">不传则只显示默认渐变</span>
+      </div>
+    </div>
+
+    <div class="field">
+      <label><b data-i18n="主题色">主题色</b><span class="k" data-i18n="全局主色">全局主色</span></label>
+      <div class="ctl">
+        <input id="sModelTheme" type="color" style="width:60px;height:32px;padding:2px;border-radius:6px;cursor:pointer">
+        <button class="btn" id="btnThemeReset" type="button" data-i18n="用默认主题色">用默认主题色</button>
+        <span class="hint" id="themeHint" data-i18n="背景/面板/文字整套按它推导；未设置时用设置里的默认主题色">背景/面板/文字整套按它推导；未设置时用设置里的默认主题色</span>
+      </div>
+    </div>
+
+    <div class="field">
+      <label><b data-i18n="强调色">强调色</b><span class="k" data-i18n="胶囊和按钮">胶囊和按钮</span></label>
+      <div class="ctl">
+        <input id="sModelAccent" type="color" style="width:60px;height:32px;padding:2px;border-radius:6px;cursor:pointer">
+        <button class="btn" id="btnAccentReset" type="button" data-i18n="用默认强调色">用默认强调色</button>
+        <span class="hint" id="accentHint2" data-i18n="只影响胶囊/按钮；未设置时跟随主题色">只影响胶囊/按钮；未设置时跟随主题色</span>
+      </div>
+    </div>
+  </section>
+  </div>
+
+  <div class="group" id="statusGroup">
+    <div class="group-head"><h3 data-i18n="运行状态">运行状态</h3><span class="hint" data-i18n="服务、测速与调参建议">服务、测速与调参建议</span></div>
   <!-- 状态 -->
   <section class="card" id="statusCard">
     <div class="card-head">
@@ -466,62 +528,6 @@
     <pre id="testText" class="empty">结果会显示在这里</pre>
   </section>
 
-  <!-- 模型外观：显示名 / 头像 / 聊天背景 / 主题色 -->
-  <section class="card" id="lookCard">
-    <div class="card-head">
-      <h2 data-i18n="模型外观">模型外观</h2>
-      <span class="hint" data-i18n="只影响这一个模型卡在对话页的显示">只影响这一个模型卡在对话页的显示</span>
-    </div>
-
-    <div class="field">
-      <label><b data-i18n="显示名">显示名</b><span class="k" data-i18n="对话里显示的名字">对话里显示的名字</span></label>
-      <div class="ctl">
-        <input id="sModelName" type="text" maxlength="40" placeholder="留空则用模型 id，例如：小南" data-i18n-placeholder="留空则用模型 id，例如：小南" style="width:240px">
-        <span class="hint" id="nameHint" data-i18n="改完自动保存；对话程序的头像、模型列表、模型列表都会用它">改完自动保存；对话程序的头像、模型列表、模型列表都会用它</span>
-      </div>
-    </div>
-
-    <div class="field">
-      <label><b data-i18n="头像">头像</b><span class="k" data-i18n="对话里显示">对话里显示</span></label>
-      <div class="ctl avatar-row">
-        <img id="sModelAvatar" class="avatar-preview" alt="">
-        <button class="btn" id="btnAvatarUpload" type="button" data-i18n="上传…">上传…</button>
-        <button class="btn" id="btnAvatarReset" type="button" data-i18n="恢复默认">恢复默认</button>
-        <input type="file" id="avatarFile" accept="image/*" hidden>
-        <span class="hint" id="avatarHint" data-i18n="默认图标">默认图标</span>
-      </div>
-    </div>
-
-    <div class="field">
-      <label><b data-i18n="聊天背景">聊天背景</b><span class="k" data-i18n="只对这个模型生效">只对这个模型生效</span></label>
-      <div class="ctl avatar-row">
-        <img id="sModelBg" class="avatar-preview" alt="" style="width:132px;height:74px;border-radius:8px;object-fit:cover">
-        <button class="btn" id="btnBgUpload" type="button" data-i18n="上传…">上传…</button>
-        <button class="btn" id="btnBgReset" type="button" data-i18n="清除">清除</button>
-        <input type="file" id="bgFile" accept="image/*" hidden>
-        <span class="hint" id="bgHint" data-i18n="不传则只显示默认渐变">不传则只显示默认渐变</span>
-      </div>
-    </div>
-
-    <div class="field">
-      <label><b data-i18n="主题色">主题色</b><span class="k" data-i18n="全局主色">全局主色</span></label>
-      <div class="ctl">
-        <input id="sModelTheme" type="color" style="width:60px;height:32px;padding:2px;border-radius:6px;cursor:pointer">
-        <button class="btn" id="btnThemeReset" type="button" data-i18n="用默认主题色">用默认主题色</button>
-        <span class="hint" id="themeHint" data-i18n="背景/面板/文字整套按它推导；未设置时用设置里的默认主题色">背景/面板/文字整套按它推导；未设置时用设置里的默认主题色</span>
-      </div>
-    </div>
-
-    <div class="field">
-      <label><b data-i18n="强调色">强调色</b><span class="k" data-i18n="胶囊和按钮">胶囊和按钮</span></label>
-      <div class="ctl">
-        <input id="sModelAccent" type="color" style="width:60px;height:32px;padding:2px;border-radius:6px;cursor:pointer">
-        <button class="btn" id="btnAccentReset" type="button" data-i18n="用默认强调色">用默认强调色</button>
-        <span class="hint" id="accentHint2" data-i18n="只影响胶囊/按钮；未设置时跟随主题色">只影响胶囊/按钮；未设置时跟随主题色</span>
-      </div>
-    </div>
-  </section>
-
   <!-- 提示 -->
   <section class="card" id="tipsCard">
     <div class="card-head">
@@ -530,8 +536,13 @@
     <div class="tips-meta" id="tipsMeta" data-i18n="检测中…">检测中…</div>
     <div id="tipsList" class="tips"></div>
   </section>
+  </div>
+  </div>
 
-  <!-- 命令审计：shell 每次执行/被拒都记一条（JSONL，4MB 轮转） -->
+  <div class="group diag" id="diagGroup">
+    <div class="group-head"><h3 data-i18n="诊断">诊断</h3><span class="hint" data-i18n="命令审计与运行日志">命令审计与运行日志</span></div>
+    <div class="diag-body">
+  <!-- 命令审计 -->
   <section class="card" id="auditCard">
     <div class="card-head logs-head">
       <h2 data-i18n="命令审计">命令审计</h2>
@@ -541,7 +552,6 @@
     </div>
     <pre id="auditPre" class="empty" data-i18n="点「刷新」加载最近 50 条">点「刷新」加载最近 50 条</pre>
   </section>
-  </div>
 
   <!-- 日志 -->
   <section class="card" id="logsCard">
@@ -560,6 +570,8 @@
     </div>
     <pre id="logPre" class="empty">加载中…</pre>
   </section>
+    </div>
+  </div>
 
 </main>
 
