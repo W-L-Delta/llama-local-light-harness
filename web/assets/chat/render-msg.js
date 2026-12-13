@@ -236,13 +236,17 @@
     bub.appendChild(box);
   }
 
-  // 给渲染出来的代码块加「复制」按钮（hover 出现；innerHTML 重绘后要重新加）
+  // 给渲染出来的代码块加「复制」按钮（放在代码块上方单独一行；innerHTML 重绘后要重新加）
   function enhanceCode(root) {
     if (!root || !root.querySelectorAll) return;
     root.querySelectorAll("pre").forEach((pre) => {
-      if (pre.querySelector(".code-copy")) return;
+      if (pre.parentElement && pre.parentElement.classList.contains("code-wrap")) return;
       const code = pre.querySelector("code");
       if (!code || !code.textContent.trim()) return;
+      const wrap = document.createElement("div");
+      wrap.className = "code-wrap";
+      const head = document.createElement("div");
+      head.className = "code-head";
       const btn = document.createElement("button");
       btn.className = "code-copy";
       btn.type = "button";
@@ -256,7 +260,10 @@
         clearTimeout(btn._t);
         btn._t = setTimeout(() => { btn.textContent = I18N.t("复制"); btn.classList.remove("ok"); }, 1400);
       });
-      pre.appendChild(btn);
+      head.appendChild(btn);
+      wrap.appendChild(head);
+      pre.replaceWith(wrap);
+      wrap.appendChild(pre);
     });
   }
 
