@@ -135,6 +135,30 @@ def all_roles(values: dict) -> dict:
     return roles
 
 
+def card_available(info: dict | None) -> bool:
+    """这张卡有没有可用的模型文件。
+
+    空槽（`empty`）和「配了但文件不在磁盘上」（`exists is False`）都算不可用：
+    base 被清空后就是一个纯占位槽，选卡/回退/聊天下拉都必须跳过它（2026-12-13）。
+    注意 `exists` 缺省（老测试的假卡信息只有 path）当作「有模型」，否则单测里的
+    简化 dict 全都会被判成空槽。
+    """
+    return (bool(info) and not info.get("empty")
+            and info.get("exists", True) is not False)
+
+
+def available_roles(values: dict, models: dict | None = None) -> list[str]:
+    """按配置顺序列出「有模型文件」的卡；空 base 不会出现在里面。"""
+    data = models if models is not None else build_models(values)
+    return [role for role, info in data.items() if card_available(info)]
+
+
+def first_available_role(values: dict, models: dict | None = None) -> str:
+    """第一张有模型的卡；一张都没有时返回空串。"""
+    roles = available_roles(values, models)
+    return roles[0] if roles else ""
+
+
 def model_section(role: str) -> str:
     """模型卡参数所在的配置段（唯一实现见 config.model_section）。"""
     return config.model_section(role)
