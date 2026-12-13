@@ -182,6 +182,14 @@ class AgentApiContractCase(unittest.TestCase):
         except subprocess.TimeoutExpired:
             proc.kill()
 
+    def _panel_log_tail(self, limit=2500):
+        """失败信息里带上面板日志尾巴：并发 500 只有那里能看到真实异常。"""
+        try:
+            text = (self.tmp / "panel.log").read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return "\n（没有 panel.log）"
+        return "\n--- panel.log ---\n" + text[-limit:]
+
     def _post(self, path, body, timeout=60):
         data = json.dumps(body, ensure_ascii=False).encode("utf-8")
         req = urllib.request.Request(self.base + path, data=data,
@@ -459,7 +467,7 @@ class ConcurrencyContractCase(AgentApiContractCase):
         for thread in threads:
             thread.join()
 
-        self.assertEqual([r for r in results if r[0] != 200], [], f"有请求失败：{results}")
+        self.assertEqual([r for r in results if r[0] != 200], [], f"有请求失败：{results}" + self._panel_log_tail())
         stored = json.loads((self.data / "session-messages" / "c1.json").read_text(encoding="utf-8"))
         messages = stored["messages"]
         users = [m for m in messages if m.get("role") == "user"]
