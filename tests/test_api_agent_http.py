@@ -375,6 +375,17 @@ class PersistenceContractCase(AgentApiContractCase):
         index = json.loads((self.data / "chat-sessions.json").read_text(encoding="utf-8"))
         self.assertEqual(index["workspaces"][0]["convs"][0]["title"], "第一句 问题")
 
+    def test_text_attachment_keeps_files_metadata(self):
+        """文本附件：正文进 content，另外留 `files` 元数据给前端画芯片（旧 `umsg.files`）。"""
+        status, body = self._post_json("/api/agent/run", {
+            "prompt": "看下", "files": [{"name": "a.md", "text": "hello"}]})
+        self.assertEqual(status, 200, body)
+        stored = json.loads((self.data / "session-messages" / "c1.json").read_text(encoding="utf-8"))
+        user = stored["messages"][0]
+        self.assertEqual(user["files"], [{"name": "a.md", "chars": 5}])
+        self.assertIn("【附件：a.md】", user["content"])
+        self.assertIn("hello", user["content"])
+
 
 class InterruptContractCase(AgentApiContractCase):
     """中断语义的端到端验证：客户端跑到一半断开，会话里必须留下 interrupted 占位。

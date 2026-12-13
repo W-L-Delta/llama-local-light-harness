@@ -20,7 +20,7 @@ import time
 
 from agent import runtime
 from agent.events import encode
-from agent.prompt import attach_files
+from agent.prompt import MAX_FILES, attach_files
 from agent.loop import run_turn
 
 MAX_PROMPT = 20000
@@ -287,6 +287,10 @@ def _prepare(payload, *, interactive: bool = True, persist_user: bool = True) ->
     # 少了它，用户气泡底栏的「发出时间」会整条消失。
     user_message: dict = {"role": "user", "content": content,
                           "at": int(time.time() * 1000)}
+    files_meta = _files_meta(payload.get("files"))
+    if files_meta:
+        # 纯展示用：气泡下面的「📄 名称（N 字）」芯片；正文已经在 content 里
+        user_message["files"] = files_meta
     attachment_ids = _attachment_ids(payload.get("attachments"))
     if attachment_ids:
         from agent import attachments
@@ -438,6 +442,22 @@ def _attachment_ids(raw) -> list[str]:
         key = item.strip().lower()
         if attachments.path_for(key) is not None:
             out.append(key)
+    return out
+
+
+def _files_meta(raw) -> list[dict]:
+    """文本附件的展示元数据 `[{name, chars}]`（旧路径只用于气泡下的文件芯片）。
+
+    与 `prompt.attach_files` 同一口径：最多 `MAX_FILES`，非对象跳过，`text` 不是字符串
+    就按空正文算（attach_files 也会照样拼一个空围栏）。正文已经在 `content` 里。
+    """
+    out: list[dict] = []
+    for item in list(raw or [])[:MAX_FILES]:
+        if not isinstance(item, dict):
+            continue
+        text = item.get("text")
+        name = str(item.get("name") or "").strip() or "附件"
+        out.append({"name": name, "chars": len(text) if isinstance(text, str) else 0})
     return out
 
 

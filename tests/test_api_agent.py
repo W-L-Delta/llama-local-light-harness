@@ -431,6 +431,28 @@ class RouteCase(unittest.TestCase):
         self.assertIn("/api/agent/summarize", POST_ROUTES)
 
 
+class TextAttachmentFilesMetaCase(unittest.TestCase):
+    """#6：文本附件要在落库消息里留展示元数据（气泡下的「📄 名称（N 字）」芯片）。"""
+
+    def test_prepare_keeps_files_metadata(self):
+        patch_runtime(self)
+        ctx = api_agent._prepare({"prompt": "看下", "files": [
+            {"name": "a.md", "text": "hello"},
+            {"name": "", "text": "x"},
+        ]}, interactive=False)
+        self.assertEqual(ctx["user_message"]["files"],
+                         [{"name": "a.md", "chars": 5}, {"name": "附件", "chars": 1}])
+        self.assertIn("【附件：a.md】", ctx["user_message"]["content"])
+
+    def test_bad_items_are_skipped(self):
+        patch_runtime(self)
+        ctx = api_agent._prepare({"prompt": "x", "files": ["nope", {"name": "b", "text": 3}]},
+                                 interactive=False)
+        # 与 attach_files 同口径：非对象跳过，text 不是字符串按空正文算（照样拼空围栏）
+        self.assertEqual(ctx["user_message"]["files"], [{"name": "b", "chars": 0}])
+        self.assertIn("【附件：b】", ctx["user_message"]["content"])
+
+
 class SessionSinkCase(unittest.TestCase):
     """写入通道的两条旧语义：失败也给提问打标记；没真正发出时要能回滚提问。"""
 
