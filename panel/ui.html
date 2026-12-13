@@ -46,11 +46,9 @@
     </div>
     <div class="models" id="modelList"></div>
     <div style="display:flex;align-items:center;gap:10px;margin-top:12px">
-      <button class="btn ghost" id="btnScan" type="button" data-i18n="扫描 models\ 目录">扫描 models\ 目录</button>
       <button class="btn" id="btnNewModel" type="button" data-i18n="＋ 新建模型卡">＋ 新建模型卡</button>
-      <span class="hint" id="scanHint" data-i18n="找出目录里还没配置的 gguf，可一键填到槽位">找出目录里还没配置的 gguf，可一键填到槽位</span>
+      <button class="btn ghost hidden" id="btnMoreModels" type="button"></button>
     </div>
-    <div id="scanBox" style="display:none;margin-top:10px"></div>
   </section>
 
   <div class="group" id="statusGroup">

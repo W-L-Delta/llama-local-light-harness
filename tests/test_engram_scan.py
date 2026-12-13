@@ -109,15 +109,18 @@ class ScanEngramTest(unittest.TestCase):
 
 
 class ScanUiFilterTest(unittest.TestCase):
-    """静态守卫：前端必须把 Engram 附件过滤掉（W3-03 的可见结果）。"""
+    """静态守卫：新建模型卡的下拉必须把 Engram/投影/MTP 附件过滤掉（W3-03 的可见结果）。
 
-    def test_render_card_filters_engram(self):
+    2026-12-13 起独立的「扫描 models 目录」列表已删除，筛只剩新建卡弹窗这一处。
+    """
+
+    def test_new_model_dialog_filters_engram(self):
         js = (Path(__file__).resolve().parents[1] / "panel/assets/ui/render-card.js"
               ).read_text(encoding="utf-8")
-        self.assertIn("function scanVisible", js)
         self.assertIn("!f.engram", js)
-        # 扫描提示与列表都用同一个可见集合，避免「提示 5 个、只显示 3 个」
-        self.assertGreaterEqual(js.count("scanVisible("), 3, js.count("scanVisible("))
+        self.assertIn("!f.mmproj", js)
+        self.assertIn("!f.mtp", js)
+        self.assertIn("f.split_primary !== false", js)
 
 
 if __name__ == "__main__":

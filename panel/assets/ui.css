@@ -177,6 +177,8 @@
 
   /* ---------- model cards ---------- */
   .models { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  /* 模型卡超过 6 张时默认折叠第 7 张起（render.js 加 beyond-fold / show-all） */
+  #modelList:not(.show-all) .model.beyond-fold { display: none; }
   @media (max-width: 680px) { .models { grid-template-columns: 1fr; } }
   .model {
     position: relative; text-align: left; padding: 12px 12px 11px;
@@ -447,17 +449,6 @@
   }
   #toast.show { opacity: 1; transform: translateY(0); }
   #toast.err { border-left-color: var(--red); }
-  .scan-row{display:flex;align-items:center;gap:10px;padding:7px 10px;border:1px solid var(--line);
-    border-radius:8px;margin-bottom:6px;font-size:12px;background:var(--field)}
-  .scan-row .nm{font-family:ui-monospace,Consolas,monospace;flex:1;min-width:0;overflow:hidden;
-    text-overflow:ellipsis;white-space:nowrap}
-  .scan-row .sz{color:var(--dim);font-size:11px;flex:0 0 auto}
-  .scan-row select{background:var(--field);color:var(--text);border:1px solid var(--line);border-radius:6px;
-    padding:2px 6px;font-size:11px}
-  .scan-row button{padding:2px 9px;font-size:11px}
-  .scan-tag{font-size:10.5px;border-radius:999px;padding:1px 7px;border:1px solid var(--line);color:var(--dim)}
-  .scan-tag.ok{color:var(--green);border-color:rgba(63,185,80,.4)}
-  .scan-tag.mm{color:#8ab4ff;border-color:rgba(76,141,255,.4)}
   .model .m-poolrow{margin-top:5px}
   .model .m-pool{display:inline-flex;gap:4px;align-items:center;
     font-size:10.5px;color:var(--dim);cursor:pointer}

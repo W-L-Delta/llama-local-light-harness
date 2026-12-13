@@ -2,7 +2,7 @@
 // 说明：与同目录模块共享全局作用域（classic script），加载顺序见 HTML。
 
   const $ = (s) => document.querySelector(s);
-  const state = { data: null, selected: "base", jobTimer: null, pollTimer: null, logTimer: null, busy: false };
+  const state = { data: null, selected: "base", jobTimer: null, pollTimer: null, logTimer: null, busy: false, modelsExpanded: null };
 
   // i18n：词表在 /assets/i18n.js（共享框架）+ /ui-assets/ui/i18n-en.js 与 i18n-advice.js
   // （控制台词条数据）；ui/i18n.js 只负责注册与动态文案重渲染。

@@ -21,10 +21,6 @@ def _mmproj_dim_error(model_path: Path, mm_path: Path, A) -> str:
     return ""
 
 
-def post_3_models_scan(h, path, payload, A):
-    return h._json(A.scan_models(A.parse_conf()))
-
-
 def post_4_models_remove(h, path, payload, A):
     key = str(payload.get("key") or "").strip().lower()
     values = A.parse_conf()
@@ -148,55 +144,6 @@ def post_7_models_new(h, path, payload, A):
     return h._json({"ok": True, "key": key, "trust": trust_level,
                        "suggestion": suggestion,
                        "roles": list(A.all_roles(A.parse_conf()).keys())})
-
-
-def post_8_models_assign(h, path, payload, A):
-    role = str(payload.get("role") or "").strip().lower()
-    rel = str(payload.get("rel") or "").strip()
-    mm_rel = str(payload.get("mmproj") or "").strip()
-    if role not in A.all_roles(A.parse_conf()):
-        return h._error(f"未知模型槽位：{role}", 400)
-    if not rel and not mm_rel:
-        return h._error("缺少文件", 400)
-    updates = {}
-    _ri = A.all_roles(A.parse_conf()).get(role) or {}
-    if rel:
-        target = A.resolve_path(rel)
-        if not target.exists() or target.suffix.lower() != ".gguf":
-            return h._error("文件不存在或不是 .gguf：" + rel, 400)
-        if "mmproj" in target.name.lower() or "projector" in target.name.lower():
-            return h._error("这是视觉投影文件，不能当主模型", 400)
-        if "mtp" in target.name.lower() and ("mtp-" in target.name.lower()
-                                              or target.name.lower().startswith("mtp")):
-            return h._error("这是 MTP 草稿文件，不能当主模型", 400)
-
-        sp = A.split_of(target.name)
-        if sp and sp[0] != 1:
-            return h._error(
-                "这是分片文件（第 %d/%d 片），请选第 1 片：*-%05d-of-%05d.gguf"
-                % (sp[0], sp[1], 1, sp[1]), 400)
-
-        updates["model"] = {_ri.get("file_key", role):
-                            rel.replace("/", A.os.sep).replace("\\", A.os.sep)}
-    if mm_rel:
-        mm_target = A.resolve_path(mm_rel)
-        if not mm_target.exists():
-            return h._error("投影文件不存在：" + mm_rel, 400)
-        section = "gpu" if role == "base" else role
-        model_t = A.resolve_path(rel) if rel else Path(str((A.build_models(A.parse_conf()).get(role) or {}).get("path") or ""))
-        if model_t.is_file():
-            err = _mmproj_dim_error(model_t, mm_target, A)
-            if err:
-                return h._error(err, 400)
-        updates[section] = dict(updates.get(section) or {})
-        updates[section]["mmproj"] = mm_rel.replace("/", A.os.sep).replace("\\", A.os.sep)
-    A.backup_conf()
-    try:
-        A.update_conf(updates)
-    except ValueError as exc:
-        return h._error(str(exc), 400)
-    A.log(f"model assigned: {role} <- {rel}")
-    return h._json({"ok": True, "scan": A.scan_models(A.parse_conf())})
 
 
 def post_12_model_name(h, path, payload, A):
@@ -441,10 +388,8 @@ def post_25_model_engram(h, path, payload, A):
 
 
 ROUTES = {
-    "/api/models/scan": post_3_models_scan,
     "/api/models/remove": post_4_models_remove,
     "/api/models/new": post_7_models_new,
-    "/api/models/assign": post_8_models_assign,
     "/api/model-auto-mmproj": post_9_model_auto_mmproj,
     "/api/model-name": post_12_model_name,
     "/api/model-avatar": post_model_avatar,
