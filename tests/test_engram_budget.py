@@ -160,18 +160,23 @@ class TuningReferenceEngramTest(unittest.TestCase):
 
 
 class RecommendCardEngramTest(unittest.TestCase):
-    # 显存给足（96 GiB）：不在「装不下」分支里缩 ngl，才能直接比较三种 mode 的峰值
+    """推荐自动决定 Engram 位置（2026-12-13 用户规则）：
+    内存装得下「专家 + 整张表」→ ram；装不下 → 整张表 ssd。"""
+
+    # 显存给足（96 GiB）、内存也给足（128 GiB）：自动选 ram
     HW = {
         "gpu_name": "RTX 6000", "vram_total_mb": 98304, "vram_used_mb": 0,
         "vram_others_mb": 0, "vram_foreign_mb": 0, "vram_foreign_procs": [],
         "vram_free_mb": 96000, "ram_total_gb": 128, "ram_used_gb": 8,
         "ram_channels": 2, "ram_bw_gbs": 80.0, "cpu_threads": 16, "disk_free_gb": 100,
     }
+    # 内存不够（16 GiB、已用 8 GiB）：整张表只能走 SSD
+    SMALL_RAM = dict(HW, ram_total_gb=16, ram_used_gb=8)
     META = {"layers": LAYERS, "experts": 0, "experts_used": 0, "ctx_train": 0}
     ANSWERS = {"purposes": ["chat"], "quality": 60, "ctx_per": 8192, "sessions": 1,
                "offload": True, "vision": False, "web": False}
 
-    def _rec(self, mode):
+    def _rec(self, mode="", hw=None):
         info = {"path": "", "label": "Qwen4", "file": "q.gguf", "quant": "Q4_K_M",
                 "ngl": LAYERS, "ctx": 8192, "ctk": "q8_0", "ctv": "q8_0",
                 "vision_ok": False, "max_tokens": 4096, "sampling": {},
@@ -183,25 +188,34 @@ class RecommendCardEngramTest(unittest.TestCase):
              mock.patch.object(tuning, "build_models", return_value={"base": info}), \
              mock.patch.object(tuning, "gguf_meta", return_value=self.META), \
              mock.patch.object(tuning, "card_settings", return_value=cur), \
-             mock.patch.object(tuning, "hardware_snapshot", return_value=self.HW), \
+             mock.patch.object(tuning, "hardware_snapshot", return_value=hw or self.HW), \
              mock.patch.object(tuning, "load_bench", return_value={}):
             return tuning.recommend_card({"model": "base", "answers": self.ANSWERS})
 
-    def test_budget_reports_the_split(self):
-        base = self._rec("")["budget"]
-        ssd = self._rec("ssd")["budget"]
-        vram = self._rec("vram")["budget"]
-        self.assertEqual(ssd["engram_mode"], "ssd")
-        self.assertEqual(vram["engram_mode"], "vram")
-        self.assertAlmostEqual(vram["engram_gpu_mb"], round(ENGRAM_MB), delta=1)
-        self.assertAlmostEqual(base["peak_mb"] - ssd["peak_mb"], ENGRAM_MB, delta=2)
-        self.assertEqual(vram["peak_mb"], base["peak_mb"])
+    def test_auto_mode_goes_to_ram_when_it_fits(self):
+        r = self._rec("")
+        self.assertEqual(r["proposed"]["engram_mode"], "ram")
+        self.assertEqual(r["budget"]["engram_mode"], "ram")
+        self.assertAlmostEqual(r["budget"]["engram_ram_mb"], round(ENGRAM_MB), delta=1)
+        self.assertEqual(r["budget"]["engram_gpu_mb"], 0)
 
-    def test_notes_explain_the_mode(self):
-        ssd = self._rec("ssd")
-        self.assertTrue(any("SSD" in n for n in ssd["notes"]))
-        vram = self._rec("vram")
-        self.assertTrue(any("放不下" in n for n in vram["notes"]))
+    def test_auto_mode_goes_to_ssd_when_ram_is_short(self):
+        r = self._rec("", hw=self.SMALL_RAM)
+        self.assertEqual(r["proposed"]["engram_mode"], "ssd")
+        self.assertEqual(r["budget"]["engram_mode"], "ssd")
+        # 表放 SSD 时显存里不计整张表，只留行缓存
+        self.assertEqual(r["budget"]["engram_gpu_mb"], 0)
+
+    def test_notes_explain_the_auto_mode(self):
+        self.assertTrue(any("内存" in n for n in self._rec("")["notes"]))
+        self.assertTrue(any("SSD" in n for n in self._rec("", hw=self.SMALL_RAM)["notes"]))
+
+    def test_apply_path_keeps_the_auto_choice(self):
+        """推荐给的是字段，apply 时原样落盘（不退回 extra_args）。"""
+        r = self._rec("", hw=self.SMALL_RAM)
+        self.assertEqual(r["proposed"]["engram_mode"], "ssd")
+        self.assertNotIn("-ot", r["proposed"]["extra_args"])
+        self.assertNotIn("--load-mode", r["proposed"]["extra_args"])
 
 
 class EngramBudgetUiTest(unittest.TestCase):

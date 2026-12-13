@@ -126,6 +126,7 @@ window.UI_I18N_EN = {
   "专家全放内存": "Experts in RAM",
   "专家放内存的层数（0=不启用）": "Layers with experts in RAM (0 = off)",
   "Engram": "Engram",
+  "Engram 位置": "Engram placement",
   "不启用": "Disabled",
   "SSD 分页": "SSD paging",
   "内存": "RAM",
