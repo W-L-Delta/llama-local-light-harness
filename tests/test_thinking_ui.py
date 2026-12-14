@@ -1,13 +1,18 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """控制台思考下拉（W2-07）：选项必须来自模型能力，不能写死档位表。"""
 import re
 import unittest
 from pathlib import Path
 
+try:  # `-m unittest tests.x`（包模式）与 `discover -s tests`（tests 目录在 sys.path）两种入口都可用
+    from tests._console import actions_source
+except ImportError:  # 直接 `python tests/test_x.py` 时只有 tests 目录在 sys.path 上
+    from _console import actions_source
+
 ROOT = Path(__file__).resolve().parents[1]
 UI = (ROOT / "panel" / "ui.html").read_text(encoding="utf-8")
 FORM = (ROOT / "panel" / "assets" / "ui" / "render-form.js").read_text(encoding="utf-8")
-ACTIONS = (ROOT / "panel" / "assets" / "ui" / "actions.js").read_text(encoding="utf-8")
+ACTIONS = actions_source()
 I18N = (ROOT / "panel" / "assets" / "ui" / "i18n-en.js").read_text(encoding="utf-8")
 
 

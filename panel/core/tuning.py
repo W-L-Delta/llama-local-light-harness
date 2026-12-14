@@ -1,4 +1,16 @@
-"""调参参考与一键推荐（从 app.py 抽出）。
+# -*- coding: utf-8 -*-
+"""调参参考与一键推荐（门面 + 入口）。
+
+按职责拆成三块（2026-12，行为零变化）：
+* ``core.tuning_calc``：纯计算/显存预算（foreign_vram_mb、Engram 表位置、KV/offload/MoE 分摊）；
+* ``core.tuning_recommend``：问卷归一化、建议值/预算/原因构建、extra_args 清理；
+* ``core.tuning``（本模块）：对外 API 门面 + 入口与硬件探测，逐个 re-export 保持老导入点
+  （``from core.tuning import ...``）不变。
+
+**入口与探测函数不搬走**：运行期与测试会 monkeypatch 本模块命名空间里的
+``parse_conf`` / ``hardware_snapshot`` / ``current_server_pids`` / ``load_bench`` 等名字
+（见 tests/test_recommend*.py、test_engram_budget.py）；把入口挪到子模块会让这些 patch
+失效，因此这里只把纯计算/纯构建的部分拆出去。
 
 依赖：panelproc（池/端口）、panelhwinfo（显存/内存）、core.recommend（预算与估算）、
 models（模型卡与参数）、panelsess（web_cfg）、panelpaths（log）。
@@ -45,61 +57,41 @@ from models import (
     card_settings,
     image_size,
 )
+from core.tuning_calc import (  # 拆分后仍从本模块 re-export，且入口内部要用
+    _proc_pid,
+    _rec_engram,
+    _rec_moe,
+    _rec_offload,
+    foreign_vram_mb,
+)
+from core.tuning_recommend import (  # 拆分后仍从本模块 re-export，且入口内部要用
+    PURPOSE_ORDER,
+    PURPOSE_PROFILES,
+    _INT_TOKEN_RE,
+    _extra_with_moe,
+    _extra_without_nmoe,
+    _rec_answers,
+    _rec_budget,
+    _rec_current,
+    _rec_no_gpu_result,
+    _rec_proposed,
+    _rec_reasons,
+    _rec_vision,
+)
 
-def _proc_pid(key) -> int:
-    """进程表 key → 正整数 PID；不是数字（旧式 name→MiB）返回 0。"""
-    try:
-        pid = int(key)
-    except (TypeError, ValueError):
-        return 0
-    return pid if pid > 0 else 0
-
-
-def foreign_vram_mb(procs: dict, exclude_pids=(), names: dict | None = None) -> tuple[int, list]:
-    """非本机 llama-server 进程占的显存（游戏、浏览器、桌面色偏等）。
-
-    ``procs`` 是 ``gpu_process_mem()`` 返回的 **pid→MiB**；``exclude_pids`` 是本机
-    当前 llama-server 的 PID 集合（单实例 + 常驻池所有 running 实例）。以前按名字
-    筛 ``llama-server``，可 nvidia-smi 给的是 PID 表、名字根本不在 key 里，于是服务
-    自己的显存被当成「其它程序」重复扣掉两次。
-
-    ``names`` 是 pid→进程名，仅用于界面展示；拿不到名字时 ``name`` 留空（前端显示
-    「PID n」），绝不把纯数字 PID 当程序名。
-
-    这些占用不会随「应用并重启」释放，必须从预算里扣掉；而 llama-server
-    自己占的那部分会在重启时先释放，所以不扣——两种模式都适用。
-    """
-    exclude = set()
-    for raw in exclude_pids or ():
-        pid = _proc_pid(raw)
-        if pid:
-            exclude.add(pid)
-    names = names or {}
-    total, rows = 0, []
-    for key, mb in (procs or {}).items():
-        pid = _proc_pid(key)
-        if pid and pid in exclude:
-            continue
-        try:
-            mb = int(mb or 0)
-        except (TypeError, ValueError):
-            continue
-        if mb <= 0:
-            continue
-        name = ""
-        if pid:
-            name = str(names.get(pid) or names.get(str(pid)) or "")
-        elif isinstance(key, str):
-            # 兼容旧式 name→MiB 调用：key 本身就是程序名（不作为 PID 排除的依据）
-            name = key.strip()
-            low = name.lower()
-            if "llama-server" in low or "llama_server" in low:
-                continue
-        total += mb
-        rows.append({"pid": pid, "name": name, "mb": mb})
-    rows.sort(key=lambda x: -x["mb"])
-    return total, rows
-
+__all__ = [
+    "PURPOSE_ORDER",
+    "PURPOSE_PROFILES",
+    "SAMPLING_KEYS",
+    "apply_recommend",
+    "current_server_pids",
+    "foreign_vram_mb",
+    "hardware_snapshot",
+    "load_bench",
+    "recommend_card",
+    "save_bench",
+    "tuning_reference",
+]
 
 # PID 校验的实现只剩一份（core.proc_panel.pid_is_llama_server），这里保留旧名字：
 # 池/推荐/控制台三处必须同一口径，「各自实现一份」正是审计 P1-1 的成因。
@@ -204,84 +196,6 @@ def hardware_snapshot(exclude_role: str = "") -> dict:
         "cpu_threads": os.cpu_count() or 0,
         "disk_free_gb": round(free_disk, 1),
     }
-
-
-PURPOSE_PROFILES = {
-    "chat": {
-        "max_tokens": 4096,
-        "sampling": {"temp": "0.80", "top_p": "0.95", "top_k": "40", "min_p": "0.0",
-                     "presence_penalty": "0.0", "frequency_penalty": "0.0",
-                     "repeat_penalty": "1.05", "repeat_last_n": "64"},
-    },
-    "code": {
-        "max_tokens": 8192,
-        "sampling": {"temp": "0.25", "top_p": "0.90", "top_k": "20", "min_p": "0.0",
-                     "presence_penalty": "0.0", "frequency_penalty": "0.0",
-                     "repeat_penalty": "1.03", "repeat_last_n": "64"},
-    },
-    "longtext": {
-        "max_tokens": 8192,
-        "sampling": {"temp": "0.60", "top_p": "0.90", "top_k": "30", "min_p": "0.0",
-                     "presence_penalty": "0.0", "frequency_penalty": "0.0",
-                     "repeat_penalty": "1.05", "repeat_last_n": "128"},
-    },
-    "translate": {
-        "max_tokens": 4096,
-        "sampling": {"temp": "0.20", "top_p": "0.90", "top_k": "20", "min_p": "0.0",
-                     "presence_penalty": "0.0", "frequency_penalty": "0.0",
-                     "repeat_penalty": "1.03", "repeat_last_n": "64"},
-    },
-    "rp": {
-        "max_tokens": 4096,
-        "sampling": {"temp": "1.00", "top_p": "0.98", "top_k": "60", "min_p": "0.02",
-                     "presence_penalty": "0.30", "frequency_penalty": "0.10",
-                     "repeat_penalty": "1.08", "repeat_last_n": "128"},
-    },
-}
-PURPOSE_ORDER = ("code", "translate", "longtext", "rp", "chat")
-
-
-_INT_TOKEN_RE = re.compile(r"^[+-]?\d+$")
-
-
-def _extra_without_nmoe(text: str) -> str:
-    """删掉 extra_args 里的 ``--n-cpu-moe`` / ``--cpu-moe``（包括它们带的数值）。
-
-    以前只按 token 前缀删 flag，``--n-cpu-moe 37`` 会留下孤立的 ``37``；第二次
-    推荐把它一起写回去（``"37 --n-cpu-moe 37"``），启动脚本按空白切分后
-    llama-server 把 ``37`` 当未知参数直接退出。这里按「flag + 可选值」消费 token。
-    """
-    tokens = str(text or "").split()
-    out: list[str] = []
-    i = 0
-    while i < len(tokens):
-        low = tokens[i].lower()
-        if low == "--n-cpu-moe":
-            # 空格形式的 ``--n-cpu-moe 37``：下一个 token 是整数就一起吃掉；
-            # 不是整数（配置写坏了/后面紧跟别的 flag）就只删 flag，别误删参数
-            if i + 1 < len(tokens) and _INT_TOKEN_RE.match(tokens[i + 1]):
-                i += 2
-            else:
-                i += 1
-            continue
-        if low.startswith("--n-cpu-moe=") or low.startswith("--cpu-moe=") or low == "--cpu-moe":
-            # 等号形式 ``--n-cpu-moe=37`` 是单个 token；``--cpu-moe`` 是布尔 flag
-            i += 1
-            continue
-        out.append(tokens[i])
-        i += 1
-    return " ".join(out)
-
-
-def _extra_with_moe(extra: str, nmoe: int) -> str:
-    """清掉旧的 CPU-MoE 参数后，按需写回唯一一个 ``--n-cpu-moe N``。
-
-    重复推荐必须幂等：先整段消费旧值，再写新值，不能残留旧数字或重复 flag。
-    """
-    cleaned = _extra_without_nmoe(extra)
-    if nmoe:
-        return (cleaned + f" --n-cpu-moe {int(nmoe)}").strip()
-    return cleaned
 
 
 def tuning_reference(role: str = "") -> dict:
@@ -420,9 +334,8 @@ def tuning_reference(role: str = "") -> dict:
     }
 
 
-def recommend_card(payload: dict) -> dict:
-    """根据硬件 + 问卷，给这张卡一套建议值（只算不写）。"""
-    values = parse_conf()
+def _rec_context(payload: dict, values: dict) -> tuple:
+    """解析要推荐的那张卡：role / info / gguf 元数据 / 当前设置 / 真实量化。"""
     role = str(payload.get("model") or "").strip().lower() or cfg_get(values, "models", "active", "base")
     roles = all_roles(values)
     if role not in roles:
@@ -430,174 +343,17 @@ def recommend_card(payload: dict) -> dict:
     info = build_models(values).get(role) or {}
     meta = gguf_meta(info.get("path") or "")
     cur = card_settings(values, role)
-    ans = payload.get("answers") or {}
     # 这张卡的量化格式（build_models 从文件名解析，和扫描页同一口径）：
     # 反推参数量、质量档、激活权重都按真实量化算；以前字段缺失只能按 Q4 的
     # 0.58 bpp 硬估，Q5/Q8/F16 的卡参数量与质量/速度都会失真（审计 P2-22）。
     quant = str(info.get("quant") or "")
+    return role, info, meta, cur, quant
 
-    purposes = [p for p in (ans.get("purposes") or ["chat"]) if p in PURPOSE_PROFILES] or ["chat"]
-    purpose = next((p for p in PURPOSE_ORDER if p in purposes), "chat")
-    profile = PURPOSE_PROFILES[purpose]
-    quality = max(0, min(100, as_int(ans.get("quality"), 60)))
-    ctx_per = max(2048, min(as_int(ans.get("ctx_per"), 32768), 262144))
-    sessions = max(1, min(as_int(ans.get("sessions"), 1), 8))
-    offload_ok = bool(ans.get("offload"))
-    want_vision = bool(ans.get("vision"))
-    want_web = bool(ans.get("web"))
 
-    notes = []
-    ctx_train = int(meta.get("ctx_train") or 0)
-    if ctx_train and ctx_per * sessions > ctx_train:
-        ctx_per = max(2048, ctx_train // sessions)
-        notes.append(f"模型训练上下文只有 {ctx_train}，每会话上下文收到 {ctx_per}")
-    # llama.cpp 的 -c 是总量：每会话 × 并发
-    ctx = ctx_per * sessions
-
-    if quality >= 66:
-        ctk, ctv = "q8_0", "q8_0"
-    elif quality >= 33:
-        ctk, ctv = "q8_0", "q4_0"
-    else:
-        ctk, ctv = "q4_0", "q4_0"
-
-    hw = hardware_snapshot(exclude_role=role)
-    if hw["vram_total_mb"] <= 0:
-        # 探测不到 NVIDIA 显存（没独显 / 驱动没装 / nvidia-smi 不在 PATH）：
-        # 不要瞎给一套更差的参数（以前会一路缩到 ngl=0、ctx=2048），保留当前值并说明
-        keep = {
-            "n_gpu_layers": str(info.get("ngl", "")),
-            "ctx_size": str(info.get("ctx", "")),
-            "parallel": str(cur["parallel"]),
-            "cache_type_k": info.get("ctk") or "q8_0",
-            "cache_type_v": info.get("ctv") or "q8_0",
-            "flash_attn": "on" if cur["flash_attn"] else "off",
-            "max_tokens": str(info.get("max_tokens", "")),
-            "extra_args": cur.get("extra_args") or "",
-            "vision": "true" if cur["vision"] else "false",
-            "web": "true" if cur["web"] else "false",
-        }
-        return {
-            "role": role,
-            "label": info.get("label") or role,
-            "answers": {"purposes": purposes, "quality": quality, "ctx_per": ctx_per,
-                        "sessions": sessions, "offload": offload_ok,
-                        "vision": want_vision, "web": want_web},
-            "hardware": hw,
-            "gguf": meta,
-            "current": dict(keep),
-            "proposed": keep,
-            "budget": {"vram_total_mb": 0, "vram_others_mb": 0, "reserve_mb": 400,
-                       "available_mb": 0, "weights_mb": 0, "weights_gpu_mb": 0,
-                       "kv_mb": 0, "kv_gpu_mb": 0, "buffer_mb": 0, "mmproj_mb": 0,
-                       "engram_mb": 0, "engram_mode": "", "engram_gpu_mb": 0,
-                       "engram_ram_mb": 0, "engram_note": "", "vram_warning": False,
-                       "peak_mb": 0, "gpu_share": 1, "fits": False, "vram_fits": False},
-            "estimate": {"tps": 0, "tps_src": "探测不到显存", "params_b": 0, "quality_tier": "未知"},
-            "reasons": [],
-            "notes": ["探测不到 NVIDIA 显存（nvidia-smi 不可用 / 没有可用的独显驱动），算不出预算。"
-                      "已保留当前参数、不做改动；装好驱动后重试，或手动调 CPU 参数。"],
-            "gpu_missing": True,
-        }
-    avail = hw["vram_free_mb"]
-    layers = int(meta.get("layers") or 0) or 99
-    experts = int(meta.get("experts") or 0)
-    experts_used = int(meta.get("experts_used") or 0)
-    # Engram 表位置（2026-12-13 用户规则）：内存能同时装下「专家 + 整张表」就全放内存，
-    # 装不下就整张表走 SSD 分页（不把表塞进显存——那是 W3-05 的 vram_warning 场景）。
-    engram_mb = float(info.get("engram_size") or 0) / (1024.0 * 1024.0)
-    cur_engram = str(info.get("engram_mode") or "").strip().lower()
-    auto_engram = ""
-    experts_ram_mb = 0.0
-    if info.get("engram_present") and engram_mb > 0:
-        backbone_mb = float(info.get("weights_size") or 0) / (1024.0 * 1024.0)
-        experts_ram_mb = 0.9 * backbone_mb if experts > 1 else 0.0
-        ram_total_mb = float(hw.get("ram_total_gb") or 0) * 1024.0
-        ram_used_mb = float(hw.get("ram_used_gb") or 0) * 1024.0
-        # 留出系统/面板余量：至少 1 GiB，机器越大按 10% 留
-        ram_reserve_mb = max(1024.0, 0.1 * ram_total_mb)
-        ram_free_mb = max(0.0, ram_total_mb - ram_used_mb - ram_reserve_mb)
-        auto_engram = "ram" if experts_ram_mb + engram_mb <= ram_free_mb else "ssd"
-        info = dict(info, engram_mode=auto_engram)
-    # Engram（W3-05）：主干权重与表分开；表放显存的部分不随 ngl 缩放
-    split = engram_budget(info)
-    weights_mb = split["weights_mb"]
-    engram_gpu_mb = split["gpu_mb"]
-    if auto_engram == "ram":
-        with_whom = "，和专家一起" if experts > 1 else ""
-        notes.append(f"Engram 表（{engram_mb / 1024:.1f} GB）内存装得下{with_whom}："
-                     "整张表放内存，不走 SSD 分页")
-    elif auto_engram == "ssd":
-        notes.append(f"Engram 表（{engram_mb / 1024:.1f} GB）放不进内存"
-                     f"（专家已占约 {experts_ram_mb / 1024:.1f} GB）→ 整张表走 SSD 分页")
-
-    mmproj_mb = 0.0
-    vision = False
-    if want_vision:
-        if info.get("vision_ok") and info.get("mmproj"):
-            p = resolve_path(info["mmproj"])
-            mmproj_mb = image_size(p) / (1024 * 1024) if p.exists() else 0
-            vision = True
-            notes.append(f"视觉投影约占 {mmproj_mb:.0f} MiB 显存（{os.path.basename(info['mmproj'])}）")
-        else:
-            notes.append("这张卡没有可用的 mmproj，视觉已关闭：" + (info.get("vision_reason") or "未配置投影"))
-
-    kv_total = kv_cache_mb(meta, ctx, ctk, ctv)
-
-    def need_mb(ngl: int, nmoe: int) -> float:
-        """GPU 侧占用：权重（按上卡比例）+ 对应层 KV + 计算缓冲 + 投影 + 常驻表。"""
-        return gpu_need_mb(weights_mb, kv_total, ngl, layers, nmoe=nmoe,
-                           experts=experts, buffer_mb=compute_buffer_mb(ctx),
-                           mmproj_mb=mmproj_mb, extra_gpu_mb=engram_gpu_mb)
-
-    config: dict = {}
-    while True:
-        config = pick_offload(weights_mb, kv_total, layers, experts, avail,
-                              compute_buffer_mb(ctx), mmproj_mb, offload_ok,
-                              extra_gpu_mb=engram_gpu_mb)
-        if config:
-            break
-        if ctx_per > 2048:
-            ctx_per //= 2
-            ctx = ctx_per * sessions
-            kv_total = kv_cache_mb(meta, ctx, ctk, ctv)
-            notes.append(f"显存放不下，每会话上下文缩到 {ctx_per}")
-            continue
-        config = {"ngl": 0, "nmoe": 0}
-        break
-
-    ngl, nmoe = config["ngl"], config["nmoe"]
-    # MoE 的卸载口径落到一等字段（cpu_moe / n_cpu_moe，W7-07）：
-    # 以前写成 extra_args 里的 `--n-cpu-moe N`，界面「专家放内存」永远是 false/0，
-    # 而启动器又按「手写优先」忽略字段——用户看到的和实际跑的不是一回事。
-    is_moe = bool(experts > 1)
-    cpu_moe = bool(is_moe and nmoe >= layers)
-    n_cpu_moe = int(nmoe) if (is_moe and not cpu_moe and nmoe > 0) else 0
-    # GPU 份额：砍 ngl 时按层数比例；MoE 下把专家放 CPU 后只剩注意力/输出层
-    share = gpu_share(ngl, layers, nmoe=nmoe, experts=experts)
-    if cpu_moe:
-        notes.append(f"检测到 MoE（{experts} 专家 / {experts_used} 激活）："
-                     f"专家默认放内存，{ngl}/{layers} 层注意力仍在 GPU")
-    elif nmoe and experts:
-        notes.append(f"专家层部分放 CPU（--n-cpu-moe {nmoe}/{layers}）：显存换速度，注意力层仍全在 GPU")
-    if ngl < layers and not nmoe:
-        notes.append(f"显存只够 {ngl}/{layers} 层上 GPU，其余走 CPU")
-    if not offload_ok and ngl < layers:
-        notes.append("按「必须全上显存」放不下：最多只能 %d/%d 层。建议允许溢出到内存，或换更小的量化"
-                     % (ngl, layers))
-
-    if want_web and not web_cfg(values)["enabled"]:
-        notes.append("全局联网默认是关的；这张卡会单独打开（全局只是默认值，卡上写了就按卡走）")
-    if split["note"]:
-        notes.append(split["note"])
-    if split["vram_warning"]:
-        notes.append("Engram 表放显存放不下时 llama-server 会启动失败；装不下就改 SSD 或内存。")
-
-    # MoE 的专家口径只写字段；extra_args 里残留的 `--n-cpu-moe` / `--cpu-moe`
-    # 必须清掉，否则启动器看到「手写优先」又会盖掉字段（W7-07 的坑）
-    extra = (_extra_without_nmoe(str(cur.get("extra_args") or "")) if is_moe
-             else str(cur.get("extra_args") or ""))
-
+def _rec_speed(role: str, info: dict, quant: str, weights_mb: float, experts: int,
+               experts_used: int, hw: dict, ngl: int, layers: int, nmoe: int,
+               ctx: int) -> tuple[float, str]:
+    """速度估计：优先这张卡实测 tok/s，否则按量化/带宽粗估（MoE 按激活权重）。"""
     # 速度：优先用这张卡实测过的 tok/s（同一张卡，ctx 不同也给个数，只是标注出来）
     bench = load_bench().get(role) or {}
     tps_src = ""
@@ -620,45 +376,60 @@ def recommend_card(payload: dict) -> dict:
         if experts and not active_mb:
             # MoE 但既没有激活专家数、名字里也没有 A3B：宁可说「待实测」也不给错数
             tps, tps_src = 0.0, "MoE 激活参数未知，先跑一次对话测速"
+    return tps, tps_src
 
+
+def recommend_card(payload: dict) -> dict:
+    """根据硬件 + 问卷，给这张卡一套建议值（只算不写）。"""
+    values = parse_conf()
+    role, info, meta, cur, quant = _rec_context(payload, values)
+    (purposes, purpose, profile, quality, ctx_per, sessions, offload_ok,
+     want_vision, want_web, notes, ctx, ctk, ctv) = _rec_answers(
+        payload.get("answers") or {}, meta)
+    hw = hardware_snapshot(exclude_role=role)
+    if hw["vram_total_mb"] <= 0:
+        return _rec_no_gpu_result(role, info, cur, purposes, quality, ctx_per,
+                                  sessions, offload_ok, want_vision, want_web, hw, meta)
+    avail = hw["vram_free_mb"]
+    layers = int(meta.get("layers") or 0) or 99
+    experts = int(meta.get("experts") or 0)
+    experts_used = int(meta.get("experts_used") or 0)
+    cur_engram = str(info.get("engram_mode") or "").strip().lower()
+    info, auto_engram, split = _rec_engram(info, hw, experts, notes)
+    weights_mb = split["weights_mb"]
+    engram_gpu_mb = split["gpu_mb"]
+    mmproj_mb, vision = _rec_vision(info, want_vision, notes)
+    ctx, ctx_per, kv_total, ngl, nmoe, peak = _rec_offload(
+        meta, weights_mb, layers, experts, avail, ctx, ctx_per, sessions,
+        offload_ok, mmproj_mb, engram_gpu_mb, notes, ctk, ctv)
+    is_moe, cpu_moe, n_cpu_moe, share = _rec_moe(
+        experts, experts_used, layers, nmoe, ngl, offload_ok, notes)
+
+    if want_web and not web_cfg(values)["enabled"]:
+        notes.append("全局联网默认是关的；这张卡会单独打开（全局只是默认值，卡上写了就按卡走）")
+    if split["note"]:
+        notes.append(split["note"])
+    if split["vram_warning"]:
+        notes.append("Engram 表放显存放不下时 llama-server 会启动失败；装不下就改 SSD 或内存。")
+
+    # MoE 的专家口径只写字段；extra_args 里残留的 `--n-cpu-moe` / `--cpu-moe`
+    # 必须清掉，否则启动器看到「手写优先」又会盖掉字段（W7-07 的坑）
+    extra = (_extra_without_nmoe(str(cur.get("extra_args") or "")) if is_moe
+             else str(cur.get("extra_args") or ""))
+
+    tps, tps_src = _rec_speed(role, info, quant, weights_mb, experts, experts_used,
+                              hw, ngl, layers, nmoe, ctx)
     # 质量档：参数量 × 量化（经验值）；量化取这张卡文件名里的真实格式
     pb = estimate_params_b(weights_mb, quant)
     tier = quality_tier(pb)
 
-    peak = need_mb(ngl, nmoe)
     vram_fits = bool(avail <= 0 or peak <= avail)
     # 「必须全上显存」时，光 vram 装得下不算数，得真的每层都在 GPU 上
     fits = bool(vram_fits and (offload_ok or ngl >= layers))
-
-    proposed = {
-        "n_gpu_layers": str(ngl),
-        "ctx_size": str(ctx),
-        "parallel": str(sessions),
-        "cache_type_k": ctk,
-        "cache_type_v": ctv,
-        "flash_attn": "on",
-        "max_tokens": str(profile["max_tokens"]),
-        "cpu_moe": "true" if cpu_moe else "false",
-        "n_cpu_moe": str(n_cpu_moe),
-        "extra_args": extra,
-        "vision": "true" if vision else "false",
-        "web": "true" if want_web else "false",
-    }
-    proposed.update(profile["sampling"])
-    if auto_engram:
-        proposed["engram_mode"] = auto_engram
-
-    reasons = [
-        f"用途：{'/'.join(purposes)} → 采样偏向「{purpose}」，max_tokens {profile['max_tokens']}",
-        f"每会话 {ctx_per} × 并发 {sessions} = 总上下文 {ctx}（llama.cpp 的 -c 是总量）",
-        f"质量 {quality}% → KV 量化 {ctk}/{ctv}",
-    ]
-    if hw["vram_others_mb"]:
-        reasons.append(f"已扣除其它常驻实例占用的 {hw['vram_others_mb']} MiB")
-    if cpu_moe:
-        reasons.append(f"整模型装不进显存 → 自动勾选「专家放内存」（{experts} 专家 / {experts_used} 激活），"
-                       "注意力层仍全上 GPU；新手不用自己判断")
-
+    proposed = _rec_proposed(profile, ngl, ctx, sessions, ctk, ctv, cpu_moe,
+                             n_cpu_moe, extra, vision, want_web, auto_engram)
+    reasons = _rec_reasons(purposes, purpose, profile, ctx_per, sessions, ctx,
+                           quality, ctk, ctv, hw, cpu_moe, experts, experts_used)
     return {
         "role": role,
         "label": info.get("label") or role,
@@ -667,47 +438,10 @@ def recommend_card(payload: dict) -> dict:
                     "vision": vision, "web": want_web},
         "hardware": hw,
         "gguf": meta,
-        "current": {
-            "n_gpu_layers": str(info.get("ngl")),
-            "ctx_size": str(info.get("ctx")),
-            "parallel": str(cur["parallel"]),
-            "cache_type_k": info.get("ctk"),
-            "cache_type_v": info.get("ctv"),
-            "flash_attn": "on" if cur["flash_attn"] else "off",
-            "max_tokens": str(info.get("max_tokens")),
-            "cpu_moe": "true" if info.get("cpu_moe") else "false",
-            "n_cpu_moe": str(as_int(info.get("n_cpu_moe"), 0)),
-            "engram_mode": cur_engram,
-            "extra_args": cur.get("extra_args") or "",
-            "vision": "true" if cur["vision"] else "false",
-            "web": "true" if cur["web"] else "false",
-            **{k: (info.get("sampling") or {}).get(k, "") for k in SAMPLING_KEYS},
-        },
+        "current": _rec_current(info, cur, cur_engram),
         "proposed": proposed,
-        "budget": {
-            "vram_total_mb": hw["vram_total_mb"],
-            "vram_others_mb": hw["vram_others_mb"],
-            "vram_foreign_mb": hw.get("vram_foreign_mb", 0),
-            "vram_foreign_procs": hw.get("vram_foreign_procs", []),
-            "reserve_mb": 400,
-            "available_mb": round(avail),
-            "weights_mb": round(weights_mb),
-            "engram_mb": round(split["engram_mb"]),
-            "engram_mode": split["mode"],
-            "engram_gpu_mb": round(split["gpu_mb"]),
-            "engram_ram_mb": round(split["ram_mb"]),
-            "engram_note": split["note"],
-            "vram_warning": bool(split["vram_warning"]),
-            "weights_gpu_mb": round(weights_mb * share),
-            "kv_mb": round(kv_total),
-            "kv_gpu_mb": round(kv_total * share),
-            "buffer_mb": round(compute_buffer_mb(ctx)),
-            "mmproj_mb": round(mmproj_mb),
-            "peak_mb": round(peak),
-            "gpu_share": round(share, 3),
-            "fits": fits,
-            "vram_fits": vram_fits,
-        },
+        "budget": _rec_budget(hw, avail, weights_mb, split, share, kv_total, ctx,
+                              mmproj_mb, peak, fits, vram_fits),
         "estimate": {"tps": tps, "tps_src": tps_src,
                      "params_b": round(pb, 1), "quality_tier": tier},
         "reasons": reasons,

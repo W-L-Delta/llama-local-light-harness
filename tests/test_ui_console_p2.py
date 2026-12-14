@@ -24,10 +24,15 @@ import subprocess
 import unittest
 from pathlib import Path
 
+try:  # `-m unittest tests.x`（包模式）与 `discover -s tests`（tests 目录在 sys.path）两种入口都可用
+    from tests._console import actions_source
+except ImportError:  # 直接 `python tests/test_x.py` 时只有 tests 目录在 sys.path 上
+    from _console import actions_source
+
 ROOT = Path(__file__).resolve().parents[1]
 UI = ROOT / "panel" / "assets" / "ui"
 DROPDOWN = UI / "dropdown.js"
-ACTIONS = UI / "actions.js"
+ACTIONS = actions_source()
 I18N = UI / "i18n.js"
 RENDER_FORM = UI / "render-form.js"
 RENDER_STATUS = UI / "render-status.js"
@@ -164,7 +169,7 @@ class CardSwitchTrustTest(unittest.TestCase):
         self.assertIn("trustDraft = null;", body)
 
     def test_card_click_rerenders_trust_immediately(self):
-        js = read(ACTIONS)
+        js = ACTIONS
         handler = between(js, '$("#modelList").addEventListener("click"',
                           '$("#nglRange").addEventListener("input"')
         selected = handler.index("state.selected = card.dataset.role;")
@@ -253,7 +258,7 @@ class ApplyJobLogTest(unittest.TestCase):
     """P2-7：应用失败/无 job 路径都要写 jobLog，不能停在「正在写入配置…」。"""
 
     def setUp(self):
-        self.js = read(ACTIONS)
+        self.js = ACTIONS
         self.status = read(RENDER_STATUS)
 
     def test_no_job_success_writes_message(self):

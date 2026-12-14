@@ -61,6 +61,63 @@ FINAL_WARNING = ("【系统提醒】本轮工具回合已达上限，这一轮�
 _TURN_IDS = count(1)
 
 
+class _Turn:
+    """一个回合的可变状态。
+
+    原来这些都散在 `run_turn` 的局部变量里（15 个），拆函数时要么传十几个参数，
+    要么用状态对象；这里选后者，字段与原来的局部变量一一对应。
+    """
+
+    def __init__(self, *, view, user_message, transport, executor, prompt_input,
+                 summary, perm_note, history, summary_up_to, tools,
+                 chat_template_kwargs, session, limits, signal, turn_id,
+                 error_id_factory, image_resolver) -> None:
+        self.builder = Builder()
+        self.view = view
+        self.transport = transport
+        self.executor = executor
+        self.session = session
+        self.signal = signal
+        self.error_id_factory = error_id_factory
+        self.image_resolver = image_resolver
+        self.summary = summary
+        self.perm_note = perm_note
+        self.summary_up_to = summary_up_to
+        self.tools = tools
+        self.chat_template_kwargs = chat_template_kwargs
+        self.turn = turn_id or f"t_{next(_TURN_IDS):04d}"
+        self.max_rounds = max(1, _int_or((limits or {}).get("max_rounds"), view.max_rounds))
+        self.counts: dict[str, int] = {}       # 本轮每个工具各自的调用次数
+        self.turn_msgs: list[dict[str, Any]] = []
+        self.msgs_history: list[dict[str, Any]] = list(history) + [dict(user_message)]
+        self.usage: Mapping[str, Any] | None = None
+        self.usage_sent = False
+        # 本轮新建/修改的文件（旧路径的 turnFiles → msg.created，前端画文件药丸）
+        self.created: list[dict[str, str]] = []
+        self.system = build_system(prompt_input) if prompt_input is not None else ""
+        # 每轮在 run_turn 里新建一份（多轮不能互相摊时间）；这里先占位。
+        self.timing: _Timing | None = None
+
+    def messages(self, tools):  # noqa: ANN001, ANN201 - 内部辅助
+        return assemble(
+            system=self.system, summary=self.summary, perm_note=self.perm_note,
+            history=self.msgs_history, summary_up_to=self.summary_up_to,
+            turn_msgs=self.turn_msgs, image_resolver=self.image_resolver,
+        )
+
+
+class _Round:
+    """一轮上游流的结果（`_stream_round` 的返回值）。"""
+
+    __slots__ = ("answer", "reasoning", "end", "calls")
+
+    def __init__(self, answer: str, reasoning: str, end, calls) -> None:  # noqa: ANN001
+        self.answer = answer
+        self.reasoning = reasoning
+        self.end = end
+        self.calls = calls
+
+
 def run_turn(
     *,
     view: SessionView,
@@ -85,204 +142,192 @@ def run_turn(
 
     调用方负责消费事件、把 `turn.finished.message` 落库（或直接用 `session` 回调）。
     """
-    builder = Builder()
-    turn = turn_id or f"t_{next(_TURN_IDS):04d}"
-    yield builder.started(turn, view.conv, view.alias)
+    t = _Turn(
+        view=view, user_message=user_message, transport=transport, executor=executor,
+        prompt_input=prompt_input, summary=summary, perm_note=perm_note, history=history,
+        summary_up_to=summary_up_to, tools=tools, chat_template_kwargs=chat_template_kwargs,
+        session=session, limits=limits, signal=signal, turn_id=turn_id,
+        error_id_factory=error_id_factory, image_resolver=image_resolver,
+    )
+    yield t.builder.started(t.turn, view.conv, view.alias)
 
-    max_rounds = max(1, _int_or((limits or {}).get("max_rounds"), view.max_rounds))
-    counts: dict[str, int] = {}      # 本轮每个工具各自的调用次数
-    turn_msgs: list[dict[str, Any]] = []
-    msgs_history = list(history) + [dict(user_message)]
-    usage_seen: Mapping[str, Any] | None = None
-    usage_sent = False
-    # 本轮新建/修改的文件（旧路径的 turnFiles → msg.created，前端画文件药丸）
-    created: list[dict[str, str]] = []
-
-    system = build_system(prompt_input) if prompt_input is not None else ""
-
-    for _round in range(max_rounds):
+    for round_no in range(t.max_rounds):
         # 每轮一份计时：多轮工具对话不能把整轮时间摊到最后一轮 token 上
-        timing = _Timing()
-        if _aborted(signal):
+        t.timing = _Timing()
+        if _aborted(t.signal):
             # 请求还没真正发出（第 0 轮、除了提问什么都没写）：把提问回滚掉，
             # 与旧 `rollbackBeforeStart()` 一致；之后的轮次已有真实历史，只补中断占位。
-            rolled_back = _round == 0 and _rollback_user(session)
-            yield from _finish_abort(builder, session, turn, "", "", "", usage_seen, timing,
-                                     created=created, persist=not rolled_back,
-                                     rolled_back=rolled_back)
-            return
-        messages = assemble(
-            system=system, summary=summary, perm_note=perm_note,
-            history=msgs_history, summary_up_to=summary_up_to, turn_msgs=turn_msgs,
-            image_resolver=image_resolver,
-        )
-        payload = _payload(view, messages, tools, chat_template_kwargs)
-
-        answer = ""
-        reasoning = ""
-        end: StreamEnd | None = None
-        try:
-            for item in transport.stream(payload, signal):
-                if isinstance(item, StreamEnd):
-                    end = item
-                    timing.absorb(item.timings)
-                    continue
-                if isinstance(item, MessageDelta):
-                    timing.mark_first()
-                    if item.channel == "reasoning":
-                        reasoning += item.text
-                    else:
-                        answer += item.text
-                    yield item
-        except StreamAborted:
-            yield from _finish_abort(builder, session, turn, answer, reasoning, "", usage_seen, timing,
-                                 created=created)
-            return
-        except StreamInterrupted as exc:
-            if not answer and not reasoning:
-                yield from _fail(builder, session, turn, "upstream_interrupted", str(exc),
-                                 error_id_factory, usage_seen, timing)
-                return
-            yield from _finish_abort(builder, session, turn, answer, reasoning, str(exc), usage_seen, timing,
-                                     created=created)
-            return
-        except TransportError as exc:
-            yield from _fail(builder, session, turn, _error_code(exc), str(exc),
-                             error_id_factory, usage_seen, timing)
+            rolled_back = round_no == 0 and _rollback_user(t.session)
+            yield from _finish_abort(
+                t.builder, t.session, t.turn, "", "", "", t.usage, t.timing,
+                created=t.created, persist=not rolled_back, rolled_back=rolled_back,
+            )
             return
 
-        if end is None:
-            yield from _fail(builder, session, turn, "upstream_empty", "上游没有返回结束标记",
-                             error_id_factory, usage_seen, timing)
-            return
-        if end.usage and not usage_sent:
-            usage_sent = True
-            usage_seen = end.usage
-            yield _usage_event(builder, end.usage)
-        if end.interrupted:
-            yield from _finish_abort(builder, session, turn, answer, reasoning, end.failure, usage_seen, timing,
-                                     created=created)
+        result = yield from _stream_round(t, tools=t.tools, final=False)
+        if result is None:
+            return                      # 已经产出终止事件（中断 / 失败）
+
+        if not result.calls:
+            yield from _finish_answer(
+                t, answer=result.answer, reasoning=result.reasoning,
+                finish_reason=result.end.finish_reason,
+            )
             return
 
-        calls = [c for c in (end.tool_calls or []) if isinstance(c, Mapping)]
-        if not calls:
-            message = _final_message(view, sanitize_answer(answer), reasoning, usage_seen, timing,
-                                     created=created)
-            _persist(session, message)
-            yield builder.finished(turn, _finish_reason(end.finish_reason), message,
-                                   usage=_usage_payload(usage_seen))
-            return
-
-        # ---- 工具轮 ----
-        assistant_msg: dict[str, Any] = {
-            "role": "assistant",
-            "content": sanitize_answer(answer),
-            "tool_calls": [_normalize_call(c, i) for i, c in enumerate(calls)],
-        }
-        if reasoning:
-            assistant_msg["reasoning"] = cap_reasoning(reasoning)
-        msgs_history.append(assistant_msg)
-        # 落库推迟到这轮工具跑完：write/edit 的参数要等执行结果才知道能不能裁剪
-        # （旧路径 `trimWrittenArgs`，tools.js:536），裁剪后再按原顺序写盘。
-        round_tools: list[dict[str, Any]] = []
-
-        for index, call in enumerate(assistant_msg["tool_calls"]):
-            name = str(call["function"].get("name") or "")
-            args = _parse_arguments(call["function"].get("arguments"))
-            if _aborted(signal):
-                _persist_round(session, assistant_msg, round_tools)
-                yield from _cancel_calls(builder, session, msgs_history,
-                                         assistant_msg["tool_calls"][index:], turn, usage_seen, timing,
-                                         created=created)
-                return
-            yield builder.tool_call(call["id"], name, args)
-            counts[name] = counts.get(name, 0) + 1
-            limit = _limit_of(view, name)
-            force = ""
-            if limit >= 0 and counts[name] > limit:
-                # 0 = 每次都问；n>0 时是第 n+1 次起每次都问
-                force = (LIMIT_ASK_ZERO.format(tool=name) if limit == 0
-                         else LIMIT_ASK.format(tool=name, n=counts[name], limit=limit))
-            try:
-                outcome = executor.run(name, args, signal=signal, force_confirm=force)
-                if outcome.pending:
-                    # 需要人工审批：先把票据发给前端，再等它回决定（不阻塞事件流）
-                    pending = outcome.pending
-                    yield builder.tool_approval(
-                        call["id"], name, args,
-                        ticket=str(pending.get("ticket") or ""),
-                        reason=str(pending.get("reason") or ""),
-                        risks=tuple(pending.get("risks") or ()),
-                        expires_in=int(pending.get("expires_in") or 0),
-                    )
-                    outcome = executor.resume(pending, signal=signal)
-            except ExecutionCancelled:
-                _persist_round(session, assistant_msg, round_tools)
-                yield builder.tool_result(call["id"], False, CANCEL_NOTE, False)
-                _append_tool(msgs_history, session, call["id"], CANCEL_NOTE)
-                yield from _cancel_calls(builder, session, msgs_history,
-                                         assistant_msg["tool_calls"][index + 1:],
-                                         turn, usage_seen, timing, created=created)
-                return
-            yield builder.tool_result(call["id"], outcome.ok, outcome.output, outcome.truncated)
-            # 旧路径在工具成功后做两件事：把写/改的正文参数裁成摘要（省上下文），
-            # 并记下新建文件给前端画药丸。顺序与旧 `tools.js` 一致。
-            _trim_written_args(call, args, outcome)
-            item = _created_item(name, outcome)
-            if item:
-                created.append(item)
-            result_msg = {"role": "tool", "tool_call_id": call["id"], "content": outcome.output}
-            msgs_history.append(result_msg)
-            round_tools.append(result_msg)
-        _persist_round(session, assistant_msg, round_tools)
-
+        if (yield from _run_tool_round(t, result)):
+            return                      # 工具阶段被取消 / 中断
 
     # 轮数用尽仍在调工具：强制一轮不带 tools 的收尾，保证一定有回答
-    turn_msgs.append({"role": "user", "content": FINAL_WARNING})
-    messages = assemble(
-        system=system, summary=summary, perm_note=perm_note,
-        history=msgs_history, summary_up_to=summary_up_to, turn_msgs=turn_msgs,
-        image_resolver=image_resolver,
-    )
-    payload = _payload(view, messages, None, chat_template_kwargs)
-    timing = _Timing()
+    yield from _run_final_round(t)
+
+
+def _stream_round(t: _Turn, *, tools, final: bool):  # noqa: ANN001, ANN201
+    """跑一轮上游流：产出 `message.delta`（和一次 `usage`），返回 `_Round`。
+
+    产出终止事件（abort / error / upstream_empty）时返回 None，调用方直接收尾。
+    `final=True` 是强制收尾轮：没有 tools、end 可以为 None、断流一律按中断落库。
+    """
+    payload = _payload(t.view, t.messages(tools), tools, t.chat_template_kwargs)
     answer = ""
     reasoning = ""
-    end = None
+    end: StreamEnd | None = None
     try:
-        for item in transport.stream(payload, signal):
+        for item in t.transport.stream(payload, t.signal):
             if isinstance(item, StreamEnd):
                 end = item
-                timing.absorb(item.timings)
+                t.timing.absorb(item.timings)
                 continue
             if isinstance(item, MessageDelta):
-                timing.mark_first()
+                t.timing.mark_first()
                 if item.channel == "reasoning":
                     reasoning += item.text
                 else:
                     answer += item.text
                 yield item
     except StreamAborted:
-        yield from _finish_abort(builder, session, turn, answer, reasoning, "", usage_seen, timing,
-                                 created=created)
-        return
+        yield from _finish_abort(t.builder, t.session, t.turn, answer, reasoning, "",
+                                 t.usage, t.timing, created=t.created)
+        return None
     except StreamInterrupted as exc:
-        yield from _finish_abort(builder, session, turn, answer, reasoning, str(exc), usage_seen, timing)
-        return
+        if not final and not answer and not reasoning:
+            yield from _fail(t.builder, t.session, t.turn, "upstream_interrupted", str(exc),
+                             t.error_id_factory, t.usage, t.timing)
+            return None
+        yield from _finish_abort(t.builder, t.session, t.turn, answer, reasoning, str(exc),
+                                 t.usage, t.timing, created=t.created)
+        return None
     except TransportError as exc:
-        yield from _fail(builder, session, turn, _error_code(exc), str(exc),
-                         error_id_factory, usage_seen, timing)
-        return
+        yield from _fail(t.builder, t.session, t.turn, _error_code(exc), str(exc),
+                         t.error_id_factory, t.usage, t.timing)
+        return None
 
-    if end is not None and end.usage and not usage_sent:
-        usage_sent = True
-        usage_seen = end.usage
-        yield _usage_event(builder, end.usage)
-    message = _final_message(view, sanitize_answer(answer), reasoning, usage_seen, timing,
-                             created=created)
-    _persist(session, message)
-    yield builder.finished(turn, _finish_reason(None if end is None else end.finish_reason),
-                           message, usage=_usage_payload(usage_seen))
+    if end is None and not final:
+        yield from _fail(t.builder, t.session, t.turn, "upstream_empty", "上游没有返回结束标记",
+                         t.error_id_factory, t.usage, t.timing)
+        return None
+    if end is not None and end.usage and not t.usage_sent:
+        t.usage_sent = True
+        t.usage = end.usage
+        yield _usage_event(t.builder, end.usage)
+    if not final and end is not None and end.interrupted:
+        yield from _finish_abort(t.builder, t.session, t.turn, answer, reasoning, end.failure,
+                                 t.usage, t.timing, created=t.created)
+        return None
+
+    calls = [c for c in ((getattr(end, "tool_calls", None) or []) if end is not None else [])
+             if isinstance(c, Mapping)]
+    return _Round(answer=answer, reasoning=reasoning, end=end, calls=calls)
+
+
+def _run_tool_round(t: _Turn, result: _Round):  # noqa: ANN201
+    """执行这一轮的工具调用；返回 True 表示已经产出终止事件，调用方要收尾。"""
+    assistant_msg: dict[str, Any] = {
+        "role": "assistant",
+        "content": sanitize_answer(result.answer),
+        "tool_calls": [_normalize_call(c, i) for i, c in enumerate(result.calls)],
+    }
+    if result.reasoning:
+        assistant_msg["reasoning"] = cap_reasoning(result.reasoning)
+    t.msgs_history.append(assistant_msg)
+    # 落库推迟到这轮工具跑完：write/edit 的参数要等执行结果才知道能不能裁剪
+    # （旧路径 `trimWrittenArgs`，tools.js:536），裁剪后再按原顺序写盘。
+    round_tools: list[dict[str, Any]] = []
+
+    for index, call in enumerate(assistant_msg["tool_calls"]):
+        name = str(call["function"].get("name") or "")
+        args = _parse_arguments(call["function"].get("arguments"))
+        if _aborted(t.signal):
+            _persist_round(t.session, assistant_msg, round_tools)
+            yield from _cancel_calls(t.builder, t.session, t.msgs_history,
+                                     assistant_msg["tool_calls"][index:], t.turn, t.usage, t.timing,
+                                     created=t.created)
+            return True
+
+        yield t.builder.tool_call(call["id"], name, args)
+        t.counts[name] = t.counts.get(name, 0) + 1
+        limit = _limit_of(t.view, name)
+        force = ""
+        if limit >= 0 and t.counts[name] > limit:
+            # 0 = 每次都问；n>0 时是第 n+1 次起每次都问
+            force = (LIMIT_ASK_ZERO.format(tool=name) if limit == 0
+                     else LIMIT_ASK.format(tool=name, n=t.counts[name], limit=limit))
+        try:
+            outcome = t.executor.run(name, args, signal=t.signal, force_confirm=force)
+            if outcome.pending:
+                # 需要人工审批：先把票据发给前端，再等它回决定（不阻塞事件流）
+                pending = outcome.pending
+                yield t.builder.tool_approval(
+                    call["id"], name, args,
+                    ticket=str(pending.get("ticket") or ""),
+                    reason=str(pending.get("reason") or ""),
+                    risks=tuple(pending.get("risks") or ()),
+                    expires_in=int(pending.get("expires_in") or 0),
+                )
+                outcome = t.executor.resume(pending, signal=t.signal)
+        except ExecutionCancelled:
+            _persist_round(t.session, assistant_msg, round_tools)
+            yield t.builder.tool_result(call["id"], False, CANCEL_NOTE, False)
+            _append_tool(t.msgs_history, t.session, call["id"], CANCEL_NOTE)
+            yield from _cancel_calls(t.builder, t.session, t.msgs_history,
+                                     assistant_msg["tool_calls"][index + 1:],
+                                     t.turn, t.usage, t.timing, created=t.created)
+            return True
+
+        yield t.builder.tool_result(call["id"], outcome.ok, outcome.output, outcome.truncated)
+        # 旧路径在工具成功后做两件事：把写/改的正文参数裁成摘要（省上下文），
+        # 并记下新建文件给前端画药丸。顺序与旧 `tools.js` 一致。
+        _trim_written_args(call, args, outcome)
+        item = _created_item(name, outcome)
+        if item:
+            t.created.append(item)
+        result_msg = {"role": "tool", "tool_call_id": call["id"], "content": outcome.output}
+        t.msgs_history.append(result_msg)
+        round_tools.append(result_msg)
+
+    _persist_round(t.session, assistant_msg, round_tools)
+    return False
+
+
+def _finish_answer(t: _Turn, *, answer: str, reasoning: str, finish_reason):  # noqa: ANN001, ANN201
+    """产出最终回答：落库 + `turn.finished`。"""
+    message = _final_message(t.view, sanitize_answer(answer), reasoning, t.usage, t.timing,
+                             created=t.created)
+    _persist(t.session, message)
+    yield t.builder.finished(t.turn, _finish_reason(finish_reason), message,
+                             usage=_usage_payload(t.usage))
+
+
+def _run_final_round(t: _Turn):  # noqa: ANN201
+    """轮数用尽：再发一轮**不带 tools** 的请求，保证这一回合一定有回答。"""
+    t.turn_msgs.append({"role": "user", "content": FINAL_WARNING})
+    result = yield from _stream_round(t, tools=None, final=True)
+    if result is None:
+        return
+    yield from _finish_answer(
+        t, answer=result.answer, reasoning=result.reasoning,
+        finish_reason=None if result.end is None else result.end.finish_reason,
+    )
 
 
 # ---------------------------------------------------------------- 收尾
