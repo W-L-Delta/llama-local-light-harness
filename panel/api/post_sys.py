@@ -157,13 +157,6 @@ def post_14_tools_config(h, path, payload, A):
         return h._error(str(exc), 400)
 
 
-def post_15_tools_exec(h, path, payload, A):
-    try:
-        return h._json(A.exec_tool(payload))
-    except ValueError as exc:
-        return h._error(str(exc), 400)
-
-
 def post_16_recommend(h, path, payload, A):
     try:
         return h._json(A.recommend_card(payload))
