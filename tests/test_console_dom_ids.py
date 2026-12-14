@@ -16,6 +16,11 @@ import re
 import unittest
 from pathlib import Path
 
+try:  # `-m unittest tests.x`（包模式）与 `discover -s tests`（tests 目录在 sys.path）两种入口都可用
+    from tests._console import actions_source
+except ImportError:  # 直接 `python tests/test_x.py` 时只有 tests 目录在 sys.path 上
+    from _console import actions_source
+
 ROOT = Path(__file__).resolve().parents[1]
 UI = ROOT / "panel" / "assets" / "ui"
 HTML = ROOT / "panel" / "ui.html"
@@ -52,7 +57,7 @@ class ConsoleDomIdTest(unittest.TestCase):
 
         这里额外锁一遍：payload 里引用的 id 必须都在采样/启动参数区里真实存在。
         """
-        text = (UI / "actions.js").read_text(encoding="utf-8")
+        text = actions_source()
         start = text.index("async function doApply()")
         end = text.index("if (!confirm(tip)) return;")
         body = text[start:end]

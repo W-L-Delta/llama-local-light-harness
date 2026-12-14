@@ -11,6 +11,11 @@ import sys
 import unittest
 from pathlib import Path
 
+try:  # `-m unittest tests.x`（包模式）与 `discover -s tests`（tests 目录在 sys.path）两种入口都可用
+    from tests._console import actions_source
+except ImportError:  # 直接 `python tests/test_x.py` 时只有 tests 目录在 sys.path 上
+    from _console import actions_source
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "panel"))
 
@@ -19,7 +24,7 @@ from modelcards import available_roles, card_available, first_available_role  # 
 
 UI = (ROOT / "panel" / "ui.html").read_text(encoding="utf-8")
 RENDER = (ROOT / "panel" / "assets" / "ui" / "render.js").read_text(encoding="utf-8")
-ACTIONS = (ROOT / "panel" / "assets" / "ui" / "actions.js").read_text(encoding="utf-8")
+ACTIONS = actions_source()
 EN = (ROOT / "panel" / "assets" / "ui" / "i18n-en.js").read_text(encoding="utf-8")
 CHAT_SETTINGS = (ROOT / "web" / "assets" / "chat" / "settings.js").read_text(encoding="utf-8")
 OPS = (ROOT / "panel" / "ops.py").read_text(encoding="utf-8")

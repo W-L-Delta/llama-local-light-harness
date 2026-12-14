@@ -1,14 +1,19 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """W2-11：think_max_tok 到 --reasoning-budget 的双端映射（静态守卫，跑不了真启动器）。"""
 import unittest
 from pathlib import Path
+
+try:  # `-m unittest tests.x`（包模式）与 `discover -s tests`（tests 目录在 sys.path）两种入口都可用
+    from tests._console import actions_source
+except ImportError:  # 直接 `python tests/test_x.py` 时只有 tests 目录在 sys.path 上
+    from _console import actions_source
 
 ROOT = Path(__file__).resolve().parents[1]
 PS1 = ROOT / "scripts" / "start-llama.ps1"
 SH = ROOT / "scripts" / "start-llama.sh"
 CONF = (ROOT / "scripts" / "llama.conf.example.ini").read_text(encoding="utf-8-sig")
 UI = (ROOT / "panel" / "ui.html").read_text(encoding="utf-8")
-ACT = (ROOT / "panel" / "assets" / "ui" / "actions.js").read_text(encoding="utf-8")
+ACT = actions_source()
 
 
 class LauncherMappingTest(unittest.TestCase):
