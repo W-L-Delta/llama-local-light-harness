@@ -150,7 +150,9 @@ async function loadModelLook() {
       if (looksLikePath(seg)) return seg;
       const cmd = LATEX_CMD.test(seg);
       const snake = /[A-Za-z0-9]_[A-Za-z0-9]/.test(seg);       // q4_K_M / n_ctx
-      const caret = /\^/.test(seg) && !snake && seg.length <= 24;
+      const hasCaret = typeof window.looksLikeCaretMath === "function"
+        ? window.looksLikeCaretMath(seg) : /\^/.test(seg);
+      const caret = hasCaret && !snake && seg.length <= 24;
       if (!cmd && !caret) return seg;
       const html = renderMath(seg, false);
       return html ? stash(html) : seg;
