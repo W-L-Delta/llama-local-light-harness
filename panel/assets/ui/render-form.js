@@ -161,7 +161,7 @@ function fillForm() {
     $("#visionLbl").textContent = $("#vision").checked ? T("开启") : T("关闭");
     $("#visionHint").textContent = visionReasonText(m.vision_reason) || ($("#vision").disabled ? T("当前模型不可用") : T("可用"));
     $("#visionHint").title = m.mmproj ? T("投影文件：{file}", { file: m.mmproj }) : "";
-    // MTP：开关 + 草稿文件 + 额外占用提示（一键推荐没算这部分）
+    // MTP：开关 + 草稿文件 + 额外占用提示（MTP 开启时一键推荐计入）
     const mtpEl = $("#mtp");
     if (mtpEl) {
       $("#mtpLbl").textContent = mtpEl.checked ? T("开启") : T("关闭");
@@ -172,8 +172,8 @@ function fillForm() {
       $("#mtpHint").title = mtpFile || "";
       const mtpGb = (Number(m.mtp_size) || 0) / 1024 ** 3;
       $("#mtpVramHint").textContent = mtpGb > 0
-        ? T("草稿文件额外占约 {gb} GB 显存/内存；一键推荐未计入", { gb: mtpGb.toFixed(2) })
-        : T("MTP 会额外占显存/内存（草稿文件大小）；一键推荐未计入");
+        ? T("草稿文件额外占约 {gb} GB 显存/内存；MTP 开启时一键推荐计入", { gb: mtpGb.toFixed(2) })
+        : T("MTP 会额外占显存/内存（草稿文件大小）；MTP 开启时一键推荐计入");
     }
     // Engram（W3-07）：状态行 = 内置/外置 · 精度 · 体积；外置时给实际 --ple 路径
     const esEl = $("#engramStatus");

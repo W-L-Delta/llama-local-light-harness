@@ -93,22 +93,23 @@ def _rec_engram(info: dict, hw: dict, experts: int, notes: list) -> tuple[dict, 
 
 def _rec_offload(meta: dict, weights_mb: float, layers: int, experts: int, avail: int,
                  ctx: int, ctx_per: int, sessions: int, offload_ok: bool,
-                 mmproj_mb: float, engram_gpu_mb: float, notes: list,
+                 mmproj_mb: float, engram_gpu_mb: float, draft_mb: float, notes: list,
                  ctk: str, ctv: str) -> tuple[int, int, float, int, int, float]:
     """挑 ngl/nmoe；放不下就砍每会话 ctx，返回最终 ctx/KV 与峰值显存占用。"""
     kv_total = kv_cache_mb(meta, ctx, ctk, ctv)
 
     def need_mb(ngl: int, nmoe: int) -> float:
-        """GPU 侧占用：权重（按上卡比例）+ 对应层 KV + 计算缓冲 + 投影 + 常驻表。"""
+        """GPU 侧占用：权重（按上卡比例）+ 对应层 KV + 计算缓冲 + 投影 + 常驻表 + MTP 草稿。"""
         return gpu_need_mb(weights_mb, kv_total, ngl, layers, nmoe=nmoe,
                            experts=experts, buffer_mb=compute_buffer_mb(ctx),
-                           mmproj_mb=mmproj_mb, extra_gpu_mb=engram_gpu_mb)
+                           mmproj_mb=mmproj_mb, extra_gpu_mb=engram_gpu_mb,
+                           draft_mb=draft_mb)
 
     config: dict = {}
     while True:
         config = pick_offload(weights_mb, kv_total, layers, experts, avail,
                               compute_buffer_mb(ctx), mmproj_mb, offload_ok,
-                              extra_gpu_mb=engram_gpu_mb)
+                              extra_gpu_mb=engram_gpu_mb, draft_mb=draft_mb)
         if config:
             break
         if ctx_per > 2048:

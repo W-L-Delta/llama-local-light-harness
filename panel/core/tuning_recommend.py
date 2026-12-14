@@ -148,6 +148,7 @@ def _rec_no_gpu_result(role: str, info: dict, cur: dict, purposes: list, quality
         "budget": {"vram_total_mb": 0, "vram_others_mb": 0, "reserve_mb": 400,
                    "available_mb": 0, "weights_mb": 0, "weights_gpu_mb": 0,
                    "kv_mb": 0, "kv_gpu_mb": 0, "buffer_mb": 0, "mmproj_mb": 0,
+                   "mtp_mb": 0,
                    "engram_mb": 0, "engram_mode": "", "engram_gpu_mb": 0,
                    "engram_ram_mb": 0, "engram_note": "", "vram_warning": False,
                    "peak_mb": 0, "gpu_share": 1, "fits": False, "vram_fits": False},
@@ -219,8 +220,8 @@ def _rec_current(info: dict, cur: dict, cur_engram: str) -> dict:
 
 
 def _rec_budget(hw: dict, avail: int, weights_mb: float, split: dict, share: float,
-                kv_total: float, ctx: int, mmproj_mb: float, peak: float,
-                fits: bool, vram_fits: bool) -> dict:
+                kv_total: float, ctx: int, mmproj_mb: float, draft_mb: float,
+                peak: float, fits: bool, vram_fits: bool) -> dict:
     """显存预算明细（界面「预算」一栏）。"""
     return {
         "vram_total_mb": hw["vram_total_mb"],
@@ -241,6 +242,7 @@ def _rec_budget(hw: dict, avail: int, weights_mb: float, split: dict, share: flo
         "kv_gpu_mb": round(kv_total * share),
         "buffer_mb": round(compute_buffer_mb(ctx)),
         "mmproj_mb": round(mmproj_mb),
+        "mtp_mb": round(draft_mb),
         "peak_mb": round(peak),
         "gpu_share": round(share, 3),
         "fits": fits,

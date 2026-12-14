@@ -6,8 +6,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "panel"))
 from core.recommend import (  # noqa: E402
-    compute_buffer_mb, estimate_tps, gpu_bandwidth, gpu_share, kv_cache_mb, need_mb,
-    params_b, pick_offload, quality_tier,
+    compute_buffer_mb, estimate_tps, gpu_bandwidth, gpu_share, kv_cache_mb, mtp_mb,
+    need_mb, params_b, pick_offload, quality_tier,
 )
 
 META = {"layers": 32, "heads": 32, "heads_kv": 8, "embd": 4096}
@@ -81,6 +81,26 @@ class OffloadTest(unittest.TestCase):
         """装得下就全上卡：不要无谓地把专家挪到内存（大显存机器更快）。"""
         cfg = pick_offload(5000, 500, 32, 32, 99999, 400, 0, False)
         self.assertEqual(cfg, {"ngl": 32, "nmoe": 0})
+
+    def test_draft_mb_is_reserved_on_top(self):
+        base = need_mb(5000, 500, 32, 32, buffer_mb=400)
+        with_draft = need_mb(5000, 500, 32, 32, buffer_mb=400, draft_mb=1500)
+        self.assertAlmostEqual(with_draft - base, 1500.0, places=6)
+
+    def test_pick_offload_reserves_the_draft_model(self):
+        avail = 5000 * 0.5 + 500 * 0.5 + 400
+        base = pick_offload(5000, 500, 32, 0, avail, 400, 0, True)
+        with_draft = pick_offload(5000, 500, 32, 0, avail, 400, 0, True, draft_mb=1500)
+        self.assertEqual(base["ngl"], 16)
+        self.assertIsNotNone(with_draft)
+        self.assertLess(with_draft["ngl"], base["ngl"])
+
+    def test_mtp_mb_reads_toggle_and_size_only(self):
+        mib = 1024 * 1024
+        self.assertEqual(mtp_mb({"mtp": True, "mtp_size": 1024 * mib}), 1024.0)
+        self.assertEqual(mtp_mb({"mtp": False, "mtp_size": 1024 * mib}), 0.0)
+        self.assertEqual(mtp_mb({"mtp": True, "mtp_size": 0}), 0.0)
+        self.assertEqual(mtp_mb({}), 0.0)
 
 
 class EstimateTest(unittest.TestCase):

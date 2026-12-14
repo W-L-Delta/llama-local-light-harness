@@ -221,6 +221,7 @@
         weights: b.weights_gpu_mb, weightsAll: b.weights_mb, kv: b.kv_gpu_mb, kvAll: b.kv_mb, buffer: b.buffer_mb,
       })
       + (b.mmproj_mb ? T(" + 投影 {mb}", { mb: b.mmproj_mb }) : "")
+      + (b.mtp_mb ? T(" + MTP {mb}", { mb: b.mtp_mb }) : "")
       + (b.engram_gpu_mb ? T(" + Engram {mb}", { mb: b.engram_gpu_mb }) : "")
       + " = <b>" + b.peak_mb + "</b> MiB → " + fitsTxt
       + (b.gpu_share < 1 ? '<span style="color:var(--dim2)">' + esc(T("（GPU 份额 {pct}%）", { pct: Math.round(b.gpu_share * 100) })) + "</span>" : "")
