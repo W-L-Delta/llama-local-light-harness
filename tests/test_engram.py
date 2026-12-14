@@ -100,10 +100,10 @@ class EngramInfoTest(unittest.TestCase):
 
     def test_gguf_meta_on_engram_part_does_not_crash(self):
         _part1, part2 = self._model_pair()
-        # part2 只有 split.* KV、没有 general.architecture：meta 宁可空也不能崩
+        # part2 只有 split.* KV：元数据回退到第一片（2026-12-14 起），不会崩
         meta = gguf_meta(str(part2))
         self.assertFalse(meta["ok"])
-        self.assertEqual(meta["arch"], "")
+        self.assertEqual(meta["arch"], "qwen4exp")
         self.assertEqual(meta["layers"], 0)
 
 

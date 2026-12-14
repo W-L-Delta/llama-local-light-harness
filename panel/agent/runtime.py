@@ -208,7 +208,7 @@ def kwargs_from_card(card: Mapping[str, Any] | None) -> dict[str, Any] | None:
             "enable_thinking" if data.get("thinking_both")
             else ("" if key == "reasoning_effort" else key))
         return {off_key: False} if off_key else None
-    if key in ("enable_thinking", "preserve_thinking"):
+    if key in ("enable_thinking", "preserve_thinking", "thinking"):
         return {key: mode != "off"}
     return {key: mode}
 

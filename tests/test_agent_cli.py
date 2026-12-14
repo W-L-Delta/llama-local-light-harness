@@ -274,6 +274,12 @@ class HelperCase(unittest.TestCase):
         self.assertEqual(
             cli._kwargs_from_card({"thinking": "off", "thinking_kwarg": "enable_thinking"}),
             {"enable_thinking": False})
+        self.assertEqual(
+            cli._kwargs_from_card({"thinking": "on", "thinking_kwarg": "thinking"}),
+            {"thinking": True})
+        self.assertEqual(
+            cli._kwargs_from_card({"thinking": "off", "thinking_kwarg": "thinking"}),
+            {"thinking": False})
         self.assertIsNone(
             cli._kwargs_from_card({"thinking": "off", "thinking_kwarg": "reasoning_effort"}))
 

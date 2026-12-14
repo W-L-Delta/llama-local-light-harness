@@ -1,4 +1,4 @@
-﻿const assert = require("assert"), fs = require("fs"), path = require("path"), vm = require("vm");
+const assert = require("assert"), fs = require("fs"), path = require("path"), vm = require("vm");
 const code = fs.readFileSync(path.join(__dirname, "..", "..", "web", "assets", "chat", "pure.js"), "utf8");
 const sandbox = { window: {} };
 vm.createContext(sandbox); vm.runInContext(code, sandbox, { filename: "pure.js" });
@@ -12,6 +12,8 @@ check("无能力不传", () => same("none", tk({}), {}));
 check("effort high", () => same("high", tk({ thinking: "high", thinking_kwarg: "reasoning_effort", thinking_levels: ["off","high"] }), { reasoning_effort: "high" }));
 check("布尔 off->false", () => same("off", tk({ thinking: "off", thinking_kwarg: "enable_thinking", thinking_levels: ["off","on"] }), { enable_thinking: false }));
 check("布尔 on->true", () => same("on", tk({ thinking: "on", thinking_kwarg: "enable_thinking", thinking_levels: ["off","on"] }), { enable_thinking: true }));
+check("裸 thinking on", () => same("thinking-on", tk({ thinking: "on", thinking_kwarg: "thinking", thinking_levels: ["off","on"] }), { thinking: true }));
+check("裸 thinking off", () => same("thinking-off", tk({ thinking: "off", thinking_kwarg: "thinking", thinking_levels: ["off","on"] }), { thinking: false }));
 check("不支持档位不传", () => same("unsupported", tk({ thinking: "xhigh", thinking_kwarg: "enable_thinking", thinking_levels: ["off","on"] }), {}));
 check("off 走布尔而不是 effort=off", () => same("off-effort", tk({ thinking: "off", thinking_kwarg: "reasoning_effort", thinking_both: true, thinking_levels: ["off","low","high","xhigh"] }), { enable_thinking: false }));
 check("低档", () => same("low", tk({ thinking: "low", thinking_kwarg: "reasoning_effort", thinking_levels: ["off","low","high","xhigh"] }), { reasoning_effort: "low" }));

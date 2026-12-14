@@ -6,6 +6,7 @@ part2 这类文件没有 `general.architecture`，只看 metadata 是发现不�
 """
 from __future__ import annotations
 
+import re
 import struct
 from pathlib import Path
 
@@ -13,6 +14,26 @@ from core.ggml import tensor_bytes, type_name
 
 GGUF_TYPES = {0: "B", 1: "b", 2: "H", 3: "h", 4: "I", 5: "i",
               6: "f", 7: "?", 10: "Q", 11: "q", 12: "d"}
+
+# 分片命名：foo-00001-of-00002.gguf；元数据只在第一片，读后几片时回退
+_SPLIT_RE = re.compile(r"[-_.](\d{5})-of-(\d{5})$", re.I)
+
+
+def _metadata_source(path: Path) -> Path:
+    """分片模型的 KV 段在 llama.cpp 约定的第一片里；用户/Linux 卡路径给到后几片时回退。
+
+    第一片不存在就保持原样，让调用方按坏文件处理（不要悄悄读错文件）。
+    """
+    m = _SPLIT_RE.search(path.stem)
+    if not m:
+        return path
+    no, total = int(m.group(1)), int(m.group(2))
+    if no <= 1 or total < 2:
+        return path
+    base = _SPLIT_RE.sub("", path.stem)
+    first = path.with_name("%s-00001-of-%05d.gguf" % (base, total))
+    return first if first.is_file() else path
+
 
 _CACHE: dict = {}
 _CACHE_MAX = 64      # 键含 mtime，只增不减会让长跑进程无界增长（审计 P3-7）
@@ -115,10 +136,9 @@ def thinking_capability(template: str) -> dict:
 
     不按模型名写死：模板里出现 `reasoning_effort` 就用多档（档位从模板里的元组/列表
     解析，解析不到用 off/low/high/xhigh 保守集合）；只有 `enable_thinking`（或
-    `preserve_thinking`）的模型用布尔 off/on；两者都没有视为不支持。
-    两个变量同时存在时**只走 reasoning_effort**，避免混发（W2-06）。
+    `preserve_thinking`，以及模板语法里的裸 `thinking` 变量）的模型用布尔 off/on；
+    都没有视为不支持。两个变量同时存在时**只走 reasoning_effort**，避免混发（W2-06）。
     """
-    import re
     text = str(template or "")
     low = text.lower()
     if "reasoning_effort" in low:
@@ -146,6 +166,14 @@ def thinking_capability(template: str) -> dict:
         return {"thinking_kwarg": kw, "thinking_levels": ["off", "on"],
                 "thinking_auto": True, "thinking_both": False,
                 "thinking_off_kwarg": kw}
+    # 少数模板用裸 `thinking` 变量做布尔开关（不是 enable_thinking/preserve_thinking）。
+    # 只认模板语法里的变量用法，避免把正文/标签里的 "thinking" 误判成开关。
+    if re.search(r"(?:\{%-?\s*(?:if|elif|set)\s+thinking\b)|"
+                 r"(?<![\w.])thinking\s*(?:\|\s*default|is\s+(?:not\s+)?(?:none|defined|boolean)\b|==|!=)",
+                 text, re.I):
+        return {"thinking_kwarg": "thinking", "thinking_levels": ["off", "on"],
+                "thinking_auto": True, "thinking_both": False,
+                "thinking_off_kwarg": "thinking"}
     return {"thinking_kwarg": "", "thinking_levels": [], "thinking_auto": False,
              "thinking_both": False, "thinking_off_kwarg": ""}
 
@@ -177,7 +205,6 @@ def gguf_meta(path_str: str) -> dict:
             return cached
     except OSError:
         return empty
-
     out = dict(empty)
     wanted = ("general.architecture", "general.file_type", "general.name",
               "general.basename", "general.size_label", "general.type",
@@ -190,8 +217,9 @@ def gguf_meta(path_str: str) -> dict:
     def is_wanted(name: str) -> bool:
         return name in wanted or name.endswith(wanted_suffix)
 
+    src = _metadata_source(path)
     try:
-        with open(path_str, "rb") as fh:
+        with open(src, "rb") as fh:
             if fh.read(4) != b"GGUF":
                 return empty
             fh.seek(8)                       # 跳过 magic(4) + version(4)
