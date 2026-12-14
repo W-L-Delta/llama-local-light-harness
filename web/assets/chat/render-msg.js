@@ -53,11 +53,15 @@
     row.className = "row " + role;
     const isUser = role === "user";
     const userName = (state && state.settings && state.settings.userName) || I18N.t("我");
-    const label = isUser ? userName : shortModel(model);
+    // 名字行用完整显示名（太长由 CSS 省略号截断）；模型优先用卡上的自定义显示名。
+    const label = isUser ? userName : (nameFor(model) || "AI");
     const av = isUser ? userAvatar() : modelAvatar(model);
+    // 气泡上方显示"谁在说话"（QQ 群聊的样式）：模型用卡上的显示名，用户用设置里的名字。
+    // 以前 label 只算不渲染，名字只能靠头像的 title 悬停看到。
     row.innerHTML = '<div class="av' + (isUser ? "" : " model") + '" title="'
       + esc(isUser ? userName : (nameFor(model) || "AI") + (model && nameFor(model) !== model ? "（" + model + "）" : ""))
-      + '"><img src="' + esc(av) + '" alt=""></div><div class="bub"></div>';
+      + '"><img src="' + esc(av) + '" alt=""></div>'
+      + '<div class="body"><div class="name">' + esc(label) + '</div><div class="bub"></div></div>';
     const bub = row.querySelector(".bub");
     bub.innerHTML = mdCached(text || "");
     enhanceCode(bub);   // 代码块加复制按钮
