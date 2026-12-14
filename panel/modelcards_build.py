@@ -229,6 +229,85 @@ def thinking_fields(values: dict, section: str, path) -> dict:
     }
 
 
+_THINKING_LEVELS = ("off", "low", "medium", "high", "xhigh")
+
+
+def _props_thinking_capability(tpl: str, caps: dict) -> dict:
+    """`/props` 的模板 + caps → 能力；模板解析不到时用新 llama.cpp 的 caps 兜底。"""
+    from core.gguf import thinking_capability
+
+    cap = thinking_capability(tpl) if tpl else {
+        "thinking_kwarg": "", "thinking_levels": [], "thinking_auto": False,
+        "thinking_both": False, "thinking_off_kwarg": ""}
+    if cap.get("thinking_levels") or not caps.get("supports_reasoning_effort"):
+        return cap
+    rejected = {str(x).strip().lower() for x in (caps.get("reasoning_effort_rejected") or [])}
+    levels = []
+    for raw in caps.get("reasoning_effort_levels") or []:
+        lv = str(raw).strip().lower()
+        # off 只能走布尔变量（纯 effort 模板发 off 会 500），caps 兜底时先不提供
+        if lv in _THINKING_LEVELS and lv != "off" and lv not in rejected and lv not in levels:
+            levels.append(lv)
+    if not levels:
+        return cap
+    return {"thinking_kwarg": "reasoning_effort", "thinking_levels": levels,
+            "thinking_auto": True, "thinking_both": False, "thinking_off_kwarg": ""}
+
+
+def _card_matches_props(card: dict, props_path: str, alias: str) -> bool:
+    """只有运行中的服务就是这张卡对应的模型时才补能力，别把别的模型模板套过来。"""
+    path = str(card.get("path") or "")
+    if props_path and path:
+        try:
+            return Path(props_path).resolve() == Path(path).resolve()
+        except OSError:
+            return props_path == path
+    return bool(alias and str(card.get("alias") or "") == alias)
+
+
+def _fill_thinking_from_props(values: dict, models: dict) -> None:
+    """GGUF 读不到思考开关时，用运行中 llama-server 的 /props 再补一次。
+
+    新版 llama.cpp（/props 带 chat_template + chat_template_caps）能读到模型自己没提供、
+    但服务实际使用的模板。只在卡片能力为空、且路径/别名对得上时覆盖；已有能力不覆盖。
+    """
+    pending = [c for c in models.values()
+               if c and c.get("exists") and c.get("path") and not c.get("thinking_levels")]
+    if not pending:
+        return
+    try:
+        from core import llama_props
+        from core.panelproc import server_port
+
+        data = llama_props.props(server_port(values))
+    except Exception:  # noqa: BLE001  读不到服务端不影响出卡
+        return
+    if not isinstance(data, dict) or not data:
+        return
+    cap = _props_thinking_capability(str(data.get("chat_template") or ""),
+                                     data.get("chat_template_caps") or {})
+    levels = list(cap.get("thinking_levels") or [])
+    if not levels:
+        return
+    props_path = str(data.get("model_path") or "")
+    alias = str(data.get("model_alias") or "")
+    for card in pending:
+        if not _card_matches_props(card, props_path, alias):
+            continue
+        mode = str(card.get("thinking") or "auto").strip().lower()
+        if mode != "auto" and mode not in levels:
+            mode = "auto"
+        card.update({
+            "thinking": mode,
+            "thinking_ok": True,
+            "thinking_kwarg": str(cap.get("thinking_kwarg") or ""),
+            "thinking_levels": levels,
+            "thinking_auto": bool(cap.get("thinking_auto")),
+            "thinking_both": bool(cap.get("thinking_both")),
+            "thinking_off_kwarg": str(cap.get("thinking_off_kwarg") or ""),
+        })
+
+
 def _offload_bool(values: dict, section: str, key: str) -> bool:
     """卡段布尔项（W7-07）：卡段没写/留空时回落 `[server]`，再默认 false。"""
     raw = str(cfg_get(values, section, key, "") or "").strip().lower()
@@ -529,6 +608,7 @@ def build_models(values: dict) -> dict:
             **engram,
             **policy,
         }
+    _fill_thinking_from_props(values, models)
     return models
 
 

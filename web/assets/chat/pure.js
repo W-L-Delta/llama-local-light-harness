@@ -170,7 +170,7 @@ function estimateTokens(convRef, from) {
       return off;
     }
     const out = {};
-    if (kw === "enable_thinking" || kw === "preserve_thinking") out[kw] = mode !== "off";
+    if (kw === "enable_thinking" || kw === "preserve_thinking" || kw === "thinking") out[kw] = mode !== "off";
     else out[kw] = mode;
     return out;
   }

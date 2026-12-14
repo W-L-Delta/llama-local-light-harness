@@ -93,6 +93,26 @@ class GgufMetaTest(unittest.TestCase):
         self.assertTrue(meta["ok"])
         self.assertEqual(meta["layers"], 24)
 
+    def test_split_shard_reads_first_shard_metadata(self):
+        # 用户/Linux 卡路径有时指到后几片；KV 段只在第一片，能力字段仍要从第一片读。
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            p1 = root / "Qwen4-35B-A3B-00001-of-00002.gguf"
+            p2 = root / "Qwen4-35B-A3B-00002-of-00002.gguf"
+            p1.write_bytes(_build([
+                _kv_str("general.architecture", "qwen4exp"),
+                _kv_u32("qwen4exp.block_count", 41),
+                _kv_str("tokenizer.chat_template",
+                        "{% if reasoning_effort not in ('high','low') %}{% endif %}"),
+            ]))
+            p2.write_bytes(_build([]))
+            meta = gguf_meta(str(p2))
+            self.assertTrue(meta["ok"], meta)
+            self.assertEqual(meta["arch"], "qwen4exp")
+            self.assertEqual(meta["layers"], 41)
+            self.assertEqual(meta["thinking_kwarg"], "reasoning_effort")
+            self.assertEqual(gguf_meta(str(p1))["layers"], 41)
+
     def test_bad_magic(self):
         path = self._write(b"NOPE" + b"\x00" * 32)
         self.assertFalse(gguf_meta(path)["ok"])
