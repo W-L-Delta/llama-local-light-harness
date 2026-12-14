@@ -122,6 +122,19 @@ class AgentRenderJsTest(unittest.TestCase):
         self.assertIn('finishReason === "length"', render)
         self.assertIn("（空回复，可能是 max_tokens 太小被思考吃光）", render)
 
+    def test_message_rows_show_who_is_speaking(self):
+        """气泡上方要有名字行（QQ 群聊样式）：模型用卡上的显示名，用户用设置里的名字。
+
+        旧实现把 label 算出来又从没插进 DOM，名字只能靠头像 title 悬停看到。
+        """
+        render = read("render-msg.js")
+        css = (ROOT / "web" / "assets" / "chat.css").read_text(encoding="utf-8")
+        self.assertIn('class="name"', render, "气泡上方没有名字元素")
+        self.assertIn("esc(label)", render, "名字没有真的渲染出来")
+        self.assertIn("const label = isUser ? userName : (nameFor(model) || \"AI\")", render)
+        self.assertIn(".row .name{", css)
+        self.assertIn(".row.user .name{text-align:right}", css)
+
     def test_approval_decision_is_sent_back(self):
         """审批弹窗的决定必须回传给服务端，否则请求会一直等到超时。"""
         render = read("agent-render.js")
