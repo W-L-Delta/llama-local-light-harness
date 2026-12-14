@@ -124,8 +124,11 @@ extra_args = --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU
   不存在就跳过 MTP 并在日志里提示，不让服务直接起不来
 - `extra_args` 原样拼在命令行末尾（在 `[extra] args` 之后），最后出现的参数生效
 - 控制台「模型参数」卡里能直接改这两项，保存走 `/api/apply`，会重启该模型；
-  `build_models` 同时下发 `mtp/mtp_ok/mtp_size`，前端据此显示「草稿文件额外占约 X GB，
-  一键推荐未计入」——推荐算法目前不把 MTP 开销算进去
+  `build_models` 同时下发 `mtp/mtp_ok/mtp_size`；一键推荐在 `mtp = true` 且配了
+  独立草稿文件时按 `mtp_size` 全额预留显存（`recommend_card` 的 `budget.mtp_mb` /
+  `peak_mb`，底层 `need_mb(..., draft_mb=)`；默认 `--spec-draft-ngl auto` 跟主模型
+  上卡，所以保守按全部上卡算；草稿文件存在但 MTP 未开启则不计）。调参参考的
+  `peak_mb` 与实例显存粗估也按同一口径计入
 - 新建卡弹窗把 `mtp-*.gguf` 标记成草稿文件、不进主模型下拉；后端也拒绝把它当主模型
 
 ### 工具调用的信任边界

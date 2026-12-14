@@ -44,6 +44,7 @@ from core.recommend import (
     estimate_tps,
     gpu_share,
     kv_cache_mb,
+    mtp_mb,
     need_mb as gpu_need_mb,
     params_b as estimate_params_b,
     pick_offload,
@@ -232,7 +233,9 @@ def tuning_reference(role: str = "") -> dict:
     if info.get("vision_ok") and info.get("mmproj") and cur.get("vision"):
         mp = resolve_path(info["mmproj"])
         mmproj_mb = image_size(mp) / (1024 * 1024) if mp.exists() else 0.0
-    peak_mb = weights_budget_mb * share + kv_mb * share + buffer_mb + mmproj_mb + split["gpu_mb"]
+    draft_mb = mtp_mb(info)
+    peak_mb = (weights_budget_mb * share + kv_mb * share + buffer_mb + mmproj_mb
+               + split["gpu_mb"] + draft_mb)
     total = int(hw.get("vram_total_mb") or 0)
     used = int(hw.get("vram_used_mb") or 0)
     used_pct = (used / total * 100.0) if total > 0 else 0.0
@@ -327,6 +330,7 @@ def tuning_reference(role: str = "") -> dict:
             "engram_ram_mb": round(split["ram_mb"]),
             "engram_vram_warning": bool(split["vram_warning"]),
             "engram_note": split["note"],
+            "mtp_mb": round(draft_mb),
             "peak_mb": round(peak_mb),
             "vram_pct": round(used_pct),
         },
@@ -398,10 +402,13 @@ def recommend_card(payload: dict) -> dict:
     info, auto_engram, split = _rec_engram(info, hw, experts, notes)
     weights_mb = split["weights_mb"]
     engram_gpu_mb = split["gpu_mb"]
+    draft_mb = mtp_mb(info)
+    if draft_mb:
+        notes.append(f"MTP 草稿模型约占 {draft_mb:.0f} MiB 显存（已计入推荐预算）")
     mmproj_mb, vision = _rec_vision(info, want_vision, notes)
     ctx, ctx_per, kv_total, ngl, nmoe, peak = _rec_offload(
         meta, weights_mb, layers, experts, avail, ctx, ctx_per, sessions,
-        offload_ok, mmproj_mb, engram_gpu_mb, notes, ctk, ctv)
+        offload_ok, mmproj_mb, engram_gpu_mb, draft_mb, notes, ctk, ctv)
     is_moe, cpu_moe, n_cpu_moe, share = _rec_moe(
         experts, experts_used, layers, nmoe, ngl, offload_ok, notes)
 
@@ -441,7 +448,7 @@ def recommend_card(payload: dict) -> dict:
         "current": _rec_current(info, cur, cur_engram),
         "proposed": proposed,
         "budget": _rec_budget(hw, avail, weights_mb, split, share, kv_total, ctx,
-                              mmproj_mb, peak, fits, vram_fits),
+                              mmproj_mb, draft_mb, peak, fits, vram_fits),
         "estimate": {"tps": tps, "tps_src": tps_src,
                      "params_b": round(pb, 1), "quality_tier": tier},
         "reasons": reasons,

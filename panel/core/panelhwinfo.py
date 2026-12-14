@@ -19,7 +19,7 @@ from core import atomicfile
 from core.engram import budget as engram_budget
 from core.gguf import gguf_meta
 from core.panelpaths import CREATE_NO_WINDOW, IS_WIN
-from core.recommend import kv_cache_mb
+from core.recommend import kv_cache_mb, mtp_mb
 
 def decode_bytes(b: bytes) -> str:
     for enc in ("utf-8", "gbk"):
@@ -145,7 +145,7 @@ def estimate_vram_mb(values: dict, role: str, info: dict) -> int:
     # Engram（W3-05）：按 ssd/ram/vram 拆预算；没配置时 budget() 退回「表当普通权重」的旧口径
     split = engram_budget(info)
     weights_mb = split["weights_mb"] * gpu_frac
-    return int(weights_mb + kv_mb + split["gpu_mb"])
+    return int(weights_mb + kv_mb + split["gpu_mb"] + mtp_mb(info))
 
 
 def estimate_ram_mb(values: dict, role: str, info: dict) -> int:

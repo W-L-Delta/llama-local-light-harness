@@ -390,7 +390,7 @@ def _mtp_fields(values: dict, section: str) -> dict:
     if mtp_rel and not mtp_ok:
         mtp_on = False
     return {
-        # MTP：开关 + 草稿文件；mtp_size 给前端算显存提示（一键推荐未计入）
+        # MTP：开关 + 草稿文件；mtp_size 给前端算显存提示（一键推荐已计入）
         "mtp": bool(mtp_on),
         "mtp_wanted": bool(mtp_wanted),
         "mtp_model": mtp_rel,

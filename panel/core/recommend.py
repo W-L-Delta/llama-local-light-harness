@@ -56,7 +56,8 @@ def gpu_share(ngl: int, layers: int, *, nmoe: int = 0, experts: int = 0) -> floa
 
 def need_mb(weights_mb: float, kv_total_mb: float, ngl: int, layers: int, *,
             nmoe: int = 0, experts: int = 0, buffer_mb: float = 0.0,
-            mmproj_mb: float = 0.0, extra_gpu_mb: float = 0.0) -> float:
+            mmproj_mb: float = 0.0, extra_gpu_mb: float = 0.0,
+            draft_mb: float = 0.0) -> float:
     """GPU 侧占用：权重（按上卡比例）+ 留在 GPU 的 KV + 计算缓冲 + 投影 + 额外常驻显存。
 
     KV **不能**跟着权重的 share 一起折（审计 P1-2）：`--n-cpu-moe` 只把专家权重
@@ -65,16 +66,36 @@ def need_mb(weights_mb: float, kv_total_mb: float, ngl: int, layers: int, *,
     普通模型部分上卡时，只有上卡的层把 KV 放显存，所以按 ngl/layers 折。
 
     `extra_gpu_mb` 是**不随 ngl 缩放**的常驻占用（W3-05：Engram 表放显存时整张都在）。
+    `draft_mb` 是 MTP/草稿模型等独立常驻权重（W3-17：默认 `--spec-draft-ngl auto`
+    跟主模型上卡，先按文件大小全额预留）。
     """
     share = gpu_share(ngl, layers, nmoe=nmoe, experts=experts)
     kv_share = min(1.0, ngl / layers) if layers else 1.0
     return (weights_mb * share + kv_total_mb * kv_share + buffer_mb + mmproj_mb
-            + extra_gpu_mb)
+            + extra_gpu_mb + draft_mb)
+
+
+def mtp_mb(info: dict) -> float:
+    """MTP 草稿模型要预留的显存（MiB）。
+
+    `mtp = true` 且卡上配了独立草稿文件时按文件大小全额计。llama.cpp 的
+    `--spec-draft-ngl` 默认 `auto`（跟主模型上卡），所以保守按全部上卡算；
+    以后 W7-06 让 draft offload 可调后再按实际层数/设备折。没开 MTP、
+    或使用模型内置 MTP 头（没有独立文件，`mtp_size=0`）时为 0。
+    """
+    if not info or not info.get("mtp"):
+        return 0.0
+    try:
+        raw = float(info.get("mtp_size") or 0)
+    except (TypeError, ValueError):
+        return 0.0
+    return max(0.0, raw) / (1024.0 * 1024.0)
 
 
 def pick_offload(weights_mb: float, kv_total_mb: float, layers: int, experts: int,
                  avail_mb: float, buffer_mb: float, mmproj_mb: float,
-                 allow_offload: bool, extra_gpu_mb: float = 0.0) -> dict | None:
+                 allow_offload: bool, extra_gpu_mb: float = 0.0,
+                 draft_mb: float = 0.0) -> dict | None:
     """在给定预算下挑卸载方案：MoE 默认「专家放内存」，普通模型从满层往下降。
 
     顺序（2026-12-13 改）：
@@ -89,7 +110,7 @@ def pick_offload(weights_mb: float, kv_total_mb: float, layers: int, experts: in
     def fits(ngl: int, nmoe: int) -> bool:
         return need_mb(weights_mb, kv_total_mb, ngl, layers, nmoe=nmoe,
                        experts=experts, buffer_mb=buffer_mb, mmproj_mb=mmproj_mb,
-                       extra_gpu_mb=extra_gpu_mb) <= avail_mb
+                       extra_gpu_mb=extra_gpu_mb, draft_mb=draft_mb) <= avail_mb
 
     # 1. 整模型装得下：全上卡，专家留在 GPU
     if fits(layers, 0):
