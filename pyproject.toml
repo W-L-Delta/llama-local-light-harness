@@ -41,8 +41,11 @@ extend-exclude = [
 
 [tool.ruff.lint]
 # **只阻塞硬错误**：语法错误、未定义名、f-string 用错、无效的 noqa。
-# 全量规则（F401 未用导入 137 处、I001 导入排序 17 处、E501 行宽等）先只报告，
-# 等真正开始收拾技术债时再逐条收进来（见交接文档 §11.6）。
+# 其它 lint 规则（F401 未用导入、I001 导入排序、E501 行宽等）**不在 select 里**：
+# 本地 `ruff check .` 不会报它们；CI 的 `lint-report` job 用
+# `--select E,F,W,I` 单独跑全量（非阻塞，只看趋势）。
+# 想本地看存量：`ruff check --select E,F,W,I panel tests shell --statistics`
+# （2026-12-14 实测 150 条：I001 63 / E501 44 / F401 16 / E702 11 / F841 7 / E741 4 / F601 3 / E731 2）。
 select = ["E9", "F63", "F7", "F82"]
 
 [tool.ruff.lint.per-file-ignores]

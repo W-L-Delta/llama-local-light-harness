@@ -309,5 +309,36 @@ class ModuleNamespaceTest(unittest.TestCase):
                          + "\n  ".join(bad))
 
 
+class ExecToolCallersGuardTest(unittest.TestCase):
+    """工具执行入口守卫（2026-12-14）：HTTP 路由不得再直接调 ctl.exec_tool。
+
+    允许的调用点只有：
+      * panel/agent/executor.py —— 服务端执行面，payload 的 level/workspace/role 来自 SessionView
+      * panel/ctl.py —— 定义本身
+    任何 api/*.py 再出现 exec_tool( 调用，都意味着 HTTP 层又能伪造 level/workspace。
+    """
+
+    ALLOWED = {"panel/agent/executor.py", "panel/ctl.py"}
+
+    def test_only_agent_executor_calls_exec_tool(self):
+        bad = []
+        for p in sorted(PANEL.rglob("*.py")):
+            if "__pycache__" in p.parts:
+                continue
+            rel = p.relative_to(ROOT).as_posix()
+            for i, line in enumerate(p.read_text(encoding="utf-8-sig").splitlines(), 1):
+                code = line.split("#", 1)[0]
+                if "exec_tool(" in code and rel not in self.ALLOWED:
+                    bad.append(f"{rel}:{i}: {line.strip()}")
+        self.assertEqual(bad, [], "exec_tool 只能由 agent 执行面调用（HTTP 路由不得直连）：\n  "
+                         + "\n  ".join(bad))
+
+    def test_post_sys_has_no_exec_route_or_dead_handler(self):
+        from api import post_sys
+        self.assertNotIn("/api/tools/exec", post_sys.ROUTES)
+        self.assertFalse(hasattr(post_sys, "post_15_tools_exec"),
+                         "未挂路由的 post_15_tools_exec 死代码应保持删除")
+
+
 if __name__ == "__main__":
     unittest.main()

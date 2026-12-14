@@ -222,6 +222,13 @@ class PanelApiSmokeTest(unittest.TestCase):
                                 "level": "read", "role": "base"})
         self.assertEqual(status, 404)
         self.assertIn("error", j)
+        # 2026-12-14：未挂路由的 post_15_tools_exec 死代码也删了，防止以后误挂回路由
+        panel = str(ROOT / "panel")
+        if panel not in sys.path:
+            sys.path.insert(0, panel)
+        from api import post_sys  # noqa: E402
+        self.assertNotIn("/api/tools/exec", post_sys.ROUTES)
+        self.assertFalse(hasattr(post_sys, "post_15_tools_exec"))
 
     def test_tools_approval_flow(self):
         """审批判定/票据走 API：写工具第一次要问人，拒绝后 exec 必须被拦。"""

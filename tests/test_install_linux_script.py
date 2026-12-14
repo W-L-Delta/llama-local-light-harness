@@ -130,6 +130,18 @@ class CiStaticChecksTest(unittest.TestCase):
     def test_bash_n_still_covers_scripts(self):
         self.assertIn("git ls-files '*.sh'", self.text)
 
+    def test_lint_report_actually_checks_other_rules(self):
+        # 2026-12-14：lint-report 必须显式放宽 select——否则沿用 pyproject 的硬错误四类，
+        # 变成重复检查，其它 lint 一条都不会报。
+        self.assertIn("ruff check --select E,F,W,I panel tests shell --statistics || true",
+                      self.text)
+        self.assertIn("ruff format --check panel tests shell || true", self.text)
+        self.assertIn("continue-on-error: true", self.text)
+
+    def test_blocking_ruff_set_stays_hard_errors_only(self):
+        pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+        self.assertIn('select = ["E9", "F63", "F7", "F82"]', pyproject)
+
 
 class BashLookupTest(unittest.TestCase):
     """P2-33：Windows 上 bash 不在 PATH 时要能回退到 Git for Windows 的安装目录。"""

@@ -8,7 +8,13 @@
 #     Linux job 在 main 上等于没测（审计 P1-15）。
 #   * **C# 外壳必须有编译证据**：`chat-app/lib` 的 WebView2 DLL 不入库，以前「能不能编译」
 #     只靠人工（审计 P1-16）。这里从 NuGet 恢复 DLL 再跑 build.ps1。
-#   * **lint 只阻塞硬错误**，全量 ruff 单独一个非阻塞 job，看趋势不制造噪音。
+#   * **lint 只阻塞硬错误**：`static` 里显式 `--select E9,F63,F7,F82`（语法/未定义名等）。
+#     其它 lint 规则（E/F/W/I：F401 未用导入、I001 导入排序、E501 行宽等）由
+#     `lint-report` job **显式 `--select E,F,W,I`** 非阻塞报告——注意它必须自己带
+#     `--select`，否则会沿用 pyproject 的硬错误 select，变成重复检查（2026-12-14 修）。
+#   * **合并门禁**：GitHub 侧（Settings → Rules / branch protection）需要把 `static`、
+#     `tests (windows-latest, py3.10/3.13)`、`tests-linux-ref`、`csharp` 设为 required；
+#     本仓库截至 2026-12-14 还没有配 ruleset，所以 CI 红了只标红、不阻止直接 push。
 #   * 不装 llama.cpp、不下载模型：所有测试都是纯标准库 + 假数据。
 #
 # 审计 P3-15（CI 硬化）：所有 job 都有 timeout-minutes；`permissions` 只给读；
@@ -205,7 +211,7 @@ jobs:
         shell: pwsh
         run: powershell -NoProfile -ExecutionPolicy Bypass -File chat-app/build.ps1 -Test
 
-  # ------------------------------------------------- 全量 lint（非阻塞，只看趋势）
+  # ------------------------- 全量 lint（非阻塞，只看趋势；显式放宽到 E/F/W/I）
   lint-report:
     name: lint report (non-blocking)
     runs-on: ubuntu-latest
@@ -221,8 +227,8 @@ jobs:
       - name: 安装 ruff
         run: python -m pip install --disable-pip-version-check --quiet "ruff==${{ env.RUFF_VERSION }}"
 
-      - name: ruff 全量（仅报告）
-        run: ruff check panel tests --statistics || true
+      - name: ruff 全量（仅报告：E/F/W/I）
+        run: ruff check --select E,F,W,I panel tests shell --statistics || true
 
       - name: ruff format 检查（仅报告）
-        run: ruff format --check panel tests || true
+        run: ruff format --check panel tests shell || true
