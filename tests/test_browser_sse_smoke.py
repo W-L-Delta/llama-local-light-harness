@@ -259,6 +259,12 @@ class BrowserSseSmokeCase(unittest.TestCase):
         payload = self._run_smoke("abort", "/chat", extra=("--abort-after", "1400"))
         self.assertTrue(payload["interrupted"], f"应当是中断轮：{payload}")
         self.assertEqual(payload["roles"][-1], "assistant")
+        # 2026-12-14 用户反馈：停止后没有「删除本轮」入口。页面必须自己等中断占位落库后
+        # 重绘（不能再像以前那样要手动再 loadState 一次才看得见）。
+        self.assertGreaterEqual(payload["deleteButtons"]["question"], 1,
+                                f"中断后提问要有「删除这条提问」入口：{payload}")
+        self.assertGreaterEqual(payload["deleteButtons"]["round"], 1,
+                                f"中断轮要有「删除本轮」入口：{payload}")
 
 
 if __name__ == "__main__":

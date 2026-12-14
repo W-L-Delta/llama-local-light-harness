@@ -360,10 +360,11 @@
     if (failure && finishReason === "error" && typeof window.toast === "function") {
       window.toast(t("请求失败：") + failure);
     }
-    // 从服务端重新取一次：消息与标题都是后端写的，这里只负责显示
+    // 从服务端重新取一次：消息与标题都是后端写的，这里只负责显示。
+    // 中断落库有延迟，state.js 的 reloadAfterTurn 会等落库再返回（2026-12-14）。
     try {
       if (typeof window.loadState === "function") {
-        await window.loadState();
+        await window.reloadAfterTurn(convRef.id, finishReason === "abort");
         if (typeof window.renderChat === "function") window.renderChat();
         if (typeof window.renderConvs === "function") window.renderConvs();
         if (typeof window.refreshCtx === "function") window.refreshCtx();

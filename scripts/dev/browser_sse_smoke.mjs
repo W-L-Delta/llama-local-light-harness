@@ -243,9 +243,8 @@ async function main() {
         // 给上游留出吐前几段的时间再点停止；太早停止等同"还没开始"，测不到中断落库
         await sleep(Number(args["abort-after"] || 1200));
         await evaluate("window.stopStream(); true");
-        await sleep(1500);
-        // 服务端是在断开之后才写中断占位的，页面要再拉一次才看得到
-        await evaluate("(window.loadState ? window.loadState().then(() => true) : true)");
+        // 不手动 loadState：页面自己要在断线后等落库再重绘（2026-12-14 修复），
+        // 这里只等 agent-render/state 的轮询把中断占位和删除入口带回来。
       }
 
       const ok = await waitFor(
@@ -267,11 +266,16 @@ async function main() {
       if (!assistant.content && !assistant.interrupted && !assistant.failed) {
         throw new Error("助手消息是空的：" + JSON.stringify(assistant));
       }
+      const deleteButtons = JSON.parse(await evaluate(`JSON.stringify({
+        question: document.querySelectorAll("#thread .delq").length,
+        round: document.querySelectorAll("#thread .del").length,
+      })`));
       console.log(JSON.stringify({
         ok: true, mode: mode, user: user.content, content: assistant.content,
         interrupted: !!assistant.interrupted, failed: !!assistant.failed,
         roles: messages.map((m) => m.role),
         tools: messages.filter((m) => m.role === "tool").map((m) => m.content),
+        deleteButtons: deleteButtons,
       }));
       return 0;
     }

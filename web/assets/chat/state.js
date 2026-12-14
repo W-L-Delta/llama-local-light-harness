@@ -218,6 +218,41 @@
     return copy;
   }
 
+  // 中断回合落库有延迟：浏览器 abort() 立即断流，服务端要等探活/下一次写帧才发现断线，
+  // 才写 interrupted 占位并给提问打标记。紧接着的 loadState 常只看到提问（旧状态重绘后
+  // 连中断气泡和「删除本轮」都没了，2026-12-14 用户反馈）。这里等一拍后轮询到
+  // 服务端会话末尾不再是 user（assistant 的中断/失败占位已落库，或提问已被回滚）。
+  async function reloadAfterAbort(convId) {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const serverConv = () => {
+      const st = state;
+      const wsList = (st && Array.isArray(st.workspaces)) ? st.workspaces : [];
+      for (const w of wsList) {
+        const cs = (w && Array.isArray(w.convs)) ? w.convs : [];
+        for (const c of cs) if (c && String(c.id) === String(convId)) return c;
+      }
+      return null;
+    };
+    const settled = () => {
+      const c = serverConv();
+      if (!c) return true;
+      const msgs = Array.isArray(c.messages) ? c.messages : [];
+      const last = msgs[msgs.length - 1];
+      return !(last && last.role === "user");
+    };
+    await sleep(250);
+    await loadState();
+    for (let i = 0; i < 20 && !settled(); i += 1) {
+      await sleep(200);
+      await loadState();
+    }
+  }
+
+  async function reloadAfterTurn(convId, aborted) {
+    if (aborted) return reloadAfterAbort(convId);
+    return loadState();
+  }
+
   // ---- 显式导出：classic script 之间只通过这份清单通信 ----
   window.newConv = newConv;
   window.newWs = newWs;
@@ -236,6 +271,8 @@
   }
 
   window.loadState = loadState;
+  window.reloadAfterAbort = reloadAfterAbort;
+  window.reloadAfterTurn = reloadAfterTurn;
   window.refreshModelCards = refreshModelCards;
   window.setSync = setSync;
   window.save = save;
