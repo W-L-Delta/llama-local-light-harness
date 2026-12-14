@@ -1,8 +1,11 @@
   // 方向键滚动会话：输入框/文本域里不抢（那里方向键是移光标）。
+  // 自绘下拉（TLSelect）的按钮/菜单里也不抢，且已被它 preventDefault 的键不再处理。
   // PageUp/PageDown 走一屏，Home/End 直接到头尾。
   document.addEventListener("keydown", (e) => {
+    if (e.defaultPrevented) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const t = e.target;
+    if (t && t.closest && (t.closest(".tlsel") || t.closest(".tlsel-menu"))) return;
     const tag = (t && t.tagName ? t.tagName : "").toLowerCase();
     if (tag === "input" || tag === "textarea" || tag === "select"
       || (t && t.isContentEditable)) return;

@@ -1,10 +1,12 @@
-// dropdown.js —— 控制台模块
+// dropdown.js —— 共享下拉模块（控制台 + 对话页）
 // 说明：与同目录模块共享全局作用域（classic script），加载顺序见 HTML。
+// 对话页也从 /ui-assets/ui/dropdown.js 加载（web/chat.html）；.tlsel* 样式在控制台
+// panel/assets/ui.css 与对话页 web/assets/chat.css 各有一份（都走主题变量）。
 //
 // 原生 <select> 的弹出层由浏览器/GTK 绘制，Linux 深色系统主题下会出现
-// 「浅色页面 + 纯黑下拉框」的割裂（用户反馈）。这里把所有 select 包一层
-// 自绘菜单，颜色全部走控制台主题变量；原生 select 仍保留（值/change 都照旧）。
-// 动态插入的弹窗（一键推荐、新建模型卡）由 MutationObserver 自动接管。
+// 「浅色页面 + 纯黑下拉框」的割裂（用户反馈；控制台与对话页都有）。这里把所有
+// select 包一层自绘菜单，颜色全部走主题变量；原生 select 仍保留（值/change 都照旧）。
+// 动态插入的弹窗（一键推荐、新建模型卡、设置、移动会话）由 MutationObserver 自动接管。
 //
 // 键盘（审计 2026-12-06 控制台 P2-1）：
 //   Enter / Space / ArrowDown 打开（ArrowUp 从末项打开）；
@@ -12,6 +14,10 @@
 //   Enter 选择、Esc 关闭并把焦点还给按钮、Tab 关闭后继续正常切焦点；
 //   按钮 aria-haspopup / aria-expanded / aria-controls，菜单 role=listbox，
 //   选项 role=option + roving tabindex，激活项写在 aria-activedescendant 上。
+//   Esc 在**捕获阶段**处理并阻止继续传播：下拉打开时只关下拉，不连带关掉下层对话框。
+//
+// 语言切换：共享 i18n 改完 <option> 文案后派发 llama-langchange；本模块自己刷新
+//   按钮文案（控制台 i18n.js 也会调 refreshAll，重复一次无副作用）。
 //
 // 泄漏（P2-2）：document 级 click / keydown / scroll / resize 监听只注册一份，
 //   不再每个 select 挂两个 document 监听；容器被 innerHTML 换掉或弹窗 remove()
@@ -58,6 +64,9 @@
     const label = st.btn.querySelector(".tlsel-label");
     if (label) label.textContent = opt ? opt.textContent : "";
     st.btn.disabled = !!sel.disabled;
+    const title = sel.getAttribute("title") || "";
+    if (title) st.btn.setAttribute("title", title);
+    else st.btn.removeAttribute("title");
     Array.from(st.menu.children).forEach((it, i) => {
       const on = i === sel.selectedIndex;
       it.classList.toggle("sel", on);
@@ -361,6 +370,8 @@
     btn.className = "tlsel-btn";
     btn.setAttribute("aria-haspopup", "listbox");
     btn.setAttribute("aria-expanded", "false");
+    if (sel.getAttribute("aria-label")) btn.setAttribute("aria-label", sel.getAttribute("aria-label"));
+    if (sel.getAttribute("title")) btn.setAttribute("title", sel.getAttribute("title"));
     btn.innerHTML = '<span class="tlsel-label"></span><span class="tlsel-caret">▾</span>';
 
     const menu = document.createElement("div");
@@ -433,7 +444,8 @@
     // 选项是后来填进去的（模型卡、推荐弹窗）：选项一变就重建菜单
     if (typeof MutationObserver !== "undefined") {
       const mo = new MutationObserver(() => { if (sel._tlsel) refresh(sel); });
-      mo.observe(sel, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled"] });
+      mo.observe(sel, { childList: true, subtree: true, attributes: true,
+                        attributeFilter: ["disabled", "title", "aria-label"] });
       sel._tlsel.mo = mo;
     }
 
@@ -480,7 +492,10 @@
     enhanceAll(document.body || document.documentElement);
     // capture：别的元素的 click 处理器 stopPropagation 也挡不住「点外面关菜单」
     document.addEventListener("click", onDocClick, true);
-    document.addEventListener("keydown", onDocKeydown);
+    // capture：Esc 只关下拉，不再冒泡去关下层对话框（对话页的设置/移动会话弹窗都监听 Esc）
+    document.addEventListener("keydown", onDocKeydown, true);
+    // 语言切换后刷新按钮文案 / 已打开的菜单（共享 i18n 先 apply 再派发事件）
+    document.addEventListener("llama-langchange", refreshAll);
     document.addEventListener("scroll", onScroll, true);
     window.addEventListener("resize", onResize);
     if (typeof MutationObserver !== "undefined" && !docObserver) {
