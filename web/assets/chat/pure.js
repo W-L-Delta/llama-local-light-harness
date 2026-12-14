@@ -144,9 +144,27 @@ function estimateTokens(convRef, from) {
   return Math.round(chars / 1.6);
 }
 
+  // 裸文本里的 ^ 才算数学上标：^ 前必须是 ASCII 底数（字母/数字/右括号），
+  // 后必须紧跟指数内容，且整段没有「颜文字式」的坏 ^。
+  // 例：(ฅ^•ω•^)ฅ、(^_^)、(>^ω^<) 不渲染；(x+1)^2、2^{10}、x^2 + y^2 渲染。
+  function looksLikeCaretMath(text) {
+    const s = String(text || "");
+    let found = false;
+    for (let i = 0; i < s.length; i += 1) {
+      if (s[i] !== "^") continue;
+      found = true;
+      const before = i > 0 ? s[i - 1] : "";
+      const after = i + 1 < s.length ? s[i + 1] : "";
+      if (!/[A-Za-z0-9_)\]}]/.test(before)) return false;
+      if (!after || /[\s^]/.test(after)) return false;
+    }
+    return found;
+  }
+
   // ---- 显式导出：classic script 之间只通过这份清单通信 ----
   window.MAX_REASONING = MAX_REASONING;
   window.sanitizeAnswer = sanitizeAnswer;
+  window.looksLikeCaretMath = looksLikeCaretMath;
   // 思考档位 -> chat_template_kwargs（W2-05）。纯函数：只读卡字段。
   // auto / 没有 kwarg / 档位不在支持列表时返回空对象（不传参数）；
   // 布尔变量给 true/false，多档变量给档位字符串；绝不混发两个变量（W2-06）。
