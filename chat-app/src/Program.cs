@@ -47,13 +47,25 @@ namespace LlamaChat
         [STAThread]
         private static void Main(string[] args)
         {
-            Application.EnableVisualStyles();
-            Application.SetCompatibleTextRenderingDefault(false);
-            foreach (string a in args)
+            if (!SingleInstance.TryAcquire())
             {
-                if (string.Equals(a, "--console", StringComparison.OrdinalIgnoreCase)) StartConsole = true;
+                SingleInstance.WakeExisting();
+                return;
             }
-            Application.Run(new MainForm());
+            try
+            {
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
+                foreach (string a in args)
+                {
+                    if (string.Equals(a, "--console", StringComparison.OrdinalIgnoreCase)) StartConsole = true;
+                }
+                Application.Run(new MainForm());
+            }
+            finally
+            {
+                SingleInstance.Release();
+            }
         }
 
         private static ConsoleForm consoleForm;
