@@ -221,7 +221,7 @@ TOOLS = [
         "level": "full",
         "approval": True,
         "desc": ("在本机执行一条 PowerShell 命令（需要批准）" if IS_WIN
-             else "在本机执行一条 shell 命令（bash -lc，需要批准）"),
+             else "在本机执行一条 shell 命令（需要批准）"),
         "params": {
             "type": "object",
             "properties": {"command": {"type": "string"}},
@@ -336,6 +336,20 @@ def _err(name: str, message: str, hint: str = "") -> dict:
 SHELL_TIMEOUT = 60
 
 
+def _shell_argv(cmd: str) -> list[str]:
+    """shell 工具的命令行（2026-12-14 审计收口）。
+
+    Windows：`powershell.exe -NoProfile -NonInteractive`（不加载 profile）。
+    Linux：`bash --noprofile --norc -c`——不再用 `-lc` 登录 shell：避免每条命令都加载
+    用户 profile（改 PATH/cwd、打印横幅、定义同名 shell 函数覆盖白名单里的程序）。
+    PATH 用面板进程自己的环境（与 Windows 侧一致）；桌面入口启动若缺用户 bin，
+    把目录写进 PATH 或用绝对路径。
+    """
+    if IS_WIN:
+        return ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", cmd]
+    return ["bash", "--noprofile", "--norc", "-c", cmd]
+
+
 def _run_shell(cmd: str, workspace: str) -> tuple[int, str, bool]:
     """跑 shell，输出重定向到临时文件再读。
 
@@ -345,8 +359,7 @@ def _run_shell(cmd: str, workspace: str) -> tuple[int, str, bool]:
     ``start /b``、``python -m http.server`` 这类都会留下这种子进程，结果是
     工具调用永久挂住、聊天页一直转圈。同项目 core/jobrunner.py 的 JobRunner 就是为这个坑改成写文件的。
     """
-    argv = (["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", cmd]
-            if IS_WIN else ["bash", "-lc", cmd])
+    argv = _shell_argv(cmd)
     fd, log_path = tempfile.mkstemp(prefix="llama-shell-", suffix=".log")
     os.close(fd)
     timed_out = False
@@ -381,11 +394,261 @@ def _run_shell(cmd: str, workspace: str) -> tuple[int, str, bool]:
             pass
 
 
+# --------------------------------------------------------------------------
+# 每个工具一个 handler：返回 str（成功输出，由 run() 统一 _clip）或 dict
+# （_err(...) 错误；todo 返回 apply_action 的原始结构）。run() 只做鉴权与分发。
+# --------------------------------------------------------------------------
+def _tool_list(args: dict, workspace: str, level: str, web_ok: bool | None = None):
+    target = _resolve(workspace, args.get("path") or ".", level)
+    if not target.is_dir():
+        return _err("list", f"不是目录：{target}", "先 list 它的上一级，或去掉路径里最后的文件名再试")
+    entries = sorted(target.iterdir(), key=lambda x: (x.is_file(), x.name.lower()))
+    lines = []
+    for entry in entries[:400]:
+        # 坏软链/无权限条目会让 stat() 抛 OSError：跳过它，不要让整次列举失败
+        try:
+            if entry.is_dir():
+                lines.append(f"[dir]  {entry.name}/")
+            else:
+                lines.append(f"[file] {entry.name}  ({entry.stat().st_size} B)")
+        except OSError:
+            lines.append(f"[file] {entry.name}  (?)")
+    if len(entries) > 400:
+        lines.insert(0, f"共 {len(entries)} 项（只显示前 400）")
+    return "\n".join(lines) or "（空目录）"
+
+
+def _tool_read(args: dict, workspace: str, level: str, web_ok: bool | None = None):
+    target = _resolve(workspace, args.get("path") or "", level)
+    if not target.is_file():
+        return _err("read", f"文件不存在：{target}", "先用 glob 找文件名，或 list 看看目录里有什么")
+    if target.stat().st_size > MAX_READ_BYTES:
+        return _err("read", f"文件太大（{target.stat().st_size} B），请用 grep 或分段读",
+                    "用 grep 定位行号，再用 read 的 offset/limit 分段读")
+    # 文件内容同样可能是中文 Windows 的 GBK/ANSI：统一 decode_bytes，
+    # 避免读出来的汉字全变 U+FFFD（edit 仍然严格拒绝非 UTF-8，不会把文件写坏）。
+    text = decode_bytes(target.read_bytes())
+    offset = max(1, int(args.get("offset") or 1))
+    limit = max(1, int(args.get("limit") or 400))
+    rows = text.splitlines()
+    chunk = rows[offset - 1: offset - 1 + limit]
+    head = f"{target.name}（第 {offset}-{offset + len(chunk) - 1} 行，共 {len(rows)} 行）\n"
+    tail_at = offset - 1 + len(chunk)
+    if tail_at < len(rows):
+        head += f"（还有 {len(rows) - tail_at} 行：用 offset={tail_at + 1} 继续）\n"
+    return head + "\n".join(f"{offset + i:>5}| {ln}" for i, ln in enumerate(chunk))
+
+
+def _tool_glob(args: dict, workspace: str, level: str, web_ok: bool | None = None):
+    root = _resolve(workspace, args.get("path") or ".", level)
+    pattern = args.get("pattern") or "*"
+    hits = sorted(str(p.relative_to(root)).replace("\\", "/") for p in root.rglob(pattern) if p.is_file())
+    if not hits:
+        return "（没有匹配）"
+    if len(hits) <= 400:
+        return f"共 {len(hits)} 个文件\n" + "\n".join(hits)
+    return f"共 {len(hits)} 个文件（只显示前 400）\n" + "\n".join(hits[:400])
+
+
+def _tool_grep(args: dict, workspace: str, level: str, web_ok: bool | None = None):
+    root = _resolve(workspace, args.get("path") or ".", level)
+    pattern = args.get("pattern") or ""
+    include = args.get("include") or "*"
+    try:
+        rx = re.compile(pattern)
+    except re.error as exc:
+        return _err("grep", f"正则写错了：{exc}", "先搜普通关键字；括号、点、加号这类字符记得转义")
+    hits, scanned = [], 0
+    full = False
+    for path in root.rglob("*"):
+        if full:
+            break
+        if not path.is_file():
+            continue
+        if not inside(root, path):      # is_file() 会跟随符号链接
+            continue
+        if not fnmatch.fnmatch(path.name, include):
+            continue
+        try:
+            if path.stat().st_size > MAX_READ_BYTES:
+                continue
+        except OSError:
+            continue
+        scanned += 1
+        if scanned > 3000:
+            break
+        try:
+            for n, line in enumerate(decode_bytes(path.read_bytes()).splitlines(), 1):
+                if rx.search(line):
+                    rel = str(path.relative_to(root)).replace("\\", "/")
+                    hits.append(f"{rel}:{n}: {line.strip()[:200]}")
+                    if len(hits) >= MAX_GREP_HITS:
+                        full = True
+                        break
+        except OSError:
+            continue
+    if not hits:
+        return f"（没有命中；扫描了 {scanned} 个文件）"
+    extra = "（已达上限，缩小 pattern 或 include 再看）" if full else ""
+    return f"命中 {len(hits)} 处，扫描 {scanned} 个文件{extra}\n" + "\n".join(hits)
+
+
+def _tool_write(args: dict, workspace: str, level: str, web_ok: bool | None = None):
+    target = _resolve(workspace, args.get("path") or "", level)
+    if target.is_dir():
+        return _err("write", f"这是一个目录，需要给出带文件名的路径：{target}",
+                    "整篇覆盖用 write，追加用 append=true")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    content = args.get("content") or ""
+    append = bool(args.get("append"))
+    if append:
+        last = ""
+        if target.exists() and target.stat().st_size > 0:
+            with target.open("rb") as fh:
+                fh.seek(-1, 2)
+                last = fh.read(1).decode("utf-8", "ignore")
+        with target.open("a", encoding="utf-8") as fh:
+            if last and last not in ("\n", "\r") and not content.startswith("\n"):
+                fh.write("\n")
+            fh.write(content)
+        return f"已追加 {target}（{len(content)} 字符）"
+    target.write_text(content, encoding="utf-8")
+    return f"已写入 {target}（{len(content)} 字符）"
+
+
+def _tool_apply_patch(args: dict, workspace: str, level: str, web_ok: bool | None = None):
+    from core.patch import PatchError, apply_unified, is_create_patch
+    target = _resolve(workspace, args.get("path") or "", level)
+    creating = not target.is_file()
+    if creating and not is_create_patch(args.get("patch") or ""):
+        return _err("apply_patch", f"文件不存在：{target}",
+                    "新建空文件用 write；apply_patch 只在纯新增补丁（@@ -0,0 且只有 + 行）时建文件")
+    if not creating and target.stat().st_size > MAX_READ_BYTES:
+        return _err("apply_patch", "文件太大，apply_patch 只适合改文本", "用 write 或分段 edit")
+    raw = target.read_bytes() if not creating else b""
+    bom = (not creating) and raw.startswith(b"\xef\xbb\xbf")
+    try:
+        old = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return _err("apply_patch", "文件不是 UTF-8，apply_patch 不转码以免写坏",
+                    "这类文件请先转成 UTF-8，或用 shell 处理")
+    try:
+        new = apply_unified(old, args.get("patch") or "")
+    except PatchError as exc:
+        return _err("apply_patch", f"补丁未应用：{exc}",
+                    "检查 hunk 行号与上下文是否与当前文件一致（不要凭记忆写行号）")
+    if new == old:
+        return f"补丁未改变文件：{target}"
+    # 按字节写：write_text 会把 \n 翻成 \r\n，而补丁结果可能已是 CRLF，
+    # 翻译一次就会变成 \r\r\n（真实踩过，表现为每行后面多一个空行）。
+    data = new.encode("utf-8")
+    if creating and data and not data.endswith(b"\n"):
+        data += b"\n"
+    if bom:
+        data = b"\xef\xbb\xbf" + data
+    target.write_bytes(data)
+    return f"已应用补丁：{target}（{len(new.splitlines())} 行）"
+
+
+def _tool_todo(args: dict, workspace: str, level: str, web_ok: bool | None = None):
+    from core.todo import TodoError, apply_action
+    try:
+        # 返回 apply_action 的原始结构（含 items/version），不经 _clip 包装
+        return apply_action(str(args.get("_conv") or ""),
+                            args.get("action") or "list", args.get("items"),
+                            args.get("base_version"))
+    except TodoError as exc:
+        return _err("todo", str(exc), "items 形如 [{text, done}]；action=set 覆盖、list 查看")
+
+
+def _tool_edit(args: dict, workspace: str, level: str, web_ok: bool | None = None):
+    target = _resolve(workspace, args.get("path") or "", level)
+    if not target.is_file():
+        return _err("edit", f"文件不存在：{target}", "先用 glob 找文件名，或 list 看看目录")
+    old = args.get("old") or ""
+    new = args.get("new") or ""
+    # DATA-01：按字节编辑，绝不用 UTF-8 + errors="replace" 把整份文件重编码。
+    # 只接受 UTF-8（可带 BOM）；非 UTF-8（GBK/ANSI 等）直接拒绝且原文件不动，
+    # 否则汉字会全变成 EF BF BD、CRLF 也会被统一成 LF。替换只动目标那一处，
+    # 其余字节（BOM、CRLF、正文）原样保留：BOM 在 UTF-8 里就是 U+FEFF，
+    # 不剥掉它 —— read 工具会把 BOM 显示在首行，模型复制原文时能自然匹配，
+    # 而 write 回编码时它仍是同一个 BOM，不会丢也不会多。
+    raw = target.read_bytes()
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        return _err(
+            "edit",
+            f"文件不是 UTF-8 编码（第 {exc.start} 字节：{exc.reason}），"
+            "edit 已拒绝修改：整份按 UTF-8 重写会把内容变成乱码",
+            "先让用户把文件转成 UTF-8（如 iconv / 编辑器另存为 UTF-8），"
+            "确认编码后再改；不要用 write 整篇覆盖非 UTF-8 文件",
+        )
+    # read 工具会把 CRLF 显示成 LF；模型复制的 old 通常是 LF。匹配时统一成 LF，
+    # 写回时再恢复 CRLF——既让多行 old 能命中，又不把文件行尾改成 LF。
+    crlf = "\r\n" in text
+    match_text = text.replace("\r\n", "\n") if crlf else text
+    match_old = old.replace("\r\n", "\n")
+    match_new = new.replace("\r\n", "\n")
+    hits = match_text.count(match_old) if match_old else 0
+    if not match_old or hits != 1:
+        return _err("edit", f"原文本需要唯一匹配，实际命中 {hits} 次",
+                    "先 read 出来精确复制原文（含缩进和标点）；命中多次就多带几行上下文")
+    out_text = match_text.replace(match_old, match_new, 1)
+    if crlf:
+        out_text = out_text.replace("\n", "\r\n")
+    target.write_bytes(out_text.encode("utf-8"))
+    return f"已修改 {target}"
+
+
+def _tool_delete(args: dict, workspace: str, level: str, web_ok: bool | None = None):
+    target = _resolve(workspace, args.get("path") or "", level)
+    if not target.is_file():
+        return _err("delete", f"只删文件，且必须存在：{target}", "删目录请让用户手动处理")
+    target.unlink()
+    return f"已删除 {target}"
+
+
+def _tool_web_search(args: dict, workspace: str, level: str, web_ok: bool | None = None):
+    if not (web_ok if web_ok is not None else WEB.get("enabled")):
+        return _err("web_search", "联网未开启（这张卡没开联网，[web] enabled 也是 false）",
+                    "请用户在控制台这张卡里打开联网，或把全局联网开关打开")
+    return web_search(args.get("query") or "", args.get("count") or 5)
+
+
+def _tool_web_fetch(args: dict, workspace: str, level: str, web_ok: bool | None = None):
+    if not (web_ok if web_ok is not None else WEB.get("enabled")):
+        return _err("web_fetch", "联网未开启（这张卡没开联网，[web] enabled 也是 false）",
+                    "请用户在控制台这张卡里打开联网，或把全局联网开关打开")
+    return web_fetch(args.get("url") or "")
+
+
+def _tool_shell(args: dict, workspace: str, level: str, web_ok: bool | None = None):
+    cmd = args.get("command") or ""
+    code, body, timed_out = _run_shell(cmd, workspace)
+    if timed_out:
+        return _err("shell", f"命令超时（{SHELL_TIMEOUT} 秒）",
+                    "把命令拆小；递归/管道类命令容易超时")
+    out = f"exit={code}\n" + _tidy_shell(body)
+    if code != 0:
+        out += "\n提示：exit≠0 表示命令失败，先看上面的报错"
+    return out
+
+
+HANDLERS = {
+    "list": _tool_list, "read": _tool_read, "glob": _tool_glob, "grep": _tool_grep,
+    "write": _tool_write, "apply_patch": _tool_apply_patch, "todo": _tool_todo,
+    "edit": _tool_edit, "delete": _tool_delete,
+    "web_search": _tool_web_search, "web_fetch": _tool_web_fetch, "shell": _tool_shell,
+}
+
+
 def run(name: str, args: dict, level: str, workspace: str, web_ok: bool | None = None) -> dict:
     """执行一个工具。
 
     ``web_ok``：这次调用所在模型卡是否允许联网。None = 用全局 [web] enabled。
     卡上显式开了联网时，即使全局总开关是关的也放行（全局只是默认值）。
+    分发：HANDLERS[name] 负责具体工具，本函数只做未知工具/权限检查、异常兜底与结果包装。
     """
     meta = BY_NAME.get(name)
     if not meta:
@@ -396,240 +659,16 @@ def run(name: str, args: dict, level: str, workspace: str, web_ok: bool | None =
 
     args = args or {}
     t0 = time.time()
+    handler = HANDLERS.get(name)
     try:
-        if name == "list":
-            target = _resolve(workspace, args.get("path") or ".", level)
-            if not target.is_dir():
-                return _err(name, f"不是目录：{target}", "先 list 它的上一级，或去掉路径里最后的文件名再试")
-            entries = sorted(target.iterdir(), key=lambda x: (x.is_file(), x.name.lower()))
-            lines = []
-            for entry in entries[:400]:
-                # 坏软链/无权限条目会让 stat() 抛 OSError：跳过它，不要让整次列举失败
-                try:
-                    if entry.is_dir():
-                        lines.append(f"[dir]  {entry.name}/")
-                    else:
-                        lines.append(f"[file] {entry.name}  ({entry.stat().st_size} B)")
-                except OSError:
-                    lines.append(f"[file] {entry.name}  (?)")
-            if len(entries) > 400:
-                lines.insert(0, f"共 {len(entries)} 项（只显示前 400）")
-            out = "\n".join(lines) or "（空目录）"
-
-        elif name == "read":
-            target = _resolve(workspace, args.get("path") or "", level)
-            if not target.is_file():
-                return _err(name, f"文件不存在：{target}", "先用 glob 找文件名，或 list 看看目录里有什么")
-            if target.stat().st_size > MAX_READ_BYTES:
-                return _err(name, f"文件太大（{target.stat().st_size} B），请用 grep 或分段读",
-                            "用 grep 定位行号，再用 read 的 offset/limit 分段读")
-            # 文件内容同样可能是中文 Windows 的 GBK/ANSI：统一 decode_bytes，
-            # 避免读出来的汉字全变 U+FFFD（edit 仍然严格拒绝非 UTF-8，不会把文件写坏）。
-            text = decode_bytes(target.read_bytes())
-            offset = max(1, int(args.get("offset") or 1))
-            limit = max(1, int(args.get("limit") or 400))
-            rows = text.splitlines()
-            chunk = rows[offset - 1: offset - 1 + limit]
-            head = f"{target.name}（第 {offset}-{offset + len(chunk) - 1} 行，共 {len(rows)} 行）\n"
-            tail_at = offset - 1 + len(chunk)
-            if tail_at < len(rows):
-                head += f"（还有 {len(rows) - tail_at} 行：用 offset={tail_at + 1} 继续）\n"
-            out = head + "\n".join(f"{offset + i:>5}| {ln}" for i, ln in enumerate(chunk))
-
-        elif name == "glob":
-            root = _resolve(workspace, args.get("path") or ".", level)
-            pattern = args.get("pattern") or "*"
-            hits = sorted(str(p.relative_to(root)).replace("\\", "/") for p in root.rglob(pattern) if p.is_file())
-            if not hits:
-                out = "（没有匹配）"
-            elif len(hits) <= 400:
-                out = f"共 {len(hits)} 个文件\n" + "\n".join(hits)
-            else:
-                out = f"共 {len(hits)} 个文件（只显示前 400）\n" + "\n".join(hits[:400])
-
-        elif name == "grep":
-            root = _resolve(workspace, args.get("path") or ".", level)
-            pattern = args.get("pattern") or ""
-            include = args.get("include") or "*"
-            try:
-                rx = re.compile(pattern)
-            except re.error as exc:
-                return _err(name, f"正则写错了：{exc}", "先搜普通关键字；括号、点、加号这类字符记得转义")
-            hits, scanned = [], 0
-            full = False
-            for path in root.rglob("*"):
-                if full:
-                    break
-                if not path.is_file():
-                    continue
-                if not inside(root, path):      # is_file() 会跟随符号链接
-                    continue
-                if not fnmatch.fnmatch(path.name, include):
-                    continue
-                try:
-                    if path.stat().st_size > MAX_READ_BYTES:
-                        continue
-                except OSError:
-                    continue
-                scanned += 1
-                if scanned > 3000:
-                    break
-                try:
-                    for n, line in enumerate(decode_bytes(path.read_bytes()).splitlines(), 1):
-                        if rx.search(line):
-                            rel = str(path.relative_to(root)).replace("\\", "/")
-                            hits.append(f"{rel}:{n}: {line.strip()[:200]}")
-                            if len(hits) >= MAX_GREP_HITS:
-                                full = True
-                                break
-                except OSError:
-                    continue
-            if not hits:
-                out = f"（没有命中；扫描了 {scanned} 个文件）"
-            else:
-                extra = "（已达上限，缩小 pattern 或 include 再看）" if full else ""
-                out = f"命中 {len(hits)} 处，扫描 {scanned} 个文件{extra}\n" + "\n".join(hits)
-
-        elif name == "write":
-            target = _resolve(workspace, args.get("path") or "", level)
-            if target.is_dir():
-                return _err(name, f"这是一个目录，需要给出带文件名的路径：{target}",
-                            "整篇覆盖用 write，追加用 append=true")
-            target.parent.mkdir(parents=True, exist_ok=True)
-            content = args.get("content") or ""
-            append = bool(args.get("append"))
-            if append:
-                last = ""
-                if target.exists() and target.stat().st_size > 0:
-                    with target.open("rb") as fh:
-                        fh.seek(-1, 2)
-                        last = fh.read(1).decode("utf-8", "ignore")
-                with target.open("a", encoding="utf-8") as fh:
-                    if last and last not in ("\n", "\r") and not content.startswith("\n"):
-                        fh.write("\n")
-                    fh.write(content)
-                out = f"已追加 {target}（{len(content)} 字符）"
-            else:
-                target.write_text(content, encoding="utf-8")
-                out = f"已写入 {target}（{len(content)} 字符）"
-
-        elif name == "apply_patch":
-            from core.patch import PatchError, apply_unified, is_create_patch
-            target = _resolve(workspace, args.get("path") or "", level)
-            creating = not target.is_file()
-            if creating and not is_create_patch(args.get("patch") or ""):
-                return _err(name, f"文件不存在：{target}",
-                            "新建空文件用 write；apply_patch 只在纯新增补丁（@@ -0,0 且只有 + 行）时建文件")
-            if not creating and target.stat().st_size > MAX_READ_BYTES:
-                return _err(name, "文件太大，apply_patch 只适合改文本", "用 write 或分段 edit")
-            raw = target.read_bytes() if not creating else b""
-            bom = (not creating) and raw.startswith(b"\xef\xbb\xbf")
-            try:
-                old = raw.decode("utf-8-sig")
-            except UnicodeDecodeError:
-                return _err(name, "文件不是 UTF-8，apply_patch 不转码以免写坏",
-                            "这类文件请先转成 UTF-8，或用 shell 处理")
-            try:
-                new = apply_unified(old, args.get("patch") or "")
-            except PatchError as exc:
-                return _err(name, f"补丁未应用：{exc}",
-                            "检查 hunk 行号与上下文是否与当前文件一致（不要凭记忆写行号）")
-            if new == old:
-                out = f"补丁未改变文件：{target}"
-            else:
-                # 按字节写：write_text 会把 \n 翻成 \r\n，而补丁结果可能已是 CRLF，
-                # 翻译一次就会变成 \r\r\n（真实踩过，表现为每行后面多一个空行）。
-                data = new.encode("utf-8")
-                if creating and data and not data.endswith(b"\n"):
-                    data += b"\n"
-                if bom:
-                    data = b"\xef\xbb\xbf" + data
-                target.write_bytes(data)
-                out = f"已应用补丁：{target}（{len(new.splitlines())} 行）"
-
-        elif name == "todo":
-            from core.todo import TodoError, apply_action
-            try:
-                out = apply_action(str(args.get("_conv") or ""),
-                               args.get("action") or "list", args.get("items"),
-                               args.get("base_version"))
-            except TodoError as exc:
-                return _err(name, str(exc), "items 形如 [{text, done}]；action=set 覆盖、list 查看")
-            return out
-
-        elif name == "edit":
-            target = _resolve(workspace, args.get("path") or "", level)
-            if not target.is_file():
-                return _err(name, f"文件不存在：{target}", "先用 glob 找文件名，或 list 看看目录")
-            old = args.get("old") or ""
-            new = args.get("new") or ""
-            # DATA-01：按字节编辑，绝不用 UTF-8 + errors="replace" 把整份文件重编码。
-            # 只接受 UTF-8（可带 BOM）；非 UTF-8（GBK/ANSI 等）直接拒绝且原文件不动，
-            # 否则汉字会全变成 EF BF BD、CRLF 也会被统一成 LF。替换只动目标那一处，
-            # 其余字节（BOM、CRLF、正文）原样保留：BOM 在 UTF-8 里就是 U+FEFF，
-            # 不剥掉它 —— read 工具会把 BOM 显示在首行，模型复制原文时能自然匹配，
-            # 而 write 回编码时它仍是同一个 BOM，不会丢也不会多。
-            raw = target.read_bytes()
-            try:
-                text = raw.decode("utf-8")
-            except UnicodeDecodeError as exc:
-                return _err(
-                    name,
-                    f"文件不是 UTF-8 编码（第 {exc.start} 字节：{exc.reason}），"
-                    "edit 已拒绝修改：整份按 UTF-8 重写会把内容变成乱码",
-                    "先让用户把文件转成 UTF-8（如 iconv / 编辑器另存为 UTF-8），"
-                    "确认编码后再改；不要用 write 整篇覆盖非 UTF-8 文件",
-                )
-            # read 工具会把 CRLF 显示成 LF；模型复制的 old 通常是 LF。匹配时统一成 LF，
-            # 写回时再恢复 CRLF——既让多行 old 能命中，又不把文件行尾改成 LF。
-            crlf = "\r\n" in text
-            match_text = text.replace("\r\n", "\n") if crlf else text
-            match_old = old.replace("\r\n", "\n")
-            match_new = new.replace("\r\n", "\n")
-            hits = match_text.count(match_old) if match_old else 0
-            if not match_old or hits != 1:
-                return _err(name, f"原文本需要唯一匹配，实际命中 {hits} 次",
-                            "先 read 出来精确复制原文（含缩进和标点）；命中多次就多带几行上下文")
-            out_text = match_text.replace(match_old, match_new, 1)
-            if crlf:
-                out_text = out_text.replace("\n", "\r\n")
-            target.write_bytes(out_text.encode("utf-8"))
-            out = f"已修改 {target}"
-
-        elif name == "delete":
-            target = _resolve(workspace, args.get("path") or "", level)
-            if not target.is_file():
-                return _err(name, f"只删文件，且必须存在：{target}", "删目录请让用户手动处理")
-            target.unlink()
-            out = f"已删除 {target}"
-
-        elif name == "web_search":
-            if not (web_ok if web_ok is not None else WEB.get("enabled")):
-                return _err(name, "联网未开启（这张卡没开联网，[web] enabled 也是 false）",
-                            "请用户在控制台这张卡里打开联网，或把全局联网开关打开")
-            out = web_search(args.get("query") or "", args.get("count") or 5)
-
-        elif name == "web_fetch":
-            if not (web_ok if web_ok is not None else WEB.get("enabled")):
-                return _err(name, "联网未开启（这张卡没开联网，[web] enabled 也是 false）",
-                            "请用户在控制台这张卡里打开联网，或把全局联网开关打开")
-            out = web_fetch(args.get("url") or "")
-
-        elif name == "shell":
-            cmd = args.get("command") or ""
-            code, body, timed_out = _run_shell(cmd, workspace)
-            if timed_out:
-                return _err(name, f"命令超时（{SHELL_TIMEOUT} 秒）",
-                            "把命令拆小；递归/管道类命令容易超时")
-            out = f"exit={code}\n" + _tidy_shell(body)
-            if code != 0:
-                out += "\n提示：exit≠0 表示命令失败，先看上面的报错"
-        else:
+        if handler is None:
             return _err(name, f"未实现：{name}")
-
-        return {"ok": True, "tool": name, "output": _clip(out),
+        result = handler(args, workspace, level, web_ok)
+        if isinstance(result, dict):
+            # _err(...) 原样返回；todo 的 apply_action 结果也不包装（与旧行为一致）
+            return result
+        return {"ok": True, "tool": name, "output": _clip(result),
                 "elapsed": round(time.time() - t0, 2)}
-
     except PermissionError as exc:
         return _err(name, str(exc), "路径越界：工作区外的路径需要 full 权限，或改用工作区内的相对路径")
     except subprocess.TimeoutExpired:

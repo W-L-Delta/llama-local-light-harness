@@ -76,7 +76,7 @@ class CheckPolicyTest(unittest.TestCase):
         self.assertIsNone(shellguard.check_policy("GIT status", "C:/tmp", allow, []))
         self.assertIsNone(shellguard.check_policy("git.exe status", "C:/tmp", allow, []))
 
-    def test_dir_allow_list(self):
+    def test_cwd_allow_list(self):
         tmp = Path(tempfile.mkdtemp(prefix="shell-allow-"))
         self.addCleanup(lambda: shutil.rmtree(tmp, ignore_errors=True))
         inside_dir = tmp / "work"
@@ -93,7 +93,79 @@ class CheckPolicyTest(unittest.TestCase):
         blocked = shellguard.check_policy("curl x", "C:/tmp", ["git"], [])
         self.assertIn("allow_commands", blocked["hint"])
         blocked = shellguard.check_policy("ls", "C:/outside", [], ["C:/inside"])
-        self.assertIn("allow_dirs", blocked["hint"])
+        self.assertIn("allow_cwd", blocked["hint"])
+        self.assertIn("allow_dirs", blocked["hint"], "hint 要告诉老用户旧键名仍兼容")
+
+
+class CwdOnlySemanticsTest(unittest.TestCase):
+    """allow_cwd 只限工作目录，不限制命令参数里的路径（审计 2026-12-14 收口）。"""
+
+    def test_prefix_paths_are_not_restricted(self):
+        tmp = Path(tempfile.mkdtemp(prefix="shell-cwd-only-"))
+        self.addCleanup(lambda: shutil.rmtree(tmp, ignore_errors=True))
+        # 明确钉住：工作目录在允许范围内时，命令参数里引用外部路径不会被子目录白名单拦
+        self.assertIsNone(
+            shellguard.check_policy("cat /etc/passwd", str(tmp), [], [str(tmp)]))
+
+    def test_error_and_hint_spell_out_the_boundary(self):
+        blocked = shellguard.check_policy("ls", "C:/outside", [], ["C:/inside"])
+        self.assertIn("工作目录", blocked["error"])
+        self.assertIn("不限制命令参数", blocked["error"])
+        self.assertIn("不是路径白名单", blocked["error"])
+        self.assertIn("allow_cwd", blocked["hint"])
+
+
+class UnsafeAllowListTest(unittest.TestCase):
+    """示例与提示必须点明：解释器类程序放进白名单 ≈ 放开执行。"""
+
+    def test_unsafe_programs_detected(self):
+        self.assertEqual(shellguard.unsafe_allowed(["git", "ls", "python"]), ["git", "python"])
+        self.assertEqual(shellguard.unsafe_allowed(["ls", "grep"]), [])
+        self.assertEqual(shellguard.unsafe_allowed(None), [])
+
+    def test_blocked_hint_warns_when_interpreter_is_allowed(self):
+        blocked = shellguard.check_policy("curl x", "C:/tmp", ["git", "python"], [])
+        self.assertIn("不是沙箱", blocked["hint"])
+        self.assertIn("python", blocked["hint"])
+
+    def test_substitution_hint_also_warns(self):
+        blocked = shellguard.check_policy("git status $(curl x)", "C:/tmp", ["python"], [])
+        self.assertEqual(blocked["reason"], "command-substitution")
+        self.assertIn("不是沙箱", blocked["hint"])
+
+    def test_safe_hint_has_no_warning(self):
+        blocked = shellguard.check_policy("curl x", "C:/tmp", ["ls"], [])
+        self.assertNotIn("不是沙箱", blocked["hint"])
+
+
+class WhitelistExampleSafetyTest(unittest.TestCase):
+    """示例配置/文件头不能再把 python、git 当白名单样例。"""
+
+    def test_example_ini_has_safe_example_and_warning(self):
+        src = (ROOT / "scripts" / "llama.conf.example.ini").read_text(encoding="utf-8")
+        self.assertNotIn("allow_commands = git, ls, python", src)
+        example = [ln for ln in src.splitlines() if "例：allow_commands" in ln]
+        self.assertTrue(example, "示例配置里应有 allow_commands 示例行")
+        self.assertNotIn("python", example[0])
+        self.assertNotIn("git", example[0])
+        for word in ("不是沙箱", "allow_cwd", "allow_dirs", "只限制程序名", "不限制命令参数"):
+            self.assertIn(word, src, f"示例配置缺少边界说明：{word}")
+
+    def test_shellguard_header_has_safe_example_and_warning(self):
+        src = (ROOT / "panel" / "core" / "shellguard.py").read_text(encoding="utf-8")
+        self.assertNotIn("allow_commands = git, ls, python", src)
+        self.assertIn("allow_commands = ls", src)
+        self.assertIn("不是沙箱", src)
+        self.assertIn("不是路径白名单", src)
+
+    def test_docs_state_the_boundary(self):
+        conf = (ROOT / "docs" / "CONFIG.md").read_text(encoding="utf-8")
+        self.assertIn("allow_cwd", conf)
+        self.assertIn("不是沙箱", conf)
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("shell 白名单不是沙箱", readme)
+        readme_en = (ROOT / "README.en.md").read_text(encoding="utf-8")
+        self.assertIn("Shell whitelists are not a sandbox", readme_en)
 
 
 class WhitelistBypassTest(unittest.TestCase):

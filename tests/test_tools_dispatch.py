@@ -1,0 +1,87 @@
+# -*- coding: utf-8 -*-
+"""tools.run() 分发拆分 + shell 启动参数（2026-12-14 审计收口）。
+
+* run() 不再是长 if/elif：每个工具一个 handler，HANDLERS 与 BY_NAME 一一对应；
+* Linux shell 不再用登录 shell（bash -lc）：不加载用户 profile，避免改 PATH/cwd 或
+  用同名 shell 函数绕过 allow_commands；Windows 侧保持 -NoProfile。
+"""
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "panel"))
+
+from core import todo as todo_mod  # noqa: E402
+import tools  # noqa: E402
+
+
+class ShellArgvTest(unittest.TestCase):
+    def test_linux_is_non_login_non_interactive_shell(self):
+        with mock.patch.object(tools, "IS_WIN", False):
+            argv = tools._shell_argv("echo hi")
+        self.assertEqual(argv, ["bash", "--noprofile", "--norc", "-c", "echo hi"])
+        self.assertNotIn("-lc", argv)
+        self.assertNotIn("-l", argv)
+
+    def test_windows_keeps_no_profile_powershell(self):
+        with mock.patch.object(tools, "IS_WIN", True):
+            argv = tools._shell_argv("dir")
+        self.assertEqual(argv, ["powershell.exe", "-NoProfile", "-NonInteractive",
+                                "-Command", "dir"])
+
+
+class DispatchCoverageTest(unittest.TestCase):
+    def test_every_catalog_tool_has_a_handler_and_vice_versa(self):
+        self.assertEqual(set(tools.HANDLERS), set(tools.BY_NAME))
+        self.assertEqual(len(tools.HANDLERS), 12)
+
+    def test_unknown_tool_is_an_error(self):
+        r = tools.run("nope", {}, "full", "")
+        self.assertFalse(r["ok"])
+        self.assertEqual(r["tool"], "nope")
+
+    def test_level_gate_still_checked_before_dispatch(self):
+        r = tools.run("shell", {"command": "echo hi"}, "read", "")
+        self.assertFalse(r["ok"])
+        self.assertIn("权限不足", r["error"])
+
+    def test_handler_errors_are_returned_as_is(self):
+        with tempfile.TemporaryDirectory() as d:
+            r = tools.run("read", {"path": "missing.txt"}, "read", d)
+        self.assertFalse(r["ok"])
+        self.assertEqual(r["tool"], "read")
+        self.assertIn("文件不存在", r["error"])
+
+    def test_handler_permission_error_is_wrapped(self):
+        bad = mock.Mock(side_effect=PermissionError("outside"))
+        with mock.patch.dict(tools.HANDLERS, {"list": bad}):
+            r = tools.run("list", {}, "read", "")
+        self.assertFalse(r["ok"])
+        self.assertIn("outside", r["error"])
+
+    def test_shell_output_is_wrapped_with_exit_code(self):
+        with mock.patch.object(tools, "_run_shell", return_value=(0, "hi\n", False)):
+            r = tools.run("shell", {"command": "echo hi"}, "full", "")
+        self.assertTrue(r["ok"])
+        self.assertEqual(r["output"], "exit=0\nhi")
+        self.assertIn("elapsed", r)
+
+    def test_todo_raw_dict_stays_unwrapped(self):
+        raw = {"ok": True, "output": "清单：", "items": [], "version": 0}
+        with mock.patch.object(todo_mod, "apply_action", return_value=raw):
+            r = tools.run("todo", {"_conv": "c1", "action": "list"}, "read", "")
+        self.assertIs(r, raw, "todo 的 apply_action 结果应原样返回（不补 tool/elapsed）")
+
+    def test_web_tool_gate_respects_card_web_ok(self):
+        with mock.patch.object(tools, "web_search") as ws:
+            r = tools.run("web_search", {"query": "x"}, "read", "", web_ok=False)
+        self.assertFalse(r["ok"])
+        self.assertIn("联网未开启", r["error"])
+        ws.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

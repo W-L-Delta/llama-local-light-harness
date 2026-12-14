@@ -207,6 +207,31 @@ class ExecToolGateTest(unittest.TestCase):
         self.assertTrue(r["ok"])
         self.assertEqual(len(self.calls), 1)
 
+    # ---- shell 白名单（2026-12-14 审计收口）：allow_cwd 现行键名 + 旧 allow_dirs 兼容 ----
+
+    def _shell_with_conf(self, conf, command="echo hi"):
+        with mock.patch.object(ctl, "parse_conf", return_value=conf):
+            ticket = self._ticket(args={"command": command})
+            return app.exec_tool({"name": "shell", "args": {"command": command},
+                                  "level": "full", "conv": "c1", "workspace": str(self.tmp),
+                                  "ticket": ticket})
+
+    def test_allow_cwd_blocks_outside_workspace(self):
+        r = self._shell_with_conf({"shell": {"allow_cwd": r"Z:\nowhere-not-allowed"}})
+        self.assertFalse(r["ok"])
+        self.assertIn("工作目录", r["error"])
+        self.assertEqual(self.calls, [], "工作目录不在白名单时不能真的执行")
+
+    def test_legacy_allow_dirs_still_works(self):
+        r = self._shell_with_conf({"shell": {"allow_dirs": str(self.tmp)}})
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(len(self.calls), 1)
+
+    def test_allow_cwd_takes_precedence_over_legacy(self):
+        conf = {"shell": {"allow_cwd": r"Z:\nowhere-not-allowed", "allow_dirs": str(self.tmp)}}
+        r = self._shell_with_conf(conf)
+        self.assertFalse(r["ok"], "显式配置 allow_cwd 时以它为准，旧键不再兜底")
+
     # ---- 审计 fail-closed（v0.3 / S4）：写不下审计就不执行高风险操作 ----
 
     def _unwritable_audit(self):

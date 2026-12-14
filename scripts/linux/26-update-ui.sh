@@ -230,7 +230,7 @@ try:
     print(f"   引擎  : {json.dumps(w.get('engines'), ensure_ascii=False)}")
     m = next(iter((st.get("models") or {}).values()), {})
     if "trust" in m:
-        print(f"   代码  : ok  新面板已生效（trust={m.get('trust')}, steps={m.get('trust_steps')}）")
+        print(f"   代码  : ok  新面板已生效（trust={m.get('trust')}, ask={m.get('trust_ask')}）")
     else:
         print("   代码  : !! 面板还是旧进程（state 里没有 trust 字段）")
         print("           → 重启没成功，请执行： sudo systemctl restart llama-panel")
