@@ -392,8 +392,8 @@ window.UI_I18N_EN = {
   "工具权限已改：{label}": "Tool permission changed: {label}",
   "只对这张卡生效：只读 = 只能读文件，可写 = 能改文件，可执行 = 能跑命令":
     "Applies to this card only: read = read files, write = modify files, full = run commands",
-  "信任等级决定问不问、能连用几步；工具权限上限决定这张卡最多能用哪些工具。":
-    "Trust decides whether to ask and how many steps can run; the tool ceiling decides which tools this card may use at all.",
+  "信任等级决定问不问、每个工具每轮最多自动调几次；工具权限上限决定这张卡最多能用哪些工具。":
+    "Trust decides whether to ask and how many times each tool may auto-run per user message; the tool ceiling decides which tools this card may use at all.",
   "保守": "Conservative",
   "标准": "Standard",
   "宽松": "Lenient",

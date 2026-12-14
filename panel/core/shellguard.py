@@ -89,13 +89,37 @@ def audit(event: dict) -> dict:
 
 
 # --------------------------------------------------------------------------
-# 可选白名单（都留空 = 不限制，保持默认行为）
-#   [shell] allow_commands = git, ls, python
-#   [shell] allow_dirs     = D:\work, /home/me/work
+# 可选白名单（都留空 = 不限制，保持默认行为）。两个都**不是沙箱**：
+#   [shell] allow_commands = ls                     # 只允许这些「程序名」
+#   [shell] allow_cwd      = D:\work, /home/me/work # 只允许命令的「工作目录」落在这些目录里
+#
+# 边界（2026-12-14 审计收口，文档同步见 llama.conf.example.ini / docs/CONFIG.md / README）：
+#   * allow_commands 只看每段命令的「第一个 token（程序名）」，不解析参数和子命令；
+#     python、git、sh、node 等本身能执行任意代码的程序放进来 ≈ 放开执行，不是安全边界。
+#   * allow_cwd 只校验命令的工作目录（cwd），**不限制命令参数里引用的路径**：
+#     `cat /etc/passwd` 在允许目录里执行照样能读。要限路径得靠 OS 级沙箱/容器。
+#   * 旧键名 allow_dirs 仍兼容（仅在 allow_cwd 未设置时生效）。
 # --------------------------------------------------------------------------
 # 单 & / 单 | 也要拆：只拆 &&/|| 会漏掉 `git status & curl x`（Windows 和 bash 都成立）
 _SEGMENT = re.compile(r"(?:;|&|\||\n|\r)")
 _EXTS = (".exe", ".cmd", ".bat", ".com", ".ps1", ".sh")
+
+# 这些程序本身就能执行任意代码（解释器 / 带 hooks、alias、-c 的启动器 / 下载器），
+# 把它们放进 allow_commands 只是限制了入口名字。仅用于文档与提示警告，不阻止用户配置。
+UNSAFE_ALLOW_PROGRAMS = frozenset({
+    "python", "python2", "python3", "py", "node", "nodejs", "perl", "ruby", "php",
+    "bash", "sh", "zsh", "dash", "fish", "cmd", "powershell", "pwsh",
+    "git", "curl", "wget", "env", "xargs", "make", "ssh", "scp",
+})
+ALLOW_CAVEAT = ("白名单只限制程序名、不限制参数/子命令；python、git、sh 等本身能执行任意代码的"
+                "程序放进来≈放开执行，不是沙箱")
+CWD_CAVEAT = "只限制命令的工作目录，不限制命令参数里引用的路径，不是路径白名单/沙箱"
+
+
+def unsafe_allowed(allow_commands) -> list[str]:
+    """返回白名单里属于「本身可执行任意代码」的程序名（排序去重，供提示与测试用）。"""
+    allowed = {str(c).strip().lower() for c in (allow_commands or []) if str(c).strip()}
+    return sorted(allowed & UNSAFE_ALLOW_PROGRAMS)
 
 
 def parse_allow(raw) -> list[str]:
@@ -140,17 +164,23 @@ def command_programs(command: str) -> list[str]:
 
 
 def check_policy(command: str, workspace: str,
-                 allow_commands: list[str], allow_dirs: list[str]) -> dict | None:
-    """命中白名单限制就返回 {reason, error, hint}，否则 None。"""
+                 allow_commands: list[str], allow_cwds: list[str]) -> dict | None:
+    """命中白名单限制就返回 {reason, error, hint}，否则 None。
+
+    两条白名单都只是粗粒度护栏：allow_commands 只看程序名；allow_cwds 只看工作目录。
+    不是沙箱——见本文件头部与 docs/CONFIG.md 的边界说明。
+    """
     if allow_commands:
         # 命令替换（$(...) 和反引号）里的内容无法静态判断是哪个程序 —— 白名单模式下直接拒绝，
         # 而不是"看着像 git 就放行"。宁可让用户临时清空白名单，也不假装拦住了。
+        unsafe = unsafe_allowed(allow_commands)
+        caveat = ("；注意：" + ALLOW_CAVEAT) if unsafe else ""
         if re.search(r"\$\(", command or "") or "`" in (command or ""):
             return {
                 "reason": "command-substitution",
                 "error": "命令里含 $( ) 或反引号，白名单模式无法可靠解析",
                 "hint": "白名单只支持直接调用程序；确实需要 shell 特性时，临时清空 "
-                        "[shell] allow_commands（并清楚这是在放开限制）",
+                        "[shell] allow_commands（并清楚这是在放开限制）" + caveat,
             }
         allowed = {str(c).strip().lower() for c in allow_commands if str(c).strip()}
         programs = command_programs(command)
@@ -160,10 +190,10 @@ def check_policy(command: str, workspace: str,
                 "reason": "command-not-allowed",
                 "error": f"命令不在白名单里：{bad[0]}",
                 "hint": "当前允许：" + "、".join(sorted(allowed))
-                        + "（改 [shell] allow_commands 可调整；留空表示不限制）",
+                        + "（改 [shell] allow_commands 可调整；留空表示不限制）" + caveat,
             }
-    if allow_dirs:
-        roots = [str(d) for d in allow_dirs if str(d).strip()]
+    if allow_cwds:
+        roots = [str(d) for d in allow_cwds if str(d).strip()]
         target = str(workspace or "")
         target_path = Path(target) if target else None
         ok = False
@@ -179,9 +209,10 @@ def check_policy(command: str, workspace: str,
         if not ok:
             return {
                 "reason": "dir-not-allowed",
-                "error": f"工作区不在允许的目录里：{target}",
+                "error": f"命令的工作目录不在允许范围内：{target}（{CWD_CAVEAT}）",
                 "hint": "当前允许：" + "；".join(roots)
-                        + "（改 [shell] allow_dirs 可调整；留空表示不限制）",
+                        + "（改 [shell] allow_cwd 可调整；留空表示不限制；"
+                          "旧键名 allow_dirs 仍兼容）",
             }
     return None
 

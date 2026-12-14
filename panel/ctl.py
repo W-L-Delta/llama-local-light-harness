@@ -160,12 +160,12 @@ def exec_tool(payload: dict) -> dict:
                 "error": rejected,
                 "hint": "在聊天弹窗里点「允许」后重试；参数被改过要重新批准"}
     if name == "shell":
-        # 可选白名单：留空不限制；配了就必须全部命中（逐段检查命令，见 shellguard）
-        blocked = shellguard.check_policy(
-            shell_command, workspace,
-            shellguard.parse_allow(cfg_get(values, "shell", "allow_commands", "")),
-            shellguard.parse_allow(cfg_get(values, "shell", "allow_dirs", "")),
-        )
+        # 可选白名单：留空不限制；配了就必须全部命中（逐段检查命令，见 shellguard）。
+        # allow_cwd 是现行键名；旧配置里的 allow_dirs 仍兼容（仅当 allow_cwd 未设置时读取）。
+        allow_programs = shellguard.parse_allow(cfg_get(values, "shell", "allow_commands", ""))
+        allow_cwds = (shellguard.parse_allow(cfg_get(values, "shell", "allow_cwd", ""))
+                      or shellguard.parse_allow(cfg_get(values, "shell", "allow_dirs", "")))
+        blocked = shellguard.check_policy(shell_command, workspace, allow_programs, allow_cwds)
         if blocked:
             shellguard.audit({"event": "shell-refused", "reason": blocked["reason"],
                               "command": shell_command[:2000], "level": level, "role": role,

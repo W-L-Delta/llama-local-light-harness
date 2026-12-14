@@ -144,7 +144,12 @@ extra_args = --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU
   - 「本会话始终允许」（`confirm/grant` 与 `confirm/revoke`）和「同类已问过」存在服务端
     `panel/data/approval-state.json`，不再混在客户端可整体覆盖的会话快照里
   - 全程写 `panel/data/approval.log`（asked / decided / consumed / refused / grant / revoke，JSONL + 轮转）
-- 联网：SSRF 白名单式校验 + 逐跳重定向检查 + 结果相关性打分
+- 联网：SSRF 校验（解析后逐个 IP 拦截；直连时**连接钉在已校验 IP 上**，Host/SNI 仍用原主机名，
+  避免 DNS 重绑定窗口）+ 逐跳重定向校验 + 结果相关性打分；`use_system_proxy` 时地址由代理解析，
+  只做前置校验（见 `panel/core/net.py` 顶部说明）
+- shell 可选白名单（`[shell] allow_commands` / `allow_cwd`）：只限程序名 / 命令工作目录，
+  不限制参数与命令里引用的路径，**不是沙箱**；`bash --noprofile --norc -c`（Linux，不加载用户 profile）
+  与 `powershell -NoProfile -NonInteractive`（Windows）保持一致
 
 ### 前端不做消息持久化
 

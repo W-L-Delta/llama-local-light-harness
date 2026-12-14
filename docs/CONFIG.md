@@ -20,7 +20,31 @@
 | `[chat]` | 对话程序：`summarize`、`sum_threshold`、`sum_keep` |
 | `[pool]` | **多模型就靠这个**：常驻集合里每张卡各跑一个 llama-server（各自端口），切模型不用重启；`enabled` / `models` / `max_instances` |
 | `[panel]` | 控制台自身：`token`（可选访问口令，留空 = 不启用） |
-| `[shell]` | shell 工具白名单：`allow_commands` / `allow_dirs`（默认留空 = 不限制） |
+| `[shell]` | shell 工具的可选白名单（默认留空 = 不限制，**不是沙箱**）：`allow_commands`（只限程序名） / `allow_cwd`（只限命令工作目录；旧名 `allow_dirs` 兼容） |
+
+### `[shell]` 白名单的边界（2026-12-14 审计收口）
+
+- `allow_commands = ls, ...`：命令按 `; & |` 换行 逐段拆，只看每段**第一个 token（程序名）**；
+  含 `$( )` 或反引号直接拒绝。**不限制参数、子命令和程序内部行为**——`python -c`、`python x.py`、
+  `git -c core.fsmonitor=...`、git hooks/alias 都能执行任意代码；`python`、`git`、`sh`、`node`
+  这类程序放进白名单 ≈ 放开执行。示例里不再放它们；触发拒绝时 hint 也会带这条警告。
+- `allow_cwd = D:\work, /home/me/work`：只校验命令的**工作目录**是否落在这些目录里；
+  **不限制命令参数里引用的路径**（`cat /etc/passwd` 照样能读）。要限路径得用 OS 级沙箱/容器。
+- 两条都只是"防手滑"的粗粒度护栏；真正边界是工具权限（`shell` 仅在 `full` 档可用）+ 审批 + 审计。
+- 改配置后重启面板生效；面板没有给这两个键做 UI。
+
+### `[web]` 联网与 SSRF（2026-12-14 审计收口）
+
+- **直连（默认 `use_system_proxy = false`）**：先解析并逐个 IP 拦截内网 / 回环 / 保留地址；
+  连接时**钉在已校验的 IP** 上（Host / SNI 仍用原主机名，TLS 证书按主机名校验），
+  重定向逐跳重新校验并钉 IP。旧实现「解析 → 连接之间二次解析 + 请求先发出再核对对端」的
+  DNS 重绑定窗口已去掉，对端校验不再需要。
+- **`use_system_proxy = true`**：请求交给代理，目标地址由代理解析；本端只做解析前置校验，
+  无法防代理侧的 DNS 重绑定——已知残余，只在需要代理上网时打开。
+- **`block_private = false`** 或 `trusted_local`（用户显式配置的本机端点，如 SearXNG）：
+  跳过内网拦截，走普通 urllib 路径。
+- 无头渲染兜底是独立网络客户端：直连被 SSRF 拒绝时不进入渲染；含 meta refresh 的页面不渲染；
+  渲染前对目标主机做第二次解析并用 `--host-resolver-rules` 钉 IP（残余风险见 `panel/core/fetch.py` 注释）。
 
 ## 常用键
 

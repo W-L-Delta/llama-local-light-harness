@@ -30,7 +30,7 @@ and unconfigured cards fall back to "Settings → default theme / default accent
 - **Dynamic tuning reference**: generated from the local GPU / VRAM and the current model’s layers / quant / context / KV / concurrency, instead of hard-coded tips for one machine
 - **UI language**: switch between Simplified Chinese and English in Settings; the chat and console follow and keep it after restart
 - The English UI covers navigation, settings, the console, common dialogs and backend API errors; raw logs, model output and some dynamic technical text remain in their source language
-- **Three layers of tool control**: card permission limit → session permission → trust level (whether to ask / how many steps can run in a row)
+- **Three layers of tool control**: card permission limit → session permission → trust level (whether to ask / how many times each tool can auto-run per user message)
 - **Fully local**: both the panel and llama-server listen on `127.0.0.1` only; web access is an optional tool, on by default but switchable off entirely
 
 ## Features
@@ -64,16 +64,17 @@ The model can call these tools (executed by the panel; llama.cpp itself is not i
 
 1. **Card tool limit** (per-card `tools_level` in the console): the highest tier this card may use
 2. **Session permission** (🔒 in chat): the tier allowed for this session, never above the card limit
-3. **Trust level** (configured per card): at call time, **whether to ask, how detailed the prompt is, and how many steps can run back-to-back**
+3. **Trust level** (configured per card): at call time, **whether to ask, how detailed the prompt is, and how many times each tool may auto-run per user message**
 
-| Trust level | Asks | Max steps |
+| Trust level | Default asking mode | Per-tool per-turn limits (examples) |
 |---|---|---|
-| Conservative | Asks on **every write / delete / execute** (reads don't prompt) | 3 |
-| Standard | Asks the first time for each of **write / delete / execute**, automatic afterwards (reads don't prompt) | 8 |
-| Relaxed | Asks only for high-risk actions (running commands / deleting / writing outside the workspace) | 15 |
-| Custom | Every time / once per category / high-risk only / never | 1–50 |
+| Conservative | Asks every time (write / delete / execute; reads never prompt) | Smallest: read 5, write 1, shell 0 |
+| Standard | Asks the first time per category (write / delete / execute) | read 15, write 4, shell 2 |
+| Relaxed | Asks only for high-risk actions (running commands / deleting / writing outside the workspace) | read 30, write 8, shell 5 |
+| Custom | Pick one of four asking modes (every time / once per category / high-risk only / never) + per-tool limits for all 12 tools | `0` = always ask, `-1` = unlimited (second confirmation on save and for "never") |
 
-- **One step = one tool call**, reset with every user message; once used up, the model is told "steps exhausted" and answers with the information it already has
+- **"Never ask" is not undefended**: outside-workspace writes / deletes / commands still confirm once; outside operations confirm every time and are not covered by "always allow" (grants are per tool name and cannot express paths).
+- **Per-tool limits** (`TOOL_LIMITS` in `panel/trust.py`): how many times one tool may auto-run within a single user message; reaching the limit does **not** break the turn — every further call goes through approval; total rounds are capped by `[tools] max_rounds` (default 50, clamped to 1–999), after which the model is told rounds are exhausted and answers with what it has
 - The approval dialog shows the risk level, full arguments and the current trust level; high-risk actions are highlighted in red
 - When creating a model card, the trust level is **auto-detected** from model capabilities (whether the GGUF chat template supports tool calls, model family, parameter count); auto-detection never goes above "Standard", and manual changes ask for confirmation
 - Long-form writing: `write` supports `append`; after a successful write the body is removed from the context, leaving only "path + character count"
@@ -89,7 +90,7 @@ The model can call these tools (executed by the panel; llama.cpp itself is not i
   - Available VRAM = total VRAM − usage of other resident instances − 400 MB headroom
   - When a MoE model doesn't fit in VRAM it **automatically ticks "experts in RAM"** (`--cpu-moe`: experts in system memory, every attention layer on the GPU) — no guesswork; if the whole model fits, everything goes on the GPU
   - For speed it uses this card's measured tok/s first, and only falls back to a rough bandwidth estimate when there is none
-- **Model trust level** card: four-tier pills, the actual asking policy / step count, and the basis for auto-detection
+- **Model trust level** card: four-tier pills, the actual asking policy / per-tool limits, and the basis for auto-detection
 - **Service status**: GPU / RAM bars, context, quantization, PID, keepalive, next check; after changing parameters click "Apply and restart"
 - **Chat speed test**: send one sentence to the current model and measure tok/s and latency
 - **Runtime logs**: three files — err / server / guard — refreshed automatically
@@ -121,7 +122,7 @@ Turn on "System proxy" if you need one.
 5. **Browser rendering**: local Edge / Chromium headless (`--dump-dom`)
 6. **Search-snippet fallback**: if everything fails, search-result snippets are used and marked "possibly incomplete"
 
-SSRF protection: only http/https are allowed; after DNS resolution each IP is checked to block internal / loopback / link-local addresses, and redirects are validated hop by hop.
+SSRF protection: only http/https are allowed; after DNS resolution each IP is checked to block internal / loopback / link-local addresses. For direct connections the request is sent to the **already validated IP** (the original hostname is still used for Host/SNI), and redirects are re-validated hop by hop, closing the DNS-rebinding window. With `[web] use_system_proxy = true` the address is resolved by the proxy and only the pre-check applies (see "Privacy and security").
 The console has toggles for rendering (off / auto / always), site APIs, Jina and the snippet fallback. When a fetch fails, the reason for each level is spelled out.
 
 ### Multi-model resident pool (optional, costs VRAM)
@@ -284,7 +285,7 @@ The default browser entry point has no native-window chrome (dark title bar, win
 | `vision` | whether this card enables vision (requires `mmproj`) |
 | `web` | whether this card may use web access (`[web] enabled` is only the default) |
 | `tools_level` | the **upper limit** of tool permissions for this card |
-| `trust` / `trust_ask` / `trust_steps` | trust level; the last two only apply to Custom |
+| `trust` / `trust_ask` / `limit_<tool>` | trust level; the last two only apply to Custom (`trust_ask` = always/kind/risk/never; `limit_shell` etc. for 12 tools: 0 = always ask, -1 = unlimited) |
 | `mmproj` | vision projector file |
 | `max_tokens` / sampling parameters | this card's own defaults |
 | `extra_args` | extra arguments passed to llama-server (e.g. `--n-cpu-moe 30`) |
@@ -316,6 +317,7 @@ to the left of the input box wraps the selected text in a code block.
 - **Approval tickets are single-use**: bound to conversation + tool + argument hash + level + card + workspace; consumed once, expire after 5 minutes, vanish on restart. Kept in memory only; when full, new tickets are **refused instead of dropping old ones**.
 - **Audit is fail-closed**: shell, delete and outside-workspace writes must be audited before running; if the audit cannot be written the tool is refused. `read`/`web` are unaffected; state is exposed as `/api/state.audit_warning`.
 - **Shell audit stores the command text**: obvious credentials (`sk-`, `--token=`, Bearer, `PASSWORD=`) are redacted, but do not pass secrets on the command line.
+- **Shell whitelists are not a sandbox**: `[shell] allow_commands` filters program names only, `allow_cwd` limits the command's working directory only; neither restricts arguments or paths referenced inside the command; putting programs such as `python`, `git` or `sh` in the allow-list is effectively unrestricted execution (see `docs/CONFIG.md`).
 - **Multi-window safe**: a full save must carry `baseUpdatedAt`; missing → 428, stale → 409, so one window cannot silently overwrite another's new sessions.
 - **500 responses only return an error id**: exception type, paths and tracebacks go to `panel.log`; the client receives "internal error (id xxxx)".
 
@@ -325,13 +327,13 @@ to the left of the input box wraps the selected text in a code block.
 - By default, tool calls are confirmed one by one according to permissions + trust level; `shell` is only available at the "full access" tier.
   Confirmation is decided by the **backend** and issued as a one-shot ticket: bypassing the dialog and calling the exec endpoint directly is rejected,
   an approval is valid for that single call only (changing the arguments blocks it), and everything is audited to `panel/data/approval.log`
-- Web tools can be turned off entirely; fetching has SSRF protection
+- Web tools can be turned off entirely; fetching has SSRF protection (direct connections are pinned to the validated IP and validated hop by hop; with a system proxy only the pre-check applies)
 - Pages ship a CSP (`script-src 'self'`): even if model output, fetched pages or tool output slip past escaping, injected scripts will not run;
   plus `nosniff` / `no-referrer` / a tightened `Permissions-Policy`
 - **Sharing screenshots**: adding `?privacy=1` to the console URL (`http://127.0.0.1:8090/?privacy=1`) hides local paths,
   the GPU model, VRAM/RAM figures, process IDs, generation speed and the model prompt
 
-> Note: approval dialogs and tool step counts are **flow control in the chat page**, not a security boundary. The real capability boundary is
+> Note: approval dialogs and per-tool limits are **flow control in the chat page**, not a security boundary. The real capability boundary is
 > the card tool limit + session permission (also validated on the panel side). To defend against malicious pages, use it locally only and never expose the panel port to the outside.
 
 ## Directory layout
