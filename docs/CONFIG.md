@@ -16,6 +16,7 @@
 | `[extra]` | 追加到命令行的通用参数（如 `--reasoning-budget 512`） |
 | `[sampling]` | 采样参数兜底值（模型段没写时用） |
 | `[tools]` | 工具权限：`level` 默认级别、`workspace` 沙箱根、`max_rounds`；单卡上限在卡段 `tools_level`（未写回落 `level`） |
+| `[sandbox]` | 触宿主机工具的平台原生隔离：`level`（`off` / `L1` / `L2` / `L3`）；`ack` 是控制台风险确认写入的内部签名 |
 | `[web]` | 联网：`enabled`、搜索链（`searxng` / `custom_api` / `custom_api_headers` / `engine` / `fallback`）、`max_results` / `scan_pages` / `fetch_pages` / `max_chars`、`timeout` 与按引擎的 `timeout_<引擎>`、`engine_fail_limit` / `engine_cooldown`、渲染（`render` / `render_timeout` / `render_max_kb`）、`site_api` / `jina` / `jina_base` / `search_fallback` / `use_system_proxy`、`block_private` |
 | `[chat]` | 对话程序：`summarize`、`sum_threshold`、`sum_keep` |
 | `[pool]` | **多模型就靠这个**：常驻集合里每张卡各跑一个 llama-server（各自端口），切模型不用重启；`enabled` / `models` / `max_instances` |
@@ -24,6 +25,23 @@
 
 > `[tools] ceiling`（本机上限）已于 2026-12-15 删除：旧配置里残留该键会被忽略；
 > 单卡上限写卡段 `tools_level`，未写时回落 `[tools] level`。
+
+### `[sandbox]` 平台原生隔离（2026-12-15）
+
+- **级别只按隔离强度分**：`L1` 文件隔离；`L2` 文件 + 网络隔离；`L3` 文件 + 网络 + 权限/系统调用加固。
+  与工具权限 `off/read/write/full`、审批、审计互相独立，不改变原来的权限/审批逻辑。
+- **请求高于可用**：触宿主机工具默认被拦住。必须在控制台「权限与外观 → 沙箱」里显式确认风险，
+  才按**实际可用级别**运行；`ack` 存的就是这个确认的签名。平台能力或请求级别一变，签名失效、重新拦住。
+  `off` 不启用沙箱；无原生能力又已确认时按显式回落到原执行路径。
+- **Windows**：AppContainer + 工作区 ACL。L1 保留网络能力，L2/L3 去掉网络能力；L3 需要 LPAC，
+  当前 Python worker 在 LPAC 下启动失败，因此报告为不可用并提示降为 L2。Job Object 只用于资源上限和
+  收尸，不作为隔离。数据盘（如 D:）根目录 AppContainer 不可挂载，shell 的 cwd 用 `C:\TLH-Sandbox`
+  下的 junction 别名，文件/工具仍按真实工作区路径执行。
+- **Linux**：Landlock（文件）+ seccomp-bpf（网络；L3 额外拒绝危险系统调用）。需要 Landlock 5.13+
+  与 seccomp；能力不足时报告缺失并降级提示。
+- **范围**：`list/read/glob/grep/write/edit/apply_patch/delete/shell` 走沙箱 worker；`web_search` /
+  `web_fetch` 仍在面板主进程（联网隔离后置），`todo` 也留在面板。
+- `ack` 由控制台自动写入，不要手工编辑；删除它或改 `level` 等于撤销风险确认。
 
 ### `[shell]` 白名单的边界（2026-12-14 审计收口）
 

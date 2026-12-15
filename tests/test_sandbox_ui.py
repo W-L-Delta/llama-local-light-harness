@@ -1,0 +1,92 @@
+# -*- coding: utf-8 -*-
+"""沙箱 UI / API 线：入口在「权限与外观」、降级/风险确认文案与路由都在。"""
+import sys
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "panel"))
+
+UI = (ROOT / "panel" / "ui.html").read_text(encoding="utf-8")
+I18N_EN = (ROOT / "panel" / "assets" / "ui" / "i18n-en.js").read_text(encoding="utf-8")
+SANDBOX_JS = (ROOT / "panel" / "assets" / "ui" / "sandbox.js").read_text(encoding="utf-8")
+CHAT_EVENTS = (ROOT / "web" / "assets" / "chat" / "events.js").read_text(encoding="utf-8")
+CHAT_I18N = (ROOT / "web" / "assets" / "chat" / "i18n.js").read_text(encoding="utf-8")
+
+
+class SandboxUiTest(unittest.TestCase):
+    def test_card_is_inside_permissions_group(self):
+        start = UI.index('id="permsGroup"')
+        end = UI.index('id="lookCard"', start)
+        block = UI[start:end]
+        self.assertIn('id="sandboxCard"', block)
+        self.assertIn('id="sandboxLevel"', block)
+        self.assertIn('data-i18n="沙箱"', block)
+        for level in ("off", "L1", "L2", "L3"):
+            self.assertIn(f'value="{level}"', block)
+
+    def test_console_script_is_loaded_and_wired(self):
+        self.assertIn('/ui-assets/ui/sandbox.js', UI)
+        self.assertIn("/api/sandbox", SANDBOX_JS)
+        self.assertIn("/api/sandbox/accept", SANDBOX_JS)
+        self.assertIn("TLSelect.sync", SANDBOX_JS)
+        self.assertIn("sandboxAccept", SANDBOX_JS)
+
+    def test_i18n_has_sandbox_strings(self):
+        for key in ("沙箱", "隔离级别", "L1 文件隔离", "L2 文件 + 网络隔离",
+                    "L3 严格隔离", "允许按实际级别继续（承担风险）",
+                    "信任、沙箱、工具上限与对话页显示"):
+            self.assertIn('"%s"' % key, I18N_EN, key)
+
+    def test_chat_hint_reads_sandbox_status(self):
+        self.assertIn("toolCfg.sandbox", CHAT_EVENTS)
+        self.assertIn("沙箱降级：请求", CHAT_EVENTS)
+        self.assertIn("在控制台「权限与外观」确认风险前", CHAT_EVENTS)
+        self.assertIn("沙箱降级：请求", CHAT_I18N)
+
+
+class SandboxApiTest(unittest.TestCase):
+    def test_tools_route_attaches_sandbox_status(self):
+        from api import get_routes
+        class H:
+            def _json(self, obj, status=200):
+                self.out = obj
+                self.status = status
+                return obj
+        fake = SimpleNamespace(
+            tools_state=lambda: {"level": "read"},
+            sandbox=SimpleNamespace(status=lambda: {"enabled": True, "effective": "L2"}),
+        )
+        h = H()
+        out = get_routes.get_10_tools(h, "/api/tools", {}, fake)
+        self.assertEqual(out["sandbox"]["effective"], "L2")
+
+    def test_sandbox_routes_registered(self):
+        from api import get_routes, post_sys
+        self.assertIn("/api/sandbox", get_routes.ROUTES)
+        self.assertIn("/api/sandbox", post_sys.ROUTES)
+        self.assertIn("/api/sandbox/accept", post_sys.ROUTES)
+
+    def test_sandbox_set_accept_calls_core(self):
+        from api import post_sys
+        calls = []
+        class H:
+            def _json(self, obj, status=200):
+                return obj
+            def _error(self, msg, status=400):
+                self.err = (msg, status)
+                return msg
+        fake = SimpleNamespace(sandbox=SimpleNamespace(
+            set_requested_level=lambda level: calls.append(("set", level)) or {"requested": level},
+            accept_downgrade=lambda: calls.append(("accept", None)) or {"effective": "L2"},
+        ))
+        self.assertEqual(post_sys.post_14b_sandbox_config(H(), "/api/sandbox", {"level": "L2"}, fake),
+                         {"requested": "L2"})
+        self.assertEqual(post_sys.post_14c_sandbox_accept(H(), "/api/sandbox/accept", {}, fake),
+                         {"effective": "L2"})
+        self.assertEqual(calls, [("set", "L2"), ("accept", None)])
+
+
+if __name__ == "__main__":
+    unittest.main()

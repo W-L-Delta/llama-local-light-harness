@@ -1,0 +1,250 @@
+# -*- coding: utf-8 -*-
+"""沙箱 core：请求/实际级别、降级、风险确认、回落边界（用 fake adapter）。"""
+import copy
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "panel"))
+
+from core import sandbox  # noqa: E402
+from core.sandbox.contract import (  # noqa: E402
+    HOST_TOOLS, ProbeResult, RunSpec, SandboxConsentRequired, SandboxError,
+)
+
+ALL = {"fs_isolation": True, "net_isolation": True, "privilege_hardening": True}
+FS_ONLY = {"fs_isolation": True, "net_isolation": False, "privilege_hardening": False}
+NONE = {"fs_isolation": False, "net_isolation": False, "privilege_hardening": False}
+
+
+def cfg(level="off", ack=""):
+    return {"sandbox": {"level": level, "ack": ack}}
+
+
+class FakeBackend:
+    name = "fake"
+
+    def __init__(self, features, result=None, error=None):
+        self.features = dict(features)
+        self.result = result or {"ok": True, "tool": "fake", "output": "ran"}
+        self.error = error
+        self.probes = 0
+        self.runs = []
+
+    def probe(self):
+        self.probes += 1
+        return ProbeResult(backend=self.name, features=self.features,
+                           reasons={k: "missing " + k for k, v in self.features.items() if not v})
+
+    def run(self, spec: RunSpec):
+        self.runs.append(spec)
+        if self.error:
+            raise self.error
+        return self.result
+
+
+class LevelTest(unittest.TestCase):
+    def setUp(self):
+        sandbox.reset_probe_cache()
+
+    def tearDown(self):
+        sandbox.reset_probe_cache()
+
+    def test_all_features_full_level_not_degraded(self):
+        b = FakeBackend(ALL)
+        st = sandbox.status(backend=b, values=cfg("L3"))
+        self.assertEqual(st["requested"], "L3")
+        self.assertEqual(st["effective"], "L3")
+        self.assertEqual(st["supported"], "L3")
+        self.assertFalse(st["degraded"])
+        self.assertFalse(st["consent_required"])
+        self.assertEqual(st["missing"], [])
+
+    def test_missing_hardening_degrades_l3_to_l2(self):
+        b = FakeBackend({"fs_isolation": True, "net_isolation": True,
+                         "privilege_hardening": False})
+        st = sandbox.status(backend=b, values=cfg("L3"))
+        self.assertEqual(st["effective"], "L2")
+        self.assertTrue(st["degraded"])
+        self.assertEqual(st["missing"], ["privilege_hardening"])
+        self.assertTrue(st["consent_required"])
+
+    def test_missing_network_degrades_l3_to_l1(self):
+        b = FakeBackend({"fs_isolation": True, "net_isolation": False,
+                         "privilege_hardening": False})
+        st = sandbox.status(backend=b, values=cfg("L3"))
+        self.assertEqual(st["effective"], "L1")
+        self.assertEqual(set(st["missing"]), {"net_isolation", "privilege_hardening"})
+
+    def test_requested_lower_level_does_not_auto_upgrade(self):
+        b = FakeBackend(ALL)
+        st = sandbox.status(backend=b, values=cfg("L2"))
+        self.assertEqual(st["effective"], "L2")
+        self.assertFalse(st["degraded"])
+
+    def test_no_features_requested_l1_effective_l0(self):
+        b = FakeBackend(NONE)
+        st = sandbox.status(backend=b, values=cfg("L1"))
+        self.assertEqual(st["supported"], "L0")
+        self.assertEqual(st["effective"], "L0")
+        self.assertTrue(st["degraded"])
+        self.assertTrue(st["consent_required"])
+
+    def test_off_shows_highest_supported_but_not_enabled(self):
+        b = FakeBackend(ALL)
+        st = sandbox.status(backend=b, values=cfg("off"))
+        self.assertFalse(st["enabled"])
+        self.assertEqual(st["requested"], "off")
+        self.assertEqual(st["effective"], "off")
+        self.assertEqual(st["supported"], "L3")
+        self.assertFalse(st["consent_required"])
+
+    def test_invalid_config_level_is_treated_as_off(self):
+        b = FakeBackend(ALL)
+        st = sandbox.status(backend=b, values=cfg("L9"))
+        self.assertEqual(st["requested"], "off")
+        self.assertFalse(st["enabled"])
+
+    def test_host_tools_set(self):
+        self.assertTrue({"read", "list", "glob", "grep", "write", "edit",
+                         "apply_patch", "delete", "shell"} <= HOST_TOOLS)
+        self.assertNotIn("web_search", HOST_TOOLS)
+        self.assertNotIn("web_fetch", HOST_TOOLS)
+        self.assertNotIn("todo", HOST_TOOLS)
+        self.assertTrue(sandbox.is_host_tool("read"))
+        self.assertFalse(sandbox.is_host_tool("web_search"))
+
+
+class RunToolTest(unittest.TestCase):
+    def setUp(self):
+        sandbox.reset_probe_cache()
+
+    def tearDown(self):
+        sandbox.reset_probe_cache()
+
+    def test_off_runs_fallback_without_probing(self):
+        b = FakeBackend(ALL)
+        b.probe = mock.Mock(side_effect=AssertionError("off 不应探测"))
+        calls = []
+        out = sandbox.run_tool("read", {}, "/tmp/ws", "read", fallback=lambda: calls.append(1) or {"ok": True},
+                               backend=b, values=cfg("off"))
+        self.assertTrue(out["ok"])
+        self.assertEqual(calls, [1])
+
+    def test_degraded_without_consent_blocks_without_fallback(self):
+        b = FakeBackend(FS_ONLY)
+        fallback = []
+        with self.assertRaises(SandboxConsentRequired) as cm:
+            sandbox.run_tool("read", {}, "/tmp/ws", "read", fallback=lambda: fallback.append(1),
+                             backend=b, values=cfg("L3"))
+        self.assertIn("L1", cm.exception.status["effective"] if "effective" in cm.exception.status else
+                      str(cm.exception.status.get("effective")))
+        self.assertEqual(fallback, [])
+        self.assertEqual(b.runs, [])
+
+    def test_accepted_degradation_runs_backend_at_effective_level(self):
+        b = FakeBackend(FS_ONLY)
+        st = sandbox.status(backend=b, values=cfg("L3"))
+        out = sandbox.run_tool(
+            "write", {"path": "a.txt"}, "/tmp/ws", "write",
+            fallback=lambda: {"ok": False, "wrong": True},
+            backend=b, values=cfg("L3", st["consent_signature"]))
+        self.assertTrue(out["ok"])
+        self.assertEqual(len(b.runs), 1)
+        spec = b.runs[0]
+        self.assertEqual(spec.sandbox_level, "L1")
+        self.assertEqual(spec.permission, "write")
+        self.assertEqual(spec.tool, "write")
+
+    def test_accepted_effective_l0_uses_fallback_not_backend(self):
+        b = FakeBackend(NONE)
+        st = sandbox.status(backend=b, values=cfg("L1"))
+        calls = []
+        out = sandbox.run_tool(
+            "read", {}, "/tmp/ws", "read",
+            fallback=lambda: calls.append(1) or {"ok": True, "fallback": True},
+            backend=b, values=cfg("L1", st["consent_signature"]))
+        self.assertTrue(out.get("fallback"))
+        self.assertEqual(calls, [1])
+        self.assertEqual(b.runs, [])
+
+    def test_consent_signature_changes_when_capability_changes(self):
+        b1 = FakeBackend(ALL)
+        b1.name = "fake-a"
+        st1 = sandbox.status(backend=b1, values=cfg("L3"))
+        self.assertFalse(st1["degraded"])
+        b2 = FakeBackend(FS_ONLY)
+        b2.name = "fake-b"
+        st2 = sandbox.status(backend=b2, values=cfg("L3"))
+        self.assertTrue(st2["degraded"])
+        self.assertNotEqual(st2["consent_signature"], "")
+
+    def test_backend_failure_is_fail_closed(self):
+        b = FakeBackend(ALL, error=RuntimeError("boom"))
+        fallback = []
+        with self.assertRaises(SandboxError):
+            sandbox.run_tool("read", {}, "/tmp/ws", "read",
+                             fallback=lambda: fallback.append(1) or {"ok": True},
+                             backend=b, values=cfg("L2"))
+        self.assertEqual(fallback, [])
+
+    def test_non_host_tool_rejected(self):
+        with self.assertRaises(SandboxError):
+            sandbox.run_tool("web_search", {}, "/tmp/ws", "read", backend=FakeBackend(ALL),
+                             values=cfg("L2"))
+
+
+class ConfigTest(unittest.TestCase):
+    def setUp(self):
+        sandbox.reset_probe_cache()
+        self.state = cfg("off", "old-ack")
+        self.patches = [
+            mock.patch("config.parse_conf", side_effect=lambda: copy.deepcopy(self.state)),
+            mock.patch("config.update_conf", side_effect=self._update),
+        ]
+        for p in self.patches:
+            p.start()
+
+    def tearDown(self):
+        for p in reversed(self.patches):
+            p.stop()
+        sandbox.reset_probe_cache()
+
+    def _update(self, updates):
+        for section, values in updates.items():
+            self.state.setdefault(section, {}).update(values)
+
+    def test_set_level_normalizes_and_clears_ack(self):
+        b = FakeBackend(ALL)
+        with mock.patch.object(sandbox.engine, "get_backend", return_value=b):
+            st = sandbox.set_requested_level("l2")
+        self.assertEqual(st["requested"], "L2")
+        self.assertEqual(self.state["sandbox"]["level"], "L2")
+        self.assertEqual(self.state["sandbox"]["ack"], "")
+
+    def test_set_invalid_level_rejected(self):
+        with self.assertRaises(ValueError):
+            sandbox.set_requested_level("L9")
+
+    def test_accept_downgrade_writes_current_signature(self):
+        self.state = cfg("L3", "")
+        b = FakeBackend(FS_ONLY)
+        with mock.patch.object(sandbox.engine, "get_backend", return_value=b):
+            st = sandbox.accept_downgrade()
+        self.assertFalse(st["consent_required"])
+        self.assertEqual(self.state["sandbox"]["ack"], st["consent_signature"])
+        self.assertEqual(st["effective"], "L1")
+
+    def test_accept_without_degradation_does_not_write_ack(self):
+        self.state = cfg("L1", "old-ack")
+        b = FakeBackend(ALL)
+        with mock.patch.object(sandbox.engine, "get_backend", return_value=b):
+            st = sandbox.accept_downgrade()
+        self.assertFalse(st["degraded"])
+        self.assertEqual(self.state["sandbox"]["ack"], "old-ack")
+
+
+if __name__ == "__main__":
+    unittest.main()

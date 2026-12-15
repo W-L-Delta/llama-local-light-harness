@@ -14,6 +14,23 @@
     if (!((ws() && ws().folder) || "").trim() && toolCfg.workspace_note) {
       hint += "（⚠ " + toolCfg.workspace_note + "）";
     }
+    const sb = toolCfg.sandbox;
+    if (sb && sb.error) {
+      hint += I18N.t(" · 沙箱状态读取失败");
+    } else if (sb && sb.enabled) {
+      hint += I18N.t(" · 沙箱 {level}", { level: sb.effective || "—" });
+      if (sb.degraded) {
+        hint += I18N.t(" · 沙箱降级：请求 {req}，实际 {eff}（缺 {missing}）", {
+          req: sb.requested || "—", eff: sb.effective || "—",
+          missing: (sb.missing || []).join("/") || "—",
+        });
+        if (sb.consent_required) {
+          hint += I18N.t("；在控制台「权限与外观」确认风险前，触宿主机工具会被拦住");
+        } else {
+          hint += I18N.t("；已确认当前降级风险");
+        }
+      }
+    }
     hint += I18N.t(" · 单个会话的权限在输入框左边的 🔒 按钮里改");
     $("toolHint").textContent = hint;
   }

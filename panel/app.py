@@ -49,7 +49,7 @@ from config import (
     update_conf,
     resolve_path,
 )
-from core import approval, authguard, modellook, shellguard
+from core import approval, authguard, modellook, sandbox, shellguard
 from core.panelpaths import (
     SCRIPTS,
     LOGS,

@@ -16,7 +16,7 @@ import i18n as local_i18n
 import tools as local_tools
 from config import (CONF, ROOT, backup_conf, cfg_get, parse_conf, resolve_path,
                     update_conf)
-from core import approval, auditlog, authguard, modellook, shellguard
+from core import approval, auditlog, authguard, modellook, sandbox, shellguard
 from core.gguf import gguf_meta
 from core.jobrunner import JOB
 from core.panelhwinfo import gpu_info, memory_info
@@ -185,7 +185,21 @@ def exec_tool(payload: dict) -> dict:
         # 会话 id 由面板注入，模型不能自己指定，避免串会话
         args = dict(args, _conv=str(payload.get("conv") or ""))
     try:
-        result = local_tools.run(name, args, level, workspace, web_ok=web_ok)
+        if sandbox.is_host_tool(name):
+            # 触宿主机工具走 core 的沙箱平台适配层；未启用/已显式接受 L0 时由 core
+            # 调用 fallback（原 tools.run），沙箱启动失败则绝不回退。
+            result = sandbox.run_tool(
+                name, args, workspace, level,
+                fallback=lambda: local_tools.run(name, args, level, workspace, web_ok=web_ok),
+                values=values)
+        else:
+            result = local_tools.run(name, args, level, workspace, web_ok=web_ok)
+    except sandbox.SandboxConsentRequired as exc:
+        result = {"ok": False, "tool": name, "error": str(exc),
+                  "hint": "到控制台「权限与外观」→「沙箱」确认降级风险后再试；确认前不会执行。"}
+    except sandbox.SandboxError as exc:
+        result = {"ok": False, "tool": name, "error": str(exc),
+                  "hint": "沙箱未能启动或执行失败；不会绕过沙箱继续运行。"}
     except (PermissionError, ValueError, OSError) as exc:
         # paths.resolve_path 会因越界/符号链接逃逸抛错；未捕获就会变成 HTTP 500。
         # 这里转成结构化工具错误，模型能看懂并换路径，用户也能看到原因。
