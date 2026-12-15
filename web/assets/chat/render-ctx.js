@@ -37,7 +37,7 @@
     if (c && c.summary) text += "\n" + String(c.summary);
     try {
       const w = ws();
-      if (w && w.folder) text += "\n当前工作区目录：" + w.folder;
+      if (w && w.folder) text += "\n" + I18N.t("当前工作区目录：") + w.folder;
     } catch (e) { /* 没有工作区时忽略 */ }
     return Math.round(text.length / 1.6);
   }

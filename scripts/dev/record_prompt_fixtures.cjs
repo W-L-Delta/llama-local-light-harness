@@ -46,6 +46,8 @@ function injectExports(code, filename, names) {
 function makeCtx() {
   const ctx = {
     window: {},
+    // 聊天模块的 UI 文案走 I18N.t()；录制 golden 时保持中文原文即可。
+    I18N: { t: (key) => key },
     console,
     setTimeout: () => 0,
     clearTimeout: () => {},

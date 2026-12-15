@@ -59,7 +59,7 @@
     // 气泡上方显示"谁在说话"（QQ 群聊的样式）：模型用卡上的显示名，用户用设置里的名字。
     // 以前 label 只算不渲染，名字只能靠头像的 title 悬停看到。
     row.innerHTML = '<div class="av' + (isUser ? "" : " model") + '" title="'
-      + esc(isUser ? userName : (nameFor(model) || "AI") + (model && nameFor(model) !== model ? "（" + model + "）" : ""))
+      + esc(isUser ? userName : (nameFor(model) || "AI") + (model && nameFor(model) !== model ? I18N.t("（{model}）", { model }) : ""))
       + '"><img src="' + esc(av) + '" alt=""></div>'
       + '<div class="body"><div class="name">' + esc(label) + '</div><div class="bub"></div></div>';
     const bub = row.querySelector(".bub");
@@ -75,7 +75,7 @@
       files.forEach((f) => {
         const c = document.createElement("span");
         c.className = "file-chip";
-        c.textContent = "📄 " + f.name + "（" + f.chars + " 字）";
+        c.textContent = "📄 " + I18N.t("{name}（{chars} 字）", { name: f.name, chars: f.chars });
         fbox.appendChild(c);
       });
       bub.appendChild(fbox);
@@ -207,7 +207,7 @@
       if (typeof refreshCtx === "function") refreshCtx();
       toast(I18N.t("已删除这条提问"));
     } catch (e) {
-      toast("删除失败：" + (e && e.message ? e.message : e));
+      toast(I18N.t("删除失败：{msg}", { msg: e && e.message ? e.message : e }));
     }
   }
 
@@ -298,7 +298,7 @@
     const cap = Math.min(8000, Math.max(0, toolBudgetLeft));
     if (text.length <= cap) { toolBudgetLeft -= text.length; return text; }
     toolBudgetLeft -= cap;
-    return text.slice(0, cap) + "\n…（本轮工具输出已达上限，需要细节请缩小范围再查）";
+    return text.slice(0, cap) + "\n" + I18N.t("…（本轮工具输出已达上限，需要细节请缩小范围再查）");
   }
 
   // 「重新生成」和「删除本轮」都只作用于最后一轮：中间的轮次一动，后面的 tool_calls 配对就断了
@@ -336,7 +336,7 @@
       if (typeof refreshCtx === "function") refreshCtx();
       toast(I18N.t("已删除这一轮"));
     } catch (e) {
-      toast("删除失败：" + (e && e.message ? e.message : e));
+      toast(I18N.t("删除失败：{msg}", { msg: e && e.message ? e.message : e }));
     }
   }
 
@@ -352,13 +352,13 @@
     if (m.role === "assistant" && m.interrupted) {
       // 让模型知道这一轮没说完：半截回答后面补一句说明，空回答就只留占位
       const base = String(m.content || "").trim();
-      const note = "（用户中断了这一轮，上面的回答没有写完）";
+      const note = I18N.t("（用户中断了这一轮，上面的回答没有写完）");
       return { role: "assistant", content: base ? base + "\n\n" + note : note };
     }
     if (m.role === "assistant" && m.failed) {
       // 请求失败落库的占位：把失败原因简要告诉模型，避免历史里出现一条空回答
       const base = String(m.content || "").trim();
-      const note = "（上一次生成请求失败：" + String(m.failure || "").slice(0, 200) + "）";
+      const note = I18N.t("（上一次生成请求失败：{msg}）", { msg: String(m.failure || "").slice(0, 200) });
       return { role: "assistant", content: base ? base + "\n\n" + note : note };
     }
     if (m.role === "assistant" && m.tool_calls) {
@@ -380,7 +380,7 @@
     box.innerHTML = "";
     const c = conv();
     if (!c.messages.length) {
-      box.innerHTML = '<div class="empty"><b>开始新的对话</b></div>';
+      box.innerHTML = '<div class="empty"><b>' + esc(I18N.t("开始新的对话")) + '</b></div>';
       return;
     }
     // 批量插入（P2-12）：行先进 DocumentFragment，末尾一次 append + 一次滚到底，

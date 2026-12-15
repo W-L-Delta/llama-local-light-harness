@@ -2,10 +2,28 @@
 // state.js —— 对话页模块
 // 说明：与同目录模块共享全局作用域（classic script），加载顺序见 HTML。
 
+  // 历史默认值：服务端 merge_ui_state / 旧会话文件也按这几个中文哨兵识别，不能直接随
+  // 界面语言改写；显示层用下面的 helper 翻译（W4-22）。
+  const LEGACY_DEFAULTS = { convTitle: "新会话", wsName: "工作区", wsDefault: "默认工作区" };
+  function isDefaultConvTitle(title) {
+    const t = String(title || "").trim();
+    return !t || t === LEGACY_DEFAULTS.convTitle;
+  }
+  function convTitleText(c) {
+    const title = String((c && c.title) || "");
+    return isDefaultConvTitle(title) ? I18N.t("新会话") : title;
+  }
+  function wsNameText(w) {
+    const name = String((w && w.name) || "");
+    if (!name || name === LEGACY_DEFAULTS.wsName) return I18N.t("工作区");
+    if (name === LEGACY_DEFAULTS.wsDefault) return I18N.t("默认工作区");
+    return name;
+  }
+
   // ---------------- 状态 ----------------
-  function newConv(title) { return { id: uid(), title: title || "新会话", createdAt: Date.now(), perm: null, autoApprove: [], trustAsked: [], ctxUsed: 0, messages: [], draft: "", queue: [] }; }
+  function newConv(title) { return { id: uid(), title: title || LEGACY_DEFAULTS.convTitle, createdAt: Date.now(), perm: null, autoApprove: [], trustAsked: [], ctxUsed: 0, messages: [], draft: "", queue: [] }; }
   function newWs(name, folder) {
-    return { id: uid(), name: name || "工作区", folder: folder || "", includeListing: false, convs: [newConv()] };
+    return { id: uid(), name: name || I18N.t("工作区"), folder: folder || "", includeListing: false, convs: [newConv()] };
   }
   function normalize(raw) {
     const s = Object.assign({}, DEF_SETTINGS, raw.settings || {});
@@ -14,12 +32,12 @@
       const list = Array.isArray(raw.workspaces) ? raw.workspaces : [];
     const workspaces = list.map((w) => ({
       id: w.id || uid(),
-      name: w.name || "工作区",
+      name: w.name || I18N.t("工作区"),
       folder: w.folder || "",
       includeListing: !!w.includeListing,
       legacy: !!w.legacy,
       convs: (Array.isArray(w.convs) ? w.convs : []).map((c) => ({
-        id: c.id || uid(), title: c.title || "新会话", createdAt: c.createdAt || Date.now(), perm: c.perm || null,
+        id: c.id || uid(), title: c.title || LEGACY_DEFAULTS.convTitle, createdAt: c.createdAt || Date.now(), perm: c.perm || null,
   autoApprove: Array.isArray(c.autoApprove) ? c.autoApprove : [],
   trustAsked: Array.isArray(c.trustAsked) ? c.trustAsked : [],
   draft: typeof c.draft === "string" ? c.draft : "",
@@ -33,7 +51,7 @@
           .slice(-50).map((x) => ({ id: x.id || uid(), text: String(x.text).slice(0, 20000), at: Number(x.at) || 0 })) : [],
       })),
     }));
-    if (!workspaces.length) workspaces.push(newWs("默认工作区", ""));
+    if (!workspaces.length) workspaces.push(newWs(I18N.t("默认工作区"), ""));
     workspaces.forEach((w) => { if (!w.convs.length) w.convs.push(newConv()); });
     let activeWs = raw.activeWs;
     if (!workspaces.some((w) => w.id === activeWs)) activeWs = workspaces[0].id;
@@ -101,13 +119,13 @@
         syncedAt = Number(r.updatedAt) || 0;
         dirty = true;
         accentMigrationPending = false;   // 下面的 flush(true) 会把迁移标记一起写回
-        setSync("已恢复本地较新会话，正在写回服务端…", false);
+        setSync(I18N.t("已恢复本地较新会话，正在写回服务端…"), false);
         const out = finishLoad(l);
         await flush(true);
         return out;
       }
       syncedAt = Number(r.updatedAt) || 0;
-      setSync("已从服务端加载");
+      setSync(I18N.t("已从服务端加载"));
       return finishLoad(r);
     }
 
@@ -115,7 +133,7 @@
     const st = normalize(local || {});
     const out = finishLoad(st);
     await flush(true);
-    setSync(err ? "服务端不可用，已用本地缓存" : "已创建服务端会话文件", !!err);
+    setSync(err ? I18N.t("服务端不可用，已用本地缓存") : I18N.t("已创建服务端会话文件"), !!err);
     return out;
   }
   function setSync(text, bad) {
@@ -159,18 +177,18 @@
             save();
           }
           if (typeof renderAll === "function") renderAll();
-          setSync("另一个窗口更新了会话，已重新加载", true);
+          setSync(I18N.t("另一个窗口更新了会话，已重新加载"), true);
           return;
         }
-        throw new Error("会话冲突");
+        throw new Error(I18N.t("会话冲突"));
       }
       if (!r.ok) throw new Error("HTTP " + r.status);
       syncedAt = Number(state.updatedAt) || 0;
-      setSync("已保存 · " + new Date().toLocaleTimeString());
+      setSync(I18N.t("已保存 · {time}", { time: new Date().toLocaleTimeString() }));
       if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
     } catch (e) {
       dirty = true;
-      setSync("服务端写入失败，正在重试…", true);
+      setSync(I18N.t("服务端写入失败，正在重试…"), true);
       if (!retryTimer) retryTimer = setTimeout(() => { retryTimer = null; flush(); }, 3000);
     }
   }
@@ -254,6 +272,10 @@
   }
 
   // ---- 显式导出：classic script 之间只通过这份清单通信 ----
+  window.LEGACY_DEFAULTS = LEGACY_DEFAULTS;
+  window.isDefaultConvTitle = isDefaultConvTitle;
+  window.convTitleText = convTitleText;
+  window.wsNameText = wsNameText;
   window.newConv = newConv;
   window.newWs = newWs;
   window.normalize = normalize;

@@ -26,10 +26,10 @@
         const loaded = loadedIds.has(c.id);
         const inst = (poolCfg.instances || {})[c.role] || null;
         const resident = !!(inst && inst.running);
-        const poolTag = poolCfg.enabled ? (resident ? "（常驻）" : "（未常驻）") : "";
+        const poolTag = poolCfg.enabled ? (resident ? I18N.t("（常驻）") : I18N.t("（未常驻）")) : "";
         o.textContent = (cfgNames[c.id] || c.id) + poolTag + (loaded && !poolCfg.enabled ? "" : (resident ? "" : (poolCfg.enabled ? "" : I18N.t("（未载入）"))));
         o.title = resident ? I18N.t("常驻实例：端口 {port}（切换不用重启）", { port: inst.port })
-          : (poolCfg.enabled ? ("未常驻：" + c.id + " —— 去控制台「加载的模型」勾选常驻")
+          : (poolCfg.enabled ? I18N.t("未常驻：{id} —— 去控制台「加载的模型」勾选常驻", { id: c.id })
              : (loaded ? I18N.t("已载入：{id}", { id: c.id }) : I18N.t("未载入：{id} —— 需要先在控制台切换", { id: c.id })));
         o.dataset.loaded = loaded ? "1" : "0";
         seen.add(c.id);
@@ -86,7 +86,7 @@
             const o = document.createElement("option");
             o.value = c.id;
             const inst = (poolCfg.instances || {})[c.role] || null;
-            o.textContent = (cfgNames[c.id] || c.id) + (inst && inst.running ? "（常驻）" : "（未常驻）");
+            o.textContent = (cfgNames[c.id] || c.id) + (inst && inst.running ? I18N.t("（常驻）") : I18N.t("（未常驻）"));
             o.dataset.loaded = "0";
             sel.appendChild(o);
           });

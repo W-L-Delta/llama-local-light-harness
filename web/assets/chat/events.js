@@ -12,7 +12,7 @@
     const root = sandboxRoot();
     let hint = base + I18N.t(" · 沙箱根 {root}", { root: root || "—" });
     if (!((ws() && ws().folder) || "").trim() && toolCfg.workspace_note) {
-      hint += "（⚠ " + toolCfg.workspace_note + "）";
+      hint += I18N.t("（⚠ {note}）", { note: toolCfg.workspace_note });
     }
     const sb = toolCfg.sandbox;
     if (sb && sb.error) {
@@ -51,9 +51,9 @@
       toolCfg = await apiPost("/api/tools/config", { level: e.target.value });
       updateToolHint();
       const hit = (toolCfg.levels || []).find((x) => x.id === toolCfg.level) || {};
-      toast("工具权限：" + (hit.label || toolCfg.level));
+      toast(I18N.t("工具权限：{level}", { level: hit.label || toolCfg.level }));
     } catch (err) {
-      toast("设置失败：" + err.message);
+      toast(I18N.t("设置失败：{msg}", { msg: err.message }));
       e.target.value = toolCfg.level || "off";
     }
   });
@@ -160,7 +160,7 @@
     const w = ws();
     w.includeListing = !w.includeListing;
     save(); renderHeader();
-    toast(w.includeListing ? "已开启：目录清单会进入上下文" : "已关闭目录清单");
+    toast(I18N.t(w.includeListing ? "已开启：目录清单会进入上下文" : "已关闭目录清单"));
   });
 
   // 这批节点由 events-settings.js 在加载时注入（顺序见 test_frontend_modules 守卫）。

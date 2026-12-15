@@ -344,7 +344,7 @@
       userAvatarDraft = await resizeImageToDataUrl(f, 128);
       $("sUserAvatarImg").src = userAvatarDraft;
     } catch (e) {
-      toast("头像读取失败：" + e.message);
+      toast(I18N.t("头像读取失败：{msg}", { msg: e.message }));
     }
     $("userAvatarFile").value = "";
   });
@@ -379,8 +379,8 @@
     if (migrateLegacyBusy) return;
     const current = rootWorkspace();
     const typed = ($("sRootFolder").value || "").trim();
-    if (!current) { toast("请先设置总工作区"); return; }
-    if (typed && typed !== current) { toast("总工作区改过了，请先保存再迁入旧工作区"); return; }
+    if (!current) { toast(I18N.t("请先设置总工作区")); return; }
+    if (typed && typed !== current) { toast(I18N.t("总工作区改过了，请先保存再迁入旧工作区")); return; }
     migrateLegacyBusy = true;
     const btn = $("sMigrateLegacy");
     if (btn) btn.disabled = true;
@@ -432,9 +432,9 @@
   $("sSave").onclick = async () => {
     if (sSaving) return;
     const root = ($("sRootFolder").value || "").trim();
-    if (!root) { toast("请先选择总工作区"); return; }
-    if (!/^([a-zA-Z]:[\\/]|\\\\|\/)/.test(root)) { toast("总工作区需要绝对路径"); return; }
-    if (isFilesystemRoot(root)) { toast("总工作区不能是盘符根/文件系统根，请选一个子目录"); return; }
+    if (!root) { toast(I18N.t("请先选择总工作区")); return; }
+    if (!/^([a-zA-Z]:[\\/]|\\\\|\/)/.test(root)) { toast(I18N.t("总工作区需要绝对路径")); return; }
+    if (isFilesystemRoot(root)) { toast(I18N.t("总工作区不能是盘符根/文件系统根，请选一个子目录")); return; }
 
     // buildSystem 高级接管：只在「接管生效且内容有变」时警告；
     // 未勾选时文本框是当前 buildSystem 预览，保存不写入、也不该每次弹警告。
@@ -487,7 +487,7 @@
         try {
           migration = await applyRoot(root);
         } catch (e) {
-          toast("修改总工作区失败：" + e.message);
+          toast(I18N.t("修改总工作区失败：{msg}", { msg: e.message }));
           return;
         }
       }
@@ -508,7 +508,8 @@
 
       save(); syncSkinCfg(); renderAll(); connect(); setClose();
       // 迁移失败/目录缺失的提示放在最后，不能被「设置已保存」覆盖
-      toast(migrationSummary(migration, "设置已保存") || "设置已保存");
+      const savedText = I18N.t("设置已保存");
+      toast(migrationSummary(migration, savedText) || savedText);
     } finally {
       sSaving = false;
       if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = I18N.t("保存"); }
@@ -526,8 +527,8 @@
   };
   $("sDelete").onclick = async () => {
     const w = ws();
-    if (state.workspaces.length <= 1) { toast("至少保留一个工作区"); return; }
-    const ok = await confirmDlg(I18N.t("删除工作区"), I18N.t("删除「{name}」及其 {n} 个会话？此操作不可撤销。", { name: w.name, n: w.convs.length }));
+    if (state.workspaces.length <= 1) { toast(I18N.t("至少保留一个工作区")); return; }
+    const ok = await confirmDlg(I18N.t("删除工作区"), I18N.t("删除「{name}」及其 {n} 个会话？此操作不可撤销。", { name: wsNameText(w), n: w.convs.length }));
     if (!ok) return;
     state.workspaces = state.workspaces.filter((x) => x.id !== w.id);
     state.activeWs = state.workspaces[0].id;

@@ -115,9 +115,11 @@
     if (!migBtn) return;
     const legacy = legacyWorkspaces(rootWorkspace());
     migBtn.disabled = legacy.length === 0;
-    migBtn.textContent = legacy.length ? "迁入旧路径（" + legacy.length + "）" : "迁入旧路径";
+    migBtn.textContent = legacy.length
+      ? I18N.t("迁入旧路径（{n}）", { n: legacy.length })
+      : I18N.t("迁入旧路径");
     migBtn.title = legacy.length
-      ? "把 " + legacy.length + " 个仍在使用旧路径的工作区移动到当前总工作区下"
+      ? I18N.t("把 {n} 个仍在使用旧路径的工作区移动到当前总工作区下", { n: legacy.length })
       : I18N.t("当前没有旧路径工作区（正常流程不用管这个）");
   }
 

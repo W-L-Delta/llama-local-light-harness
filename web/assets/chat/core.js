@@ -122,7 +122,7 @@ async function loadModelLook() {
 
   // 思考过程块的 HTML（Markdown + 公式）
   function buildThink(text) {
-    return '<details class="think"><summary>思考过程（' + text.length + ' 字）</summary><div class="body">'
+    return '<details class="think"><summary>' + esc(I18N.t("思考过程（{n} 字）", { n: text.length })) + '</summary><div class="body">'
       + md(text) + '</div></details>';
   }
 
@@ -357,7 +357,7 @@ async function loadModelLook() {
   }
   async function confirmDlg(title, text, danger = true) {
     const box = await dialog({ title, body: `<div class="dlg-tip">${esc(text)}</div>`,
-                               ok: danger ? "删除" : "确定", danger });
+                               ok: danger ? I18N.t("删除") : I18N.t("确定"), danger });
     return !!box;
   }
 
@@ -366,19 +366,19 @@ async function loadModelLook() {
     let cur = start || "";
     let chosen = null;
     const box = await dialog({
-      title: "选择工作区文件夹",
-      body: `<div class="pick-path"><input id="pkPath" value="${esc(start || "")}" placeholder="留空可浏览磁盘">
-               <button id="pkGo">转到</button></div>
-             <div class="pick-list" id="pkList"><div class="pick-empty">正在读取…</div></div>
-             <div class="hintx">只读浏览，不会修改目录内容。双击进入子目录。</div>`,
-      ok: "选择此文件夹",
+      title: I18N.t("选择工作区文件夹"),
+      body: `<div class="pick-path"><input id="pkPath" value="${esc(start || "")}" placeholder="${esc(I18N.t("留空可浏览磁盘"))}">
+               <button id="pkGo">${esc(I18N.t("转到"))}</button></div>
+             <div class="pick-list" id="pkList"><div class="pick-empty">${esc(I18N.t("正在读取…"))}</div></div>
+             <div class="hintx">${esc(I18N.t("只读浏览，不会修改目录内容。双击进入子目录。"))}</div>`,
+      ok: I18N.t("选择此文件夹"),
       onOpen(b, close) {
         const list = b.querySelector("#pkList");
         const input = b.querySelector("#pkPath");
         const bind = (el, fn) => { el.onclick = fn; el.ondblclick = fn; };
 
         async function show(p) {
-          list.innerHTML = '<div class="pick-empty">读取中…</div>';
+          list.innerHTML = '<div class="pick-empty">' + esc(I18N.t("读取中…")) + '</div>';
           try {
             const j = await apiGet("/api/fs?path=" + encodeURIComponent(p || ""));
             cur = j.path || "";
@@ -396,7 +396,7 @@ async function loadModelLook() {
                 rows.push({ label: e.name + sep, go: base + sep + e.name });
               });
             }
-            if (!rows.length) { list.innerHTML = '<div class="pick-empty">（没有子文件夹）</div>'; return; }
+            if (!rows.length) { list.innerHTML = '<div class="pick-empty">' + esc(I18N.t("（没有子文件夹）")) + '</div>'; return; }
             list.innerHTML = "";
             rows.forEach((r) => {
               const it = document.createElement("div");
