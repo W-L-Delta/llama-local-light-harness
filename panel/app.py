@@ -116,6 +116,11 @@ from core.panelfs import (
     _protected_path_reason,
 )
 from core.pickfile import KINDS as PICK_FILE_KINDS, pick_file
+from core.llama_bin import (
+    scan_candidates as llama_scan,
+    server_info as llama_info,
+    validate_server_exe,
+)
 from trust import (
     TRUST_LEVELS,
     TRUST_ASK_MODES,

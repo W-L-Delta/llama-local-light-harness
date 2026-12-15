@@ -6,6 +6,14 @@ from pathlib import Path
 def get_0_state(h, path, query, A):
     return h._json(A.build_state())
 
+def get_llama_info(h, path, query, A):
+    """当前 [llama] server_exe 配置、实际路径、文件版本与运行版本。"""
+    return h._json(A.llama_info())
+
+def get_llama_scan(h, path, query, A):
+    """受控扫描候选可执行文件；不执行候选，不提供任意目录枚举。"""
+    return h._json({"ok": True, "candidates": A.llama_scan()})
+
 def get_1_job(h, path, query, A):
     return h._json(A.JOB.snapshot())
 
@@ -186,6 +194,8 @@ def get_ping(h, path, query, A):
 
 ROUTES = {
     "/api/state": get_0_state,
+    "/api/llama": get_llama_info,
+    "/api/llama/scan": get_llama_scan,
     "/api/ping": get_ping,
     "/api/job": get_1_job,
     "/api/logs": get_2_logs,

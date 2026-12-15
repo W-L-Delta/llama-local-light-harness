@@ -11,6 +11,8 @@
 
 安全边界（W9-05）：这里只负责打开对话框并返回用户主动选中的一个路径；不提供目录
 列举接口，``start_dir`` 只作为初始目录，不把任何目录内容回传给前端。
+
+``kind=server`` 是聊天设置选 llama-server 用的（Windows 过滤 .exe，Linux 选可执行文件）。
 """
 from __future__ import annotations
 
@@ -21,15 +23,17 @@ from pathlib import Path
 
 from core.panelpaths import CREATE_NO_WINDOW, IS_WIN
 
-KINDS = ("model", "mtp", "engram", "mmproj")
+KINDS = ("model", "mtp", "engram", "mmproj", "server")
 TITLES = {
     "model": "选择模型文件",
     "mtp": "选择 MTP 草稿文件",
     "engram": "选择 Engram 外置表",
     "mmproj": "选择视觉投影",
+    "server": "选择 llama-server 可执行文件",
 }
 DIALOG_TIMEOUT = 1800.0          # 用户挑文件可能要几分钟；超时后子进程会被杀掉
 GGUF_FILTER_WIN = "GGUF 文件 (*.gguf)|*.gguf|所有文件 (*.*)|*.*"
+EXE_FILTER_WIN = "可执行文件 (*.exe)|*.exe|所有文件 (*.*)|*.*"
 
 
 def _decode(data: bytes | None) -> str:
@@ -107,7 +111,7 @@ def _pick_windows(kind: str, start: str, title: str) -> dict:
     env = os.environ.copy()
     env["TLH_PICK_TITLE"] = title
     env["TLH_PICK_INIT"] = start
-    env["TLH_PICK_FILTER"] = GGUF_FILTER_WIN
+    env["TLH_PICK_FILTER"] = EXE_FILTER_WIN if kind == "server" else GGUF_FILTER_WIN
     try:
         run = subprocess.run(
             cmd, capture_output=True, timeout=DIALOG_TIMEOUT,
@@ -150,15 +154,21 @@ def _pick_linux(kind: str, start: str, title: str) -> dict:
     if not tools:
         return {"ok": False, "error": "没有可用的文件对话框（zenity / kdialog），请手填路径"}
     last_error = ""
+    if kind == "server":
+        zenity_filter = "--file-filter=可执行文件 | *"
+        kdialog_filter = "*|可执行文件"
+    else:
+        zenity_filter = "--file-filter=GGUF 文件 (*.gguf) | *.gguf"
+        kdialog_filter = "*.gguf|GGUF 文件 (*.gguf)"
     for tool in tools:
         if tool == "zenity":
             cmd = ["zenity", "--file-selection", "--title", title]
             if start:
                 cmd += ["--filename", start.rstrip("/") + "/"]
-            cmd += ["--file-filter=GGUF 文件 (*.gguf) | *.gguf"]
+            cmd += [zenity_filter]
         else:
             cmd = ["kdialog", "--title", title, "--getopenfilename",
-                   start or _home(), "*.gguf|GGUF 文件 (*.gguf)"]
+                   start or _home(), kdialog_filter]
         try:
             run = subprocess.run(cmd, capture_output=True, timeout=DIALOG_TIMEOUT)
         except subprocess.TimeoutExpired:

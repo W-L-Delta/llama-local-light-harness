@@ -29,7 +29,8 @@ namespace LlamaChat
             string kind = MiniJson.Str(msg, "kind");
             string title = MiniJson.Str(msg, "title");
             string start = MiniJson.Str(msg, "startDir");
-            if (kind != "model" && kind != "mtp" && kind != "engram" && kind != "mmproj")
+            if (kind != "model" && kind != "mtp" && kind != "engram"
+                && kind != "mmproj" && kind != "server")
             {
                 Reply(sender, id, false, false, "", "未知文件类型：" + kind);
                 return true;
@@ -48,7 +49,9 @@ namespace LlamaChat
                 using (OpenFileDialog dlg = new OpenFileDialog())
                 {
                     dlg.Title = title;
-                    dlg.Filter = "GGUF 文件 (*.gguf)|*.gguf|所有文件 (*.*)|*.*";
+                    dlg.Filter = kind == "server"
+                        ? "可执行文件 (*.exe)|*.exe|所有文件 (*.*)|*.*"
+                        : "GGUF 文件 (*.gguf)|*.gguf|所有文件 (*.*)|*.*";
                     dlg.CheckFileExists = true;
                     dlg.Multiselect = false;
                     dlg.RestoreDirectory = true;

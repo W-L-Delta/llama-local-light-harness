@@ -26,6 +26,7 @@ and unconfigured cards fall back to "Settings → default theme / default accent
 - **Native window on Windows; browser entry point on Linux** (plus an optional GTK shell): Windows uses WinForms + WebView2; on Linux you open `127.0.0.1:8090/chat` in a browser, and the optional GTK3 + WebKit2 shell is at `shell/tlh_shell.py` (install dependencies manually; it is not the installer's default entry point)
 - **Chat / console dual panels**: switch with one click in the top bar, and **float the console out into its own window**; opened in a browser it is an ordinary web page (clicking "Console" opens a new tab)
 - **One parameter set per model card**: GPU layers, context, KV quantization, Flash Attn, vision, web access, tool limit, concurrency
+- **llama.cpp version switching**: browse / scan for a `llama-server` executable in Chat → Settings, then save and restart; the file version and the running version are shown side by side (leave empty = auto-detect by backend)
 - **One-click recommendation**: reads the GGUF header + current VRAM and does the math for a single small-VRAM GPU / multiple GPUs / MoE against the real budget; a short questionnaire produces a suggested parameter set, and after a preview it writes to this card only
 - **Dynamic tuning reference**: generated from the local GPU / VRAM and the current model’s layers / quant / context / KV / concurrency, instead of hard-coded tips for one machine
 - **UI language**: switch between Simplified Chinese and English in Settings; the chat and console follow and keep it after restart
@@ -258,7 +259,7 @@ The default browser entry point has no native-window chrome (dark title bar, win
 
 ## Configuration reference
 
-`scripts/llama.conf.ini` is the single source of configuration: the console writes it, the startup scripts read it.
+`scripts/llama.conf.ini` is the single source of configuration: the console and Chat → Settings (llama.cpp path) write it, and the startup scripts read it.
 
 | Section | Purpose |
 |---|---|
@@ -266,6 +267,7 @@ The default browser entry point has no native-window chrome (dark title bar, win
 | `[model]` | the GGUF file for each slot |
 | `[server]` | port, threads, `--jinja`, alias for each slot |
 | `[gpu]` | parameters of the base card (other cards use their own sections) |
+| `[llama]` | `server_exe`: explicit / auto-detected llama-server executable |
 | `[vision]` | default for the vision toggle |
 | `[tools]` | tool permission defaults, limit, default workspace (when a session has no folder set) |
 | `[web]` | web-access defaults, search chain (SearXNG / custom API / verticals / web engines), rendering, Jina, proxy, SSRF |

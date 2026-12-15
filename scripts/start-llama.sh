@@ -10,6 +10,7 @@
 #     ./scripts/start-llama.sh --ensure        只在没跑时拉起（装了 systemd 用户单元就交给 systemctl start）
 #     ./scripts/start-llama.sh --ensure --force  排障用：跳过 systemd 状态判断，强制拉起
 #     ./scripts/start-llama.sh --foreground    前台运行（给 systemd Type=simple 用）
+#     ./scripts/start-llama.sh --print-server  只打印实际使用的 llama-server 后退出
 #     ./scripts/start-llama.sh --base          切到 base 槽位并重启
 #     ./scripts/start-llama.sh --<槽位名>      切到任意模型卡（含自建）
 
@@ -194,7 +195,24 @@ running_pid() {
 }
 
 find_server() {
-  local c pref
+  local c pref configured p
+  # [llama] server_exe：非空时严格使用该文件；找不到/不可执行直接失败，不回退。
+  configured="$(gv llama server_exe '')"
+  configured="${configured%\"}"; configured="${configured#\"}"
+  configured="${configured%\'}"; configured="${configured#\'}"
+  if [ -n "$configured" ]; then
+    p="$configured"
+    case "$configured" in
+      "~") p="$HOME" ;;
+      "~/"*) p="$HOME/${configured#\~/}" ;;
+      *) [ "${configured#/}" = "$configured" ] && p="$ROOT/$configured" ;;
+    esac
+    if [ -x "$p" ]; then
+      printf '%s' "$p"; return 0
+    fi
+    warn "配置的 [llama] server_exe 不可用：$configured（解析为 $p）" >&2
+    return 1
+  fi
   # 优先安装时选的后端（setup-linux.sh 写进 [gpu] backend）
   pref="$(gv gpu backend '')"
   if [ -n "$pref" ] && [ -x "$ROOT/bin/$pref/llama-server" ]; then
@@ -487,7 +505,7 @@ do_start() {
     return 0
   fi
 
-  local server; server="$(find_server)" || die "找不到 llama-server，请先运行 scripts/setup-linux.sh"
+  local server; server="$(find_server)" || die "找不到可用的 llama-server（默认探测失败请运行 scripts/setup-linux.sh；配置了 [llama] server_exe 请检查路径与可执行权限）"
   build_args
   say "启动：$ROLE_NAME → $(basename "$MODEL_PATH")  (ctx=$CTX_SIZE, 端口 $PORT)"
 
@@ -533,7 +551,7 @@ do_start() {
 }
 
 do_foreground() {
-  local server; server="$(find_server)" || die "找不到 llama-server，请先运行 scripts/setup-linux.sh"
+  local server; server="$(find_server)" || die "找不到可用的 llama-server（默认探测失败请运行 scripts/setup-linux.sh；配置了 [llama] server_exe 请检查路径与可执行权限）"
   build_args
   say "前台运行：$ROLE_NAME → $(basename "$MODEL_PATH")  (端口 $PORT)"
   export LD_LIBRARY_PATH="$(dirname "$server"):${LD_LIBRARY_PATH:-}"
@@ -639,6 +657,7 @@ INSTANCE_ROLE=""
 INSTANCE_PORT=""
 ACTION="start"
 PRINT_ARGS=0
+PRINT_SERVER=0
 FORCE=0
 EXPECT=""          # 上一个参数要消费下一个值（conf / role / port）；for 循环里 shift 不管用
 for a in "$@"; do
@@ -664,6 +683,7 @@ for a in "$@"; do
     --stop-instance)               ACTION="instance-stop"; EXPECT="port" ;;
     --conf)                        EXPECT="conf" ;;
     --print-args|-PrintArgs)       PRINT_ARGS=1; ACTION="printargs" ;;
+    --print-server|-PrintServer)   PRINT_SERVER=1; ACTION="printserver" ;;
     --[a-z0-9_]*|-*)               # 自建模型卡：--<槽位名>
       _r="$(printf '%s' "$a" | sed -E 's/^-+//' | tr '[:upper:]' '[:lower:]')"
       if printf '%s' "$_r" | grep -qE '^[a-z0-9_]{2,24}$'; then
@@ -675,8 +695,8 @@ for a in "$@"; do
   esac
 done
 
-# --print-args 只把 argv 送到 stdout：先把人类可读输出整体改到 stderr
-if [ "$PRINT_ARGS" = "1" ]; then exec 3>&1 1>&2; fi
+# --print-args / --print-server 只把结果送到 stdout：先把人类可读输出整体改到 stderr
+if [ "$PRINT_ARGS" = "1" ] || [ "$PRINT_SERVER" = "1" ]; then exec 3>&1 1>&2; fi
 
 if [ -f "$CONF" ] || [ "$ACTION" = "status" ]; then :; else
   die "找不到配置 $CONF（先复制 scripts/llama.conf.example.ini）"
@@ -713,6 +733,12 @@ case "$ACTION" in
     build_args
     printf '%s\n' "${ARGS[@]}" >&3
     exit 0 ;;
+  printserver)
+    if server="$(find_server)"; then
+      printf '%s\n' "$server" >&3
+      exit 0
+    fi
+    die "找不到可用的 llama-server（配置了 [llama] server_exe 时检查路径与可执行权限）" ;;
   stop)
     acquire_lock || die "另一个启动操作正在进行中（$LOCK_FILE），稍后重试"
     rm -f "$UNIT_STAMP"

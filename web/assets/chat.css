@@ -427,8 +427,10 @@
   .fld label{display:block;font-size:11.5px;color:var(--dim);margin-bottom:5px}
   .fld input{width:100%}
   .fld .rowline{display:flex;gap:8px}
+.fld .rowline[hidden]{display:none}
   .fld .rowline input{flex:1}
   .hintx{font-size:11px;color:var(--dim2);margin-top:5px;line-height:1.5}
+#sLlamaHint{word-break:break-all}
   /* buildSystem 高级区（设置弹窗）：默认展开后与上下字段拉开距离（用户反馈太挤） */
   #sSysAdv{margin:8px 0 18px}
   #sSysAdv>summary{margin-bottom:8px}

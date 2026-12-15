@@ -1,7 +1,7 @@
 # 配置说明
 
 配置文件：`scripts/llama.conf.ini`（从 `llama.conf.example.ini` 复制而来）。
-控制台的改动会写回这里，写之前自动备份到 `panel/backups/`。
+控制台和聊天页「设置」（目前只有 llama.cpp 路径）的改动会写回这里，写之前自动备份到 `panel/backups/`。
 
 ## 段一览
 
@@ -11,6 +11,7 @@
 | `[model]` | 各槽位的 gguf 路径；`mmproj` 是视觉投影的默认值 |
 | `[server]` | host / port / alias / threads / parallel |
 | `[gpu]` | base 模型的参数（ngl、ctx、KV 类型、flash-attn、采样、max_tokens） |
+| `[llama]` | `server_exe`：指定 llama-server 可执行文件（留空自动按 `[gpu] backend` 探测；非空严格使用，不回退）；聊天页「设置」可选/扫描并重启 |
 | `[qwen36]` `[deepseek]` | 覆盖段：只写和 `[gpu]` 不同的键 |
 | `[vision]` | `enabled` 是否加载 mmproj |
 | `[extra]` | 追加到命令行的通用参数（如 `--reasoning-budget 512`） |
@@ -25,6 +26,16 @@
 
 > `[tools] ceiling`（本机上限）已于 2026-12-15 删除：旧配置里残留该键会被忽略；
 > 单卡上限写卡段 `tools_level`，未写时回落 `[tools] level`。
+
+### `[llama]` 可执行文件与版本切换（2026-12-15）
+
+- `server_exe` 留空时按 `[gpu] backend` 自动探测（cuda → vulkan → rocm → cpu）。
+- 非空时严格使用：文件不存在 / 不是 `.exe`（Windows）/ 不可执行（Linux）时启动脚本直接失败，
+  不会回退到自动探测。路径可绝对，或相对项目根；带空格的路径直接写，不要加引号。
+- 聊天页「设置 → llama.cpp 可执行文件」可以浏览、扫描候选、保存并重启。扫描只查安装目录
+  `bin/`（最多 3 层）和当前可执行文件所在目录，不执行候选；「保存并重启」走正常重启流程。
+- 版本显示：**文件版本**来自 `llama-server --version`；**运行版本**来自运行中 `/props` 的
+  `build_info`。两者 build/commit 不一致时提示重启后生效。
 
 ### `[sandbox]` 平台原生隔离（2026-12-15）
 

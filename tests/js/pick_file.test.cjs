@@ -75,6 +75,19 @@ function load(extra) {
     });
   }
 
+  // server kind 不套用 .gguf 限制（llama-server 无扩展名在 Linux 也合法）
+  {
+    const sb = load({
+      fetch: async () => ({ ok: true, status: 200,
+        json: async () => ({ ok: true, path: "D:\\llama.cpp\\bin\\cuda\\llama-server.exe" }) }),
+    });
+    await check("server 允许 exe", async () => {
+      const r = await sb.window.pickFile("server", "");
+      assert.strictEqual(r.ok, true);
+      assert.strictEqual(r.path, "D:\\llama.cpp\\bin\\cuda\\llama-server.exe");
+    });
+  }
+
   // 新外壳：用 WebView2 postMessage 桥，不走 API
   {
     let listener = null, posted = null, called = 0;

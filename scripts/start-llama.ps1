@@ -13,6 +13,7 @@
       start-llama.ps1 -Status         查看状态
       start-llama.ps1 -Foreground     前台运行(调试用, Ctrl+C 退出)
       start-llama.ps1 -EnsureRunning  保活: 只在没跑时拉起(计划任务 tlh-keepalive 每 3 分钟调用)
+      start-llama.ps1 -PrintServer    只打印实际使用的 llama-server.exe 后退出（排障/测试）
 
     退出码: 0 成功 / 1 失败
 #>
@@ -27,6 +28,7 @@ param(
     [switch]$Foreground,
     [switch]$EnsureRunning,
     [switch]$PrintArgs,
+    [switch]$PrintServer,
     [string]$ConfOverride = ''
 )
 
@@ -39,26 +41,6 @@ $Root         = Split-Path -Parent $ScriptDir
 $ConfPath     = if ($ConfOverride) { $ConfOverride } else { Join-Path $ScriptDir 'llama.conf.ini' }
 $Logs         = Join-Path $Root 'logs'
 $PidFile      = Join-Path $Logs 'llama-server.pid'
-# 优先用安装时选的 [gpu] backend（setup.ps1 写进去的）；目录不存在再按顺序探测。
-# 以前写死「cuda 优先」，用户按安装器建议改装 vulkan 后照样跑旧 cuda 二进制。
-$BackendPref = ''
-if (Test-Path $ConfPath) {
-    $sec = ''
-    foreach ($l in (Get-Content $ConfPath -Encoding UTF8)) {
-        if ($l -match '^\s*\[([^\]]+)\]') { $sec = $matches[1].ToLower(); continue }
-        if ($sec -eq 'gpu' -and $l -match '^\s*backend\s*=\s*([A-Za-z0-9]*)') {
-            $BackendPref = $matches[1].Trim().ToLower(); break
-        }
-    }
-}
-$BackendOrder = @()
-if ($BackendPref) { $BackendOrder += $BackendPref }
-$BackendOrder += @('cuda', 'vulkan', 'rocm', 'cpu')
-$Exe = $BackendOrder | Select-Object -Unique |
-    ForEach-Object { Join-Path $Root "bin\$_\llama-server.exe" } |
-    Where-Object { Test-Path $_ } |
-    Select-Object -First 1
-if (-not $Exe) { $Exe = Join-Path $Root "bin\$(if ($BackendPref) { $BackendPref } else { 'cuda' })\llama-server.exe" }
 $OutLog       = Join-Path $Logs 'llama-server.log'
 $ErrLog       = Join-Path $Logs 'llama-server.err.log'
 $GuardLog     = Join-Path $Logs 'guard.log'
@@ -127,6 +109,36 @@ function To-Int([string]$Value, [int]$Default) {
 function Resolve-Rel([string]$Path) {
     if ([System.IO.Path]::IsPathRooted($Path)) { return $Path }
     return (Join-Path $Root $Path)
+}
+
+# 实际用哪个 llama-server：[llama] server_exe 非空时严格使用它，留空才自动探测。
+# 注意这里在启动互斥/停旧进程之前解析；显式路径不存在不会回退。
+$BootConf = @{}
+if (Test-Path -LiteralPath $ConfPath -PathType Leaf) {
+    try { $BootConf = Read-Ini $ConfPath } catch { }
+}
+$BackendPref = (Get-Val $BootConf 'gpu' 'backend' '').ToString().Trim().ToLowerInvariant()
+$ServerExeRaw = (Get-Val $BootConf 'llama' 'server_exe' '').ToString().Trim()
+$ServerExeRaw = $ServerExeRaw.Trim('"').Trim("'")
+if ($ServerExeRaw) {
+    $Exe = Resolve-Rel $ServerExeRaw
+} else {
+    $BackendOrder = @()
+    if ($BackendPref) { $BackendOrder += $BackendPref }
+    $BackendOrder += @('cuda', 'vulkan', 'rocm', 'cpu')
+    $Exe = $BackendOrder | Select-Object -Unique |
+        ForEach-Object { Join-Path $Root "bin\$_\llama-server.exe" } |
+        Where-Object { Test-Path $_ } |
+        Select-Object -First 1
+    if (-not $Exe) { $Exe = Join-Path $Root "bin\$(if ($BackendPref) { $BackendPref } else { 'cuda' })\llama-server.exe" }
+}
+if ($PrintServer) {
+    if (-not (Test-Path -LiteralPath $Exe -PathType Leaf)) {
+        [Console]::Error.WriteLine("找不到 llama-server.exe: " + $Exe)
+        exit 1
+    }
+    [Console]::Out.WriteLine($Exe)
+    exit 0
 }
 
 function Test-Health([int]$Port) {
@@ -341,7 +353,10 @@ try {
     }
 
     $exePath = $Exe
-    if (-not $PrintArgs -and -not (Test-Path $exePath)) {
+    if (-not $PrintArgs -and -not (Test-Path -LiteralPath $exePath -PathType Leaf)) {
+        if ($ServerExeRaw) {
+            throw "配置的 [llama] server_exe 不存在或不是文件: $ServerExeRaw（解析为 $exePath）"
+        }
         throw "找不到 llama-server.exe: $exePath"
     }
 
