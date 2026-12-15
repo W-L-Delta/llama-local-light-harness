@@ -5,9 +5,16 @@
 - 留空 = 按安装器选的 `[gpu] backend` 自动探测（与启动脚本同一顺序）；
 - 非空 = 严格使用这个文件；找不到或不可执行时启动脚本直接失败，不回退。
 
-版本查询只在面板/外壳明确请求时执行（`llama-server --version`），有 5 秒超时；
+版本查询只在面板/外壳**显式**请求时执行（`llama-server --version`），有 5 秒超时：
+`server_info(probe=False)` 是默认值，`GET /api/llama` 只读配置/运行状态、不执行文件；
+`POST /api/llama/probe`（以及测试/CLI 显式调用）才触发探测（审计 S-03）。
 目录扫描只找 `llama-server*`，不执行任何候选。运行中版本从 `/props` 的
 `build_info` 读取，所以切换后可对照「文件版本」与「运行版本」。
+
+`validate_server_exe` 是面板与 pick-file 共用的唯一校验：
+- 必须是**常规文件**（目录、设备等一律拒绝）；
+- basename 必须是 `llama-server*`（Windows 另要求 `.exe`；POSIX 只接受无后缀或 `.bin`）；
+- Windows 查后缀，POSIX 查可执行位。
 """
 from __future__ import annotations
 
@@ -83,18 +90,33 @@ def is_server_executable(path, is_win=None) -> bool:
 
 
 def validate_server_exe(raw, root=None, is_win=None) -> dict:
-    """校验用户填写/选中的路径；返回 {ok, raw, path} 或 {ok:False, error}。"""
+    """校验用户填写/选中的路径；返回 {ok, raw, path} 或 {ok:False, error}。
+
+    规则（S-03，与启动器目录语义对齐）：
+    - 常规文件，目录/特殊文件拒绝；
+    - basename 以 `llama-server` 开头（Windows 不区分大小写；POSIX 区分）；
+    - Windows 必须是 `.exe`；POSIX 必须无后缀或 `.bin`，且带可执行位。
+    """
     text = _clean(raw)
     if not text:
         return {"ok": False, "error": "可执行文件不能为空"}
     p = _resolve(text, root)
+    if p is not None and p.is_dir():
+        return {"ok": False, "error": "llama-server 必须是常规文件（不能是目录）：" + text}
     if p is None or not p.is_file():
         return {"ok": False, "error": "找不到 llama-server 可执行文件：" + text}
-    if _is_win(is_win):
+    win = _is_win(is_win)
+    base = p.name.lower() if win else p.name
+    if not base.startswith("llama-server"):
+        return {"ok": False, "error": "文件名必须以 llama-server 开头：" + text}
+    if win:
         if p.suffix.lower() != ".exe":
             return {"ok": False, "error": "可执行文件必须是 .exe：" + text}
-    elif not os.access(str(p), os.X_OK):
-        return {"ok": False, "error": "文件不可执行：" + text}
+    else:
+        if p.suffix and p.suffix.lower() != ".bin":
+            return {"ok": False, "error": "可执行文件必须是无后缀或 .bin：" + text}
+        if not os.access(str(p), os.X_OK):
+            return {"ok": False, "error": "文件不可执行：" + text}
     return {"ok": True, "raw": text, "path": str(p)}
 
 
@@ -151,11 +173,19 @@ def _parse_version_text(text: str) -> tuple[str, str]:
 
 
 def probe_version(path, is_win=None) -> dict:
-    """运行一次 `--version` 读版本（按路径/mtime 缓存，不扫目录时调用）。"""
+    """运行一次 `--version` 读版本（按路径/mtime 缓存；只应显式调用）。
+
+    探测会真的执行该文件，所以先过 `validate_server_exe` 的同一套校验
+    （常规文件 + `llama-server*` basename + 平台后缀/可执行位），不执行任意的
+    可执行文件（审计 S-03）。
+    """
     p = Path(path)
     win = _is_win(is_win)
     if not is_server_executable(p, win):
         return {"version": "", "raw": "", "error": "文件不可执行：" + str(p)}
+    checked = validate_server_exe(str(p), root=Path.cwd(), is_win=win)
+    if not checked.get("ok"):
+        return {"version": "", "raw": "", "error": str(checked.get("error") or "可执行文件无效：" + str(p))}
     try:
         st = p.stat()
     except OSError as exc:
@@ -271,7 +301,12 @@ def _running_for_values(values: dict, http_get=None) -> tuple[bool, str]:
 
 
 def server_info(values: dict | None = None, root=None, is_win=None,
-                probe: bool = True, http_get=None) -> dict:
+                probe: bool = False, http_get=None) -> dict:
+    """当前 server_exe 配置、实际路径、运行版本。
+
+    `probe=False` 是默认值：不执行文件（`GET /api/llama` 只读状态）。
+    需要「文件版本」时由 `POST /api/llama/probe` 显式传 `probe=True`。
+    """
     values = parse_conf() if values is None else values
     win = _is_win(is_win)
     root = _root(root)
@@ -283,16 +318,11 @@ def server_info(values: dict | None = None, root=None, is_win=None,
     executable = False
     if configured:
         path = _resolve(configured, root)
-        if path is None or not path.is_file():
-            error = "找不到 llama-server 可执行文件：" + configured
-        else:
-            exists = True
-            executable = is_server_executable(path, win)
-            if not executable:
-                if win and path.suffix.lower() != ".exe":
-                    error = "可执行文件必须是 .exe：" + configured
-                else:
-                    error = "文件不可执行：" + configured
+        checked = validate_server_exe(configured, root, win)
+        exists = bool(path and path.exists())
+        executable = bool(checked.get("ok"))
+        if not executable:
+            error = str(checked.get("error") or "可执行文件无效：" + configured)
     else:
         path = auto_server_exe(values, root, win)
         if path:

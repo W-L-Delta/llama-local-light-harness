@@ -88,8 +88,7 @@ class StateTest(_Base):
     def test_persists_across_reads(self):
         modellook.save_accent("a", "#010203")
         self.assertTrue(modellook.LOOK_FILE.exists())
-        data = modellook.load_look()
-        self.assertEqual(data["a"]["accent"], "#010203")
+        self.assertEqual(modellook.look_for("a")["accent"], "#010203")
 
     def test_corrupt_file_is_tolerated(self):
         modellook.LOOK_FILE.write_text("{not json", encoding="utf-8")

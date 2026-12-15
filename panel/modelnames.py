@@ -128,7 +128,7 @@ def mmproj_matches(model_file: str, mmproj_file: str) -> bool:
     mm = mmproj_identity(mmproj_file)
     if not mm:
         # 通用投影名（mmproj-F16.gguf / mmproj-BF16.gguf）：Unsloth 的 Qwen4 就是这样，
-        # 名字里没有模型信息。用户显式选中就认，靠 llama-server 自己校验维度。
+        # 名字里没有模型信息。用户显式选中就认；保存/自动配对时由后端读 GGUF 校验维度（B-08）。
         return True
     if base == mm:
         return True

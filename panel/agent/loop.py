@@ -434,14 +434,6 @@ def _trim_written_args(call: dict[str, Any], args: Mapping[str, Any],
     fn["arguments"] = json.dumps(slim, ensure_ascii=False)
 
 
-def _local_failure(name: str, error: str, hint: str) -> ToolOutcome:
-    """本地构造的工具失败（步数用尽等）：文本格式与执行面返回的失败完全一致。"""
-    text = f"❌ {name} 失败：{error}"
-    if hint:
-        text += f"\n提示：{hint}"
-    return ToolOutcome(ok=False, output=text)
-
-
 def _append_tool(msgs_history: list[dict[str, Any]], session: Any,
                  call_id: str, content: str) -> None:
     """工具消息同时进本次请求历史与落库通道（前端每个 push 后面都跟一次 save）。"""

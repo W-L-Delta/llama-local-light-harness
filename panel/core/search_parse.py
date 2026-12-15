@@ -1,4 +1,4 @@
-"""搜索结果的解析与清洗：RSS/HTML/360 正则抽取、关键词变体、正文摘录抓取。"""
+"""搜索结果的解析与清洗：RSS/360 正则抽取、关键词变体、正文摘录抓取。"""
 from __future__ import annotations
 
 import html as html_mod
@@ -24,24 +24,6 @@ def _parse_rss(body: str, n: int) -> list[tuple[str, str, str]]:
         title = _clean_snippet(t.group(1)) if t else ""
         link = (l.group(1) if l else "").strip()
         desc = _clean_snippet(d.group(1)) if d else ""
-        if title and link.startswith("http"):
-            rows.append((title, link, desc))
-        if len(rows) >= n:
-            break
-    return rows
-
-
-def _parse_html(body: str, n: int) -> list[tuple[str, str, str]]:
-    rows = []
-    for b in re.findall(r'<li class="b_algo".*?</li>', body, re.S):
-        h2 = re.search(r"<h2[^>]*>(.*?)</h2>", b, re.S)
-        if not h2:
-            continue
-        a = re.search(r'<a[^>]+href="([^"]+)"', h2.group(1), re.S)
-        title = _clean_snippet(h2.group(1))
-        link = a.group(1) if a else ""
-        p = re.search(r"<p[^>]*>(.*?)</p>", b, re.S)
-        desc = _clean_snippet(p.group(1)) if p else ""
         if title and link.startswith("http"):
             rows.append((title, link, desc))
         if len(rows) >= n:

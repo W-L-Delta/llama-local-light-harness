@@ -182,17 +182,27 @@ class OpsMixin:
             # 写进该模型自己的段，互不影响
             updates.setdefault(section, {}).update(sampling)
 
-        # ---- 模型卡高级项：extra_args / MTP ----
+        # ---- 模型卡高级项：extra_args / MTP（B-10：只在该键出现时写）----
+        # 老客户端/最小 payload 只改 ngl/ctx 等基础项时，不能把卡上已有的 MTP/extra_args
+        # 清空；与同函数里 draft_*/Engram/卸载 flags 的「带键才写」约定保持一致。
         extra_args = " ".join(str(payload.get("extra_args") or "").split())[:600]
         mtp_on = as_bool(payload.get("mtp"))
         mtp_rel = str(payload.get("mtp_model") or "").strip()
-        if mtp_on and mtp_rel:
-            mtp_path = resolve_path(mtp_rel)
+        mtp_key = "mtp" in payload
+        mtp_model_key = "mtp_model" in payload
+        # 生效值：带了键用 payload，没带沿用卡上现值（校验与冲突检测都按生效值算）
+        mtp_on_eff = mtp_on if mtp_key else bool(_info.get("mtp"))
+        mtp_rel_eff = mtp_rel if mtp_model_key else str(_info.get("mtp_model") or "").strip()
+        if mtp_rel_eff and (mtp_on_eff or mtp_model_key):
+            mtp_path = resolve_path(mtp_rel_eff)
             if not mtp_path.is_file() or mtp_path.suffix.lower() != ".gguf":
-                return self._error("MTP 草稿文件不存在或不是 .gguf：" + mtp_rel)
-        updates.setdefault(section, {})["extra_args"] = extra_args
-        updates[section]["mtp"] = "true" if mtp_on else "false"
-        updates[section]["mtp_model"] = mtp_rel.replace("/", os.sep).replace("\\", os.sep)
+                return self._error("MTP 草稿文件不存在或不是 .gguf：" + mtp_rel_eff)
+        if "extra_args" in payload:
+            updates.setdefault(section, {})["extra_args"] = extra_args
+        if mtp_key:
+            updates[section]["mtp"] = "true" if mtp_on else "false"
+        if mtp_model_key:
+            updates[section]["mtp_model"] = mtp_rel.replace("/", os.sep).replace("\\", os.sep)
 
         # ---- MTP 草稿参数（W7-06）：-td / -tbd / --spec-draft-n-max / --spec-draft-n-min ----
         # 只在该键出现时写，老客户端不会抹掉手写值；空线程 = 跟随，draft_n_max 空 = 2。
@@ -236,7 +246,9 @@ class OpsMixin:
             if engram_mode not in ("", "ssd", "ram", "vram"):
                 return self._error("Engram 位置只能是 ssd / ram / vram：" + engram_mode)
             engram_rel = str(payload.get("engram_path") or "").strip()
-            if engram_rel:
+            # B-07：空 mode = 不启用外置表；禁用时忽略 engram_path（不校验旧路径，
+            # 也不允许「清空 mode」被失效路径卡住）
+            if engram_rel and engram_mode:
                 err = validate_external(str(_info.get("path") or ""), str(resolve_path(engram_rel)))
                 if err:
                     return self._error(err)
@@ -262,7 +274,7 @@ class OpsMixin:
                               else bool(_info.get("cont_batching", True))),
             "ctk": ctk, "ctv": ctv, "fa": bool(fa),
             "sampling": sampling_eff,
-            "mtp": bool(mtp_on), "mtp_model": mtp_rel if mtp_on else "",
+            "mtp": bool(mtp_on_eff), "mtp_model": mtp_rel_eff if mtp_on_eff else "",
             "draft_threads": d_threads_eff,
             "draft_threads_batch": d_threads_batch_eff,
             "draft_n_max": d_n_max_eff,
@@ -277,7 +289,11 @@ class OpsMixin:
                           else as_int(_info.get("n_cpu_moe"), 0)),
             "engram_mode": engram_mode_eff, "engram_path": engram_path_eff,
         }
-        guard = apply_guard(effective, extra_args, as_bool(payload.get("force")))
+        # 缺 extra_args 键时（B-10 不写它）仍要拿卡上现有的 extra_args 做冲突检测，
+        # 否则改 ngl/ctx 会绕过 extra_args 里手写的同名参数
+        guard_extra = (extra_args if "extra_args" in payload
+                       else str(_info.get("extra_args") or ""))
+        guard = apply_guard(effective, guard_extra, as_bool(payload.get("force")))
         if guard:
             return self._json(guard, 409)
 

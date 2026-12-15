@@ -109,10 +109,6 @@ class Executor:
         """真正传给执行面的 level（`ctl.exec_tool` 的 `payload["level"]`）。"""
         return self.cap
 
-    @property
-    def budget_left(self) -> int:
-        return self._budget
-
     # -- 执行 ----------------------------------------------------------
 
     def run(
@@ -142,10 +138,13 @@ class Executor:
             return blocked
 
         verdict = self._check(tool, args)
-        if force_confirm:
+        forced = bool(force_confirm)
+        if forced:
             # 调用方要求"这次必须问"（典型：某工具已达本轮上限）。
             # 与 ask 策略无关，也不写 asked —— 否则批准一次就绕过上限。
-            verdict = {"needs_confirm": True, "reason": force_confirm, "forced": True}
+            # 注意：check() 在 never 档 / read 类 / kind 已 asked 时会说"不用问"，
+            # 但 force 场景必须仍然能弹窗；_pending 会显式走 approval.request(force=True)。
+            verdict = {**verdict, "needs_confirm": True, "reason": force_confirm, "forced": True}
         if verdict.get("needs_confirm"):
             reason = str(verdict.get("reason") or "需要人工审批")
             if not self.interactive:
@@ -156,7 +155,8 @@ class Executor:
                     error=f"需要人工审批，但无头模式不会自动同意（{reason}）",
                     hint="在面板里先授予该工具，或改用不需要审批的工具；事件流里的审批交互还没接线",
                 )
-            return self._pending(tool, args, verdict)
+            return self._pending(tool, args, verdict, force=forced,
+                                 force_reason=force_confirm)
 
         return self._execute(tool, args)
 
@@ -216,11 +216,22 @@ class Executor:
         )
 
     def _pending(self, tool: str, args: Mapping[str, Any],
-                 verdict: Mapping[str, Any]) -> ToolOutcome:
-        """签发票据并返回"等审批"的结果；由 loop 变成 `tool.approval` 事件。"""
-        request = self._requester(
-            self.view.conv, tool, dict(args), self.level, self.view.role, self.view.workspace
-        )
+                 verdict: Mapping[str, Any], *, force: bool = False,
+                 force_reason: str = "") -> ToolOutcome:
+        """签发票据并返回"等审批"的结果；由 loop 变成 `tool.approval` 事件。
+
+        force 场景（每工具超限）显式调用 `approval.request(..., force=True)`：
+        跳过 check() 的 needs_confirm 直接签票，否则 never/read/已 asked 会拿不到票。
+        """
+        if force:
+            request = self._requester(
+                self.view.conv, tool, dict(args), self.level, self.view.role,
+                self.view.workspace, force=True, force_reason=force_reason,
+            )
+        else:
+            request = self._requester(
+                self.view.conv, tool, dict(args), self.level, self.view.role, self.view.workspace
+            )
         ticket = str(request.get("ticket") or "")
         if not ticket:
             reason = str(request.get("error") or "无法申请审批票据")

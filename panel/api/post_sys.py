@@ -3,26 +3,86 @@ from __future__ import annotations
 
 from pathlib import Path
 
-def post_0_open_app(h, path, payload, A):
-    if not A.IS_WIN:
-        url = f"http://127.0.0.1:{A.PANEL_PORT}/chat"
-        try:
-            A.subprocess.Popen(["xdg-open", url], close_fds=True)
-        except Exception as exc:  # noqa: BLE001
-            return h._error(f"打开浏览器失败：{exc}", 500)
-        return h._json({"ok": True, "started": True, "file": url})
-    exe = str(A.APP_EXE)
-    if not A.APP_EXE.exists():
-        return h._error("找不到 chat-app\\tlh.exe", 500)
+
+def _resolved(path, A):
+    """把工作区/目标解析成真实路径；非法路径返回 None。"""
     try:
-        out = A.subprocess.run(["tasklist", "/FI", "IMAGENAME eq tlh.exe", "/NH"],
-                             capture_output=True, timeout=8, creationflags=A.CREATE_NO_WINDOW)
-        running = b"tlh.exe" in (out.stdout or b"")
-    except Exception:
-        running = False
-    if not running:
-        A.subprocess.Popen([exe], cwd=str(A.APP_EXE.parent), close_fds=True)
-    return h._json({"ok": True, "started": not running, "file": exe})
+        return A.Path(str(path)).resolve()
+    except (OSError, RuntimeError, ValueError, TypeError):
+        return None
+
+
+def _reveal_roots(A, payload, h):
+    """解析 `/api/reveal` 允许的根目录，返回 (roots, error_response)。
+
+    允许范围（B-03）：
+    - 默认 `[tools] workspace`；
+    - 会话索引 `workspaces[].folder` 里配置的所有工作区根（会话级工作区）；
+    - 显式传 `workspace` 时，它必须等于上述某个根（不能任意路径）；
+    - 显式传 `conv`（或 `cid`）时，只用该会话的工作区（没记 folder 就回落默认工作区）。
+
+    找不到会话返回 404，越界/不匹配返回 403；都写进 error_response。
+    """
+    default_ws = None
+    try:
+        st = A.tools_state() or {}
+        default_ws = _resolved(str(st.get("workspace") or ""), A)
+    except Exception:  # noqa: BLE001 - 配置读不了时仍可尝试会话工作区
+        default_ws = None
+
+    try:
+        index = A.load_index() or {}
+    except Exception:  # noqa: BLE001 - 索引损坏时只用默认工作区
+        index = {}
+    session_roots: list[Path] = []
+    session_by_conv: dict[str, Path] = {}
+    for ws in index.get("workspaces") or []:
+        if not isinstance(ws, dict):
+            continue
+        folder = str(ws.get("folder") or "").strip()
+        root = _resolved(folder, A) if folder else None
+        if root is not None:
+            if root not in session_roots:
+                session_roots.append(root)
+        for conv in ws.get("convs") or []:
+            if isinstance(conv, dict) and conv.get("id") is not None:
+                session_by_conv[str(conv.get("id"))] = root if root is not None else default_ws
+
+    conv_id = str(payload.get("conv") or payload.get("cid") or "").strip()
+    requested = str(payload.get("workspace") or "").strip()
+    requested_root = _resolved(requested, A) if requested else None
+
+    if conv_id:
+        if conv_id not in session_by_conv:
+            return None, h._error("会话不存在：" + conv_id, 404)
+        conv_root = session_by_conv[conv_id]
+        roots = [conv_root] if conv_root is not None else []
+        if requested:
+            if requested_root is None or requested_root not in roots:
+                return None, h._error("只允许打开工作区内的文件", 403)
+        return roots, None
+
+    all_roots: list[Path] = []
+    if default_ws is not None:
+        all_roots.append(default_ws)
+    for root in session_roots:
+        if root not in all_roots:
+            all_roots.append(root)
+    if requested:
+        if requested_root is None or requested_root not in all_roots:
+            return None, h._error("只允许打开工作区内的文件", 403)
+        return [requested_root], None
+    return all_roots, None
+
+
+def _inside_any(target: Path, roots) -> bool:
+    for root in roots:
+        try:
+            target.relative_to(root)
+            return True
+        except ValueError:
+            continue
+    return False
 
 
 def post_1_sessions(h, path, payload, A):
@@ -47,16 +107,23 @@ def post_1_sessions(h, path, payload, A):
 
 
 def post_2_reveal(h, path, payload, A):
+    """在文件管理器里选中工作区内的文件。
+
+    B-03：除默认 `[tools] workspace` 外，也接受会话级工作区（`workspaces[].folder`）；
+    可用 `conv`/`cid` 或 `workspace`（必须是已配置的工作区根）收窄范围。
+    目标必须已存在且解析后的真实路径位于允许的根内（符号链接/junction 跳出会被拒）。
+    """
     raw = str(payload.get("path") or "").strip()
     if not raw:
         return h._error("缺少 path", 400)
     target = A.Path(raw)
     if not target.is_file():
         return h._error("文件不存在：" + raw, 404)
-    st = A.tools_state()
-    try:
-        target.resolve().relative_to(A.Path(st["workspace"]).resolve())
-    except Exception:  # noqa: BLE001
+    roots, error = _reveal_roots(A, payload, h)
+    if error is not None:
+        return error
+    resolved = _resolved(target, A)
+    if resolved is None or not _inside_any(resolved, roots or []):
         return h._error("只允许打开工作区内的文件", 403)
     try:
         if A.IS_WIN:
@@ -400,7 +467,11 @@ def post_pick_file(h, path, payload, A):
 
 
 def post_llama_server_exe(h, path, payload, A):
-    """写 [llama] server_exe；空串 = 自动探测。只写配置，不重启服务。"""
+    """写 [llama] server_exe；空串 = 自动探测。只校验+写配置，不执行文件、不重启服务。
+
+    校验规则见 `core.llama_bin.validate_server_exe`（S-03）；版本探测由前端在保存后
+    显式调用 `POST /api/llama/probe`，这里返回 `probe=False` 的信息（不含版本）。
+    """
     if not isinstance(payload, dict):
         return h._error("请求体必须是 JSON 对象", 400)
     if "path" not in payload:
@@ -422,23 +493,17 @@ def post_llama_server_exe(h, path, payload, A):
         except ValueError as exc:
             return h._error(str(exc), 400)
         A.log(f"llama server_exe changed: {store or '(auto)'}")
-    return h._json({"ok": True, "changed": changed, **A.llama_info()})
+    return h._json({"ok": True, "changed": changed, **A.llama_info(probe=False)})
 
 
-def post_15_tools_check(h, path, payload, A):
-    return h._json(A.approval.check(
-        str(payload.get("conv") or ""), str(payload.get("name") or ""),
-        payload.get("args") if isinstance(payload.get("args"), dict) else {},
-        str(payload.get("level") or ""), str(payload.get("role") or ""),
-        str(payload.get("workspace") or "")))
+def post_llama_probe(h, path, payload, A):
+    """显式探测 `[llama] server_exe` 的版本（会执行一次 `--version`）。
 
-
-def post_15b_tools_confirm_request(h, path, payload, A):
-    return h._json(A.approval.request(
-        str(payload.get("conv") or ""), str(payload.get("name") or ""),
-        payload.get("args") if isinstance(payload.get("args"), dict) else {},
-        str(payload.get("level") or ""), str(payload.get("role") or ""),
-        str(payload.get("workspace") or "")))
+    独立成 POST 接口后，`GET /api/llama` 不再有执行副作用；只有这里（或 CLI/测试
+    显式调用 `probe_version`）会真正运行配置的可执行文件。探测前仍走
+    `validate_server_exe`（常规文件 + `llama-server*` basename + 平台后缀）。
+    """
+    return h._json(A.llama_info(probe=True))
 
 
 def post_15c_tools_confirm_decide(h, path, payload, A):
@@ -460,20 +525,20 @@ def post_15e_tools_confirm_revoke(h, path, payload, A):
 ROUTES = {
     "/api/fs/mkdir": post_fs_mkdir,
     "/api/fs/move": post_fs_move,
-    "/api/open-app": post_0_open_app,
     "/api/sessions": post_1_sessions,
     "/api/reveal": post_2_reveal,
     "/api/pick-file": post_pick_file,
     "/api/llama/server-exe": post_llama_server_exe,
+    "/api/llama/probe": post_llama_probe,
     "/api/chat/config": post_9_chat_config,
     "/api/web/config": post_10_web_config,
     "/api/debug/log": post_11_debug_log,
     "/api/tools/config": post_14_tools_config,
     "/api/sandbox": post_14b_sandbox_config,
     "/api/sandbox/accept": post_14c_sandbox_accept,
-    # 工具执行只允许 agent 执行面调用 ctl.exec_tool()；HTTP 不再暴露可伪造 level/workspace 的入口。
-    "/api/tools/check": post_15_tools_check,
-    "/api/tools/confirm/request": post_15b_tools_confirm_request,
+    # 审批判定/签票只在服务端 agent 执行面（ctl/executor → approval.check/request）里发生；
+    # 旧 HTTP 入口 /api/tools/check、/api/tools/confirm/request 无生产调用，按 B-22 删除。
+    # 浏览器只保留 决定/始终允许/撤销 三个端点（decide/grant/revoke）。
     "/api/tools/confirm/decide": post_15c_tools_confirm_decide,
     "/api/tools/confirm/grant": post_15d_tools_confirm_grant,
     "/api/tools/confirm/revoke": post_15e_tools_confirm_revoke,

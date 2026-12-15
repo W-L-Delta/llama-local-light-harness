@@ -3,6 +3,7 @@
 
 这些都是「改回去也没人报错」的地方，用断言钉住（审计 P2-18 / P3-16~P3-24）。
 """
+import re
 import unittest
 from pathlib import Path
 
@@ -19,6 +20,12 @@ SETTINGS = (CHAT / "events-settings.js").read_text(encoding="utf-8")
 CHAT_HTML = (ROOT / "web" / "chat.html").read_text(encoding="utf-8")
 CONSOLE_HTML = (ROOT / "panel" / "ui.html").read_text(encoding="utf-8")
 THEME_JS = (ROOT / "panel" / "assets" / "ui" / "theme.js").read_text(encoding="utf-8")
+
+
+def strip_js_comments(text: str) -> str:
+    """死代码断言只看真实代码：注释里会写「旧 XXX 已删除」。"""
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    return re.sub(r"(?m)(?<!:)//[^\n]*", "", text)
 
 
 class DeadCodeTest(unittest.TestCase):
@@ -38,8 +45,12 @@ class StreamControllerTest(unittest.TestCase):
 
     def test_old_loop_is_gone(self):
         for name in ("streamRound", "finalizeInterrupted", "cancelPendingTools",
-                     "permissionSignature", "permissionNoticeForTurn", "clipToolOutput("):
+                     "permissionSignature", "permissionNoticeForTurn"):
             self.assertNotIn(name, TOOLS_JS, f"{name} 还在 tools.js 里")
+        # DC-02：工具输出截断已服务端化；前端渲染层也不该再有 clipToolOutput / shortModel
+        render_code = strip_js_comments(RENDER_MSG)
+        for name in ("clipToolOutput", "shortModel", "toolBudgetLeft"):
+            self.assertNotIn(name, render_code, f"{name} 还在 render-msg.js 里")
 
     def test_send_delegates_to_the_server_plane(self):
         self.assertIn("return window.agentSend(opts);", TOOLS_JS)

@@ -92,6 +92,8 @@ class PanelApiSmokeTest(unittest.TestCase):
             "LLAMA_CPP_ROOT": str(ROOT),
             "LLAMA_PANEL_CONF": str(cls.conf),
             "LLAMA_PANEL_DATA": str(cls.data),
+            # B-19：panel.log 也写到临时目录，测试不能污染仓库 panel/panel.log
+            "LLAMA_PANEL_LOG": str(cls.tmp / "panel-app.log"),
         })
         cls.proc, cls.spawn_fh, cls.spawn_log = _spawn_panel(env, cls.port, cls.tmp)
         cls._wait_ready()
@@ -230,40 +232,87 @@ class PanelApiSmokeTest(unittest.TestCase):
         self.assertFalse(hasattr(post_sys, "post_15_tools_exec"))
 
     def test_tools_approval_flow(self):
-        """审批判定/票据走 API：写工具第一次要问人，拒绝后 exec 必须被拦。"""
+        """审批：判定/签票只在服务端执行面（ctl/executor）；HTTP 只留 decide/grant/revoke。
+
+        B-22：旧的 `/api/tools/check` 与 `/api/tools/confirm/request` 生产零调用已删除；
+        审批票据由 agent loop 在进程内调用 approval.request() 签发。
+        """
         conv = "conv-smoke"
-        status, chk = self._json("/api/tools/check", "POST",
-                                 {"conv": conv, "name": "write", "args": {"path": "a.txt"},
-                                  "level": "write", "role": "", "workspace": str(self.workspace)})
-        self.assertEqual(status, 200)
-        self.assertTrue(chk.get("needs_confirm"), chk)
-        self.assertEqual(chk.get("kind"), "write")
-
-        status, req = self._json("/api/tools/confirm/request", "POST",
-                                 {"conv": conv, "name": "write", "args": {"path": "a.txt"},
-                                  "level": "write", "role": "", "workspace": str(self.workspace)})
-        self.assertEqual(status, 200)
-        self.assertTrue(req.get("ticket"), req)
-
-        status, dec = self._json("/api/tools/confirm/decide", "POST",
-                                 {"ticket": req["ticket"], "allow": False})
-        self.assertEqual(status, 200)
-        self.assertTrue(dec.get("ok"), dec)
-
-        # 没有票据的 shell 仍然需要确认；HTTP 执行入口已删除
-        status, out = self._json("/api/tools/check", "POST",
-                                 {"conv": conv, "name": "shell", "args": {"command": "echo hi"},
-                                  "level": "full", "role": "", "workspace": str(self.workspace)})
-        self.assertEqual(status, 200)
-        self.assertTrue(out.get("needs_confirm"), out)
-
         status, info = self._json(f"/api/tools/approval?conv={conv}")
         self.assertEqual(status, 200)
         self.assertIn("grants", info)
 
+        # decide 仍可用；无效/过期票据返回 ok=false，而不是 500。
+        status, dec = self._json("/api/tools/confirm/decide", "POST",
+                                 {"ticket": "not-a-real-ticket", "allow": False})
+        self.assertEqual(status, 200)
+        self.assertFalse(dec.get("ok"), dec)
+
+        # grant / revoke 仍在用（聊天页「始终允许」/权限变化清理）。
+        status, granted = self._json("/api/tools/confirm/grant", "POST",
+                                     {"conv": conv, "name": "write"})
+        self.assertEqual(status, 200)
+        self.assertTrue(granted.get("ok"), granted)
+        self.assertIn("write", granted.get("grants", []))
+        status, revoked = self._json("/api/tools/confirm/revoke", "POST",
+                                     {"conv": conv, "name": "write"})
+        self.assertEqual(status, 200)
+        self.assertTrue(revoked.get("ok"), revoked)
+        self.assertNotIn("write", revoked.get("grants", []))
+
+    def test_dead_routes_are_gone(self):
+        """B-22/DC-05/DC-15：三个死端点应 404，handler 不再存在、路由表不得挂回。"""
+        dead = {
+            "/api/tools/check": "post_15_tools_check",
+            "/api/tools/confirm/request": "post_15b_tools_confirm_request",
+            "/api/open-app": "post_0_open_app",
+        }
+        for route in dead:
+            status, body = self._json(route, "POST", {})
+            self.assertEqual(status, 404, f"{route} 应已删除：{body}")
+        panel = str(ROOT / "panel")
+        if panel not in sys.path:
+            sys.path.insert(0, panel)
+        from api import post_routes, post_sys  # noqa: E402
+        for route, name in dead.items():
+            self.assertNotIn(route, post_routes.ROUTES, route)
+            self.assertNotIn(route, post_sys.ROUTES, route)
+            self.assertFalse(hasattr(post_sys, name), name)
+        # 仍在用的审批端点保持注册（approval 快照是 GET，其余是 POST）
+        for route in ("/api/tools/confirm/decide", "/api/tools/confirm/grant",
+                      "/api/tools/confirm/revoke"):
+            self.assertIn(route, post_routes.ROUTES, route)
+        from api import get_routes  # noqa: E402
+        self.assertIn("/api/tools/approval", get_routes.ROUTES)
+
     def test_unknown_route(self):
         status, _ = self._request("/api/nope")
         self.assertEqual(status, 404)
+
+    def test_llama_probe_route_and_exe_validation(self):
+        """S-03 HTTP 契约：GET 只读状态（无版本）；POST probe 显式探测；非法路径 400。"""
+        status, info = self._json("/api/llama")
+        self.assertEqual(status, 200, info)
+        self.assertIn("version", info)
+        self.assertEqual(info.get("version"), "", "GET /api/llama 不再执行 --version")
+        self.assertIn("matches_running", info)
+
+        status, probed = self._json("/api/llama/probe", "POST", {})
+        self.assertEqual(status, 200, probed)
+        self.assertIn("version", probed)
+        self.assertIn("version_error", probed)
+
+        # 目录 / 任意可执行文件名 / 不存在文件都不允许写入配置
+        evil = self.tmp / "evil.exe"
+        evil.write_bytes(b"")
+        missing = self.tmp / "llama-server-missing.exe"
+        for bad in (str(self.workspace), str(evil), str(missing)):
+            status, out = self._json("/api/llama/server-exe", "POST", {"path": bad})
+            self.assertEqual(status, 400, f"{bad} 应被拒绝：{out}")
+            self.assertIn("error", out)
+        # 配置没被写坏：仍是未指定
+        status, again = self._json("/api/llama")
+        self.assertEqual(again.get("configured"), "")
 
 
 MUTATION_CONF = """[models]
@@ -322,6 +371,8 @@ class PanelMutationSmokeTest(unittest.TestCase):
             # 备份目录也注入到临时目录：否则 backup_conf() 会写进仓库真实的
             # panel/backups，清理阶段还可能删掉别人的真实备份（审计 P0-2）。
             "LLAMA_PANEL_BACKUPS": str(cls.tmp / "backups"),
+            # B-19：panel.log 也写到临时目录，测试不能污染仓库 panel/panel.log
+            "LLAMA_PANEL_LOG": str(cls.tmp / "panel-app.log"),
         })
         cls.proc, cls.spawn_fh, cls.spawn_log = _spawn_panel(env, cls.port, cls.tmp)
         cls._wait_ready()

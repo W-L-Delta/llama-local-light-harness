@@ -12,7 +12,6 @@ EN = {
     "工作区必须是绝对路径": "Workspace must be an absolute path",
     "ui.html 缺失": "ui.html is missing",
     "web\\chat.html 缺失": "web/chat.html is missing",
-    "找不到 chat-app\\tlh.exe": "chat-app\\tlh.exe was not found",
     "文件不存在或不是 .gguf：": "File does not exist or is not .gguf: ",
     "已有操作在进行中，请稍候": "Another operation is already running; please wait",
     "已有操作在进行中": "Another operation is already running",
@@ -39,10 +38,8 @@ EN = {
     "保留段名不能删除": "Reserved section names cannot be deleted",
     "缺少参数": "Missing parameter",
     "action 只能是 start / stop": "action must be start or stop",
-    "启动超时（280 秒），去看 logs 里对应实例的日志": "Start timed out (280 s); check the instance log under logs",
     "请选择模型文件": "Choose a model file",
     "这是视觉投影文件，不能当主模型": "This is a vision projector file, not a main model",
-    "缺少文件": "Missing file",
     "sum_threshold 必须是数字": "sum_threshold must be a number",
     "常驻集合是空的，先在控制台勾选要常驻的模型": "The resident set is empty; select models to keep resident in the console",
     "已有操作在进行中，重启任务未启动": "Another operation is running; restart was not started",
@@ -52,8 +49,6 @@ EN = {
     "重定向次数过多": "Too many redirects",
     "搜索词为空": "Search query is empty",
     "抓取失败": "Fetch failed",
-    "没有可用的搜索引擎": "No search engine is available",
-    "内网访问已拦截": "LAN access is blocked",
     "搜索引擎全部失败（网络或反爬故障，不是「网上没有」）：": "All search engines failed (network or anti-bot issue, not “nothing found”): ",
     "invalid json": "Invalid JSON",
     "JSON body must be object": "JSON body must be an object",
@@ -70,7 +65,6 @@ EN = {
     "请选择投影文件": "Choose a projector file",
     "可执行文件不能为空": "Executable path cannot be empty",
     "可执行文件无效": "Invalid executable",
-    "请先选择 MTP 草稿文件": "Choose an MTP draft file first",
     "没有找到可自动探测的 llama-server": "No llama-server executable was found automatically",
     "查询版本超时": "Version query timed out",
     "没有输出版本信息": "No version information was returned",
@@ -81,7 +75,6 @@ EN = {
     "静态资源路径越界": "Static resource path escapes its root",
     "皮肤路径越界": "Skin path escapes its root",
     "皮肤资源只允许落在 web/skins 下": "Skin assets must stay under web/skins",
-    "任务状态未按预期变化": "Task state did not change as expected",
     "level 非法": "Invalid level",
     "level 只能是 off / read / write / full": "level must be off / read / write / full",
     "信任等级只能是 conservative / standard / lenient / custom": "Trust level must be conservative / standard / lenient / custom",
@@ -97,22 +90,22 @@ EN = {
     "不能把目录移动到它自己或它的子目录里": "Cannot move a directory into itself or its subdirectory",
     "源目录不存在：": "Source directory does not exist: ",
     "目标已存在：": "Destination already exists: ",
-    "没有权限读取: ": "Permission denied reading: ",
-    "没有权限读取：": "Permission denied reading: ",
     "不是支持的图片格式（png/jpg/webp/gif/bmp）": "Unsupported image format (png/jpg/webp/gif/bmp)",
     "路径里的 ~用户 无法解析": "Cannot resolve the ~user in the path",
     "需要绝对路径：": "An absolute path is required: ",
     "不能使用文件系统根目录/盘符根：": "Cannot use a filesystem/drive root: ",
     "不能使用用户家目录或其上级目录：": "Cannot use the home directory or an ancestor: ",
-    "无法创建目录": "Cannot create directory",
     "创建目录失败：": "Failed to create directory: ",
     "配置里是 Windows 路径（{raw}），当前系统不是 Windows，已回落到家目录": "Configuration contains a Windows path, but this system is not Windows; falling back to the home directory",
     "已请求浏览器打开: ": "Requested browser open: ",
     "打开浏览器失败: ": "Failed to open browser: ",
-    "备份会话失败：": "Failed to back up sessions: ",
 }
 
 # 动态前缀：保留冒号后的模型名/路径，只译固定前缀。
+#
+# 顺序约定：所有动态前缀都在「无参数正则」之后也安全，因为 translate() 仍先查
+# PREFIXES 再查 PATTERNS；为防止新前缀再次遮蔽 PATTERNS（DC-10/B-21），
+# tests/test_i18n.py 有「PATTERNS 不得被 PREFIXES 遮蔽」的结构守卫。
 PREFIXES = [
     ("工作区目录不存在：", "Workspace directory does not exist: "),
     ("工作区路径无法解析：", "Cannot resolve workspace path: "),
@@ -127,7 +120,14 @@ PREFIXES = [
     ("投影文件不存在或不是 .gguf：", "Projector file does not exist or is not .gguf: "),
     ("投影与模型名不匹配：", "Projector name does not match the model: "),
     ("找不到 llama-server 可执行文件：", "llama-server executable not found: "),
+    # B-08：GGUF 元数据读失败时拒绝投影校验（p2-models 在 post_models.py 新增）
+    ("读取 GGUF 元数据失败，无法校验投影维度：", "Failed to read GGUF metadata; cannot validate projector dimensions: "),
+    ("读取 GGUF 元数据失败（缺少维度信息），无法校验投影维度：",
+     "Failed to read GGUF metadata (missing dimension info); cannot validate projector dimensions: "),
+    ("llama-server 必须是常规文件（不能是目录）：", "llama-server must be a regular file (not a directory): "),
+    ("文件名必须以 llama-server 开头：", "File name must start with llama-server: "),
     ("可执行文件必须是 .exe：", "Executable must be a .exe file: "),
+    ("可执行文件必须是无后缀或 .bin：", "Executable must have no suffix or .bin: "),
     ("文件不可执行：", "File is not executable: "),
     ("查询版本失败：", "Version query failed: "),
     ("MTP 草稿文件不存在或不是 .gguf：", "MTP draft file does not exist or is not .gguf: "),
@@ -140,32 +140,27 @@ PREFIXES = [
     ("打开文件管理器失败：", "Failed to open file manager: "),
     ("删除失败：", "Delete failed: "),
     ("还有 ", "There are still "),
-    ("「", "“"),
+    ("会话不存在：", "Conversation does not exist: "),
+    # 动态路径错误：源码用半角冒号（panelfs.py `没有权限读取: {p}`）；全角也兼容。
+    ("没有权限读取: ", "Permission denied reading: "),
+    ("没有权限读取：", "Permission denied reading: "),
 ]
 
 
+# 无参数正则（带捕获组）：只在 PREFIXES 匹配不到时尝试；不得被任何前缀遮蔽。
+# 注意 `「` 不再作为前缀（旧实现会把 `「qwen」这张卡没有开联网` 只换成左引号、
+# 整句仍是中文，DC-10/B-21）；`「…」` 开头的错误必须由这里的规则整句翻译。
 PATTERNS = [
     (re.compile(r"^「(.+)」这张卡没有开联网$"), "Web access is disabled for model card \u201c{0}\u201d"),
     (re.compile(r"^「(.+)」这张卡的工具上限是 (.+)，不能按 (.+) 执行$"),
      "Model card \u201c{0}\u201d allows tools up to {1}; cannot run at {2}"),
-    (re.compile(r"^文件不存在：(.+)$"), "File does not exist: {0}"),
+    (re.compile(r"^「(.+)」是保留段名，不能当槽位名$"),
+     "\u201c{0}\u201d is a reserved section name and cannot be used as a slot name"),
     (re.compile(r"^文件不存在: (.+)$"), "File does not exist: {0}"),
     (re.compile(r"^工作区必须是绝对路径：(.+)$"), "Workspace must be an absolute path: {0}"),
-    (re.compile(r"^无法展开用户目录：(.+)$"), "Cannot expand home directory: {0}"),
-    (re.compile(r"^工作区目录不存在：(.+)$"), "Workspace directory does not exist: {0}"),
-    (re.compile(r"^模型文件不存在或不是 \.gguf：(.+)$"), "Model file does not exist or is not .gguf: {0}"),
-    (re.compile(r"^投影文件不存在：(.+)$"), "Projector file does not exist: {0}"),
     (re.compile(r"^投影维度与模型不匹配（(\d+) ≠ (\d+)）：请换与模型配套的投影$"),
      "Projector dimensions do not match the model ({0} ≠ {1}); choose a matching projector"),
-    (re.compile(r"^未知模型：(.+)$"), "Unknown model: {0}"),
-    (re.compile(r"^未知模型槽位：(.+)$"), "Unknown model slot: {0}"),
-    (re.compile(r"^槽位已存在：(.+)$"), "Slot already exists: {0}"),
-    (re.compile(r"^没有这个槽位：(.+)$"), "No such slot: {0}"),
-    (re.compile(r"^还有 (.+)$"), "There are still {0}"),
-    (re.compile(r"^skins\.json 解析失败: (.+)$"), "Failed to parse skins.json: {0}"),
-    (re.compile(r"^删除失败：(.+)$"), "Delete failed: {0}"),
-    # 这两条原来是 dict 里的「模板键」，但真实消息是 f-string 插值后的
-    # 「上限 12 MB」「（write）」——永远匹配不上，英文界面一直是中文（审计 P2-4）。
+    # 原来在 dict 里的「模板键」永远匹配不上 f-string 插值后的真实消息（审计 P2-4）。
     (re.compile(r"^图片太大（上限 (\d+) MB）$"), "Image too large (limit {0} MB)"),
 ]
 

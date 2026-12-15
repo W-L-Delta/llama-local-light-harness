@@ -2,11 +2,13 @@
 # ============================================================
 #  run.sh —— 固定入口：跑一个步骤脚本
 #
-#      bash scripts/linux/run.sh 26-update-ui.sh
+#      bash scripts/linux/run.sh 06-check-server.sh
 #
-#  受支持的步骤（scripts/linux/ 下）：
+#  受支持的步骤（scripts/linux/ 下，不带参数运行会动态列出）：
 #      06-check-server.sh   服务自检（只读）
-#      26-update-ui.sh      同步仓库里的 panel/web 到安装目录并重启
+#
+#  旧的 UI 同步步骤已删除；开发同步用 scripts/sync-install.ps1（Windows）
+#  或 scripts/sync-linux-from-win.sh（Linux）。
 #
 #  审计 P3-10 之后的行为：
 #    * 不再「每次运行都原地 sed + mv 覆盖所有 .sh」——只在目标脚本确实带 CRLF

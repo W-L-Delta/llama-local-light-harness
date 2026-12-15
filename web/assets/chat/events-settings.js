@@ -188,12 +188,19 @@
       if (input) input.value = llamaInfo.configured || "";
     }
   }
+  // 显式探测（S-03）：只有 POST /api/llama/probe 会执行 `llama-server --version`；
+  // GET /api/llama 只读配置/运行状态，不再有执行副作用。打开设置、保存后、重启后都走这里。
+  async function probeLlamaInfo(setInput) {
+    const info = await apiPost("/api/llama/probe", {});
+    llamaApplyInfo(info, setInput === undefined ? !llamaDirty : setInput);
+    return info;
+  }
   async function loadLlamaInfo() {
     const seq = ++llamaLoadSeq;
     const hint = $("sLlamaHint");
     if (hint) { hint.style.color = ""; hint.textContent = I18N.t("检测中…"); }
     try {
-      const info = await apiGet("/api/llama");
+      const info = await apiPost("/api/llama/probe", {});
       if (seq !== llamaLoadSeq) return;
       llamaApplyInfo(info, !llamaDirty);
     } catch (e) {
@@ -216,7 +223,19 @@
     llamaLoadSeq++;
     llamaDirty = false;
     llamaApplyInfo(j, true);
-    return j;
+    // 保存接口只校验+写配置（不执行）；保存后显式探测一次版本，用户仍能看到「文件版本/不一致」。
+    try {
+      const info = await apiPost("/api/llama/probe", {});
+      llamaLoadSeq++;
+      llamaApplyInfo(info, true);
+      return j;
+    } catch (e) {
+      if (j && !j.version_error) {
+        j.version_error = e && e.message ? e.message : String(e);
+        llamaApplyInfo(j, true);
+      }
+      return j;
+    }
   }
   async function waitLlamaRestart() {
     const deadline = Date.now() + 240000;
@@ -227,8 +246,8 @@
       try { job = await apiGet("/api/job"); } catch (e) { continue; }
       if (job && job.running) continue;
       try {
-        const info = await apiGet("/api/llama");
-        llamaApplyInfo(info, !llamaDirty);
+        // 重启后显式探测：POST 才会执行新文件；GET 只读状态、拿不到「文件版本」。
+        await probeLlamaInfo(!llamaDirty);
       } catch (e) { /* 保持上次显示 */ }
       if (llamaInfo && llamaInfo.running) toast(I18N.t("llama-server 已重启，版本已刷新"));
       else toast(I18N.t("重启任务已结束，但服务未就绪；请查看控制台/日志"));

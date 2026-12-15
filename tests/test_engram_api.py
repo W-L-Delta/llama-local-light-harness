@@ -100,6 +100,16 @@ class EngramApiTest(unittest.TestCase):
         self.assertEqual(result[0], "json", result)
         self.assertEqual(self.updates[0]["gpu"]["engram_path"], "")
 
+    def test_disabling_ignores_a_stale_missing_path(self):
+        # B-07：空 mode = 不启用外置表；禁用时不校验旧路径（否则失效路径会卡住「不启用」）
+        gone = self.tmp / "gone.gguf"
+        info = {"path": str(self.model), "engram_mode": "ssd",
+                "engram_path_cfg": str(gone)}
+        result = self._call({"model": "base", "mode": ""}, info)
+        self.assertEqual(result[0], "json", result)
+        self.assertEqual(self.updates[0]["gpu"]["engram_mode"], "")
+        self.assertEqual(self.updates[0]["gpu"]["engram_path"], str(gone))
+
     def test_rejects_bad_mode(self):
         result = self._call({"model": "base", "mode": "gpu"})
         self.assertEqual(result[0], "error", result)

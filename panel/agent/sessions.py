@@ -217,6 +217,10 @@ def delete_turn(conv_id: str, index: int | None = None, *, attempts: int = MAX_A
 
     浏览器的“删除这一轮 / 删除这条提问”以前直接 splice + save()；服务端接管消息后
     必须由这里改文件，否则下一次 loadState 会把删掉的内容又带回来。
+
+    B-04：index 分支只在**当前轮边界**内删除——从该 user 起，删到下一轮 user
+    之前（没有下一条就删到末尾）。轮内的回答、工具往返与中断/失败占位一起删；
+    不会像旧实现那样一直向后扫到后面某轮的中断占位，把中间的正常轮次一起带走。
     """
     from core import panelsess
 
@@ -247,20 +251,15 @@ def delete_turn(conv_id: str, index: int | None = None, *, attempts: int = MAX_A
             if start < 0 or start >= len(bucket) or not isinstance(bucket[start], dict) \
                     or bucket[start].get("role") != "user":
                 raise SessionWriteError("要删除的提问下标无效")
+            # 当前轮边界 = 从 start 起到下一条 user 之前（没有下一条就到最后）。
+            # 轮内的回答、工具往返、中断/失败占位都属于这一轮，一起删；绝不越过
+            # 下一条 user（旧实现会向后扫到后面某轮的中断占位，把中间正常轮次全删，B-04）。
             end = start + 1
             while end < len(bucket):
                 msg = bucket[end]
-                if isinstance(msg, dict) and msg.get("role") == "assistant" \
-                        and (msg.get("interrupted") or msg.get("failed")):
-                    end += 1
+                if isinstance(msg, dict) and msg.get("role") == "user":
                     break
                 end += 1
-            # 没找到中断/失败占位：只删提问，避免把后面的正常轮次带走（与旧前端一致）
-            if end > start + 1:
-                msg = bucket[end - 1]
-                if not (isinstance(msg, dict) and msg.get("role") == "assistant"
-                        and (msg.get("interrupted") or msg.get("failed"))):
-                    end = start + 1
         removed = end - start
         cut = int(conv.get("summaryUpTo") or 0)
         if cut > start:

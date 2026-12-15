@@ -4,14 +4,28 @@
 
   // 历史默认值：服务端 merge_ui_state / 旧会话文件也按这几个中文哨兵识别，不能直接随
   // 界面语言改写；显示层用下面的 helper 翻译（W4-22）。
-  const LEGACY_DEFAULTS = { convTitle: "新会话", wsName: "工作区", wsDefault: "默认工作区" };
+  const LEGACY_DEFAULTS = { convTitle: "新会话", wsName: "工作区", wsDefault: "默认工作区", copySuffix: "（副本）" };
   function isDefaultConvTitle(title) {
     const t = String(title || "").trim();
     return !t || t === LEGACY_DEFAULTS.convTitle;
   }
-  function convTitleText(c) {
+  // 副本标题也存哨兵：默认会话的副本存「新会话（副本）」，显示层按当前语言翻译
+  // （以前把 I18N.t(...) 结果落盘，英文下变 New conversation (copy)，切回中文不翻译）。
+  function copyConvTitle(c) {
     const title = String((c && c.title) || "");
-    return isDefaultConvTitle(title) ? I18N.t("新会话") : title;
+    return (isDefaultConvTitle(title) ? LEGACY_DEFAULTS.convTitle : title) + LEGACY_DEFAULTS.copySuffix;
+  }
+  function convTitleText(c) {
+    let title = String((c && c.title) || "");
+    let copies = 0;
+    const suffix = LEGACY_DEFAULTS.copySuffix;
+    while (title.length > suffix.length && title.slice(-suffix.length) === suffix) {
+      title = title.slice(0, -suffix.length);
+      copies += 1;
+    }
+    let out = isDefaultConvTitle(title) ? I18N.t("新会话") : title;
+    for (let i = 0; i < copies; i += 1) out += I18N.t("（副本）");
+    return out;
   }
   function wsNameText(w) {
     const name = String((w && w.name) || "");
@@ -23,7 +37,7 @@
   // ---------------- 状态 ----------------
   function newConv(title) { return { id: uid(), title: title || LEGACY_DEFAULTS.convTitle, createdAt: Date.now(), perm: null, autoApprove: [], trustAsked: [], ctxUsed: 0, messages: [], draft: "", queue: [] }; }
   function newWs(name, folder) {
-    return { id: uid(), name: name || I18N.t("工作区"), folder: folder || "", includeListing: false, convs: [newConv()] };
+    return { id: uid(), name: name || LEGACY_DEFAULTS.wsName, folder: folder || "", includeListing: false, convs: [newConv()] };
   }
   function normalize(raw) {
     const s = Object.assign({}, DEF_SETTINGS, raw.settings || {});
@@ -32,7 +46,7 @@
       const list = Array.isArray(raw.workspaces) ? raw.workspaces : [];
     const workspaces = list.map((w) => ({
       id: w.id || uid(),
-      name: w.name || I18N.t("工作区"),
+      name: w.name || LEGACY_DEFAULTS.wsName,
       folder: w.folder || "",
       includeListing: !!w.includeListing,
       legacy: !!w.legacy,
@@ -51,7 +65,7 @@
           .slice(-50).map((x) => ({ id: x.id || uid(), text: String(x.text).slice(0, 20000), at: Number(x.at) || 0 })) : [],
       })),
     }));
-    if (!workspaces.length) workspaces.push(newWs(I18N.t("默认工作区"), ""));
+    if (!workspaces.length) workspaces.push(newWs(LEGACY_DEFAULTS.wsDefault, ""));
     workspaces.forEach((w) => { if (!w.convs.length) w.convs.push(newConv()); });
     let activeWs = raw.activeWs;
     if (!workspaces.some((w) => w.id === activeWs)) activeWs = workspaces[0].id;
@@ -138,6 +152,9 @@
   }
   function setSync(text, bad) {
     const el = $("sync");
+    if (!el) return;
+    // 同步状态由各流程按当前语言写入，语言切换时不能被 I18N.apply 重置回初始文案
+    el.setAttribute("data-i18n-dynamic", "1");
     el.textContent = text;
     el.classList.toggle("bad", !!bad);
   }
@@ -274,6 +291,7 @@
   // ---- 显式导出：classic script 之间只通过这份清单通信 ----
   window.LEGACY_DEFAULTS = LEGACY_DEFAULTS;
   window.isDefaultConvTitle = isDefaultConvTitle;
+  window.copyConvTitle = copyConvTitle;
   window.convTitleText = convTitleText;
   window.wsNameText = wsNameText;
   window.newConv = newConv;

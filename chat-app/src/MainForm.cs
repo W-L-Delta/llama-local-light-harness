@@ -20,7 +20,10 @@ namespace LlamaChat
         private ToolStripMenuItem miRefresh;
         private bool langEn;                           // 当前界面语言是否英文
         private CoreWebView2Environment env;
-        private bool consoleLoaded;                // 内嵌控制台页面是否已加载
+        private bool consoleLoaded;                // 内嵌控制台页面是否已成功加载（B-15：只在成功后置真）
+        private bool consoleLoading;               // 内嵌控制台正在导航/重试
+        private int consoleNavSeq;                 // 导航代次：浮出/重新加载时 +1，旧重试循环据此放弃
+        private bool chatLoaded;                   // 聊天页是否加载成功过（面板恢复后可自动重载）
 
         public MainForm()
         {
@@ -45,7 +48,7 @@ namespace LlamaChat
                 BackColor = startBg,
                 ForeColor = startFg,
                 Padding = new Padding(10, 4, 10, 4),
-                Renderer = new DarkMenuRenderer(startBg, startFg, startAccent),
+                Renderer = new DarkMenuRenderer(startBg, startAccent),
             };
             miChat = new ToolStripMenuItem("聊天", null, delegate { ShowChatTab(); });
             miConsole = new ToolStripMenuItem("控制台", null, delegate { Program.ShowConsole(); });
@@ -77,7 +80,7 @@ namespace LlamaChat
             MainMenuStrip = menu;
 
             Program.mainForm = this;
-            WindowMemory.Restore(this, "window", false);
+            WindowMemory.Restore(this, "window");
             HandleCreated += delegate { Dwm.ApplyDark(Handle); };
             Load += async (s, e) => await BootAsync();
             WindowMemory.Track(this, "window");
@@ -105,29 +108,39 @@ namespace LlamaChat
                 try { await chatView.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync("window.__tlhPickFileShell = true;"); } catch { }
                 try { await consoleView.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync("window.__tlhPickFileShell = true;"); } catch { }
 
-                // 聊天页：open-console = 切到内嵌控制台（浮出状态下改为聚焦那个窗口）
+                // 聊天页加载状态：面板启动失败时聊天页停在错误页，看门狗把面板拉回来后据此自动重载
+                chatView.CoreWebView2.NavigationCompleted += delegate (object s, CoreWebView2NavigationCompletedEventArgs e)
+                {
+                    chatLoaded = e.IsSuccess;
+                };
+
+                // 聊天页：open-console = 切到内嵌控制台（浮出状态下改为聚焦那个窗口）。
+                // B-14：统一按 JSON type 字段分发（Program.MsgType / StrField），不再手写字符串
+                // 嗅探——正文里出现 open-console/lang/theme 字样不会误触发（旧扫描已删除）。
                 chatView.CoreWebView2.WebMessageReceived += delegate (object s, CoreWebView2WebMessageReceivedEventArgs e)
                 {
                     string raw = null;
                     try { raw = e.TryGetWebMessageAsString(); } catch { }
                     if (string.IsNullOrEmpty(raw)) return;
                     if (PickFile.Handle(raw, this, chatView.CoreWebView2)) return;
-                    if (raw.IndexOf("\"open-console\"", StringComparison.Ordinal) >= 0)
+                    string kind = Program.MsgType(raw);
+                    if (kind == "open-console")
                     {
                         ShowConsoleTab();
                         return;
                     }
                     // 语言切换：网页里的 data-i18n 会自己换，原生菜单栏得由外壳换
-                    if (raw.IndexOf("\"lang\"", StringComparison.Ordinal) >= 0)
+                    if (kind == "lang")
                     {
                         ApplyLang(Program.StrField(raw, "value") == "en");
                         return;
                     }
-                    if (raw.IndexOf("\"theme\"", StringComparison.Ordinal) < 0) return;
-                    string cap = HexValue(raw, "caption");
-                    string txt = HexValue(raw, "text");
-                    Dwm.ApplyColors(Handle, cap, txt, HexValue(raw, "border"));
-                    ApplyMenuTheme(cap, txt, HexValue(raw, "accent"));
+                    if (kind != "theme") return;
+                    string cap = Program.StrField(raw, "caption");
+                    if (cap.Length == 0) return;
+                    string txt = Program.StrField(raw, "text");
+                    Dwm.ApplyColors(Handle, cap, txt, Program.StrField(raw, "border"));
+                    ApplyMenuTheme(cap, txt, Program.StrField(raw, "accent"));
                 };
 
                 // 控制台页：open-chat = 切回聊天面板
@@ -153,9 +166,39 @@ namespace LlamaChat
                     }
                 };
 
-                await Program.EnsurePanelAsync();
+                // B-15：内嵌控制台导航失败重试（面板还在启动/看门狗重启窗口期）。
+                // consoleLoaded 只在成功后置真；失败清标志并走 20×1.5s 探活重试，
+                // 全部失败后保持 false，下次点「控制台」还能重新加载。
+                consoleView.CoreWebView2.NavigationCompleted += async delegate (object s, CoreWebView2NavigationCompletedEventArgs e)
+                {
+                    if (e.IsSuccess)
+                    {
+                        if (consoleLoading) { consoleLoaded = true; consoleLoading = false; }
+                        return;
+                    }
+                    int seq = consoleNavSeq;
+                    if (!consoleLoading && !consoleView.Visible)
+                    {
+                        consoleLoaded = false;
+                        return;
+                    }
+                    consoleLoaded = false;
+                    bool recovered = await Program.RetryConsoleNavigateAsync(
+                        delegate { consoleView.CoreWebView2.Navigate(Program.ConsoleUrl); },
+                        delegate { return seq == consoleNavSeq; });
+                    if (seq != consoleNavSeq) return;       // 期间已浮出/重新加载：交给新的导航
+                    consoleLoaded = recovered;
+                    consoleLoading = false;
+                };
+
+                bool panelReady = await Program.EnsurePanelAsync();
                 Program.EnsureService();
                 StartPanelWatchdog();
+                if (!panelReady)
+                {
+                    // B-16：不再忽略失败——告诉用户是没装 Python、端口被占还是面板没就绪
+                    ShowPanelProblem(Program.LastPanelError);
+                }
                 chatView.CoreWebView2.Navigate(Program.ChatUrl);
                 ApplyLang(Program.ReadLangEn());
 
@@ -225,9 +268,19 @@ namespace LlamaChat
 
         private void EnsureConsoleLoaded()
         {
-            if (consoleLoaded || consoleView.CoreWebView2 == null) return;
-            consoleView.CoreWebView2.Navigate(Program.ConsoleUrl);
-            consoleLoaded = true;
+            // B-15：consoleLoaded 只在 NavigationCompleted(IsSuccess) 后置真；
+            // 正在加载/重试时不重复发起（consoleLoading）。
+            if (consoleLoaded || consoleLoading || consoleView.CoreWebView2 == null) return;
+            consoleNavSeq++;
+            consoleLoading = true;
+            try
+            {
+                consoleView.CoreWebView2.Navigate(Program.ConsoleUrl);
+            }
+            catch
+            {
+                consoleLoading = false;
+            }
         }
 
         private void ReloadCurrent()
@@ -251,7 +304,10 @@ namespace LlamaChat
                 // 内嵌那份先停掉，否则两个控制台会同时轮询 /api/state（每轮都跑 nvidia-smi）
                 consoleView.CoreWebView2.Navigate("about:blank");
             }
+            // 递增代次：让还在跑的内嵌重试循环放弃，避免浮出期间又把内嵌页导航回面板
+            consoleNavSeq++;
             consoleLoaded = false;
+            consoleLoading = false;
             ShowChatTab();
             Program.OpenConsoleFloat();
             UpdateMenuState();
@@ -311,7 +367,7 @@ namespace LlamaChat
             Color accent = ColorFromHex(accentHex, Color.FromArgb(76, 141, 255));
             menu.BackColor = bg;
             menu.ForeColor = fg;
-            menu.Renderer = new DarkMenuRenderer(bg, fg, accent);
+            menu.Renderer = new DarkMenuRenderer(bg, accent);
             BackColor = bg;
             // WebView2 自己的底色也跟上：下次导航/切换标签不会先闪一下旧底色
             try { chatView.DefaultBackgroundColor = bg; } catch { }
@@ -320,19 +376,29 @@ namespace LlamaChat
             menu.Invalidate();
         }
 
-        private static string HexValue(string json, string key)
+        // B-16：面板起不来时给用户看得懂的提示（不只是一片空白/WebView2 错误页）。
+        // 详细原因（没 Python / 端口被占 / 启动超时）由 Program.EnsurePanelAsync 写进 LastPanelError。
+        private void ShowPanelProblem(string reason)
         {
-            string pat = "\"" + key + "\":\"";
-            int i = json.IndexOf(pat, StringComparison.Ordinal);
-            if (i < 0) return null;
-            i += pat.Length;
-            int j = json.IndexOf('"', i);
-            return j > i ? json.Substring(i, j - i) : null;
+            if (string.IsNullOrEmpty(reason)) reason = "面板没有响应。";
+            try
+            {
+                MessageBox.Show(this,
+                    "TL Harness 面板没有启动成功。\n\n" + reason + "\n\n" +
+                    "外壳会继续每 15 秒在后台重试；也可以：\n" +
+                    "  • 安装 Python 3.10+，或把 pythonw.exe 加入 PATH\n" +
+                    "  • 确认端口 8090 没有被其它程序占用\n" +
+                    "  • 查看日志：" + Program.ShellLogPath + "\n" +
+                    "  • 修好后点菜单「刷新」，或关掉重开外壳",
+                    "TL Harness", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            catch { }
         }
 
         // 面板看门狗：面板进程没了就重新拉起，否则工具调用会全部失败
         private System.Windows.Forms.Timer panelTimer;
         private int panelFails;
+        private bool panelDown;
 
         private void StartPanelWatchdog()
         {
@@ -346,11 +412,28 @@ namespace LlamaChat
                     {
                         BeginInvoke((Action)delegate
                         {
-                            if (ok) { panelFails = 0; return; }
+                            if (ok)
+                            {
+                                panelFails = 0;
+                                if (panelDown)
+                                {
+                                    panelDown = false;
+                                    Program.LogShell("看门狗：面板已恢复");
+                                    // 启动时面板没起来 → 聊天页停在 WebView2 错误页；恢复后自动重载一次
+                                    if (!chatLoaded && chatView.CoreWebView2 != null)
+                                    {
+                                        try { chatView.CoreWebView2.Navigate(Program.ChatUrl); } catch { }
+                                    }
+                                }
+                                return;
+                            }
+                            panelDown = true;
                             panelFails++;
+                            Program.LogShell("看门狗：/api/ping 失败（连续 " + panelFails + " 次）");
                             if (panelFails >= 2)
                             {
                                 panelFails = 0;
+                                Program.LogShell("看门狗：面板不可达，尝试重新拉起");
                                 Program.EnsurePanel();
                             }
                         });

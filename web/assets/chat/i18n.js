@@ -78,7 +78,6 @@ I18N.register({
   "已加载模型": "Loaded model",
   "新会话": "New conversation",
   "发消息…（Enter 换行，Ctrl+Enter 发送）": "Message… (Enter for newline, Ctrl+Enter to send)",
-  "单轮回答 token 数上限：—": "Max tokens per reply: —",
   "单轮回答 token 数上限：{n}": "Max tokens per reply: {n}",
   "上下文占用（点击看明细）": "Context usage (click for details)",
   "上下文已用": "Context used",
@@ -101,13 +100,8 @@ I18N.register({
   "添加图片或文本文件（也可直接粘贴或拖入）": "Attach image or text file (paste or drop)",
   "点击关闭": "Click to close",
   "≠ 本会话原模型": "≠ original model for this chat",
-  "已读取服务端": "Loaded from server",
-  "已保存": "Saved",
   "已恢复默认设置": "Defaults restored",
   "设置已保存": "Settings saved",
-  "设置已保存；已迁移 {n} 个旧路径工作区": "Settings saved; migrated {n} old-path workspaces",
-  "设置已保存，但 {n} 个工作区迁移失败（{name}：{msg}）":
-    "Settings saved, but {n} workspace(s) failed to migrate ({name}: {msg})",
   "未设置总工作区，可稍后在设置里补选": "No total workspace set; choose one in Settings later",
   "设置总工作区失败：{msg}": "Failed to set total workspace: {msg}",
   "请先选择总工作区": "Choose a total workspace first",
@@ -144,13 +138,6 @@ I18N.register({
   "默认": "Default",
   "仅用于界面显示：名字和头像不会进入模型上下文，也不影响回答、权限或任何功能。":
     "Display only: your name and avatar never enter model context and do not affect answers or permissions.",
-  "皮肤": "Skin",
-  "跟随模型（默认）": "Follow model (default)",
-  "默认 · 纯黑": "Default · black",
-  "DeepSeek · 深蓝": "DeepSeek · deep blue",
-  "Qwen · 天蓝": "Qwen · sky blue",
-  "强调色": "Accent",
-  "跟随皮肤": "Follow skin",
   "默认主题色": "Default theme colour",
   "{n} 行返回": "{n} lines returned",
   "默认强调色": "Default accent colour",
@@ -159,7 +146,6 @@ I18N.register({
   "恢复默认（白）": "Reset to default (white)",
   "未设置（白）": "Not set (white)",
   "模型卡没单独特配色时用这个；单个模型的配色在控制台「模型外观」里改。": "Used when a model card has no colour of its own; per-model colours live in the console's Model appearance card.",
-  "未自定义": "Not customized",
   "浏览…": "Browse…",
   "迁入旧路径": "Migrate old paths",
   "迁入旧路径（{n}）": "Migrate old paths ({n})",
@@ -174,8 +160,6 @@ I18N.register({
   "只读（列目录 / 读文件 / 搜索）": "Read-only (list / read / search)",
   "工作区可写（+ 写文件 / 改文件 / 删除）": "Workspace write (+ write / edit / delete)",
   "完全访问（+ 执行命令）": "Full access (+ run commands)",
-  "temperature / top_p / 重复惩罚等采样参数，以及单轮回答 token 上限，都按模型存在控制台里。":
-    "Temperature, top_p, repetition penalties and the per-reply token limit are stored per model in the console.",
   "删除当前工作区": "Delete current workspace",
   "恢复默认": "Reset defaults",
   "语言": "Language",
@@ -187,12 +171,6 @@ I18N.register({
   "≠ 原用 {name}": "≠ originally {name}",
   "本会话之前用的是「{prev}」，当前服务端加载的是「{cur}」":
     "This conversation used “{prev}”; the server currently has “{cur}”.",
-  "这个会话换了模型": "This conversation changed model",
-  "我已知晓，继续": "Continue",
-  "当前模型不支持图片：先在控制台打开「视觉投影」并重启该模型":
-    "This model does not support images: enable Vision in the console and restart it.",
-  "准备请求失败：{msg}": "Failed to prepare request: {msg}",
-  "已停止": "Stopped",
   "请求失败：{msg}": "Request failed: {msg}",
   "（空回复，可能是 max_tokens 太小被思考吃光）":
     "(Empty reply; max_tokens may be too small and consumed by reasoning.)",
@@ -221,9 +199,8 @@ I18N.register({
   "每次都问": "Ask every time",
   "同类问一次": "Ask once per kind",
   "只问高危": "Ask high-risk only",
-  "从不询问": "Never ask",
-  "从不询问（高危除外）": "Never ask (except high-risk)",
-  "这张卡设为「从不询问」；但越界写 / 删除 / 执行命令属于高危，仍会各确认一次。": "This card is set to “never ask”; writing outside the workspace, deleting and shell commands are high-risk and will still ask each time.",
+  "从不询问（越界/超限仍问）": "Never ask (out-of-workspace / over-limit still ask)",
+  "这张卡设为「从不询问」；工作区内写 / 删 / 执行命令都不再弹窗，只有越界路径（以及某个工具超过本轮限额时）仍会确认。": "This card is set to “never ask”: writing, deleting and running commands inside the workspace no longer prompt; only out-of-workspace paths (and a tool exceeding its per-turn limit) still ask.",
   "「只问高危」：越界写 / 删除 / 执行命令每次都会确认。": "“High-risk only”: writing outside the workspace, deleting and shell commands ask every time.",
   "本会话的工具权限：{perm}": "Tool permission for this chat: {perm}",
   " · 信任等级：{trust}（{ask}）": " · Trust: {trust} ({ask})",
@@ -242,13 +219,11 @@ I18N.register({
   "删掉这一轮的提问和回答？此操作不可撤销。": "Delete the question and answer for this turn? This cannot be undone.",
   "这个模型还没载入": "This model is not loaded yet",
   "打开控制台": "Open console",
-  "这张卡上限：{perm}（在控制台模型卡里改）": "This card caps at {perm} (change it in the console model card).",
   "这张卡上限：{perm}（在控制台「模型权限」里改）": "This card caps at {perm} (change it under Model permissions in the console).",
   "控制台": "Console",
   "浏览器模式没有外壳工具栏：模型、参数、服务状态都在控制台里。":
     "No shell toolbar in browser mode: models, parameters and service state live in the console.",
   "创建": "Create",
-  "这个会话换了模型": "This conversation changed model",
   "当前模型提示词：{text}（在控制台改）": "Current model prompt: {text} (edit in the console)",
   "当前模型没有专属提示词（可在控制台「模型提示词」里添加）": "No prompt for this model (add one under Model prompt in the console)",
   "历史摘要：占用超过 {pct}% 时压缩旧对话，保留最近 {n} 轮（在控制台调整）": "History summary: compress older chat above {pct}%, keeping the latest {n} turns (tune in the console)",
@@ -264,7 +239,6 @@ I18N.register({
   " · 单个会话的权限在输入框左边的 🔒 按钮里改": " · Change per-conversation permission with the 🔒 button left of the composer",
   "读取": "Read",
   "写入": "Write",
-  "删除": "Delete",
   "执行命令": "Run command",
   "联网": "Web",
   "其它": "Other",
@@ -292,6 +266,10 @@ I18N.register({
     "Trust: {trust} · {ask}<br>Not permission — permission decides what can run; trust decides whether to ask and how many times each tool may run per turn.",
   "执行命令每次都会确认一次，并写入审计日志 panel/data/shell-audit.log":
     "Command execution is always confirmed once and written to the audit log at panel/data/shell-audit.log",
+  "这张卡设为「从不询问」：执行命令默认不再确认（只有超过本轮限额才会问）；执行记录写入审计日志 panel/data/shell-audit.log":
+    "With “never ask”, shell commands no longer prompt by default (only after exceeding the per-turn limit); they are recorded in the audit log at panel/data/shell-audit.log",
+  "本等级下「执行命令」同类只问一次；超过本轮限额后每次都会确认；执行记录写入审计日志 panel/data/shell-audit.log":
+    "At this trust level shell commands ask once per kind; after exceeding the per-turn limit they ask every time; they are recorded in the audit log at panel/data/shell-audit.log",
   "允许": "Allow",
   "拒绝": "Deny",
   "搜索": "Search",
@@ -326,12 +304,6 @@ I18N.register({
     "To keep it ready: enable “Resident” for it under Loaded models in the console. Otherwise switch the current model to it and restart the server (20–40 s).",
   "需要打开控制台把当前模型切到它并重启服务（大约 20–40 秒，视模型大小而定）。":
     "Open the console, switch the current model to it and restart the server (about 20–40 s, depending on model size).",
-  "本会话之前使用的是 <b>{prev}</b>，当前是 <b>{cur}</b>。":
-    "This conversation previously used <b>{prev}</b>; the current model is <b>{cur}</b>.",
-  "换模型继续，上下文风格和能力会出现跳跃。建议先在控制台把模型换回「{prev}」，或新建一个会话再继续。":
-    "Continuing with another model can cause a jump in context style and capability. Switch back to “{prev}” in the console, or start a new conversation.",
-  "已删除本轮": "Removed this turn",
-  "已重新生成": "Regenerated",
   "已复制": "Copied",
   "复制失败": "Copy failed",
   "发出时间": "Sent at",
@@ -342,15 +314,10 @@ I18N.register({
   "已删除这条提问": "Prompt deleted",
   "（用户中断了这一轮）": "(You interrupted this turn)",
   "（生成中断，回答不完整）": "(Generation was interrupted; the answer is incomplete)",
-  "复制全文": "Copy all",
   "重新生成": "Regenerate",
   "删除本轮": "Delete this turn",
-  "没有可用的模型": "No model available",
-  "正在连接模型…": "Connecting to model…",
   // ---- P2-9/12/13/15/16/19：失败落库、流式思考、键盘提示、回答底栏、队列 ----
   "思考中…": "Thinking…",
-  "请求失败，已记录在会话里（可重新生成或删除这一轮）":
-    "Request failed; saved in this chat (you can regenerate or delete this turn).",
   "看起来是模型输出被截断（单次生成上限 {n} token），工具调用参数不完整。可以把任务拆小（例如分章写入），或在设置里调大 max_tokens。":
     "The model output looks truncated (max {n} tokens per reply), so the tool call arguments are incomplete. Split the task (e.g. write chapter by chapter) or raise max_tokens in Settings.",
   "复制这条回答的原文": "Copy the original text of this answer",
@@ -430,8 +397,6 @@ I18N.register({
   "默认工作区": "Default workspace",
   // ---- W4-22：其它聊天模块的可见 UI 文案 ----
   "{name}（{chars} 字）": "{name} ({chars} characters)",
-  "…（本轮工具输出已达上限，需要细节请缩小范围再查）":
-    "… (this turn's tool output hit the limit; narrow the query for details)",
   "删除失败：{msg}": "Delete failed: {msg}",
   "只读浏览，不会修改目录内容。双击进入子目录。": "Read-only browsing; nothing is modified. Double-click to enter a subfolder.",
   "启动失败，请刷新或检查面板": "Startup failed; refresh or check the panel",
@@ -439,6 +404,7 @@ I18N.register({
   "工具权限：{level}": "Tool permission: {level}",
   "开始新的对话": "Start a new conversation",
   "当前工作区目录：": "Current workspace directory: ",
+  "当前工作区目录（只读）": "Current workspace directory (read-only)",
   "思考过程（{n} 字）": "Reasoning ({n} characters)",
   "把 {n} 个仍在使用旧路径的工作区移动到当前总工作区下":
     "Move {n} workspace(s) still using legacy paths under the current total workspace",

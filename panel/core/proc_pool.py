@@ -13,11 +13,16 @@ from core.proc_server import health, launcher_cmd, server_port
 from models import all_roles, as_int, build_models
 
 POOL_PORT_BASE = 8081          # 多模型常驻：实例端口从这里开始分配
-POOL_PORT_MAX = 8087
 
 
 def pool_cfg(values: dict) -> dict:
-    """[pool] 段：多模型常驻的开关、常驻集合、端口起点与固定端口映射。"""
+    """[pool] 段：多模型常驻的开关、常驻集合、端口起点与固定端口映射。
+
+    读侧也要防御（B-09）：`[pool] ports` 可能来自手改 ini 或旧版/写坏的配置，
+    这里统一过滤——端口只收 1..65535、同端口只留先出现的角色（其余走自动补位）、
+    排除 `[server] port`（单实例端口，常驻模式也不该被占）。非法项直接忽略，
+    不能让 99999/重复端口原样传给启动器直到启动失败才暴露。
+    """
     models = [x.strip().lower() for x in
               cfg_get(values, "pool", "models", "").split(",") if x.strip()]
     known = all_roles(values)
@@ -27,13 +32,25 @@ def pool_cfg(values: dict) -> dict:
             clean.append(role)
     base = as_int(cfg_get(values, "pool", "port_base", str(POOL_PORT_BASE)), POOL_PORT_BASE)
     base = max(1024, min(base, 65000))
+    # 端口冲突要按生效值算；pool_cfg 自己不能反过来调 pool_port_map（会递归）
+    reserved = server_port(values)
     ports = {}
+    used: set[int] = set()
     for item in cfg_get(values, "pool", "ports", "").split(","):
         role, _, port = item.partition(":")
         role = role.strip().lower()
         port = port.strip()
-        if role and port.isdigit():
-            ports[role] = int(port)
+        if not (role and port.isdigit()):
+            continue
+        num = int(port)
+        if not 1 <= num <= 65535:
+            continue
+        if num == reserved:
+            continue
+        if role in ports or num in used:
+            continue
+        ports[role] = num
+        used.add(num)
     # 只保留还在集合里的角色：删掉的槽位不能继续占端口
     ports = {r: p for r, p in ports.items() if r in clean}
     return {
@@ -232,13 +249,6 @@ def stop_pool_instance(port: int, timeout: int = 90) -> bool:
         return done.returncode == 0
     except Exception:  # noqa: BLE001
         return False
-
-
-def pool_running(values: dict) -> list:
-    """当前活着的常驻实例（按集合顺序）。"""
-    ports = pool_port_map(values)
-    return [role for role in pool_cfg(values)["models"]
-            if ports.get(role) and health(ports[role])]
 
 
 def pool_instance_cmd(role: str, action: str) -> list:

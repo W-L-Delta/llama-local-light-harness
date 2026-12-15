@@ -14,6 +14,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Net;
+using System.Text;
 using System.Windows.Forms;
 
 namespace LlamaChat
@@ -35,10 +36,12 @@ namespace LlamaChat
         internal static readonly string PanelRoot = Path.Combine(Root, "panel");
         internal const string ChatUrl = "http://127.0.0.1:8090/chat";
         internal const string ConsoleUrl = "http://127.0.0.1:8090";
-        internal const string StateUrl = "http://127.0.0.1:8090/api/state";
         // 探活用轻量接口：/api/state 要跑 nvidia-smi、读模型头，冷启动可能超过 1.2s 超时
         internal const string PingUrl = "http://127.0.0.1:8090/api/ping";
         internal const string HealthUrl = "http://127.0.0.1:8080/health";
+        // 控制台导航失败后的重试节奏（B-15，内嵌与浮出共用）：每 1.5s 探活一次，最多 20 次
+        internal const int ConsoleRetryAttempts = 20;
+        internal const int ConsoleRetryDelayMs = 1500;
         internal static readonly string Runner = Path.Combine(Root, "bin", "windowless-runner.exe");
         internal static readonly string StartScript = Path.Combine(Root, "scripts", "start-llama.ps1");
 
@@ -165,7 +168,25 @@ namespace LlamaChat
             catch { }
         }
 
-        internal static bool Ping(string url, int timeoutMs = 1200)
+        internal enum PanelProbeResult
+        {
+            Down,          // 连不上 / 超时 / 非 200 错误
+            Ok,            // /api/ping 返回 {"ok": true}
+            Unauthorized,  // 401 = 旧版面板配了口令（兼容：视为活着）
+            Foreign,       // 8090 有服务在响应，但不是 TL Harness 面板（/api/ping 不是 {"ok": true}）
+        }
+
+        internal static bool IsPanelPing(string url)
+        {
+            return !string.IsNullOrEmpty(url)
+                && url.IndexOf("/api/ping", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        /// <summary>
+        /// 探测面板 /api/ping：B-16 起不只判 200，还要求响应 JSON 是 {"ok": true}；
+        /// 别的服务占了 8090 返回 200 时不能当成「面板活着」，否则外壳/看门狗会误判。
+        /// </summary>
+        internal static PanelProbeResult ProbePanel(string url, int timeoutMs = 1200)
         {
             try
             {
@@ -177,16 +198,48 @@ namespace LlamaChat
                 if (token.Length > 0) req.Headers["X-Panel-Token"] = token;
                 using (var resp = (HttpWebResponse)req.GetResponse())
                 {
-                    return (int)resp.StatusCode == 200;
+                    if ((int)resp.StatusCode != 200) return PanelProbeResult.Foreign;
+                    string body;
+                    using (var reader = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                    {
+                        body = reader.ReadToEnd();
+                    }
+                    return MiniJson.Bool(MiniJson.ParseObject(body), "ok")
+                        ? PanelProbeResult.Ok : PanelProbeResult.Foreign;
                 }
             }
             catch (WebException we)
             {
-                // 401 = 面板活着、只是要口令。不能当成"没启动"，否则看门狗会每 30 秒
-                // 判定一次失败并反复拉起新进程，UI 线程还会被那 15 秒等待冻住。
+                // 401 = 面板活着、只是要口令（旧版面板连 /api/ping 也要口令）。不能当成
+                // "没启动"，否则看门狗会每 30 秒判定一次失败并反复拉起新进程。
                 var resp = we.Response as HttpWebResponse;
-                if (resp != null && (int)resp.StatusCode == 401) return true;
-                return false;
+                if (resp != null && (int)resp.StatusCode == 401) return PanelProbeResult.Unauthorized;
+                return PanelProbeResult.Down;
+            }
+            catch
+            {
+                return PanelProbeResult.Down;
+            }
+        }
+
+        internal static bool Ping(string url, int timeoutMs = 1200)
+        {
+            if (IsPanelPing(url))
+            {
+                PanelProbeResult probe = ProbePanel(url, timeoutMs);
+                return probe == PanelProbeResult.Ok || probe == PanelProbeResult.Unauthorized;
+            }
+            // 其它 URL（如 llama-server /health）沿用 200 判定
+            try
+            {
+                var req = (HttpWebRequest)WebRequest.Create(url);
+                req.Timeout = timeoutMs;
+                req.Proxy = null;
+                req.Method = "GET";
+                using (var resp = (HttpWebResponse)req.GetResponse())
+                {
+                    return (int)resp.StatusCode == 200;
+                }
             }
             catch
             {
@@ -194,17 +247,16 @@ namespace LlamaChat
             }
         }
 
-        /// <summary>从网页发来的 JSON 字符串里取某个字符串字段（故意不引 JSON 库）。</summary>
-        /// <summary>取 JSON 顶层字符串字段；解析失败/字段缺失返回空串（W4-27）。</summary>
+        /// <summary>取 JSON 顶层字符串字段；解析失败/字段缺失返回空串（W4-27）；统一走 WebMessage。</summary>
         internal static string StrField(string raw, string key)
         {
-            return MiniJson.Str(MiniJson.ParseObject(raw), key);
+            return WebMessage.Field(raw, key);
         }
 
         /// <summary>WebView2 消息的 type 字段（解析 JSON，不再用 IndexOf 猜）。</summary>
         internal static string MsgType(string raw)
         {
-            return StrField(raw, "type");
+            return WebMessage.Kind(raw);
         }
 
         /// <summary>界面语言存在会话设置的 settings.language 里（zh / en）。</summary>
@@ -253,52 +305,28 @@ namespace LlamaChat
             return "";
         }
 
+        /// <summary>
+        /// 找可用的 Python 启动方式（B-16）：PATH / Store（WindowsApps 别名）/ 用户级 /
+        /// 系统级 / pyw、py 启动器（py -3）。候选顺序与可注入逻辑在 PythonFinder 里，
+        /// MiniJsonTests 用假文件系统直接测。
+        /// </summary>
+        internal static PythonCommand FindPython()
+        {
+            return PythonFinder.Find();
+        }
+
+        /// <summary>兼容旧调用：只返回 Python 可执行文件路径（没有则 null）。</summary>
         internal static string FindPythonw()
         {
-            string path = Environment.GetEnvironmentVariable("PATH") ?? "";
-            foreach (string dir in path.Split(';'))
-            {
-                if (string.IsNullOrWhiteSpace(dir)) continue;
-                try
-                {
-                    string candidate = Path.Combine(dir.Trim(), "pythonw.exe");
-                    if (File.Exists(candidate)) return candidate;
-                }
-                catch { }
-            }
-            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            string pyRoot = Path.Combine(local, "Programs", "Python");
-            try
-            {
-                if (Directory.Exists(pyRoot))
-                {
-                    var dirs = Directory.GetDirectories(pyRoot, "Python*");
-                    Array.Sort(dirs, StringComparer.OrdinalIgnoreCase);
-                    for (int i = dirs.Length - 1; i >= 0; i--)
-                    {
-                        string candidate = Path.Combine(dirs[i], "pythonw.exe");
-                        if (File.Exists(candidate)) return candidate;
-                    }
-                }
-            }
-            catch { }
-            // 兼容系统级安装（Program Files\Python*）
-            string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-            try
-            {
-                if (Directory.Exists(pf))
-                {
-                    var dirs = Directory.GetDirectories(pf, "Python*");
-                    Array.Sort(dirs, StringComparer.OrdinalIgnoreCase);
-                    for (int i = dirs.Length - 1; i >= 0; i--)
-                    {
-                        string candidate = Path.Combine(dirs[i], "pythonw.exe");
-                        if (File.Exists(candidate)) return candidate;
-                    }
-                }
-            }
-            catch { }
-            return null;
+            PythonCommand py = FindPython();
+            return py == null ? null : py.Exe;
+        }
+
+        internal static string BuildPanelArgs(PythonCommand py)
+        {
+            string script = "\"" + Path.Combine(PanelRoot, "app.py") + "\" --port 8090";
+            if (py.Prefix.Length > 0) return string.Join(" ", py.Prefix) + " " + script;
+            return script;
         }
 
         internal static void OpenExternal(string url)
@@ -307,41 +335,107 @@ namespace LlamaChat
             catch { }
         }
 
-        // 面板没起来就拉起它（隐藏控制台）。
-        // 等就绪必须异步：旧实现 UI 线程 60×Sleep(250) 最多冻 15 秒（审计 P1-8）。
-        internal static async System.Threading.Tasks.Task<bool> EnsurePanelAsync()
+        // 外壳自己的诊断日志（B-16）：面板拉不起来/看门狗重试/控制台重试都记一笔，
+        // 用户报障时能直接看到原因（不依赖面板日志，因为面板本身可能就没起来）。
+        internal static string LastPanelError = "";
+
+        internal static string ShellLogPath
         {
-            if (Ping(PingUrl)) return true;
-            string pythonw = FindPythonw();
-            if (pythonw == null) return false;
+            get { return Path.Combine(StateDir, "shell.log"); }
+        }
+
+        internal static void LogShell(string message)
+        {
             try
             {
-                var psi = new ProcessStartInfo(pythonw,
-                    "\"" + Path.Combine(PanelRoot, "app.py") + "\" --port 8090")
+                File.AppendAllText(ShellLogPath,
+                    DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  " + message + Environment.NewLine,
+                    new UTF8Encoding(false));
+            }
+            catch { }
+        }
+
+        // 面板没起来就拉起它（隐藏控制台）。
+        // 等就绪必须异步：旧实现 UI 线程 60×Sleep(250) 最多冻 15 秒（审计 P1-8）。
+        // B-16：失败时把原因写进 LastPanelError + shell.log，调用方据此给用户可见提示。
+        internal static async System.Threading.Tasks.Task<bool> EnsurePanelAsync()
+        {
+            LastPanelError = "";
+            if (Ping(PingUrl)) return true;
+            PythonCommand py = FindPython();
+            if (py == null)
+            {
+                LastPanelError = "找不到 Python（需要 Python 3.10+）。已检查 PATH、Microsoft Store 的 " +
+                                 "python 别名（WindowsApps）、%LOCALAPPDATA%\\Programs\\Python、" +
+                                 "Program Files 以及 py/pyw 启动器；请安装 Python 3（或把 pythonw.exe 加入 PATH）后重试。";
+                LogShell("面板未启动：" + LastPanelError);
+                return false;
+            }
+            try
+            {
+                var psi = new ProcessStartInfo(py.Exe, BuildPanelArgs(py))
                 {
                     WorkingDirectory = PanelRoot,
                     UseShellExecute = false,
                     CreateNoWindow = true,
                 };
                 Process.Start(psi);
+                LogShell("已拉起面板：" + py.Display + "（工作目录 " + PanelRoot + "）");
             }
-            catch { return false; }
+            catch (Exception ex)
+            {
+                LastPanelError = "启动面板失败（" + py.Display + "）：" + ex.Message;
+                LogShell(LastPanelError);
+                return false;
+            }
 
             for (int i = 0; i < 60; i++)
             {
                 await System.Threading.Tasks.Task.Delay(250);
                 if (Ping(PingUrl)) return true;
             }
+            // 区分「8090 被别的程序占了」和「面板自己没起来」，提示才有可操作性
+            PanelProbeResult probe = ProbePanel(PingUrl);
+            if (probe == PanelProbeResult.Foreign)
+            {
+                LastPanelError = "端口 8090 被其它程序占用：/api/ping 返回的不是 TL Harness 面板的 " +
+                                 "{\"ok\": true}。请关闭占用 8090 的程序后重新打开外壳。";
+            }
+            else
+            {
+                LastPanelError = "面板进程已启动，但 15 秒内 /api/ping 一直没有响应（可能启动报错、缺依赖或端口冲突）。";
+            }
+            LogShell("面板启动超时：" + LastPanelError);
             return false;
         }
 
         // 同步调用点（菜单/看门狗/控制台）：不阻塞调用线程，等就绪交给后台任务。
-        // 控制台窗口自带重试（NavigationCompleted 失败后每 1.5s 重试），不会白屏。
+        // 内嵌/浮出控制台都自带 NavigationCompleted 重试（B-15），不会白屏。
         internal static void EnsurePanel()
         {
 #pragma warning disable 4014   // 故意不等待：等就绪放到后台，UI 不能冻 15 秒
             EnsurePanelAsync();
 #pragma warning restore 4014
+        }
+
+        /// <summary>
+        /// 控制台导航失败重试（B-15，内嵌控制台与浮出控制台共用）：每 1.5s 探活一次，最多 20 次；
+        /// 探活成功后调用 navigate 并返回 true；20 次都没成功返回 false。
+        /// stillWanted 返回 false 时提前放弃（例如内嵌控制台已浮出，旧重试不应再导航它）。
+        /// </summary>
+        internal static async System.Threading.Tasks.Task<bool> RetryConsoleNavigateAsync(
+            Action navigate, Func<bool> stillWanted = null)
+        {
+            for (int i = 0; i < ConsoleRetryAttempts; i++)
+            {
+                await System.Threading.Tasks.Task.Delay(ConsoleRetryDelayMs);
+                if (stillWanted != null && !stillWanted()) return false;
+                if (!Ping(PingUrl)) continue;
+                if (stillWanted != null && !stillWanted()) return false;
+                try { navigate(); } catch { return false; }
+                return true;
+            }
+            return false;
         }
 
         // WebView2 只允许停在面板自己的地址：拖入文本/链接时不能被导航走

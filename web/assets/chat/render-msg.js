@@ -22,12 +22,7 @@
   }
 
   // 模型有时会把历史里的 [标识] 学过去，或把 </think> 漏进正文，这里清掉
-    // 头像上显示模型短名（长名截断，悬停看全称）
-  function shortModel(m) {
-    const t = nameFor(m);
-    if (!t) return "AI";
-    return t.length > 16 ? t.slice(0, 15) + "…" : t;
-  }
+  // （气泡名字行直接用完整显示名 nameFor()，旧 shortModel 已删除，DC-06）。
 
   // opts.container：批量渲染时传入 DocumentFragment，避免每行都往已经挂载的线程里插
   // （renderChat 一次插入并只滚一次；逐行 scrollBottom 在长会话里会强制 N 次重排）。
@@ -292,14 +287,8 @@
     });
   }
 
-  // 单轮工具输出总预算：小模型上下文有限，工具结果堆太多会把问题和历史挤掉
-  let toolBudgetLeft = 20000;
-  function clipToolOutput(text) {
-    const cap = Math.min(8000, Math.max(0, toolBudgetLeft));
-    if (text.length <= cap) { toolBudgetLeft -= text.length; return text; }
-    toolBudgetLeft -= cap;
-    return text.slice(0, cap) + "\n" + I18N.t("…（本轮工具输出已达上限，需要细节请缩小范围再查）");
-  }
+  // 工具输出截断/预算已服务端化（panel/agent/executor.py）；旧 clipToolOutput /
+  // toolBudgetLeft 已删除（DC-02）。
 
   // 「重新生成」和「删除本轮」都只作用于最后一轮：中间的轮次一动，后面的 tool_calls 配对就断了
   function lastUserIndex(c) {
@@ -431,7 +420,6 @@
   window.modelAvatar = modelAvatar;
   window.userAvatar = userAvatar;
   window.nameFor = nameFor;
-  window.shortModel = shortModel;
   window.addRow = addRow;
   window.copyText = copyText;
   window.appendMsgMeta = appendMsgMeta;
@@ -441,7 +429,6 @@
   window.appendFailureMark = appendFailureMark;
   window.deleteInterruptedTurn = deleteInterruptedTurn;
   window.enhanceCode = enhanceCode;
-  window.clipToolOutput = clipToolOutput;
   window.lastUserIndex = lastUserIndex;
   window.regenerateAnswer = regenerateAnswer;
   window.deleteRound = deleteRound;
@@ -464,8 +451,4 @@
 
   window.scrollBottom = scrollBottom;
   window.scrollAfterReply = scrollAfterReply;
-  // 可变量用访问器导出：别的文件赋值也能落到本文件的闭包里
-  Object.defineProperty(window, "toolBudgetLeft", {
-    get: () => toolBudgetLeft, set: (v) => { toolBudgetLeft = v; }, configurable: true,
-  });
 })();

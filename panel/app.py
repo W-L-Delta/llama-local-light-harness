@@ -59,7 +59,6 @@ from core.panelpaths import (
     CREATE_NO_WINDOW,
     DATA_DIR,
     SESS_FILE,
-    APP_EXE,
     SKIN_DIR,
     VENDOR_DIR,
     VENDOR_MIME,
@@ -101,6 +100,7 @@ from core.panelproc import (
     _keepalive_refresh_async,
 )
 from core.panelsess import (
+    load_index,
     load_sessions,
     save_sessions,
     SessionConflict,
@@ -159,7 +159,7 @@ from ctl import (
     trust_from_file,
     trust_suggestion,
 )
-from httpbase import PanelHTTPBase
+from httpbase import PanelHTTPBase, is_client_disconnect
 from ops import OpsMixin
 
 MAX_BODY = 1 << 20
@@ -224,7 +224,17 @@ def internal_error(handler, exc: BaseException):
 
     以前直接把 `f"{type(exc).__name__}: {exc}"` 回给客户端，等于把本机路径和内部
     结构送出去（审计 Q4 / P3-9）。错误号用于把用户截图和日志对上。
+
+    B-19：客户端提前断开（WinError 10053/10054、ConnectionReset/Aborted 等）不是
+    内部错误——只留一行简洁记录、不写 Traceback，也不再往已断的连接回 500。
     """
+    if is_client_disconnect(exc):
+        try:
+            handler.close_connection = True
+        except Exception:  # noqa: BLE001 - 假 handler 可能没有该属性
+            pass
+        log(f"客户端已断开 {type(exc).__name__}: {exc}")
+        return None
     err_id = secrets.token_hex(4)
     log(f"内部错误 {err_id} {type(exc).__name__}: {exc}\n{traceback.format_exc()}")
     return handler._error(f"内部错误（错误号 {err_id}）", 500)

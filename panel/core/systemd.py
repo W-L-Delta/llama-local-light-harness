@@ -46,11 +46,6 @@ def user_unit_path(unit: str = UNIT) -> Path:
     return config_home() / "systemd" / "user" / f"{unit}.service"
 
 
-def reset_cache() -> None:
-    _CACHE["scope"] = ""
-    _CACHE["at"] = 0.0
-
-
 def _systemctl(scope: str, *args: str, timeout: float = 6.0):
     """跑一条 systemctl；失败返回 None（不抛）。"""
     cmd = ["systemctl"]

@@ -1,4 +1,4 @@
-// Dwm.cs —— 让非客户区（标题栏/边框）跟着应用主题走：Win11 的 DWM 暗色 + 自定义颜色
+﻿// Dwm.cs —— 让非客户区（标题栏/边框）跟着应用主题走：Win11 的 DWM 暗色 + 自定义颜色
 
 using System;
 using System.Runtime.InteropServices;

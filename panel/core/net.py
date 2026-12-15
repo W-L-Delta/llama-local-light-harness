@@ -129,30 +129,6 @@ def safe_url(url: str, *, trusted_local: bool = False) -> str:
     return _split_checked_url(url, trusted_local=trusted_local)[0]
 
 
-def _blocked_ip_of(url: str) -> str:
-    """返回 URL 主机解析到的第一个内网 IP；没有则空串（供重启绑定校验复用）。"""
-    if not WEB.get("block_private", True):
-        return ""
-    parsed = urllib.parse.urlsplit(url)
-    host = (parsed.hostname or "").lower()
-    if not host:
-        return ""
-    try:
-        infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80),
-                                   proto=socket.IPPROTO_TCP)
-    except socket.gaierror:
-        return ""
-    for info in infos:
-        addr = info[4][0]
-        try:
-            ip = ipaddress.ip_address(addr.split("%")[0])
-        except ValueError:
-            continue
-        if _ip_blocked(ip):
-            return addr
-    return ""
-
-
 def _refresh_header_url(value: str, base: str) -> str:
     """解析 HTTP ``Refresh: 0; url=...`` 头，返回绝对 URL（没有则空串）。"""
     raw = str(value or "")

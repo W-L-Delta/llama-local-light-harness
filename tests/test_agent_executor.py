@@ -356,7 +356,7 @@ class BudgetCase(unittest.TestCase):
         out = e.run("read", {})
         self.assertTrue(out.truncated)
         self.assertEqual(out.output, "x" * 8000 + ex.TRUNCATE_NOTE)
-        self.assertEqual(e.budget_left, ex.TOOL_BUDGET - 8000)
+        self.assertEqual(e._budget, ex.TOOL_BUDGET - 8000)
 
     def test_budget_shrinks_and_then_caps_at_zero(self):
         e = ex.Executor(make_view(), runner=lambda p: {"ok": True, "output": "y" * 8000})
@@ -368,7 +368,7 @@ class BudgetCase(unittest.TestCase):
         self.assertFalse(second.truncated)
         self.assertTrue(third.truncated)              # 只剩 4000
         self.assertEqual(len(third.output), 4000 + len(ex.TRUNCATE_NOTE))
-        self.assertEqual(e.budget_left, 0)
+        self.assertEqual(e._budget, 0)
         self.assertEqual(fourth.output, ex.TRUNCATE_NOTE)
         self.assertTrue(fourth.truncated)
 
@@ -376,7 +376,7 @@ class BudgetCase(unittest.TestCase):
         e = ex.Executor(make_view(), runner=lambda p: {"ok": True, "output": "短"})
         out = e.run("read", {})
         self.assertFalse(out.truncated)
-        self.assertEqual(e.budget_left, ex.TOOL_BUDGET - 1)
+        self.assertEqual(e._budget, ex.TOOL_BUDGET - 1)
 
 
 class CancelCase(unittest.TestCase):

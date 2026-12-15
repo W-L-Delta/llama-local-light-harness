@@ -8,6 +8,7 @@
 只在既有 PowerShell 又有 bash 的机器上跑（Windows）；其它平台跳过。
 """
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -371,6 +372,146 @@ class LauncherParityTest(unittest.TestCase):
             self.assertEqual(tokens.count("--n-cpu-moe"), 1)
             self.assertEqual(tokens[tokens.index("--n-cpu-moe") + 1], "3")
 
+    # ---- B-01/B-02：自建卡不继承 base 专属旧键；base 保留 `[model]` 回落；与面板同口径 ----
+
+    def _role_args(self, conf, role):
+        sh = self._run([self.bash, "scripts/start-llama.sh",
+                        "--conf", str(conf), "--instance-role", role, "--print-args"])
+        ps = self._run([self.pwsh, "-NoProfile", "-ExecutionPolicy", "Bypass",
+                        "-File", "scripts/start-llama.ps1",
+                        "-PrintArgs", "-ConfOverride", str(conf), "-InstanceRole", role])
+        return sh, ps
+
+    def _inheritance_conf(self):
+        files = {}
+        for name, data in (("base.gguf", b"base"), ("qwen4.gguf", b"qwen"),
+                           ("base-mmproj.gguf", b"mm"), ("base-mtp.gguf", b"mtp")):
+            p = self.tmp / name
+            p.write_bytes(data)
+            files[name] = p
+        text = (
+            "[models]\nactive = qwen4\n\n"
+            "[model]\nmodel = {base}\nqwen4 = {qwen}\n"
+            "mmproj = {mmproj}\nthink_max_tok = 123\n\n"
+            "[vision]\nenabled = true\n\n"
+            "[server]\nhost = 127.0.0.1\nport = 18080\nthreads = 8\nparallel = 2\njinja = true\n\n"
+            "[gpu]\nn_gpu_layers = 20\nctx_size = 16384\ncache_type_k = Q4_0\ncache_type_v = q4_0\n"
+            "flash_attn = off\nmtp = true\nmtp_model = {mtp}\n"
+            "extra_args = --gpu-global-flag\nreasoning_format = deepseek\n\n"
+            "[extra]\nargs = --no-warmup --verbose\n\n"
+            "[qwen4]\nctx_size = 8192\n"
+        ).format(base=files["base.gguf"].as_posix(), qwen=files["qwen4.gguf"].as_posix(),
+                 mmproj=files["base-mmproj.gguf"].as_posix(), mtp=files["base-mtp.gguf"].as_posix())
+        conf = self.tmp / "inheritance.ini"
+        conf.write_text(text, encoding="utf-8")
+        return conf, files
+
+    @retry(times=2, delay=2.0)
+    def test_custom_card_does_not_inherit_base_only_keys(self):
+        """B-01/B-02：自建卡只读自己的卡段——不继承 base 的 mmproj/think_max/MTP/extra_args/reasoning_format。"""
+        conf, _ = self._inheritance_conf()
+        sh, ps = self._role_args(conf, "qwen4")
+        self.assertEqual(sh, ps, "自建卡两端 argv 必须逐字一致")
+        for tokens in (sh, ps):
+            for flag in ("--mmproj", "--reasoning-budget", "--spec-type",
+                         "--spec-draft-model", "--reasoning-format", "--gpu-global-flag"):
+                self.assertNotIn(flag, tokens, "自建卡不应继承 base 的 " + flag)
+            # base 卡的 [gpu] GPU 参数仍生效（BRIEF §2.1）；卡段覆盖照旧
+            self.assertEqual(tokens[tokens.index("--n-gpu-layers") + 1], "20")
+            self.assertEqual(tokens[tokens.index("--ctx-size") + 1], "8192")
+            self.assertEqual(tokens[tokens.index("-fa") + 1], "on")
+            self.assertIn("--no-warmup", tokens)
+
+    @retry(times=2, delay=2.0)
+    def test_base_card_keeps_legacy_model_fallback(self):
+        """仅 base 卡保留旧式 `[model] mmproj` / `[model] think_max_tok` 回落；[gpu] MTP/extra_args 照常生效。"""
+        conf, files = self._inheritance_conf()
+        sh, ps = self._role_args(conf, "base")
+        self.assertEqual(sh, ps, "base 两端 argv 必须逐字一致")
+        for tokens in (sh, ps):
+            self.assertEqual(tokens[tokens.index("--mmproj") + 1], files["base-mmproj.gguf"].as_posix())
+            self.assertEqual(tokens[tokens.index("--reasoning-budget") + 1], "123")
+            self.assertEqual(tokens[tokens.index("--spec-draft-model") + 1], files["base-mtp.gguf"].as_posix())
+            self.assertEqual(tokens[tokens.index("--reasoning-format") + 1], "deepseek")
+            self.assertIn("--gpu-global-flag", tokens)
+            self.assertEqual(tokens[tokens.index("--ctx-size") + 1], "16384")
+
+    def test_panel_matches_launchers_for_inheritance(self):
+        """启动器与面板同口径：自建卡不回落、base 卡回落到 [model]（B-01/B-02）。"""
+        import sys
+        sys.path.insert(0, str(ROOT / "panel"))
+        import config as panel_config
+        import models as panel_models
+
+        conf, files = self._inheritance_conf()
+        cards = panel_models.build_models(panel_config.parse_conf(conf))
+        base, custom = cards["base"], cards["qwen4"]
+        # 自建卡：不继承 base 的 [model] mmproj / [model] think_max_tok / [gpu] mtp/extra_args
+        self.assertEqual(custom["think_max_tok"], 0)
+        self.assertFalse(custom["mtp"])
+        self.assertEqual(custom["mmproj"], "")
+        self.assertFalse(custom["vision_ok"])
+        self.assertFalse(custom["vision"])
+        self.assertEqual(custom["extra_args"], "")
+        # base 卡：旧式 [model] 回落与启动器一致
+        self.assertEqual(base["mmproj"], files["base-mmproj.gguf"].as_posix())
+        self.assertEqual(base["think_max_tok"], 123)
+        self.assertTrue(base["mtp"])
+        self.assertEqual(base["extra_args"], "--gpu-global-flag")
+
+    # ---- B-07：engram_mode 为空/未启用 = 禁用外置 Engram（不发 --ple；面板不计预算）----
+
+    def _engram_table(self):
+        table = self.tmp / "external-engram.gguf"
+        table.write_bytes(build([("per_layer_token_embd.weight", [128, 64], 20)]))
+        return table
+
+    @retry(times=2, delay=2.0)
+    def test_engram_without_mode_does_not_emit_ple(self):
+        table = self._engram_table()
+        conf = self._conf_with("engram-no-mode",
+                               card_lines="engram_path = %s\n" % table.as_posix())
+        sh, ps = self._both(conf)
+        self.assertEqual(sh, ps, "外置表 + 空 mode 两端必须一致")
+        for tokens in (sh, ps):
+            self.assertNotIn("--ple", tokens, "engram_mode 为空 = 不启用外置 Engram，不得发 --ple")
+            self.assertNotIn("--load-mode", tokens)
+            self.assertNotIn("--lazy-mode", tokens)
+            self.assertNotIn("per_layer_token_embd=CPU", tokens)
+
+    @retry(times=2, delay=2.0)
+    def test_engram_unknown_mode_does_not_emit_ple(self):
+        table = self._engram_table()
+        conf = self._conf_with("engram-off-mode",
+                               card_lines="engram_mode = none\nengram_path = %s\n" % table.as_posix())
+        sh, ps = self._both(conf)
+        self.assertEqual(sh, ps, "外置表 + 未知 mode 两端必须一致")
+        for tokens in (sh, ps):
+            self.assertNotIn("--ple", tokens, "未知 engram_mode = 未启用，不得发 --ple")
+
+    def test_panel_engram_mode_gate_matches_launcher(self):
+        import sys
+        sys.path.insert(0, str(ROOT / "panel"))
+        import config as panel_config
+        import models as panel_models
+
+        table = self._engram_table()
+        off_conf = self._conf_with("engram-panel-off",
+                                   card_lines="engram_path = %s\n" % table.as_posix())
+        off = panel_models.build_models(panel_config.parse_conf(off_conf))["base"]
+        self.assertFalse(off["engram_present"], "空 mode 外置表不计入预算（present=False）")
+        self.assertFalse(off["engram_external"])
+        self.assertEqual(off["engram_path"], "")
+        self.assertEqual(off["engram_path_cfg"], table.as_posix())
+        self.assertEqual(off["engram_mode"], "")
+
+        on_conf = self._conf_with("engram-panel-on",
+                                  card_lines="engram_mode = ssd\nengram_path = %s\n" % table.as_posix())
+        on = panel_models.build_models(panel_config.parse_conf(on_conf))["base"]
+        self.assertTrue(on["engram_external"])
+        self.assertEqual(on["engram_mode"], "ssd")
+        self.assertEqual(on["engram_path"], str(table))
+
     def test_shared_expectations(self):
         """把两年踩过的坑固化成断言：KV+fa 联动、q4_0 小写、extra 在后。"""
         for tokens in (
@@ -383,6 +524,118 @@ class LauncherParityTest(unittest.TestCase):
             self.assertEqual(tokens[k + 1], "q4_0", "cache-type 必须统一小写")
             self.assertEqual(tokens[-2:], ["--no-warmup", "--verbose"],
                              "[extra] args 必须排在最后")
+
+
+def _bash_has_python3(bash):
+    try:
+        proc = subprocess.run([bash, "-c", "command -v python3"], capture_output=True,
+                              text=True, timeout=30)
+    except Exception:
+        return False
+    return proc.returncode == 0 and bool(proc.stdout.strip())
+
+
+@unittest.skipUnless(_find_bash() and (ROOT / "scripts" / "start-llama.sh").exists(),
+                     "需要 bash 与 Linux 启动器")
+class SwitchRoleBomTest(unittest.TestCase):
+    """B-13：`start-llama.sh --<role>` 切角色要能处理带 UTF-8 BOM 的 conf。
+
+    旧实现按 utf-8 读，`\\ufeff[models]` 匹配不到 `^\\s*\\[models\\]`，会在文件头再插一个
+    [models]；切换后 sh 读新角色、面板/ps1 读旧 active。这里跑真脚本（无 llama-server，
+    切换后启动阶段失败退出，但配置改写已完成），验证 BOM、单个 [models] 段与两端读取。
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.bash = _find_bash()
+        if not _bash_has_python3(cls.bash):
+            raise unittest.SkipTest("需要 bash 里可用的 python3（start-llama.sh 切角色用）")
+        cls.pwsh = _find_powershell()
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="launcher-switch-"))
+        self.addCleanup(lambda: shutil.rmtree(self.tmp, ignore_errors=True))
+        self.model = self.tmp / "m.gguf"
+        self.model.write_text("x", encoding="ascii")
+        self.conf = self.tmp / "llama.conf.ini"
+
+    def _write_conf(self, bom=False, crlf=False):
+        nl = "\r\n" if crlf else "\n"
+        text = nl.join([
+            "[models]",
+            "active = base",
+            "",
+            "[model]",
+            "model = " + self.model.as_posix(),
+            "qwen4 = " + self.model.as_posix(),
+            "",
+            "[gpu]",
+            "ctx_size = 16384",
+            "",
+            "[qwen4]",
+            "ctx_size = 8192",
+            "",
+            "[llama]",
+            "server_exe = /nonexistent/llama-server",
+            "",
+            "[server]",
+            "port = 45999",
+            "",
+        ])
+        data = text.encode("utf-8")
+        if bom:
+            data = b"\xef\xbb\xbf" + data
+        self.conf.write_bytes(data)
+
+    def _run(self, args, timeout=120):
+        env = dict(os.environ)
+        env["LLAMA_CPP_ROOT"] = str(self.tmp)
+        git_usr = str(Path(self.bash).parent) if self.bash.lower().endswith("bash.exe") else ""
+        if git_usr:
+            env["PATH"] = git_usr + os.pathsep + env.get("PATH", "")
+        return subprocess.run([self.bash, "scripts/start-llama.sh"] + args,
+                              cwd=str(ROOT), capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", env=env, timeout=timeout)
+
+    def test_switch_on_bom_conf_keeps_bom_and_single_models_section(self):
+        self._write_conf(bom=True, crlf=True)
+        self.assertTrue(self.conf.read_bytes().startswith(b"\xef\xbb\xbf"))
+        proc = self._run(["--conf", str(self.conf), "--qwen4"])
+        self.assertNotEqual(proc.returncode, 0, "没有 llama-server 时切换应在启动阶段失败")
+        data = self.conf.read_bytes()
+        self.assertTrue(data.startswith(b"\xef\xbb\xbf"), "切换后必须保留原 BOM")
+        self.assertEqual(data.count(b"\xef\xbb\xbf"), 1, "BOM 只能出现在文件开头")
+        text = data.decode("utf-8-sig")
+        self.assertEqual(len(re.findall(r"(?m)^\s*\[models\]", text)), 1,
+                         "BOM conf 切换后不得出现重复 [models] 段")
+        self.assertRegex(text, r"(?m)^active\s*=\s*qwen4\s*$")
+        self.assertIn("\r\n", text, "原 CRLF 换行应保留")
+
+        # 旧 bug 下 ps1/面板会读回旧 active=base；切换后两端都应读到 qwen4（ctx 8192）
+        proc = self._run(["--conf", str(self.conf), "--print-args"])
+        self.assertEqual(proc.returncode, 0, proc.stderr[-500:])
+        tokens = proc.stdout.split()
+        self.assertEqual(tokens[tokens.index("--ctx-size") + 1], "8192")
+        if self.pwsh:
+            ps = subprocess.run([self.pwsh, "-NoProfile", "-ExecutionPolicy", "Bypass",
+                                 "-File", "scripts/start-llama.ps1",
+                                 "-PrintArgs", "-ConfOverride", str(self.conf)],
+                                cwd=str(ROOT), capture_output=True, text=True,
+                                encoding="utf-8", errors="replace", timeout=120)
+            self.assertEqual(ps.returncode, 0, ps.stderr[-500:])
+            ptokens = ps.stdout.split()
+            self.assertEqual(ptokens[ptokens.index("--ctx-size") + 1], "8192",
+                             "ps1 必须读到切换后的 active=qwen4")
+
+    def test_switch_without_bom_stays_without_bom(self):
+        self._write_conf(bom=False, crlf=False)
+        proc = self._run(["--conf", str(self.conf), "--qwen4"])
+        self.assertNotEqual(proc.returncode, 0)
+        data = self.conf.read_bytes()
+        self.assertFalse(data.startswith(b"\xef\xbb\xbf"), "原本没有 BOM 的 conf 不应被加上 BOM")
+        text = data.decode("utf-8")
+        self.assertEqual(len(re.findall(r"(?m)^\s*\[models\]", text)), 1)
+        self.assertRegex(text, r"(?m)^active\s*=\s*qwen4\s*$")
 
 
 if __name__ == "__main__":

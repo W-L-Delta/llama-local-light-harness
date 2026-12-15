@@ -144,20 +144,6 @@ def data_url(ident: Any) -> str | None:
     return f"data:{mime};base64," + base64.b64encode(data).decode("ascii")
 
 
-def as_message_images(ids: Iterable[Any]) -> list[str]:
-    """一批 id → 可直接塞进消息 `images` 的 data URL 列表（坏 id 直接跳过）。
-
-    这是**请求组装**用的（prompt.to_api_message 的 resolver），不要把结果写回会话：
-    会话里存 `attachment_ids` + 页面 URL，避免 base64 撑大会话 JSON。
-    """
-    out: list[str] = []
-    for ident in ids or ():
-        url = data_url(ident)
-        if url:
-            out.append(url)
-    return out
-
-
 def display_url(ident: Any) -> str:
     """id → 浏览器可直接 `<img src>` 的页面地址（文件不存在时返回空串）。"""
     key = str(ident or "").strip().lower()

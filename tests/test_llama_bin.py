@@ -93,6 +93,36 @@ class ServerPathTest(unittest.TestCase):
         self.assertIn("找不到", out["error"])
         self.assertFalse(llama_bin.validate_server_exe("", root=self.tmp, is_win=True)["ok"])
 
+    def test_validate_rejects_directory(self):
+        """S-03：目录（哪怕名字像 llama-server.exe）必须拒绝，不能通过存在性检查。"""
+        as_dir = self.tmp / "llama-server.exe"
+        as_dir.mkdir()
+        out = llama_bin.validate_server_exe(str(as_dir), root=self.tmp, is_win=True)
+        self.assertFalse(out["ok"])
+        self.assertIn("常规文件", out["error"])
+        self.assertIn("目录", out["error"])
+        # POSIX 侧同样拒目录
+        posix_dir = self.tmp / "llama-server"
+        posix_dir.mkdir()
+        out = llama_bin.validate_server_exe(str(posix_dir), root=self.tmp, is_win=False)
+        self.assertFalse(out["ok"])
+        self.assertIn("常规文件", out["error"])
+
+    def test_validate_requires_llama_server_basename(self):
+        """S-03：任意可执行文件（evil.exe）不再能作为 server_exe。"""
+        evil = _make(self.tmp / "evil.exe")
+        out = llama_bin.validate_server_exe(str(evil), root=self.tmp, is_win=True)
+        self.assertFalse(out["ok"])
+        self.assertIn("llama-server 开头", out["error"])
+        # 允许带后缀变体，但必须是 llama-server* + .exe
+        variant = _make(self.tmp / "llama-server-cuda.exe")
+        self.assertTrue(llama_bin.validate_server_exe(str(variant), root=self.tmp, is_win=True)["ok"])
+        if os.name != "nt":
+            evil_sh = _make(self.tmp / "evil", executable=True)
+            out = llama_bin.validate_server_exe(str(evil_sh), root=self.tmp, is_win=False)
+            self.assertFalse(out["ok"])
+            self.assertIn("llama-server 开头", out["error"])
+
     def test_relative_path_is_resolved_against_root(self):
         exe = _make(self.tmp / "bin" / "custom" / "llama-server.exe")
         rel = str(Path("bin") / "custom" / "llama-server.exe")
@@ -111,6 +141,19 @@ class ServerPathTest(unittest.TestCase):
         exe.chmod(0o755)
         self.assertTrue(llama_bin.validate_server_exe(str(exe), root=self.tmp, is_win=False)["ok"])
 
+    def test_posix_suffix_whitelist(self):
+        if os.name == "nt":
+            self.skipTest("只在 POSIX 验证无后缀/.bin 白名单")
+        plain = _make(self.tmp / "llama-server", executable=True)
+        binned = _make(self.tmp / "llama-server.bin", executable=True)
+        self.assertTrue(llama_bin.validate_server_exe(str(plain), root=self.tmp, is_win=False)["ok"])
+        self.assertTrue(llama_bin.validate_server_exe(str(binned), root=self.tmp, is_win=False)["ok"])
+        for name in ("llama-server.exe", "llama-server-v1.2", "llama-server.txt"):
+            bad = _make(self.tmp / name, executable=True)
+            out = llama_bin.validate_server_exe(str(bad), root=self.tmp, is_win=False)
+            self.assertFalse(out["ok"], name)
+            self.assertIn(".bin", out["error"], name)
+
     def test_auto_uses_backend_preference_then_order(self):
         vk = _make(self.tmp / "bin" / "vulkan" / "llama-server.exe")
         cu = _make(self.tmp / "bin" / "cuda" / "llama-server.exe")
@@ -125,7 +168,7 @@ class ServerPathTest(unittest.TestCase):
         with mock.patch.object(llama_bin, "probe_version",
                                return_value={"version": "1.1.1-dev (build 13171, commit 88405c1af)",
                                              "raw": "", "error": ""}):
-            info = llama_bin.server_info(values, root=self.tmp, is_win=True,
+            info = llama_bin.server_info(values, root=self.tmp, is_win=True, probe=True,
                                          http_get=lambda url: {"build_info": "b13171-88405c1af"})
         self.assertTrue(info["ok"])
         self.assertEqual(info["source"], "config")
@@ -135,6 +178,34 @@ class ServerPathTest(unittest.TestCase):
         self.assertEqual(info["running_version"], "b13171-88405c1af")
         self.assertTrue(info["matches_running"])
         self.assertEqual(info["version"], "1.1.1-dev (build 13171, commit 88405c1af)")
+
+    def test_server_info_default_does_not_probe(self):
+        """S-03：默认 probe=False，GET /api/llama 只读状态，不执行配置的 exe。"""
+        exe = _make(self.tmp / "llama-server.exe")
+        values = {"llama": {"server_exe": str(exe)}, "server": {"port": 8080}}
+        with mock.patch.object(llama_bin, "probe_version") as probe, \
+             mock.patch.object(llama_bin.subprocess, "run") as run:
+            info = llama_bin.server_info(values, root=self.tmp, is_win=True,
+                                         http_get=lambda url: {})
+        probe.assert_not_called()
+        run.assert_not_called()
+        self.assertEqual(info["version"], "")
+        self.assertEqual(info["version_raw"], "")
+        self.assertTrue(info["executable"])
+        self.assertEqual(info["error"], "")
+
+    def test_server_info_reports_directory_not_executable(self):
+        as_dir = self.tmp / "llama-server.exe"
+        as_dir.mkdir()
+        values = {"llama": {"server_exe": str(as_dir)}, "server": {"port": 8080}}
+        with mock.patch.object(llama_bin, "probe_version") as probe:
+            info = llama_bin.server_info(values, root=self.tmp, is_win=True,
+                                         http_get=lambda url: {})
+        probe.assert_not_called()
+        self.assertTrue(info["exists"], "目录确实存在")
+        self.assertFalse(info["executable"])
+        self.assertIn("常规文件", info["error"])
+        self.assertIn("目录", info["error"])
 
     def test_server_info_strict_config_does_not_fall_back_to_auto(self):
         auto = _make(self.tmp / "bin" / "cuda" / "llama-server.exe")
@@ -164,7 +235,7 @@ class ServerPathTest(unittest.TestCase):
                                return_value={"version": "1.1.1-dev (build 13171, commit 88405c1af)",
                                              "raw": "", "error": ""}):
             info = llama_bin.server_info(
-                values, root=self.tmp, is_win=True,
+                values, root=self.tmp, is_win=True, probe=True,
                 http_get=lambda url: {"build_info": "b13171-88405c1af"}
                 if ":18081/props" in url else {})
         self.assertTrue(info["running"])
@@ -211,11 +282,24 @@ class VersionProbeTest(unittest.TestCase):
         self.assertIn("没有输出", out["error"])
 
     def test_probe_refuses_non_executable(self):
-        bad = self.tmp / "llama-server.txt"
-        bad.write_bytes(b"")
+        bad = _make(self.tmp / "llama-server.txt", executable=False)
         with mock.patch.object(llama_bin.subprocess, "run") as run:
             out = llama_bin.probe_version(bad, is_win=True)
         self.assertIn("不可执行", out["error"])
+        run.assert_not_called()
+
+    def test_probe_refuses_wrong_basename_or_directory(self):
+        """S-03：探测本身也只执行合法的 llama-server* 常规文件。"""
+        evil = _make(self.tmp / "evil.exe")
+        as_dir = self.tmp / "llama-server-dir.exe"
+        as_dir.mkdir()
+        with mock.patch.object(llama_bin.subprocess, "run") as run:
+            out = llama_bin.probe_version(evil, is_win=True)
+            self.assertFalse(out["version"])
+            self.assertIn("llama-server 开头", out["error"])
+            out = llama_bin.probe_version(as_dir, is_win=True)
+            self.assertFalse(out["version"])
+            self.assertIn("不可执行", out["error"])
         run.assert_not_called()
 
 
@@ -245,34 +329,46 @@ class LlamaRouteTest(unittest.TestCase):
         self.addCleanup(lambda: shutil.rmtree(self.tmp, ignore_errors=True))
         self.exe = _make(self.tmp / "llama-server.exe")
         self.h = _H()
+        llama_bin._VERSION_CACHE.clear()
 
     def test_get_routes(self):
-        info = {"ok": True, "configured": "", "path": str(self.exe), "version": "x"}
-        A = SimpleNamespace(llama_info=lambda: dict(info),
+        calls = []
+
+        def info(**kw):
+            calls.append(kw)
+            return {"ok": True, "configured": "", "path": str(self.exe), "version": "x"}
+
+        A = SimpleNamespace(llama_info=info,
                             llama_scan=lambda: [{"path": str(self.exe)}])
         out = get_routes.get_llama_info(self.h, "/api/llama", {}, A)
         self.assertEqual(out[0], "json")
         self.assertEqual(out[1]["path"], str(self.exe))
+        self.assertEqual(calls, [{"probe": False}], "GET /api/llama 必须显式不带 probe")
         out = get_routes.get_llama_scan(self.h, "/api/llama/scan", {}, A)
         self.assertEqual(out[1]["candidates"][0]["path"], str(self.exe))
         self.assertIn("/api/llama", get_routes.ROUTES)
         self.assertIn("/api/llama/scan", get_routes.ROUTES)
 
-    def _A(self, old="", info=None):
-        updates, backups = [], []
-        values = {"llama": {"server_exe": old}} if old else {}
+    def _A(self, old="", info=None, values=None):
+        updates, backups, info_calls = [], [], []
+        values = values if values is not None else ({"llama": {"server_exe": old}} if old else {})
+
+        def llama_info(**kw):
+            info_calls.append(kw)
+            return dict(info or {"ok": True, "configured": str(self.exe), **kw})
+
         return SimpleNamespace(
             parse_conf=lambda: values,
             cfg_get=lambda vals, sec, key, default="": (vals.get(sec) or {}).get(key, default),
             validate_server_exe=lambda raw: llama_bin.validate_server_exe(raw, root=self.tmp, is_win=True),
             backup_conf=lambda: backups.append(1),
             update_conf=lambda upd: updates.append(upd),
-            llama_info=lambda: dict(info or {"ok": True, "configured": str(self.exe)}),
+            llama_info=llama_info,
             log=lambda msg: None,
-        ), updates, backups
+        ), updates, backups, info_calls
 
     def test_save_and_clear(self):
-        A, updates, backups = self._A()
+        A, updates, backups, calls = self._A()
         out = post_sys.post_llama_server_exe(self.h, "/api/llama/server-exe",
                                              {"path": str(self.exe)}, A)
         self.assertEqual(out[0], "json")
@@ -280,30 +376,73 @@ class LlamaRouteTest(unittest.TestCase):
         self.assertTrue(out[1]["changed"])
         self.assertEqual(updates[0], {"llama": {"server_exe": str(self.exe)}})
         self.assertEqual(len(backups), 1)
+        self.assertEqual(calls, [{"probe": False}], "保存接口只写配置，不探测版本")
 
-        A, updates, backups = self._A(old=str(self.exe))
+        A, updates, backups, calls = self._A(old=str(self.exe))
         out = post_sys.post_llama_server_exe(self.h, "/api/llama/server-exe",
                                              {"path": str(self.exe)}, A)
         self.assertFalse(out[1]["changed"])
         self.assertEqual(updates, [])
         self.assertEqual(backups, [])
+        self.assertEqual(calls, [{"probe": False}])
 
-        A, updates, backups = self._A(old=str(self.exe))
+        A, updates, backups, calls = self._A(old=str(self.exe))
         out = post_sys.post_llama_server_exe(self.h, "/api/llama/server-exe",
                                              {"path": ""}, A)
         self.assertTrue(out[1]["changed"])
         self.assertEqual(updates[0], {"llama": {"server_exe": ""}})
 
     def test_save_rejects_bad_or_missing_path(self):
-        A, updates, backups = self._A()
+        A, updates, backups, _ = self._A()
+        evil = _make(self.tmp / "evil.exe")
+        as_dir = self.tmp / "llama-server-dir.exe"
+        as_dir.mkdir()
         for payload in ({"path": str(self.tmp / "missing.exe")},
                         {"path": str(self.tmp / "llama-server.txt")},
+                        {"path": str(evil)},
+                        {"path": str(as_dir)},
                         {}):
             out = post_sys.post_llama_server_exe(self.h, "/api/llama/server-exe", payload, A)
             self.assertEqual(out[0], "error", payload)
         self.assertEqual(updates, [])
         self.assertEqual(backups, [])
         self.assertIn("/api/llama/server-exe", post_routes.ROUTES)
+        self.assertIn("/api/llama/probe", post_routes.ROUTES)
+        self.assertNotIn("post_15_tools_check", dir(post_sys))
+        self.assertNotIn("post_15b_tools_confirm_request", dir(post_sys))
+
+    def test_get_route_never_executes_configured_exe(self):
+        """S-03 行为级：真走后端 server_info，GET 路不能调用 subprocess.run。"""
+        values = {"llama": {"server_exe": str(self.exe)}, "server": {"port": 8080}}
+        A = SimpleNamespace(
+            llama_info=lambda **kw: llama_bin.server_info(
+                values, root=self.tmp, is_win=True, http_get=lambda url: {}, **kw))
+        with mock.patch.object(llama_bin.subprocess, "run") as run:
+            out = get_routes.get_llama_info(self.h, "/api/llama", {}, A)
+        run.assert_not_called()
+        self.assertEqual(out[1]["version"], "")
+        self.assertTrue(out[1]["executable"])
+
+    def test_probe_route_executes_once_and_parses_version(self):
+        """S-03 行为级：只有 POST /api/llama/probe 才执行一次 `--version`。"""
+        values = {"llama": {"server_exe": str(self.exe)}, "server": {"port": 8080}}
+        A = SimpleNamespace(
+            llama_info=lambda **kw: llama_bin.server_info(
+                values, root=self.tmp, is_win=True, http_get=lambda url: {}, **kw))
+        done = SimpleNamespace(
+            stdout=b"version: 9.9.9 (build 123, commit abcdef0)\n", stderr=b"")
+        with mock.patch.object(llama_bin.subprocess, "run", return_value=done) as run:
+            out = post_routes.post_llama_probe(self.h, "/api/llama/probe", {}, A)
+        self.assertEqual(out[0], "json")
+        self.assertEqual(run.call_count, 1)
+        self.assertEqual(run.call_args[0][0], [str(self.exe), "--version"])
+        self.assertEqual(out[1]["version"], "9.9.9 (build 123, commit abcdef0)")
+
+    def test_scan_route_never_executes(self):
+        A = SimpleNamespace(llama_scan=lambda: [{"path": str(self.exe)}])
+        with mock.patch.object(llama_bin.subprocess, "run") as run:
+            get_routes.get_llama_scan(self.h, "/api/llama/scan", {}, A)
+        run.assert_not_called()
 
 
 class PickServerKindTest(unittest.TestCase):
@@ -348,7 +487,29 @@ class PickServerKindTest(unittest.TestCase):
         )
         out = post_sys.post_pick_file(self.h, "/api/pick-file", {"kind": "server"}, A)
         self.assertEqual(out[0], "error")
-        self.assertIn(".exe", out[1])
+
+    def test_route_rejects_wrong_basename_and_directory(self):
+        """S-03：pick-file kind=server 与 server-exe 用同一校验（拒非 llama-server*/目录）。"""
+        evil = _make(self.tmp / "evil.exe")
+        as_dir = self.tmp / "llama-server-dir.exe"
+        as_dir.mkdir()
+
+        def _call(path):
+            A = SimpleNamespace(
+                PICK_FILE_KINDS=pickfile.KINDS,
+                pick_file=lambda kind, start_dir="", title="": {"ok": True, "path": str(path)},
+                validate_server_exe=lambda raw: llama_bin.validate_server_exe(
+                    raw, root=self.tmp, is_win=True),
+            )
+            return post_sys.post_pick_file(self.h, "/api/pick-file", {"kind": "server"}, A)
+
+        out = _call(evil)
+        self.assertEqual(out[0], "error")
+        self.assertIn("llama-server 开头", out[1])
+        out = _call(as_dir)
+        self.assertEqual(out[0], "error")
+        self.assertIn("文件不存在", out[1])
+        self.assertFalse(as_dir.is_file())
 
 
 class LauncherScriptTest(unittest.TestCase):
@@ -370,7 +531,9 @@ class LauncherScriptTest(unittest.TestCase):
     def test_windows_print_server_explicit_and_missing(self):
         conf = self.tmp_conf = Path(tempfile.mkdtemp(prefix="llama-ps-"))
         self.addCleanup(lambda: shutil.rmtree(conf, ignore_errors=True))
-        exe = _make(conf / "custom.exe")
+        # 启动器侧只要求常规文件 + .exe（不做 basename 限制），但这里用 llama-server*
+        # 命名与 API 校验口径保持一致，避免将来收紧时互相打脸。
+        exe = _make(conf / "llama-server-custom.exe")
         cfg = conf / "llama.conf.ini"
         cfg.write_text("[llama]\nserver_exe = %s\n" % exe, encoding="utf-8")
         ps = _find_powershell()
@@ -382,7 +545,7 @@ class LauncherScriptTest(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(Path(proc.stdout.strip()), exe)
 
-        cfg.write_text("[llama]\nserver_exe = %s\n" % (conf / "missing.exe"), encoding="utf-8")
+        cfg.write_text("[llama]\nserver_exe = %s\n" % (conf / "llama-server-missing.exe"), encoding="utf-8")
         proc = subprocess.run([ps, "-NoProfile", "-ExecutionPolicy", "Bypass",
                                "-File", str(ROOT / "scripts" / "start-llama.ps1"),
                                "-PrintServer", "-ConfOverride", str(cfg)],
@@ -424,7 +587,7 @@ class ChatSettingsGuardTest(unittest.TestCase):
         for needle in ("sLlamaExe", "sPickLlama", "sScanLlama", "sUseLlamaScan",
                        "sSaveLlama", "sSaveRestartLlama", "sLlamaHint",
                        'window.pickFile("server"', "/api/llama/server-exe",
-                       "/api/llama/scan", "/api/llama", "/api/restart"):
+                       "/api/llama/probe", "/api/llama/scan", "/api/restart"):
             self.assertIn(needle, CHAT_SETTINGS)
         for key in ("llama.cpp 可执行文件", "留空 = 自动探测", "保存并重启",
                     "文件版本：{version}", "正在重启 llama-server…"):
@@ -432,6 +595,20 @@ class ChatSettingsGuardTest(unittest.TestCase):
         self.assertIn("kind == \"server\"", PICK_CS)
         self.assertIn("*.exe", PICK_CS)
         self.assertIn(".fld .rowline[hidden]{display:none}", CHAT_CSS)
+
+    def test_version_probe_is_explicit_post(self):
+        """S-03 前端守卫：打开设置/保存后/重启后都显式 POST probe；不再用 GET 触发执行。"""
+        self.assertIn('apiPost("/api/llama/probe", {})', CHAT_SETTINGS)
+        self.assertNotIn('apiGet("/api/llama")', CHAT_SETTINGS)
+        self.assertGreaterEqual(CHAT_SETTINGS.count('apiPost("/api/llama/probe", {})'), 3,
+                                "打开设置、保存后、重启后应各有一处显式探测")
+        self.assertGreaterEqual(CHAT_SETTINGS.count("probeLlamaInfo("), 2)
+        # 保存仍走 server-exe（只校验+写配置），保存并重启仍走 /api/restart
+        self.assertIn("/api/llama/server-exe", CHAT_SETTINGS)
+        self.assertIn("/api/restart", CHAT_SETTINGS)
+        # 「保存并重启」按钮与提示保留
+        self.assertIn("sSaveRestartLlama", CHAT_SETTINGS)
+        self.assertIn("保存并重启", CHAT_SETTINGS)
 
 
 if __name__ == "__main__":

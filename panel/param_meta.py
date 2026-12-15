@@ -29,8 +29,8 @@ PARAM_APPLIES = {
     "no_mmap": RESTART,
     "cpu_moe": RESTART,
     "n_cpu_moe": RESTART,
-    "engram_mode": RESTART,     # ssd | ram | vram；空 = 不生成 Engram 参数
-    "engram_path": RESTART,     # 外置表（--ple）；空 = 用模型 split 里的内置表
+    "engram_mode": RESTART,     # ssd | ram | vram；空 = 不启用（外置表不加载、不计预算）
+    "engram_path": RESTART,     # 外置表（--ple）；仅 engram_mode 非空时生效；空 = 用内置表
     "parallel": RESTART,
     "cache_type_k": RESTART,
     "cache_type_v": RESTART,
@@ -75,17 +75,9 @@ PARAM_APPLIES = {
     "background": DISPLAY,
 }
 
-# 前端分栏时用的分组顺序与标题（中文源文，英文词条在 ui 的 i18n 里）
-GROUPS = (
-    (RESTART, "启动参数（改完要重启）"),
-    (REQUEST, "请求参数（保存即生效）"),
-    (DISPLAY, "外观（即时生效）"),
-)
+# 前端分栏用「生效方式」这一列（RESTART / REQUEST / DISPLAY）；分组标题/顺序由前端
+# 按 applies 自行组织，这里不再维护旧的 GROUPS/group_of 映射（2026-12-15 死代码清理）。
 
 
 def applies_of(key: str) -> str:
     return PARAM_APPLIES.get(str(key), RESTART)
-
-
-def group_of(key: str) -> str:
-    return applies_of(key)

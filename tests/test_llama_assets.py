@@ -90,6 +90,28 @@ class LlamaAssetPatternTest(unittest.TestCase):
         for backend in ("cpu", "rocm"):
             self.assertNotIn("aux", win[backend], f"{backend} 不需要 cudart 辅助包")
 
+    def test_cuda_version_is_extractable_for_pairing(self):
+        """R-13：安装器从资产名里抽 CUDA 版本做配对，真实主包/cudart 名称都要能抽出且一致。"""
+        def ver(name):
+            return re.search(r"cuda-([0-9]+(?:\.[0-9]+)*)", name).group(1)
+
+        pairs = [
+            ("llama-b13331-bin-win-cuda-12.4-x64.zip", "cudart-llama-bin-win-cuda-12.4-x64.zip"),
+            ("llama-b13331-bin-win-cuda-13.5-x64.zip", "cudart-llama-bin-win-cuda-13.5-x64.zip"),
+            ("llama-b13331-bin-ubuntu-cuda-12.8-x64.tar.gz",
+             "cudart-llama-b13331-bin-ubuntu-cuda-12.8-x64.tar.gz"),
+            ("llama-b13331-bin-ubuntu-cuda-13.5-x64.tar.gz",
+             "cudart-llama-bin-ubuntu-cuda-13.5-x64.tar.gz"),
+            ("llama-b12681-bin-ubuntu-cuda-13.5-x64.tar.gz",
+             "cudart-llama-b12681-bin-ubuntu-cuda-13.5-x64.tar.gz"),
+        ]
+        for main, cudart in pairs:
+            self.assertEqual(ver(main), ver(cudart), f"CUDA 版本抽不出来/不一致：{main} vs {cudart}")
+            platform = "win" if "-win-" in main else "linux"
+            self.assertTrue(re.search(self.pattern(platform, "cuda"), main))
+            aux = self.data["backends"][platform]["cuda"]["aux"]
+            self.assertTrue(re.search(self.data["aux"][aux]["pattern"], cudart))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -69,20 +69,6 @@ def _conf_nmoe(values: dict, role: str) -> int:
         return 0
 
 
-def _cpu_moe(values: dict, role: str) -> bool:
-    """这张卡是否把 MoE 专家放到 CPU。
-
-    三个来源都算：一等字段 ``cpu_moe`` / ``n_cpu_moe``（W7-07，一键推荐现在写这里）、
-    ``extra_args`` 里的 ``--cpu-moe`` / ``--n-cpu-moe N``，以及 ``--override-tensor``。
-    只认 extra_args 的话，推荐改成写字段后 8GB 卡会被重新估成 33GB 显存。
-    """
-    if _conf_truthy(values, role, "cpu_moe") or _conf_nmoe(values, role) > 0:
-        return True
-    extra = _extra_args(values, role)
-    return ("--cpu-moe" in extra or "--override-tensor" in extra
-            or _nmoe_count(extra) is not None)
-
-
 def _model_layers(info: dict) -> int:
     """模型层数：优先用调用方给的，其次读 GGUF 头（gguf_meta 自己带缓存）。"""
     try:

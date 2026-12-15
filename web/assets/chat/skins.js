@@ -11,13 +11,6 @@
 
   function setVar(k, v) { if (v) document.documentElement.style.setProperty(k, v); }
 
-  function hexToRgba(hex, a) {
-    const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || "").trim());
-    if (!m) return "";
-    const n = parseInt(m[1], 16);
-    return "rgba(" + ((n >> 16) & 255) + ", " + ((n >> 8) & 255) + ", " + (n & 255) + ", " + a + ")";
-  }
-
   // 只剩一个默认主题；manifest 保留 families 结构，兼容 /api/skins 的既有形状
   function skinFor() {
     if (!manifest || !manifest.families) return null;
@@ -99,8 +92,6 @@
     }
     return { h, s: s * 100, l: l * 100 };
   }
-  const hsl = (h, s, l) => "hsl(" + h.toFixed(0) + ", " + Math.max(0, Math.min(100, s)).toFixed(0) + "%, "
-    + Math.max(0, Math.min(100, l)).toFixed(0) + "%)";
 
   // 外壳（WinForms）只认 #rrggbb：把 HSL 再转回 hex 再发过去，否则 ColorFromHex 解析失败
   // 会退回默认深色，表现就是「网页变浅了、顶部菜单还是黑的」。
@@ -114,11 +105,6 @@
   }
   const hsla = (h, s, l, a) => "hsla(" + h.toFixed(0) + ", " + Math.max(0, Math.min(100, s)).toFixed(0) + "%, "
     + Math.max(0, Math.min(100, l)).toFixed(0) + "%, " + a + ")";
-
-  // 主题文字色：深底给浅字、浅底给深字（与 derivePalette 的判定一致）
-  function hudlText(c) {
-    return c.l > 58 ? hslToHex(c.h, c.s * 0.35, 12) : hslToHex(c.h, c.s * 0.18, 94);
-  }
 
   // 相对亮度（WCAG）：决定文字用深色还是浅色
   function relLum(hex) {

@@ -148,6 +148,15 @@ class EngramApplyTest(unittest.TestCase):
         self.assertNotIn("engram_mode", self.updates[0]["gpu"])
         self.assertNotIn("engram_path", self.updates[0]["gpu"])
 
+    def test_apply_empty_mode_ignores_stale_missing_path(self):
+        # B-07：空 mode = 不启用外置表；旧路径失效也不能挡住「不启用」
+        missing = self.tmp / "gone.gguf"
+        result = self._apply(engram_mode="", engram_path=str(missing))
+        self.assertEqual(result[0], "json", result)
+        self.assertEqual(self.updates[0]["gpu"]["engram_mode"], "")
+        self.assertEqual(self.updates[0]["gpu"]["engram_path"], str(missing))
+        self.assertTrue(self.job_started)
+
 
 if __name__ == "__main__":
     unittest.main()

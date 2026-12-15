@@ -91,15 +91,14 @@ class AttachmentCase(unittest.TestCase):
 
     def test_unknown_id_is_none_not_error(self):
         self.assertIsNone(attachments.read("0" * 16))
-        self.assertEqual(attachments.as_message_images(["0" * 16, "bad"]), [])
+        self.assertEqual(attachments.as_message_refs(["0" * 16, "bad"]), [])
 
-    def test_as_message_images_keeps_order(self):
+    def test_as_message_refs_keeps_order(self):
         a = attachments.save("a.png", data_url(PNG))
         b = attachments.save("b.jpg", data_url(JPG))
-        urls = attachments.as_message_images([a.id, "bad", b.id])
-        self.assertEqual(len(urls), 2)
-        self.assertTrue(urls[0].startswith("data:image/png;base64,"))
-        self.assertTrue(urls[1].startswith("data:image/jpeg;base64,"))
+        refs = attachments.as_message_refs([a.id, "bad", b.id])
+        self.assertEqual(refs, ["/api/agent/attachment?id=" + a.id,
+                                "/api/agent/attachment?id=" + b.id])
 
     def test_cleanup_removes_only_old_files(self):
         folder = self.tmp / "attachments"

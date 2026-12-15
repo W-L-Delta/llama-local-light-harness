@@ -94,6 +94,8 @@ class PanelLlamaContractTest(unittest.TestCase):
             "LLAMA_CPP_ROOT": str(ROOT),
             "LLAMA_PANEL_CONF": str(cls.conf),
             "LLAMA_PANEL_DATA": str(cls.tmp / "data"),
+            # B-19：面板日志写临时目录，不污染仓库 panel/panel.log
+            "LLAMA_PANEL_LOG": str(cls.tmp / "panel-app.log"),
         })
         cls.log = open(cls.tmp / "panel.log", "wb")
         cls.proc = subprocess.Popen(

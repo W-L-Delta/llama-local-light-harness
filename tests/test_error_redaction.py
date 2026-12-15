@@ -55,6 +55,34 @@ class InternalErrorTest(unittest.TestCase):
         b = app.internal_error(_FakeHandler(), RuntimeError("b"))
         self.assertNotEqual(a[1], b[1])
 
+    def test_client_disconnect_is_not_an_internal_error(self):
+        """B-19：客户端断连（WinError 10053/10054、ConnectionReset…）不记「内部错误」Traceback。"""
+        for exc in (ConnectionResetError(10054, "reset"),
+                    ConnectionAbortedError(10053, "aborted"),
+                    BrokenPipeError(32, "pipe")):
+            handler = _FakeHandler()
+            logged = []
+            with mock.patch.object(app, "log",
+                                   lambda *a, **k: logged.append(" ".join(str(x) for x in a))):
+                out = app.internal_error(handler, exc)
+            self.assertIsNone(out, f"{exc!r} 不应再往断开的连接回 500")
+            self.assertEqual(handler.calls, [])
+            joined = "\n".join(logged)
+            self.assertNotIn("内部错误", joined)
+            self.assertNotIn("Traceback", joined)
+            self.assertIn("客户端已断开", joined)
+
+    def test_real_oserror_still_logs_internal_error(self):
+        import errno
+
+        handler = _FakeHandler()
+        logged = []
+        with mock.patch.object(app, "log", lambda *a, **k: logged.append(" ".join(str(x) for x in a))):
+            code, message = app.internal_error(handler, OSError(errno.EIO, "disk failure"))
+        self.assertEqual(code, 500)
+        self.assertIn("内部错误", message)
+        self.assertIn("OSError", "\n".join(logged))
+
 
 class CallSiteTest(unittest.TestCase):
     """静态守卫：两个兜底 except 都必须走 internal_error，且旧的拼接写法不许回流。"""

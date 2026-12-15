@@ -33,7 +33,9 @@ class LauncherMappingTest(unittest.TestCase):
         self.assertNotIn("else { -1 }", ps1)
         if SH.exists():
             sh = SH.read_text(encoding="utf-8")
-            self.assertIn('think_max_tok 0', sh)
+            # B-01：卡段读取 + 仅 base 卡回落旧式 [model] think_max_tok（自建卡不回落）
+            self.assertIn('gv "$section" think_max_tok', sh)
+            self.assertIn('gv model think_max_tok', sh)
             self.assertIn('[ "$think_max" -gt 0 ] && ARGS+=(--reasoning-budget "$think_max")', sh)
             self.assertNotIn("ARGS+=(--reasoning-budget -1)", sh)
 

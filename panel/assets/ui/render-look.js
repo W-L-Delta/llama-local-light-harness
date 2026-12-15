@@ -31,11 +31,6 @@
     return map[String(role || "").toLowerCase()] || {};
   }
 
-  function themeAccentHex() {
-    const v = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim();
-    return /^#[0-9a-f]{6}$/i.test(v) ? v : "#9aa4b2";
-  }
-
   function refreshLook(m) {
     const look = lookOf(m && m.role);
     const bg = $("#sModelBg");

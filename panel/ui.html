@@ -183,6 +183,8 @@
         <span class="hint" id="sandboxLevelHint"></span>
       </div>
     </div>
+    <!-- S-04：L1 只做文件隔离、不隔离网络；Linux L1 的 shell 能访问本机面板 API -->
+    <div class="trust-note" data-i18n="L1 仅做文件隔离、不隔离网络；Linux 下 L1 的 shell 可访问本机面板 API（默认无 token 时等于控制面）。">L1 仅做文件隔离、不隔离网络；Linux 下 L1 的 shell 可访问本机面板 API（默认无 token 时等于控制面）。</div>
     <div class="trust-line" id="sandboxStatus">—</div>
     <div class="trust-line" id="sandboxReasons" style="display:none"></div>
     <div class="trust-tools" id="sandboxAcceptRow" style="display:none">
@@ -325,7 +327,7 @@
           <span class="hint" data-i18n="批">批</span>
           <input type="number" id="ubatchSize" min="1" max="8192" placeholder="512">
           <span class="hint" data-i18n="微批">微批</span>
-          <label class="switch"><input type="checkbox" id="contBatching"><span class="track"></span><span class="lbl" id="contBatchingLbl" data-i18n="连续批处理">连续批处理</span></label>
+          <label class="switch"><input type="checkbox" id="contBatching"><span class="track"></span><span class="lbl" data-i18n="连续批处理">连续批处理</span></label>
         </div>
       </div>
 
@@ -347,7 +349,7 @@
         <div class="hint" data-i18n="外置表留空 = 用模型 split 里的内置表；改完点「应用并重启」生效">外置表留空 = 用模型 split 里的内置表；改完点「应用并重启」生效</div>
       </div>
 
-      <details class="advanced" id="offloadAdvanced">
+      <details class="advanced">
         <summary data-i18n="卸载 / 内存">卸载 / 内存</summary>
         <div class="ctl" style="flex-wrap:wrap;margin-top:8px">
           <label class="switch"><input type="checkbox" id="noKvOffload"><span class="track"></span><span class="lbl" data-i18n="KV 不进显存">KV 不进显存</span></label>
@@ -471,7 +473,7 @@
       </div>
 
 
-      <details class="advanced" id="samplingAdvanced">
+      <details class="advanced">
         <summary><b data-i18n="高级采样">高级采样</b>（seed / typical / xtc / mirostat / n_predict）</summary>
         <div class="sampler" style="margin-top:8px">
           <div><label>seed</label><input type="number" id="sSeed" step="1" min="0" max="4294967295" placeholder="空=随机"></div>

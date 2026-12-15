@@ -1,4 +1,4 @@
-// MiniJson.cs —— 外壳用的极简 JSON 解析器（只用 BCL，C# 5 兼容）
+﻿// MiniJson.cs —— 外壳用的极简 JSON 解析器（只用 BCL，C# 5 兼容）
 //
 // 背景（审计 W4-27）：Program.StrField 以前用 IndexOf("\"key\"") 扫字符串，
 // 只要消息正文里出现 "theme" / "open-chat" 这类字面量就会被误判。这里换成
@@ -36,6 +36,15 @@ internal static class MiniJson
         if (!obj.TryGetValue(key, out value) || value == null) return "";
         string s = value as string;
         return s == null ? "" : s;
+    }
+
+    /// <summary>取布尔字段；缺失/类型不符/解析失败返回 fallback。</summary>
+    public static bool Bool(Dictionary<string, object> obj, string key, bool fallback = false)
+    {
+        if (obj == null) return fallback;
+        object value;
+        if (!obj.TryGetValue(key, out value) || !(value is bool)) return fallback;
+        return (bool)value;
     }
 
     /// <summary>把字符串编码成 JSON 字符串字面量（给页面回传文件选择结果用）。</summary>

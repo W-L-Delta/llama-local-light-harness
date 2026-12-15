@@ -136,6 +136,8 @@ class CliE2ECase(unittest.TestCase):
             "LLAMA_CPP_ROOT": str(ROOT),
             "LLAMA_PANEL_CONF": str(self.conf),
             "LLAMA_PANEL_DATA": str(self.data),
+            # B-19：CLI 间接 import panelpaths，失败/提示日志不写仓库 panel/panel.log
+            "LLAMA_PANEL_LOG": str(self.tmp / "panel-app.log"),
             "PYTHONIOENCODING": "utf-8",
         })
         return subprocess.run(

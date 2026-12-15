@@ -12,15 +12,21 @@
 import fcntl
 import json
 import os
+import re
 import sys
 import time
 import traceback
+from urllib.parse import urlsplit
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOG = os.path.join(HERE, "shell.log")
 LOCK = os.path.join(HERE, "shell.lock")
-CHAT_URL = "http://127.0.0.1:8090/chat"
-CONSOLE_URL = "http://127.0.0.1:8090/"
+PANEL_PORT = 8090
+PANEL_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+_PANEL_SCHEMES = frozenset({"http", "https"})
+_URI_BAD_CHARS = re.compile(r"[\x00-\x20\x7f]")
+CHAT_URL = "http://127.0.0.1:%d/chat" % PANEL_PORT
+CONSOLE_URL = "http://127.0.0.1:%d/" % PANEL_PORT
 TITLE = "TL Harness"
 WMCLASS = "tlh"
 _WINDOWS = []   # create 信号打开的额外窗口，保持引用防止被回收
@@ -44,6 +50,65 @@ def _apply_no_proxy_env():
 
 
 _apply_no_proxy_env()
+
+
+def _clean_uri(uri):
+    """去首尾空白；含控制字符/空白/反斜杠的伪 URL 直接判无效（返回空串）。"""
+    if not isinstance(uri, str):
+        return ""
+    text = uri.strip()
+    if not text or _URI_BAD_CHARS.search(text) or "\\" in text:
+        return ""
+    return text
+
+
+def is_panel_url(uri, *, port=PANEL_PORT):
+    """严格判断是否「面板自身」URL（S-10）。
+
+    只接受 http/https + 回环 host（127.0.0.1 / localhost / ::1）+ 显式端口
+    （默认 8090）。拒绝 userinfo（``127.0.0.1@evil.com``）、相似域名
+    （``localhost.evil.com`` / ``127.0.0.1.evil.com``）、任意其它端口、非
+    http(s) scheme，以及含空白/控制字符/反斜杠的伪 URL。
+    """
+    text = _clean_uri(uri)
+    if not text:
+        return False
+    try:
+        parts = urlsplit(text)
+        host = (parts.hostname or "").lower()
+        got_port = parts.port
+    except ValueError:
+        return False
+    if parts.scheme.lower() not in _PANEL_SCHEMES:
+        return False
+    if parts.username is not None or parts.password is not None:
+        return False
+    if host not in PANEL_HOSTS:
+        return False
+    return got_port == port
+
+
+def uri_action(uri, *, port=PANEL_PORT):
+    """把导航/新窗口请求分成三类（纯函数，GTK 不可用时也能单测）。
+
+    - ``allow``：面板自身 URL（http(s) + 回环 + 8090）或 ``about:blank``；
+    - ``external``：外部 http(s) URL，交系统浏览器，绝不加载进 WebView；
+    - ``block``：file:/data:/javascript:/blob: 等其它 scheme 与畸形 URL。
+    """
+    if is_panel_url(uri, port=port):
+        return "allow"
+    text = _clean_uri(uri)
+    if not text:
+        return "block"
+    if text.lower() == "about:blank":
+        return "allow"
+    try:
+        scheme = urlsplit(text).scheme.lower()
+    except ValueError:
+        return "block"
+    if scheme in _PANEL_SCHEMES:
+        return "external"
+    return "block"
 
 
 def log(msg):
@@ -237,8 +302,22 @@ def main():
                 except Exception as e:
                     log("注入 shell 桥失败（忽略）: %r" % (e,))
 
+            def open_external(uri):
+                """外部 http(s) 链接交系统浏览器；失败只记日志，绝不回落进 WebView。"""
+                try:
+                    Gtk.show_uri(None, uri, Gdk.CURRENT_TIME)
+                    return True
+                except Exception as exc:
+                    log("交给系统浏览器失败: %r" % (exc,))
+                    return False
+
             def on_create(_view, action):
-                """页面里 window.open / target=_blank：开一个独立窗口，不要顶掉聊天页。"""
+                """window.open / target=_blank：只有面板自身 URL 才在 WebView 开新窗。
+
+                外站 http(s) 交系统浏览器；file:/data:/javascript:/blob: 等一律
+                拒绝 —— 不能把外部/本地文件加载进 WebView（S-10）。新窗口用
+                make_view() 创建，因此继承同一套导航/新窗口过滤。
+                """
                 try:
                     req = action.get_request()
                     uri = req.get_uri() if req else ""
@@ -246,9 +325,17 @@ def main():
                     uri = ""
                 if not uri:
                     return None
-                log("新窗口打开: " + uri)
+                verdict = uri_action(uri)
+                if verdict == "external":
+                    log("新窗口外链交给系统浏览器: " + uri)
+                    open_external(uri)
+                    return None
+                if verdict != "allow":
+                    log("拒绝在 WebView 打开非面板 URL: " + uri)
+                    return None
+                log("新窗口打开面板 URL: " + uri)
                 try:
-                    new_view = WebKit.WebView()
+                    new_view = make_view()
                     new_view.load_uri(uri)
                     win = Gtk.Window(title=TITLE)
                     win.set_default_size(1000, 800)
@@ -264,8 +351,7 @@ def main():
 
                     win.connect("destroy", on_destroy)
                 except Exception as exc:
-                    log("新窗口失败，改为原地加载: %r" % (exc,))
-                    _view.load_uri(uri)
+                    log("新窗口失败（忽略）: %r" % (exc,))
                 return None
 
             def on_fail(_view, _evt, uri, error):
@@ -278,8 +364,11 @@ def main():
                         2, lambda: (_view.load_uri(uri), False)[1])
 
             def on_decide(view, decision, decision_type):
-                """主框架导航只允许本地面板与 data:/about:，其余交给新窗口。
+                """主框架导航白名单：只允许面板自身 URL 与 about:blank（S-10）。
 
+                严格用 urlsplit 校验 scheme/host/port（见 is_panel_url/uri_action），
+                不再用 ``http://127.0.0.1`` 字符串前缀匹配。外部 http(s) 交系统
+                浏览器；file:/data:/javascript:/blob: 等其它 scheme 一律 ignore。
                 聊天页是单页应用：任何外部导航都会把界面顶掉且无法返回。
                 """
                 try:
@@ -290,21 +379,15 @@ def main():
                     uri = (req.get_uri() if req else "") or ""
                     if not uri:
                         return False
-                    low = uri.lower()
-                    if low.startswith(("file:", "data:", "about:", "blob:")):
-                        if low.startswith("file:"):
-                            log("拦截 file:// 导航: " + uri)
-                            decision.ignore()
-                            return True
+                    verdict = uri_action(uri)
+                    if verdict == "allow":
                         return False
-                    if low.startswith(("http://127.0.0.1", "http://localhost", "http://[::1]")):
-                        return False
-                    log("拦截外部导航（请用新窗口）: " + uri)
                     decision.ignore()
-                    try:
-                        Gtk.show_uri(None, uri, Gdk.CURRENT_TIME)
-                    except Exception:
-                        pass
+                    if verdict == "external":
+                        log("外部导航交给系统浏览器: " + uri)
+                        open_external(uri)
+                    else:
+                        log("拦截非白名单导航: " + uri)
                     return True
                 except Exception as exc:
                     log("decide-policy 异常: %r" % (exc,))

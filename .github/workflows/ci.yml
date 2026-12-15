@@ -8,7 +8,8 @@
 #     Linux job 在 main 上等于没测（审计 P1-15）。
 #   * **C# 外壳必须有编译证据**：`chat-app/lib` 的 WebView2 DLL 不入库，以前「能不能编译」
 #     只靠人工（审计 P1-16）。这里从 NuGet 恢复 DLL 再跑 build.ps1。
-#   * **lint 只阻塞硬错误**：`static` 里显式 `--select E9,F63,F7,F82`（语法/未定义名等）。
+#   * **lint 只阻塞硬错误**：`static` 里显式 `--select E9,F63,F7,F82,F601`（语法/未定义名等，
+#     外加 F601 重复字典键——重复键会静默盖掉前一个值，属于真 bug 不是风格）。
 #     其它 lint 规则（E/F/W/I：F401 未用导入、I001 导入排序、E501 行宽等）由
 #     `lint-report` job **显式 `--select E,F,W,I`** 非阻塞报告——注意它必须自己带
 #     `--select`，否则会沿用 pyproject 的硬错误 select，变成重复检查（2026-12-14 修）。
@@ -16,9 +17,15 @@
 #     `tests (windows-latest, py3.10/3.13)`、`tests-linux-ref`、`csharp` 设为 required；
 #     本仓库截至 2026-12-14 还没有配 ruleset，所以 CI 红了只标红、不阻止直接 push。
 #   * 不装 llama.cpp、不下载模型：所有测试都是纯标准库 + 假数据。
+#   * **Engram 真实文件用例不在 CI 跑**：`tests/test_engram.py` 的 2 条真实用例只有在
+#     `TLH_TEST_ENGRAM=<本机 Qwen4 part1.gguf 路径>` 时才执行（该变量是文件路径，不是
+#     开关；传 `1` 仍会 skip）。CI 没有大模型 fixture，因此不设该变量、这 2 条固定 skip。
 #
-# 审计 P3-15（CI 硬化）：所有 job 都有 timeout-minutes；`permissions` 只给读；
-# 装 node 保证 7 个 node 测试不会因缺环境而静默 skip；ruff 版本钉死。
+# 审计 P3-15 / R-15（CI 硬化）：所有 job 都有 timeout-minutes；`permissions` 只给读；
+# 装 node 保证 `tests/js/*.cjs`（当前 16 个 node 测试）不会因缺环境而静默 skip；ruff 版本钉死。
+# actions 统一钉到 commit SHA（移动 tag 写在行尾注释里），避免上游 tag 漂移；
+# 升级时用 `gh api repos/<owner>/<repo>/commits/<tag> --jq .sha` 取新 SHA 再改。
+# C# job 从 NuGet 取固定版本 WebView2 DLL 后校验 Authenticode 签名（与 setup.ps1 一致）。
 
 name: CI
 
@@ -50,22 +57,22 @@ jobs:
       matrix:
         os: [windows-latest, ubuntu-latest]
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.13"
 
       # 没有 node 时 `node --check` 与 tests/js/*.cjs 会整段消失，suite 仍然绿（审计 P3-15）
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "20"
 
       - name: 安装 ruff
         run: python -m pip install --disable-pip-version-check --quiet "ruff==${{ env.RUFF_VERSION }}"
 
-      - name: ruff（只查硬错误）
-        run: ruff check --select E9,F63,F7,F82 panel tests shell
+      - name: ruff（只查硬错误，含 F601 重复字典键）
+        run: ruff check --select E9,F63,F7,F82,F601 panel tests shell
 
       - name: compileall（语法）
         run: python -m compileall -q panel tests shell
@@ -115,13 +122,13 @@ jobs:
         os: [windows-latest]
         python: ["3.10", "3.13"]
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: ${{ matrix.python }}
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "20"
 
@@ -134,13 +141,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.13"
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "20"
 
@@ -153,15 +160,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           ref: linux
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.13"
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "20"
 
@@ -183,7 +190,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
       - name: 从 NuGet 恢复 WebView2 DLL（不入库）
         shell: pwsh
@@ -199,6 +206,16 @@ jobs:
           Copy-Item (Join-Path $tmp "lib/net462/Microsoft.Web.WebView2.Core.dll") $lib -Force
           Copy-Item (Join-Path $tmp "lib/net462/Microsoft.Web.WebView2.WinForms.dll") $lib -Force
           Copy-Item (Join-Path $tmp "runtimes/win-x64/native/WebView2Loader.dll") $lib -Force
+          # R-15：与 setup.ps1 第 3 步同口径，三个 DLL 必须是 Microsoft 签名的有效 Authenticode；
+          # 不通过就让 job 失败（被替换/损坏的 DLL 不能拿来编译验证）。
+          foreach ($dll in @("Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.WinForms.dll", "WebView2Loader.dll")) {
+            $path = Join-Path $lib $dll
+            $sig = Get-AuthenticodeSignature -FilePath $path
+            if ($sig.Status -ne "Valid" -or -not ($sig.SignerCertificate.Subject -match "Microsoft")) {
+              throw "WebView2 DLL 签名校验失败：$dll（$($sig.Status)）"
+            }
+            Write-Host ("签名 OK: $dll -> " + $sig.SignerCertificate.Subject)
+          }
           Get-ChildItem $lib | Select-Object Name, Length
 
       - name: 编译 tlh.exe
@@ -218,9 +235,9 @@ jobs:
     timeout-minutes: 15
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.13"
 

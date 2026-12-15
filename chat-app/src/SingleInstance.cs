@@ -1,4 +1,4 @@
-// SingleInstance.cs —— Windows 外壳单实例（W4-25）
+﻿// SingleInstance.cs —— Windows 外壳单实例（W4-25）
 //
 // 双击两次会起两个看门狗、两个 WebView2 profile 写者，theme.txt/window.txt 互相覆盖。
 // 这里用命名 Mutex 做跨进程单实例；后启动的实例唤醒已有主窗口后退出。

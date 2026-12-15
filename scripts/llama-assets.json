@@ -1,6 +1,5 @@
 {
-  "version": 1,
-  "note": "两个安装器（setup.ps1 与 scripts/setup-linux.sh）共用的 llama.cpp 资产选择规则。改这里两端同时生效（Windows 新增后端还要同步 setup.ps1 的 -Backend ValidateSet）；发行包仍然按 Windows / Linux 分开打。",
+  "note": "两个安装器（setup.ps1 与 scripts/setup-linux.sh）共用的 llama.cpp 资产选择规则。改这里两端同时生效（Windows 新增后端还要同步 setup.ps1 的 -Backend ValidateSet）；发行包仍然按 Windows / Linux 分开打。选版（R-13）：按上游 release 顺序取第一个「主包 + 同 CUDA 版本 cudart」都存在的成对版本（CUDA 版本从资产名里的 cuda-<版本> 解析）；没有成对版本时退化为第一个主包并告警。",
   "api": "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=30",
   "backends": {
     "win": {

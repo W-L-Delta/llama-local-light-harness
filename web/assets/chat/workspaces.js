@@ -264,11 +264,12 @@
   }
 
   async function createDefaultWorkspace(root) {
-    const name = I18N.t("默认工作区");
-    const sub = await uniqueSubdir(root, name);
+    // 目录名按当前语言；存储名写中文哨兵，显示层用 wsNameText 翻译（F-03）
+    const folderName = I18N.t("默认工作区");
+    const sub = await uniqueSubdir(root, folderName);
     const dst = joinPath(root, sub);
     await ensureDir(dst);
-    const w = newWs(name, dst);
+    const w = newWs(window.LEGACY_DEFAULTS.wsDefault, dst);
     state.workspaces.push(w);
     state.activeWs = w.id;
     state.activeConv = w.convs[0].id;
@@ -290,7 +291,7 @@
       // 旧数据里没设文件夹的工作区：补到根下
       for (const w of state.workspaces) {
         if (!w.folder) {
-          const sub = await uniqueSubdir(clean, w.name);
+          const sub = await uniqueSubdir(clean, wsNameText(w) || w.name);
           const dst = joinPath(clean, sub);
           await ensureDir(dst);
           w.folder = dst;
@@ -365,7 +366,8 @@
       if (note) toast(note);
       root = rootWorkspace();
     }
-    const sub = await uniqueSubdir(root, name);
+    // 存储名可能是中文哨兵（默认工作区/工作区），目录名按当前语言生成（F-03）
+    const sub = await uniqueSubdir(root, wsNameText({ name }) || name);
     const dst = joinPath(root, sub);
     await ensureDir(dst);
     const w = newWs(name, dst);

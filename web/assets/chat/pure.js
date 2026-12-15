@@ -6,7 +6,10 @@
 // 因为模块化之后它们仍然从 window 上取。
 //
 // 新增纯函数请放这里，并在测试里补一条断言。
-const MAX_REASONING = 20000;
+// 注意：旧控制面（原浏览器直连推理）的纯函数已随阶段 4 一起删除：
+// capReasoning / MAX_REASONING、thinkingKwargs、permissionNotice(+FromSignatures)、
+// parseSseLine、mergeToolCalls、isAbortError、abortError、decodeTps、countTurns、splitIndex
+// ——它们的服务端等价物在 panel/agent/{prompt,runtime,transport,summarize,loop}.py（DC-01/07）。
 
 function sanitizeAnswer(text) {
     let t = String(text || "");
@@ -19,11 +22,6 @@ function sanitizeAnswer(text) {
     }
 
     return t.replace(/^\s+/, "");
-  }
-
-function capReasoning(s) {
-    const t = s || "";
-    return t.length > MAX_REASONING ? (t.slice(0, MAX_REASONING) + "\n…（思考过长，已截断）") : t;
   }
 
 function fmtTok(n) {
@@ -82,48 +80,6 @@ function inNativeShell(hasShellBridge, hasWebView) {
   return !!(hasShellBridge || hasWebView);
 }
 
-// 中止错误的统一判定/构造：fetch 的 AbortError 规范上 name === "AbortError"，
-// 但各浏览器/包装层抛出的对象不一定带 detail，所以统一按 name 判断，避免各处自己拼字符串。
-function isAbortError(e) {
-  return !!(e && e.name === "AbortError");
-}
-
-function abortError(message) {
-  const err = new Error(message || "aborted");
-  err.name = "AbortError";
-  return err;
-}
-
-// 生成速度：completion ÷ **解码耗时**（不含 prompt 预填充与工具往返）。
-// 以前用「整轮请求耗时」当分母，长上下文/工具调用会把预填充时间算进去，速度被压得很低。
-function decodeTps(tokens, decodeMs) {
-  const n = Number(tokens) || 0;
-  const ms = Number(decodeMs) || 0;
-  if (n <= 1 || ms <= 0) return 0;
-  return (n - 1) / (ms / 1000);
-}
-
-// 一轮 = 一条 user 消息（assistant / tool 都算在同一轮里）
-function countTurns(msgs) {
-  return (msgs || []).filter((m) => m.role === "user").length;
-}
-
-// 要保留的起点下标：从这个下标往后的消息原样发送，之前的压成摘要。
-// 落点选在一条 user 消息上（不是它后一位），这样摘要区和保留区都落在完整轮次的边界，
-// 不会出现「保留区以一条没有提问的助手回答开头」；保留的轮次正好是 keepTurns。
-function splitIndex(msgs, keepTurns) {
-  const all = msgs || [];
-  const keep = Math.max(1, Number(keepTurns) || 1);
-  let seen = 0;
-  for (let i = all.length - 1; i >= 0; i--) {
-    if (all[i].role === "user") {
-      seen++;
-      if (seen >= keep) return i;
-    }
-  }
-  return 0;
-}
-
 // 摘要覆盖到第几条消息（不含）。越界夹回合法范围，坏数据不会让请求变成空历史。
 function ctxCut(convRef) {
   const total = (convRef && convRef.messages) ? convRef.messages.length : 0;
@@ -161,125 +117,21 @@ function estimateTokens(convRef, from) {
     return found;
   }
 
-  // ---- 显式导出：classic script 之间只通过这份清单通信 ----
-  window.MAX_REASONING = MAX_REASONING;
-  window.sanitizeAnswer = sanitizeAnswer;
-  window.looksLikeCaretMath = looksLikeCaretMath;
-  // 思考档位 -> chat_template_kwargs（W2-05）。纯函数：只读卡字段。
-  // auto / 没有 kwarg / 档位不在支持列表时返回空对象（不传参数）；
-  // 布尔变量给 true/false，多档变量给档位字符串；绝不混发两个变量（W2-06）。
-  function thinkingKwargs(card) {
-    const c = card || {};
-    const mode = String(c.thinking || "auto").toLowerCase();
-    const kw = String(c.thinking_kwarg || "");
-    if (!kw || mode === "auto") return {};
-    const levels = c.thinking_levels || [];
-    if (levels.length && levels.indexOf(mode) < 0) return {};
-    // 实测（2026-12-08 Qwen4）：reasoning_effort:"off" 会让 llama-server 500，
-    // 关闭必须走布尔变量；模板同时支持两者时 off 一律用 enable_thinking=false。
-    if (mode === "off") {
-      const offKw = c.thinking_off_kwarg
-        || (c.thinking_both ? "enable_thinking"
-          : (kw === "reasoning_effort" ? "" : kw));
-      // 没有能关思考的布尔变量：不传（模板不支持关闭时 UI 也不会给这个档）
-      if (!offKw) return {};
-      const off = {};
-      off[offKw] = false;
-      return off;
-    }
-    const out = {};
-    if (kw === "enable_thinking" || kw === "preserve_thinking" || kw === "thinking") out[kw] = mode !== "off";
-    else out[kw] = mode;
-    return out;
-  }
-
-  // 工具权限/可用工具变化时，给模型的一句系统提示（W2 权限提醒）。
-  // prev/next = { perm: "off|read|write|full", tools: ["read", ...] }
-  function permissionNotice(prev, next) {
-    const p = prev || {}, n = next || {};
-    const rank = { off: 0, read: 1, write: 2, full: 3 };
-    const label = { off: "关闭", read: "只读", write: "可写", full: "完全" };
-    const pPerm = String(p.perm || ""), nPerm = String(n.perm || "");
-    const pTools = Array.isArray(p.tools) ? p.tools : [];
-    const nTools = Array.isArray(n.tools) ? n.tools : [];
-    const permChanged = pPerm !== nPerm;
-    const toolsChanged = JSON.stringify(pTools) !== JSON.stringify(nTools);
-    if (!permChanged && !toolsChanged) return "";
-    const up = (rank[nPerm] || 0) > (rank[pPerm] || 0);
-    const dir = toolsChanged && !permChanged ? "已更新" : (up ? "已提升" : "已降低");
-    let text = "（系统提示：本会话工具权限" + dir + "为「" + (label[nPerm] || nPerm || "未知") + "」。";
-    text += nTools.length ? "当前可用工具：" + nTools.join("、") + "。" : "当前没有可用工具。";
-    const removed = pTools.filter((t) => nTools.indexOf(t) < 0);
-    const added = nTools.filter((t) => pTools.indexOf(t) < 0);
-    if (removed.length) text += "以下工具已不可用：" + removed.join("、") + "。";
-    if (added.length) text += "新增可用工具：" + added.join("、") + "。";
-    text += "请只使用当前可用的工具；此前不可用的工具现在可能可用，反之亦然。）";
-    return text;
-  }
-
-  // 权限签名 → 提示的桥：签名是 JSON 的 {perm, tools}。
-  // 历史 bug：调用方直接把 [perm, tools] 数组传进 permissionNotice，函数按对象读
-  // `prev.perm` / `prev.tools` 全是 undefined，于是「无变化」→ 模型永远收不到权限变更。
-  // 这里兼容两种形状（数组/对象），坏 JSON 返回空串。
-  function permissionNoticeFromSignatures(prevSig, nextSig) {
-    let p, n;
-    try { p = JSON.parse(prevSig); n = JSON.parse(nextSig); } catch (e) { return ""; }
-    const obj = (v) => Array.isArray(v) ? { perm: v[0], tools: v[1] } : v;
-    p = obj(p); n = obj(n);
-    if (!p || !n || typeof p !== "object" || typeof n !== "object") return "";
-    return permissionNotice(p, n);
-  }
-
   // buildSystem 显式接管（高级）：返回 null = 用内置组装；字符串 = 完全替换（可能是空串）。
   function systemOverride(settings) {
     const s = settings || {};
     return s.sysOverride ? String(s.sysOverrideText || "").trim() : null;
   }
 
-  window.thinkingKwargs = thinkingKwargs;
-  // 解析一行 SSE（chat/completions 流）；非 data: 行、[DONE]、坏 JSON 都返回 null。
-  function parseSseLine(raw) {
-    const line = String(raw || "").trim();
-    if (!line.startsWith("data:")) return null;
-    const data = line.slice(5).trim();
-    if (!data || data === "[DONE]") return null;
-    let j;
-    try { j = JSON.parse(data); } catch (e) { return null; }
-    const choice = (j.choices || [])[0] || {};
-    return { usage: j.usage || null, finish: choice.finish_reason || null,
-             delta: choice.delta || {} };
-  }
-
-  // 把流式的 tool_calls 增量按 index 拼起来（name/arguments 都可能跨 chunk 断开）。
-  function mergeToolCalls(calls, deltas) {
-    (deltas || []).forEach((tc) => {
-      const i = typeof tc.index === "number" ? tc.index : calls.length;
-      if (!calls[i]) calls[i] = { id: "", type: "function", function: { name: "", arguments: "" } };
-      if (tc.id) calls[i].id = tc.id;
-      if (tc.function) {
-        if (tc.function.name) calls[i].function.name += tc.function.name;
-        if (tc.function.arguments) calls[i].function.arguments += tc.function.arguments;
-      }
-    });
-    return calls;
-  }
-
-  window.permissionNotice = permissionNotice;
-  window.permissionNoticeFromSignatures = permissionNoticeFromSignatures;
+  // ---- 显式导出：classic script 之间只通过这份清单通信 ----
+  window.sanitizeAnswer = sanitizeAnswer;
+  window.looksLikeCaretMath = looksLikeCaretMath;
   window.systemOverride = systemOverride;
-  window.parseSseLine = parseSseLine;
-  window.mergeToolCalls = mergeToolCalls;
-  window.capReasoning = capReasoning;
   window.fmtTok = fmtTok;
   window.fmtClock = fmtClock;
   window.looksLikeCode = looksLikeCode;
   window.codeIndent = codeIndent;
-  window.isAbortError = isAbortError;
-  window.abortError = abortError;
-  window.decodeTps = decodeTps;
   window.estimateTokens = estimateTokens;
   window.ctxCut = ctxCut;
-  window.countTurns = countTurns;
-  window.splitIndex = splitIndex;
   window.inNativeShell = inNativeShell;
 })();

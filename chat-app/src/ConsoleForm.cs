@@ -12,6 +12,7 @@ namespace LlamaChat
     internal sealed class ConsoleForm : Form
     {
         private readonly WebView2 view;
+        private bool navRetrying;                  // 重试循环进行中：避免多次导航失败叠加多个重试
 
         /// <summary>#rrggbb 解析；失败就用兜底色。</summary>
         private static Color HexColor(string hex, Color fallback)
@@ -35,7 +36,7 @@ namespace LlamaChat
             StartPosition = FormStartPosition.CenterScreen;
             Size = new Size(1024, 720);                         // 首次是小窗
             MinimumSize = new Size(900, 600);
-            WindowMemory.Restore(this, "console", false);       // 不再首次铺满；用户放大后会记住
+            WindowMemory.Restore(this, "console");             // 不再首次铺满；用户放大后会记住
             WindowMemory.Track(this, "console");
             BackColor = startBg;
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
@@ -81,7 +82,9 @@ namespace LlamaChat
                         string cap = Program.StrField(raw, "caption");
                         if (cap.Length > 0)
                         {
-                            // accent 显式字段优先；旧页面只发 border 时用它兜底（审计 P3-24）
+                            // accent 显式字段优先；旧页面只发 border 时用它兜底。
+                            // 兼容垫片，有意保留（P2-BRIEF §4.3；面板/聊天页现已都发 accent，见审计 P3-24）。
+                            // W4-28 原写「回退分支删除」与实际不符：此处保留的是旧页面兜底，不是新逻辑。
                             string acc = Program.StrField(raw, "accent");
                             if (acc.Length == 0) acc = Program.StrField(raw, "border");
                             Dwm.ApplyColors(Handle, cap, Program.StrField(raw, "text"), acc);
@@ -99,21 +102,26 @@ namespace LlamaChat
                 };
                 // 面板可能还在启动：失败后每 1.5s 重试（上限 20 次），不阻塞 UI。
                 // EnsurePanel 已经改成异步，控制台不能再假设「打开时面板一定就绪」。
+                // B-15：与内嵌控制台共用 Program.RetryConsoleNavigateAsync（20×1.5s + /api/ping）。
                 view.CoreWebView2.NavigationCompleted += async delegate (object s, CoreWebView2NavigationCompletedEventArgs e)
                 {
-                    if (e.IsSuccess) return;
-                    for (int i = 0; i < 20; i++)
+                    if (e.IsSuccess) { navRetrying = false; return; }
+                    if (navRetrying) return;          // 已有重试在跑，不叠加
+                    navRetrying = true;
+                    try
                     {
-                        await System.Threading.Tasks.Task.Delay(1500);
-                        if (Program.Ping(Program.PingUrl))
+                        await Program.RetryConsoleNavigateAsync(delegate
                         {
-                            try { view.CoreWebView2.Navigate("http://127.0.0.1:8090/"); } catch { }
-                            return;
-                        }
+                            view.CoreWebView2.Navigate(Program.ConsoleUrl);
+                        });
+                    }
+                    finally
+                    {
+                        navRetrying = false;
                     }
                 };
 
-                view.CoreWebView2.Navigate("http://127.0.0.1:8090/");
+                view.CoreWebView2.Navigate(Program.ConsoleUrl);
             }
             catch (Exception ex)
             {

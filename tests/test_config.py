@@ -96,6 +96,53 @@ class ConfigTest(unittest.TestCase):
         self._write("[a]\nk = v ; 注释\n")
         self.assertEqual(config.parse_conf()["a"]["k"], "v")
 
+    def test_custom_api_headers_keeps_semicolon_and_space(self):
+        """B-05/BE-06：自由文本键里的 ` ; ` 是多个请求头分隔符，不是行内注释。"""
+        raw = "X-API-Key: abc ; Accept: application/json"
+        self._write("[web]\ncustom_api_headers = %s\n" % raw)
+        self.assertEqual(config.parse_conf()["web"]["custom_api_headers"], raw)
+
+    def test_custom_api_headers_update_roundtrip_no_duplicate_tail(self):
+        """B-05：写回含 ` ; ` 的值不能把旧尾注释再拼一遍（旧实现会重复 Accept）。"""
+        raw = "X-API-Key: abc ; Accept: application/json"
+        self._write("[web]\ncustom_api_headers = X-API-Key: old ; Accept: text/plain\n")
+        config.update_conf({"web": {"custom_api_headers": raw}})
+        text = self.conf.read_text(encoding="utf-8")
+        self.assertIn("custom_api_headers = " + raw, text)
+        self.assertEqual(text.count("Accept:"), 1, text)
+        self.assertEqual(config.parse_conf()["web"]["custom_api_headers"], raw)
+        # 再写一次同一个值：不应累积任何尾串
+        config.update_conf({"web": {"custom_api_headers": raw}})
+        text2 = self.conf.read_text(encoding="utf-8")
+        self.assertEqual(text2, text)
+
+    def test_custom_api_headers_bom_crlf_roundtrip(self):
+        raw = "Authorization: Bearer x ; X-Key: k#2 ; Accept: application/json"
+        self._write("[web]\r\ncustom_api_headers =   \r\n", bom=True)
+        config.update_conf({"web": {"custom_api_headers": raw}})
+        data = self.conf.read_bytes()
+        self.assertTrue(data.startswith(b"\xef\xbb\xbf"))
+        self.assertIn(b"\r\n", data)
+        self.assertEqual(config.parse_conf()["web"]["custom_api_headers"], raw)
+        self.assertEqual(data.decode("utf-8-sig").count(raw), 1)
+
+    def test_update_value_with_comment_like_text_does_not_duplicate_old_tail(self):
+        """B-05 写侧通用修复：新值自带 ` ; `/` # ` 时不再拼旧 tail。"""
+        self._write("[a]\nk = old  # 旧注释\n")
+        config.update_conf({"a": {"k": "new ; x"}})
+        text = self.conf.read_text(encoding="utf-8")
+        self.assertIn("k = new ; x\n", text)
+        self.assertNotIn("旧注释", text)
+        self.assertEqual(text.count("new ; x"), 1)
+
+    def test_normal_inline_comment_still_preserved_and_not_duplicated(self):
+        self._write("[server]\nport = 8080  # 端口\n")
+        config.update_conf({"server": {"port": "9090"}})
+        config.update_conf({"server": {"port": "9091"}})
+        text = self.conf.read_text(encoding="utf-8")
+        self.assertIn("port = 9091  # 端口", text)
+        self.assertEqual(text.count("端口"), 1)
+
     def test_path_with_hash_and_semicolon_roundtrip(self):
         # 这两个字符都合法出现在 Windows 文件名里；只有「空白 + #/;」才是注释
         self._write("[tools]\nworkspace = \n")

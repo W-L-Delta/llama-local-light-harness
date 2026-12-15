@@ -96,6 +96,40 @@ function Ok($msg) { Write-Host "    OK  $msg" -ForegroundColor Green }
 function Warn($msg) { Write-Host "    !!  $msg" -ForegroundColor Yellow }
 function Die($msg) { Write-Host "    XX  $msg" -ForegroundColor Red; exit 1 }
 
+function Get-CudaVersion([string]$Name) {
+    # 从资产名里取 CUDA 版本（如 llama-...-cuda-12.4-x64.zip / cudart-...-cuda-13.5-x64.zip）
+    if ($Name -match 'cuda-([0-9]+(?:\.[0-9]+)*)') { return $matches[1] }
+    return ''
+}
+
+function Select-LlamaRelease {
+    # R-13 选版：按上游 release 顺序，取第一个「主包 + 同 CUDA 版本 cudart」都存在的成对版本；
+    # 没有成对版本时退化为第一个主包（只装主包），由调用方明确告警。与 setup-linux.sh 同口径。
+    param($Releases, [string]$Pattern, [string]$CudartPattern = '')
+    $fallback = $null
+    foreach ($r in $Releases) {
+        $mains = @($r.assets | Where-Object { $_.name -match $Pattern })
+        if ($mains.Count -eq 0) { continue }
+        if (-not $fallback) { $fallback = [pscustomobject]@{ Release = $r; Package = $mains[0] } }
+        if (-not $CudartPattern) {
+            return [pscustomobject]@{ Release = $r; Package = $mains[0]; Cudart = $null; Paired = $false }
+        }
+        $auxes = @($r.assets | Where-Object { $_.name -match $CudartPattern })
+        foreach ($m in $mains) {
+            $mv = Get-CudaVersion $m.name
+            if (-not $mv) { continue }
+            $c = $auxes | Where-Object { (Get-CudaVersion $_.name) -eq $mv } | Select-Object -First 1
+            if ($c) {
+                return [pscustomobject]@{ Release = $r; Package = $m; Cudart = $c; Paired = $true }
+            }
+        }
+    }
+    if ($fallback) {
+        return [pscustomobject]@{ Release = $fallback.Release; Package = $fallback.Package; Cudart = $null; Paired = $false }
+    }
+    return $null
+}
+
 function Invoke-WithMirror {
     param([string]$Url, [string]$OutFile, [string]$Label)
     $prefixes = @('')
@@ -209,23 +243,24 @@ if (Test-Path $serverExe) {
         if (-not $cudartPat) { Die "资产清单里缺少 aux/cudart 的规则（Windows CUDA 需要运行库包）" }
         try { $null = [regex]$cudartPat } catch { Die "资产清单里 aux/cudart 的正则不合法：$cudartPat" }
     }
-    $rel = $null; $pkg = $null
+    $rel = $null; $pkg = $null; $cudart = $null
     if (-not $DryRun) {
         # 查询也走镜像 helper：直连失败自动换 -Mirror；查询失败抛「查询失败…」并在下面降级
-        foreach ($r in (Invoke-MirrorQuery -Url $api -Label 'llama.cpp 版本列表')) {
-            $cand = $r.assets | Where-Object { $_.name -match $pat } | Select-Object -First 1
-            if ($cand) { $rel = $r; $pkg = $cand; break }
-        }
-        if (-not $pkg) { throw "近 30 个版本里都没有 Windows $Backend 包，试试 -Backend vulkan / -Backend cpu" }
+        $releases = Invoke-MirrorQuery -Url $api -Label 'llama.cpp 版本列表'
+        # R-13：按上游顺序取第一个「主包 + 同 CUDA 版本 cudart」成对的版本；
+        # 没有成对时退化为第一个主包，下面明确告警（不拿错版本的 cudart 凑数）。
+        $sel = Select-LlamaRelease -Releases $releases -Pattern $pat -CudartPattern $cudartPat
+        if (-not $sel) { throw "近 30 个版本里都没有 Windows $Backend 包，试试 -Backend vulkan / -Backend cpu" }
+        $rel = $sel.Release; $pkg = $sel.Package; $cudart = $sel.Cudart
     }
     if ($rel) {
         $ver = $rel.tag_name
         Say "    使用的版本：$ver（$($pkg.name)）"
-        $cudart = $null
         if ($Backend -eq 'cuda') {
-            $cudart = $rel.assets | Where-Object { $_.name -match $cudartPat } | Select-Object -First 1
-            if (-not $cudart) {
-                Warn "这个版本里没有匹配 cudart 规则的运行库包（$cudartPat）；CUDA 后端可能缺 DLL"
+            if ($cudart) {
+                Say "    CUDA 运行库：$($cudart.name)（与主包同 CUDA 版本 $(Get-CudaVersion $pkg.name) 配对）"
+            } else {
+                Warn "没有找到与主包同 CUDA 版本的 cudart 运行库包（版本 $ver，主包 CUDA $(Get-CudaVersion $pkg.name)）；CUDA 后端可能缺 DLL"
             }
         }
         New-Item -ItemType Directory -Force -Path $binDir | Out-Null

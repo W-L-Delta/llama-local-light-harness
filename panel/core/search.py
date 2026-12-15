@@ -10,7 +10,6 @@ import re
 import time
 import urllib.parse
 
-from core import net
 from core.search_engines import (
     _ENGINE_STATE,          # noqa: F401  保留为 core.search 属性：测试与调用方直接访问
     _fetch_pool,
@@ -20,7 +19,7 @@ from core.search_engines import (
     engine_status,          # noqa: F401  保留：调用方从 core.search 导入
     provider_chain,
 )
-from core.search_parse import _parse_html, _parse_rss, _pick_excerpts, _variants
+from core.search_parse import _pick_excerpts, _variants
 from core.webconf import WEB
 
 
@@ -102,28 +101,6 @@ def _rrf_merge(rankings: list[list[tuple[str, str, str]]], k: int = 60) -> list[
             scores[key] = scores.get(key, 0.0) + 1.0 / (k + rank)
     order = sorted(scores, key=lambda u: scores[u], reverse=True)
     return [keep[u] for u in order]
-
-
-def _fetch_rows(query: str, n: int) -> tuple[list[tuple[str, str, str]], str]:
-    """先试 RSS，再试 HTML；两个市场各一次。返回 (rows, 最终 URL)。"""
-    q = urllib.parse.quote(query)
-    attempts = [
-        ("https://cn.bing.com/search?format=rss&q=" + q, "rss"),
-        ("https://www.bing.com/search?format=rss&q=" + q, "rss"),
-        ("https://cn.bing.com/search?q=" + q + "&count=" + str(n + 3), "html"),
-    ]
-    best: tuple[list[tuple[str, str, str]], str] = ([], "")
-    for url, kind in attempts:
-        try:
-            final, _ctype, body = net._http_get(url)
-        except Exception:  # noqa: BLE001
-            continue
-        rows = _parse_rss(body, n) if kind == "rss" else _parse_html(body, n)
-        if rows and (not best[0] or len(rows) > len(best[0])):
-            best = (rows, final)
-        if rows and _relevance(query, rows) >= RELEVANCE_FLOOR:
-            return rows, final
-    return best
 
 
 def _evict_cache() -> None:

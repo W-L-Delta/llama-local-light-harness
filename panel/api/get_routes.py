@@ -7,8 +7,11 @@ def get_0_state(h, path, query, A):
     return h._json(A.build_state())
 
 def get_llama_info(h, path, query, A):
-    """当前 [llama] server_exe 配置、实际路径、文件版本与运行版本。"""
-    return h._json(A.llama_info())
+    """当前 [llama] server_exe 配置、实际路径与运行版本（不执行文件；S-03）。
+
+    文件版本由 `POST /api/llama/probe` 显式探测；GET 只读配置与运行中 `/props`。
+    """
+    return h._json(A.llama_info(probe=False))
 
 def get_llama_scan(h, path, query, A):
     """受控扫描候选可执行文件；不执行候选，不提供任意目录枚举。"""

@@ -29,14 +29,16 @@ class _FakeHandler:
 
 class AsBoolTest(unittest.TestCase):
     def test_bool_and_string_values(self):
-        cases = {
-            True: True, False: False,
-            "true": True, "TRUE": True, "True": True,
-            "1": True, "yes": True, "on": True,
-            "false": False, "FALSE": False, "0": False, "no": False, "off": False,
-            1: True, 0: False, 2: True,
-        }
-        for value, expected in cases.items():
+        # 用 (value, expected) 列表而不是 dict：`True`/`1`、`False`/`0` 作字典键会
+        # 哈希碰撞成重复键（ruff F601），且会把 int 用例悄悄吞掉（F-04）。
+        cases = [
+            (True, True), (False, False),
+            ("true", True), ("TRUE", True), ("True", True),
+            ("1", True), ("yes", True), ("on", True),
+            ("false", False), ("FALSE", False), ("0", False), ("no", False), ("off", False),
+            (1, True), (0, False), (2, True),
+        ]
+        for value, expected in cases:
             self.assertEqual(app.as_bool(value), expected, repr(value))
 
     def test_none_and_unknown_use_default(self):

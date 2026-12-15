@@ -3,6 +3,10 @@
 # 为什么单独一个脚本：手工 robocopy 容易把 panel\data、models、bin 甚至 conf 覆盖掉。
 # 这里显式排除运行时数据，只同步代码/文档/测试；不删除目标里多出来的文件；
 # 默认先跑 -DryRun 看清单，确认后再落地（用户要求：开发更新要同步到本地实机）。
+# 绝不覆盖：models/bin/logs/panel/data/panel/backups/scripts/llama.conf*.ini、
+#           chat-app/lib/（第三方 WebView2 库）、chat-app 根 WebView2 DLL、*.log 与轮转日志、
+#           scripts/sync-linux-from-win.sh（本机未跟踪脚本，不入库也不同步）。
+# 有文件复制失败时以退出码 1 结束（避免“半套更新”被当成功）。
 #
 #   .\scripts\sync-install.ps1            # 只报告将发生的变化
 #   .\scripts\sync-install.ps1 -Apply     # 真正复制
@@ -24,10 +28,17 @@ if (-not (Test-Path (Join-Path $Source 'panel'))) { throw "源不像仓库（缺
 $roots = @('panel', 'web', 'chat-app', 'scripts', 'docs', 'tests', 'shell', '.github')
 $single = @('setup.ps1', 'README.md', 'README.en.md', 'pyproject.toml', '.gitignore',
             '.gitattributes', 'LICENSE')
-# 运行时数据/第三方二进制：绝不同步
+# 运行时数据/第三方二进制：绝不同步（R-14）
+# 单段名（bin/models/...）任意层级都排除；带路径的（chat-app/lib）按相对路径前缀排除。
 $skipDirs = @('bin', 'models', 'logs', 'data', 'backups', '__pycache__', '.git',
-              '.ruff_cache', '.pytest_cache', 'node_modules')
-$skipFiles = @('llama.conf.ini', 'llama.conf.local.ini', '*.log', 'minijson-tests.exe')
+              '.ruff_cache', '.pytest_cache', 'node_modules', 'chat-app/lib')
+# *.log 之外还要排轮转日志（panel.log.1 / panel.log.2 / panel.log.gz），
+# 以前 *.log 匹配不到 panel.log.1，dev 轮转日志曾覆盖 live（BV-01）。
+# chat-app 根目录的三个 WebView2 DLL 由 setup.ps1/build.ps1 产生，不是源码。
+$skipFiles = @('llama.conf.ini', 'llama.conf.local.ini', '*.log', '*.log.*',
+               'minijson-tests.exe', 'sync-linux-from-win.sh',
+               'Microsoft.Web.WebView2.Core.dll', 'Microsoft.Web.WebView2.WinForms.dll',
+               'WebView2Loader.dll')
 
 function Get-Files($root) {
     $base = Join-Path $Source $root
@@ -40,10 +51,17 @@ $plan = New-Object System.Collections.Generic.List[object]
 foreach ($root in $roots + $single) {
     foreach ($f in Get-Files $root) {
         $rel = $f.FullName.Substring($Source.Length).TrimStart('\')
-        $parts = $rel -split '\\'
+        $relNorm = $rel -replace '/', '\'
+        $parts = $relNorm -split '\\'
         $skip = $false
         foreach ($p in $parts[0..([Math]::Max(0, $parts.Count - 2))]) {
             if ($skipDirs -contains $p) { $skip = $true }
+        }
+        foreach ($d in $skipDirs) {
+            if ($d -match '[\\/]') {
+                $prefix = $d -replace '/', '\'
+                if ($relNorm -eq $prefix -or $relNorm.StartsWith($prefix + '\')) { $skip = $true }
+            }
         }
         foreach ($pat in $skipFiles) { if ($f.Name -like $pat) { $skip = $true } }
         if ($skip) { continue }
@@ -105,4 +123,9 @@ foreach ($item in $changed) {
 }
 Write-Host ("已复制: " + $copied + "，失败: " + $failed + "，备份: " + $backedUp) -ForegroundColor Green
 if (-not $NoBackup) { Write-Host ("回滚：把备份目录里的文件按相对路径拷回 " + $Target) -ForegroundColor Cyan }
+if ($failed -gt 0) {
+    # R-14：复制失败不能静默 exit 0——半套更新必须让调用方/操作者从退出码看出来。
+    Write-Host ("同步未完成：有 " + $failed + " 个文件复制失败（按上面的失败列表处理后重跑；退出码 1）") -ForegroundColor Red
+    exit 1
+}
 Write-Host "下一步：重启面板（open-panel / setup 安装的快捷方式）。在跑的 llama-server 仍是旧进程，重启后才用新启动参数。" -ForegroundColor Cyan

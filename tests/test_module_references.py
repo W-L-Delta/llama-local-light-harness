@@ -339,6 +339,24 @@ class ExecToolCallersGuardTest(unittest.TestCase):
         self.assertFalse(hasattr(post_sys, "post_15_tools_exec"),
                          "未挂路由的 post_15_tools_exec 死代码应保持删除")
 
+    def test_b22_dead_routes_and_handlers_stay_deleted(self):
+        """B-22/DC-05：`/api/tools/check`、`/api/tools/confirm/request`、`/api/open-app`
+        生产零调用，已删除；不得挂回路由或复活 handler。"""
+        from api import post_routes, post_sys
+        dead = {
+            "/api/tools/check": "post_15_tools_check",
+            "/api/tools/confirm/request": "post_15b_tools_confirm_request",
+            "/api/open-app": "post_0_open_app",
+        }
+        for route, handler in dead.items():
+            self.assertNotIn(route, post_sys.ROUTES, route)
+            self.assertNotIn(route, post_routes.ROUTES, route)
+            self.assertFalse(hasattr(post_sys, handler), handler)
+        # 保留的在用审批端点
+        for route in ("/api/tools/confirm/decide", "/api/tools/confirm/grant",
+                      "/api/tools/confirm/revoke"):
+            self.assertIn(route, post_routes.ROUTES, route)
+
 
 if __name__ == "__main__":
     unittest.main()

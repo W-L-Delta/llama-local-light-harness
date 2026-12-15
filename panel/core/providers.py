@@ -94,8 +94,6 @@ def _json_body(body: str, who: str):
 # 每个引擎可以有自己的超时：timeout_<engine> > 全局 [web] timeout > 15，夹在 2..120 秒。
 # 为什么需要：SearXNG 是本机的、应当快失败（默认 8s）；而 arXiv/Wikipedia 走公网，
 # 共用一个大超时会让"某个慢引擎"拖住整条链。
-_ENGINES = ("searxng", "custom", "wiki", "github", "arxiv", "hn")
-
 
 def engine_timeout(engine: str) -> float:
     raw = WEB.get(f"timeout_{engine}")

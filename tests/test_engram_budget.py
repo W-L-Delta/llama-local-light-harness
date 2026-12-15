@@ -78,10 +78,25 @@ class EngramBudgetTest(unittest.TestCase):
         self.assertFalse(split["vram_warning"])
 
     def test_external_table_is_budgeted_the_same_way(self):
-        # 外置表：weights_size == size（表不在模型文件里），但表本身仍要按 mode 计
-        split = budget(_info("ram", weights=SIZE))
+        # 外置表：weights_size == size（表不在模型文件里），但启用后表本身仍要按 mode 计
+        info = _info("ram", weights=SIZE)
+        info["engram_external"] = True
+        split = budget(info)
         self.assertAlmostEqual(split["weights_mb"], SIZE / MIB, places=3)
         self.assertAlmostEqual(split["ram_mb"], ENGRAM_MB, places=3)
+
+    def test_external_table_with_unset_mode_is_not_budgeted(self):
+        # B-07：外置表 + engram_mode 为空 = 不启用（启动器不发 --ple）；
+        # 预算不计外置表：engram_mb=0，weights_mb 就是模型自身大小，显存/内存都不加表。
+        info = _info("", weights=SIZE)
+        info["engram_external"] = True
+        split = budget(info)
+        self.assertEqual(split["mode"], "")
+        self.assertEqual(split["engram_mb"], 0.0)
+        self.assertAlmostEqual(split["weights_mb"], SIZE / MIB, places=3)
+        self.assertEqual(split["gpu_mb"], 0.0)
+        self.assertEqual(split["ram_mb"], 0.0)
+        self.assertFalse(split["vram_warning"])
 
 
 class PanelHwInfoEngramTest(unittest.TestCase):
@@ -108,6 +123,18 @@ class PanelHwInfoEngramTest(unittest.TestCase):
         self.assertAlmostEqual(base - ssd, ENGRAM_MB * 0.1 - ENGRAM_ROW_CACHE_MB, delta=3)
         self.assertAlmostEqual(ram - base, ENGRAM_MB * 0.9, delta=3)
 
+    def test_external_table_with_unset_mode_is_not_counted(self):
+        # B-07：外置表 + 空 mode 不加载；估算必须和不带表的外置模型完全一致
+        info = {"ctx": 8192, "ngl": LAYERS, "layers": LAYERS, "path": "",
+                "size": SIZE, "weights_size": SIZE, "engram_size": ENGRAM,
+                "engram_present": True, "engram_external": True, "engram_mode": ""}
+        no_table = {"ctx": 8192, "ngl": LAYERS, "layers": LAYERS, "path": "",
+                    "size": SIZE, "weights_size": SIZE}
+        self.assertEqual(panelhwinfo.estimate_vram_mb({}, "base", info),
+                         panelhwinfo.estimate_vram_mb({}, "base", no_table))
+        self.assertEqual(panelhwinfo.estimate_ram_mb({}, "base", info),
+                         panelhwinfo.estimate_ram_mb({}, "base", no_table))
+
 
 class TuningReferenceEngramTest(unittest.TestCase):
     HW = {
@@ -124,7 +151,7 @@ class TuningReferenceEngramTest(unittest.TestCase):
     def _ref(self, mode):
         info = {"path": "", "label": "Qwen4", "quant": "Q4_K_M", "ngl": LAYERS,
                 "ctx": 8192, "ctk": "q8_0", "ctv": "q8_0", "vision_ok": False,
-                "ngl": LAYERS, **_info(mode)}
+                **_info(mode)}
         with mock.patch.object(tuning, "parse_conf", return_value={}), \
              mock.patch.object(tuning, "all_roles", return_value={"base": {}}), \
              mock.patch.object(tuning, "build_models", return_value={"base": info}), \
@@ -176,11 +203,11 @@ class RecommendCardEngramTest(unittest.TestCase):
     ANSWERS = {"purposes": ["chat"], "quality": 60, "ctx_per": 8192, "sessions": 1,
                "offload": True, "vision": False, "web": False}
 
-    def _rec(self, mode="", hw=None):
+    def _rec(self, mode="", hw=None, **over):
         info = {"path": "", "label": "Qwen4", "file": "q.gguf", "quant": "Q4_K_M",
                 "ngl": LAYERS, "ctx": 8192, "ctk": "q8_0", "ctv": "q8_0",
                 "vision_ok": False, "max_tokens": 4096, "sampling": {},
-                **_info(mode)}
+                **_info(mode), **over}
         cur = {"parallel": 1, "flash_attn": True, "vision": False, "web": False,
                "extra_args": ""}
         with mock.patch.object(tuning, "parse_conf", return_value={}), \
@@ -209,6 +236,14 @@ class RecommendCardEngramTest(unittest.TestCase):
     def test_notes_explain_the_auto_mode(self):
         self.assertTrue(any("内存" in n for n in self._rec("")["notes"]))
         self.assertTrue(any("SSD" in n for n in self._rec("", hw=self.SMALL_RAM)["notes"]))
+
+    def test_external_table_without_mode_is_not_auto_enabled(self):
+        # B-07：build_models 对外置表 + 空 mode 报 present=False；一键推荐不能偷偷启用/计预算
+        r = self._rec("", engram_present=False, engram_external=True,
+                      weights_size=SIZE, size=SIZE)
+        self.assertNotIn("engram_mode", r["proposed"])
+        self.assertEqual(r["budget"]["engram_mb"], 0)
+        self.assertEqual(r["budget"]["engram_mode"], "")
 
     def test_apply_path_keeps_the_auto_choice(self):
         """推荐给的是字段，apply 时原样落盘（不退回 extra_args）。"""

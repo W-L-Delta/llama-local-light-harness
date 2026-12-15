@@ -274,14 +274,68 @@ class NewCardEngramMtpTest(unittest.TestCase):
         upd = self.updates[-1]
         self.assertEqual(upd["model"]["qwen4"], str(self.main))
         self.assertEqual(upd["qwen4"]["engram_path"], str(self.table))
+        # B-07：建卡没单独选位置时默认 SSD 分页，建完就能生效（空 mode 只表示禁用）
+        self.assertEqual(upd["qwen4"]["engram_mode"], "ssd")
         self.assertEqual(upd["qwen4"]["mtp_model"], str(self.mtp))
         self.assertEqual(upd["qwen4"]["mtp"], "true")
 
-    def test_mtp_on_without_file_is_rejected(self):
-        payload = {"key": "qwen4", "file": str(self.main), "mtp_on": True}
+    def test_new_card_explicit_empty_engram_mode_keeps_it_disabled(self):
+        # 显式传 engram_mode="" = 不启用外置表；不套用「未传时默认 ssd」
+        payload = {"key": "qwen4", "file": str(self.main),
+                   "engram": str(self.table), "engram_mode": ""}
         code, body = post_models.post_7_models_new(self.h, "/api/models/new", payload, self._A())
-        self.assertEqual(code, 400)
-        self.assertIn("MTP", body)
+        self.assertEqual(code, 200, body)
+        upd = self.updates[-1]["qwen4"]
+        self.assertEqual(upd["engram_path"], str(self.table))
+        self.assertNotIn("engram_mode", upd)
+
+    def test_new_card_discovered_engram_and_builtin_mtp_together(self):
+        """B-06 + B-07 组合：自动带出外置表（未传 mode → 默认 ssd）+ 内置 MTP（无草稿文件）。"""
+        payload = {"key": "qwen4", "file": str(self.main),
+                   "engram": str(self.table), "mtp_on": True}
+        code, body = post_models.post_7_models_new(self.h, "/api/models/new", payload, self._A())
+        self.assertEqual(code, 200, body)
+        upd = self.updates[-1]["qwen4"]
+        self.assertEqual(upd["engram_mode"], "ssd")
+        self.assertEqual(upd["engram_path"], str(self.table))
+        self.assertEqual(upd["mtp"], "true")
+        self.assertNotIn("mtp_model", upd)
+        # 行为级：按写入结果出卡——外置表按 ssd 生效，内置 MTP 已启用（无独立草稿文件）
+        info = models.build_models({"model": {"qwen4": str(self.main)},
+                                    "qwen4": dict(upd)})["qwen4"]
+        self.assertTrue(info["engram_present"])
+        self.assertFalse(info["engram_embedded"])
+        self.assertTrue(info["engram_external"])
+        self.assertEqual(info["engram_mode"], "ssd")
+        self.assertEqual(info["engram_path_cfg"], str(self.table))
+        self.assertTrue(info["mtp"])
+        self.assertFalse(info["mtp_ok"])
+        self.assertEqual(info["mtp_model"], "")
+
+    def test_new_card_accepts_builtin_mtp_without_draft_file(self):
+        """B-06：mtp_on=true 且没有 mtp_model = 启用模型内置 MTP 头（与 apply/启动器一致）。"""
+        code, body = post_models.post_7_models_new(
+            self.h, "/api/models/new",
+            {"key": "qwen4", "file": str(self.main), "mtp_on": True}, self._A())
+        self.assertEqual(code, 200, body)
+        upd = self.updates[-1]["qwen4"]
+        self.assertEqual(upd["mtp"], "true")
+        self.assertNotIn("mtp_model", upd)
+        # 行为级：按写入结果重新出卡，内置 MTP 显示为已启用（mtp_ok=False 表示没有独立草稿文件）
+        values = {"model": {"qwen4": str(self.main)}, "qwen4": dict(upd)}
+        info = models.build_models(values)["qwen4"]
+        self.assertTrue(info["mtp"])
+        self.assertFalse(info["mtp_ok"])
+        self.assertEqual(info["mtp_model"], "")
+
+    def test_new_card_mtp_off_writes_false_and_keeps_no_draft(self):
+        code, body = post_models.post_7_models_new(
+            self.h, "/api/models/new",
+            {"key": "qwen4", "file": str(self.main), "mtp_on": False}, self._A())
+        self.assertEqual(code, 200, body)
+        upd = self.updates[-1]["qwen4"]
+        self.assertEqual(upd["mtp"], "false")
+        self.assertNotIn("mtp_model", upd)
 
     def test_mtp_path_requires_gguf(self):
         bad = self.tmp / "draft.bin"

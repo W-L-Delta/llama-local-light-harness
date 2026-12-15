@@ -89,11 +89,11 @@ class BuildSystemCase(unittest.TestCase):
         """read 权限 + 无自定义提示 + 无目录清单 → 空串，不要为了非空硬塞内容。"""
         self.assertEqual(prompt.build_system(prompt.PromptInput(perm="read")), "")
 
-    def test_from_mapping_ignores_unknown_keys(self):
-        inp = prompt.PromptInput.from_mapping({
-            "model_prompt": " 你是助手。 ", "perm": "write", "extra": 1,
-            "include_listing": 1, "workspace_folder": "/w", "dir_listing": "a.txt",
-        })
+    def test_workspace_listing_is_injected(self):
+        """目录清单只在显式给 include_listing + dir_listing 时注入（原 from_mapping 用例）。"""
+        inp = prompt.PromptInput(model_prompt=" 你是助手。 ", perm="write",
+                                 include_listing=True, workspace_folder="/w",
+                                 dir_listing="a.txt")
         self.assertEqual(inp.model_prompt, " 你是助手。 ")
         self.assertEqual(prompt.build_system(inp), "你是助手。\n\n"
                          "目录内容（顶层，最多 80 项；仅供定位文件，不要主动罗列）：\na.txt\n\n"
@@ -193,7 +193,7 @@ class ImageRefCase(unittest.TestCase):
 
 
 class TextShapeCase(unittest.TestCase):
-    """`sanitize_answer` / `cap_reasoning`：与 pure.js:11-27 的文本整形一致。"""
+    """`sanitize_answer` / `cap_reasoning`：与旧 pure.js 的文本整形一致（前端旧函数已删，现以本实现为准）。"""
 
     def test_sanitize_strips_leading_think(self):
         self.assertEqual(prompt.sanitize_answer("</think> 答案"), "答案")
@@ -217,7 +217,7 @@ class TextShapeCase(unittest.TestCase):
 
 
 class AttachFilesCase(unittest.TestCase):
-    """文本附件拼装必须与 `events-input.js` 的 fence()/CODE_LANG 逐字一致。"""
+    """文本附件拼装必须与旧 `events-input.js` 的 fence()/CODE_LANG 逐字一致（前端旧表已删）。"""
 
     def test_format_matches_old_path(self):
         out = prompt.attach_files("看这个", [{"name": "a.py", "text": "print(1)\n"}])
