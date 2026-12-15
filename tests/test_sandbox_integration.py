@@ -53,7 +53,8 @@ class SandboxExecToolRoutingTest(unittest.TestCase):
         self.assertEqual(self.local_calls, [])
         self.assertEqual(len(self.sandbox_calls), 1)
         name, args, ws, permission, kwargs = self.sandbox_calls[0]
-        self.assertEqual((name, permission, ws), ("read", "read", str(self.tmp)))
+        self.assertEqual((name, permission, ws),
+                         ("read", "read", str(Path(self.tmp).resolve())))
         self.assertIn("fallback", kwargs)
         self.assertEqual(kwargs["values"], {"sandbox": {"level": "L2"}})
 

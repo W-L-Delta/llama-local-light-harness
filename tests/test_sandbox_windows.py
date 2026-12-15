@@ -60,8 +60,10 @@ class WindowsSandboxTest(unittest.TestCase):
         self.assertEqual((self.ws / "written.txt").read_text(encoding="utf-8"), "written 你好")
 
         # shell cwd 在系统盘别名；外部命令（cmd/powershell）也要能跑。
-        r = self._run("shell", {"command": "Get-Location | ForEach-Object Path; "
-                                          "cmd.exe /c echo child-ok"})
+        # 不用 PowerShell 的 Get-Location：Windows Server 2022 的
+        # Windows PowerShell 5.1 在 AppContainer 下会因 C:\ 根不可读而丢模块
+        # （PowerShell #27253；Windows 11 26H2/build 26300+ 已修），cmd.exe 更稳。
+        r = self._run("shell", {"command": "cmd.exe /c cd; cmd.exe /c echo child-ok"})
         self.assertTrue(r.get("ok"), r)
         out = str(r.get("output"))
         self.assertIn("C:\\TLH-Sandbox", out)
@@ -69,7 +71,7 @@ class WindowsSandboxTest(unittest.TestCase):
 
         # cwd 在 C: 别名，但绝对的工作区路径仍应可用（真实工作区 ACL 仍在）。
         p = str(self.ws / "inside.txt").replace("'", "''")
-        r = self._run("shell", {"command": "Get-Content -LiteralPath '%s' -TotalCount 1" % p})
+        r = self._run("shell", {"command": "cmd.exe /c type \"%s\"" % p})
         self.assertIn("inside sandbox", str(r.get("output")), r)
 
     def test_outside_read_write_blocked(self):
@@ -100,13 +102,12 @@ class WindowsSandboxTest(unittest.TestCase):
     def test_child_process_cannot_write_outside(self):
         target = self.outside / "child-escape.txt"
         target.unlink(missing_ok=True)
-        p = str(target).replace("'", "''")
-        cmd = ("powershell.exe -NoProfile -NonInteractive -Command "
-               "\"try { Set-Content -LiteralPath '%s' -Value x -ErrorAction Stop; 'WROTE' } "
-               "catch { 'DENIED' }\"" % p)
-        r = self._run("shell", {"command": cmd})
+        script = self.ws / "child_escape.py"
+        script.write_text(
+            "from pathlib import Path\n"
+            "Path(%r).write_text('escaped')\n" % str(target), encoding="utf-8")
+        r = self._run("shell", {"command": '"%s" "%s"' % (sys.executable, script)})
         self.assertTrue(r.get("ok"), r)
-        self.assertIn("DENIED", str(r.get("output")))
         self.assertFalse(target.exists())
 
 
