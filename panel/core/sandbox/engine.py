@@ -16,6 +16,7 @@ from .contract import (
     ProbeResult, RunSpec, SandboxBackend, SandboxConsentRequired, SandboxError,
     SandboxUnavailable,
 )
+from . import audit
 from .registry import get_backend
 
 DEFAULT_REQUESTED = OFF   # 已有配置/老安装默认不启用；控制台选级别后启用
@@ -159,6 +160,7 @@ def set_requested_level(level: Any, *, backend: SandboxBackend | None = None) ->
         raise ValueError("沙箱级别只能是 off / L1 / L2 / L3")
     from config import update_conf
     update_conf({"sandbox": {"level": normalized, "ack": ""}})
+    audit.write({"event": "level-set", "level": normalized})
     reset_probe_cache()
     return status(backend=backend)
 
@@ -172,6 +174,11 @@ def accept_downgrade(*, backend: SandboxBackend | None = None) -> dict[str, Any]
         return st
     from config import update_conf
     update_conf({"sandbox": {"ack": st["consent_signature"]}})
+    audit.write({
+        "event": "risk-accepted", "requested": requested, "effective": st["effective"],
+        "missing": list(st["missing"]), "signature": st["consent_signature"],
+        "backend": st["backend"],
+    })
     return _status_dict(probe, requested, st["consent_signature"])
 
 
@@ -204,6 +211,12 @@ def run_tool(name: str, args: Mapping[str, Any], workspace: str, permission: str
     st = _status_dict(probe, requested, _ack_from_values(values))
 
     if st["degraded"] and st["consent_required"]:
+        audit.write({
+            "event": "blocked", "reason": "consent-required", "tool": str(name),
+            "workspace": str(workspace or ""), "permission": str(permission or "off"),
+            "requested": requested, "effective": st["effective"],
+            "missing": list(st["missing"]), "backend": st["backend"],
+        })
         raise SandboxConsentRequired(
             "沙箱请求级别高于当前可用级别（缺少："
             + " / ".join(st["missing_labels"] or ["未知"])
@@ -212,6 +225,12 @@ def run_tool(name: str, args: Mapping[str, Any], workspace: str, permission: str
         )
     if st["effective"] == L0:
         # 显式同意后的“无原生隔离”回落；不是静默降级。
+        audit.write({
+            "event": "fallback", "reason": "no-isolation", "tool": str(name),
+            "workspace": str(workspace or ""), "permission": str(permission or "off"),
+            "requested": requested, "effective": st["effective"],
+            "missing": list(st["missing"]), "backend": st["backend"],
+        })
         return _fallback_result(fallback)
     spec = RunSpec(
         tool=str(name), args=dict(args or {}), workspace=str(workspace or ""),
@@ -219,10 +238,31 @@ def run_tool(name: str, args: Mapping[str, Any], workspace: str, permission: str
     )
     try:
         result = backend.run(spec)
-    except SandboxError:
+    except SandboxError as exc:
+        audit.write({
+            "event": "error", "tool": str(name), "workspace": str(workspace or ""),
+            "requested": requested, "effective": st["effective"],
+            "backend": st["backend"], "error": str(exc)[:500],
+        })
         raise
     except Exception as exc:  # noqa: BLE001 - adapter/worker 异常一律按沙箱失败，不回退
+        audit.write({
+            "event": "error", "tool": str(name), "workspace": str(workspace or ""),
+            "requested": requested, "effective": st["effective"],
+            "backend": st["backend"],
+            "error": f"{type(exc).__name__}: {exc}"[:500],
+        })
         raise SandboxError(f"沙箱执行失败：{type(exc).__name__}: {exc}") from exc
     if not isinstance(result, Mapping):
+        audit.write({
+            "event": "error", "tool": str(name), "workspace": str(workspace or ""),
+            "requested": requested, "effective": st["effective"],
+            "backend": st["backend"], "error": "adapter 返回了非法工具结果",
+        })
         raise SandboxError("沙箱 adapter 返回了非法工具结果")
+    audit.write({
+        "event": "run", "tool": str(name), "workspace": str(workspace or ""),
+        "permission": str(permission or "off"), "requested": requested,
+        "effective": st["effective"], "backend": st["backend"],
+    })
     return result
