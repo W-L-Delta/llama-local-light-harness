@@ -24,6 +24,10 @@ DATA_I18N = re.compile(r"data-i18n(?:-title|-placeholder)?=")
 # 只允许具体行（按子串/正则），不要整文件放行，避免以后的新文案跟着漏过。
 # 每条都写明为什么可以保留中文。
 ALLOW = {
+    "send.js": [
+        # data-i18n 的键（不是展示文案）：语言切换时 I18N.apply() 会按它重译发送/排队按钮。
+        re.compile(r"sendBtn\.dataset\.i18n = on \?"),
+    ],
     "state.js": [
         # 新会话/默认工作区的历史哨兵，服务端 merge_ui_state 也按它识别；
         # 显示层用 convTitleText()/wsNameText() 翻译，存储值不能改。

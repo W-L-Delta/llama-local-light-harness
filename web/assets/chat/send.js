@@ -73,7 +73,9 @@
     const sendBtn = $("btnSend");
     if (sendBtn) {
       sendBtn.disabled = false;
-      sendBtn.textContent = I18N.t(on ? "排队" : "发送");
+      // 保留 data-i18n 键：切换语言时 I18N.apply() 会按它重译按钮（W4-11 的惯用法）
+      sendBtn.dataset.i18n = on ? "排队" : "发送";
+      sendBtn.textContent = I18N.t(sendBtn.dataset.i18n);
     }
     // 流式输出期间禁止切换模型：中途改 modelId 会让这一轮后续请求串模型
     const sel = $("model");
