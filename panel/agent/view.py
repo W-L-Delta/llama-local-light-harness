@@ -9,8 +9,8 @@ agent 层**不接受**调用方传入的权威字段。
 推导规则逐条对齐前端（`web/assets/chat/tools-policy.js`），保证新旧路径同权：
 
 - `perm_raw`      = `conv.perm || [tools] level || "off"`                 （`convPerm()` :156）
-- `card_ceiling`  = `card.tools_level || [tools] ceiling || [tools] level`（`cardCeiling()` :165）
-- `effective_perm`= `min(perm_raw, card_ceiling, [tools] ceiling)`         （`effectivePerm()` :176）
+- `card_ceiling`  = `card.tools_level || [tools] level || "off"`          （`cardCeiling()` :165）
+- `effective_perm`= `min(perm_raw, card_ceiling)`                           （`effectivePerm()` :176）
 - `workspace`     = `workspaces[].folder || [tools] workspace`            （`sandboxRoot()` :60）
 - 工具清单         = catalog 里 `level <= effective_perm`，联网工具还要 `card.web` 不为假
                      （`permTools()` :182）
@@ -44,7 +44,7 @@ class SessionView:
 
     conv: str
     perm: str            # 原始档位（conv.perm || [tools] level）
-    effective_perm: str  # 夹过卡上限与本机上限后的档位
+    effective_perm: str  # 夹过卡上限后的档位（本机全局上限已删除）
     workspace: str
     workspace_note: str
     role: str            # 模型卡槽位（base / aux / ...）
@@ -113,7 +113,6 @@ def resolve(
 
     tool_state = dict(tools or {})
     global_level = _perm_or(tool_state.get("level"), "off")
-    global_ceiling = _perm_or(tool_state.get("ceiling"), "full")
     perm_raw = _perm_or(conv_meta.get("perm"), global_level)
 
     # 会话里记的模型优先。记了但找不到 → 拒绝（显式错误不该被静默改写成别的卡，
@@ -137,8 +136,8 @@ def resolve(
                             "先在控制台选一张卡再发消息")
         alias = str(card.get("alias") or role or "")
 
-    card_ceiling = _perm_or(card.get("tools_level"), global_ceiling)
-    effective = _clamp_perm(_clamp_perm(perm_raw, card_ceiling), global_ceiling)
+    card_ceiling = _perm_or(card.get("tools_level"), global_level)
+    effective = _clamp_perm(perm_raw, card_ceiling)
 
     workspace = str(workspace_folder or tool_state.get("workspace") or "")
     catalog = tool_state.get("tools") or []

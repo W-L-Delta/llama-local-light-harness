@@ -192,7 +192,6 @@ I18N.register({
   " · 自动批准：{list}": " · Auto-approved: {list}",
   "（点击修改）": " (click to change)",
   "（这张卡上限 {perm}，已按上限收着）": " (card limit {perm}; clamped)",
-  "（已按上限收着：本机 {global} / 这张卡 {card}）": " (clamped: machine {global} / this card {card})",
 
   "自定义颜色": "Custom color",
   "我": "Me",
@@ -207,10 +206,6 @@ I18N.register({
   "打开控制台": "Open console",
   "这张卡上限：{perm}（在控制台模型卡里改）": "This card caps at {perm} (change it in the console model card).",
   "这张卡上限：{perm}（在控制台「模型权限」里改）": "This card caps at {perm} (change it under Model permissions in the console).",
-  "本机上限：{perm}（在控制台「模型权限」→「本机上限（全局）」里改）":
-    "Machine ceiling: {perm} (raise it under Model permissions → Machine ceiling in the console).",
-  " · 本机上限 {perm}（控制台「模型权限」里改）":
-    " · machine ceiling {perm} (change it under Model permissions in the console)",
   "控制台": "Console",
   "浏览器模式没有外壳工具栏：模型、参数、服务状态都在控制台里。":
     "No shell toolbar in browser mode: models, parameters and service state live in the console.",

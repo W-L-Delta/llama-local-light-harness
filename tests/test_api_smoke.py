@@ -51,7 +51,6 @@ ctx_size = 4096
 
 [tools]
 level = read
-ceiling = full
 workspace = {workspace}
 
 [web]
@@ -284,7 +283,6 @@ ctx_size = 4096
 
 [tools]
 level = read
-ceiling = full
 workspace = workspace
 
 [web]

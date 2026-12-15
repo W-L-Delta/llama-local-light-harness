@@ -415,11 +415,10 @@ def _policy_fields(values: dict, role: str, section: str, vision_ok: bool) -> di
               else cfg_get(values, "web", "enabled", "false").strip().lower() == "true")
     tlevel = cfg_get(values, section, "tools_level", "").strip().lower()
     if tlevel not in TOOL_LEVELS:
-        # 卡上没写上限时，用「本机允许的上限」而不是「默认权限」：
-        # 默认权限（level=read）只决定新会话从哪一档起步，不该把菜单夹死
-        tlevel = cfg_get(values, "tools", "ceiling", "full").strip().lower()
+        # 卡上没写上限时，用「默认工具权限」兜底（本机上限 [tools] ceiling 已删除）。
+        tlevel = cfg_get(values, "tools", "level", "off").strip().lower()
     if tlevel not in TOOL_LEVELS:
-        tlevel = "full"
+        tlevel = "off"
     # 卸载 / 内存（W7-07）：卡段优先、回落 [server]；--cpu-moe 与 --n-cpu-moe 二选一
     n_cpu_moe = max(0, min(256, as_int(
         cfg_get(values, section, "n_cpu_moe",

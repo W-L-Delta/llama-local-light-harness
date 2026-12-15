@@ -540,13 +540,9 @@ def tools_state() -> dict:
     workspace = cfg_get(values, "tools", "workspace", "") or str(ROOT / "workspace")
     workspace, workspace_note = normalize_workspace(workspace, ROOT, IS_WIN)
     rounds = as_int(cfg_get(values, "tools", "max_rounds", "50"), 50)
-    ceiling = cfg_get(values, "tools", "ceiling", "full").strip().lower()
-    if ceiling not in local_tools.LEVELS:
-        ceiling = "full"
     return {
         "level": level,
         "web": web_cfg(parse_conf()),
-        "ceiling": ceiling,
         "levels": [
             {"id": "off", "label": "关闭"},
             {"id": "read", "label": "只读"},

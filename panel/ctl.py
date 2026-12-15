@@ -44,7 +44,7 @@ from trust import (DEFAULT_LIMITS, TRUST_ASK_MODES, TRUST_LEVELS,
 
 
 def apply_tool_config(payload: dict) -> dict:
-    """改默认工具权限 / 本机上限 / 工作区；只传其中一项也可以。"""
+    """改默认工具权限 / 工作区；只传其中一项也可以。"""
     updates: dict = {}
     raw_level = payload.get("level")
     if raw_level not in (None, ""):
@@ -52,12 +52,6 @@ def apply_tool_config(payload: dict) -> dict:
         if level not in local_tools.LEVELS:
             raise ValueError("level 只能是 off / read / write / full")
         updates["level"] = level
-    raw_ceiling = payload.get("ceiling")
-    if raw_ceiling not in (None, ""):
-        ceiling = str(raw_ceiling).strip().lower()
-        if ceiling not in local_tools.LEVELS:
-            raise ValueError("ceiling 只能是 off / read / write / full")
-        updates["ceiling"] = ceiling
     ws = str(payload.get("workspace") or "").strip()
     if ws:
         try:
@@ -81,7 +75,7 @@ def apply_tool_config(payload: dict) -> dict:
                 raise ValueError(f"无法创建工作区目录 {target}：{exc}") from exc
         updates["workspace"] = str(target)
     if not updates:
-        raise ValueError("缺少要修改的项：level / ceiling / workspace")
+        raise ValueError("缺少要修改的项：level / workspace")
     update_conf({"tools": updates})
     return tools_state()
 
@@ -112,8 +106,7 @@ def exec_tool(payload: dict) -> dict:
         if name in ("web_search", "web_fetch") and not card.get("web"):
             return {"ok": False, "tool": name, "error": f"「{role}」这张卡没有开联网",
                     "hint": "在这张卡的一键配置里打开联网，或换一张允许联网的卡"}
-    if local_tools.LEVELS[level] > local_tools.LEVELS[st["ceiling"]]:
-        raise ValueError(f"超出本机允许的上限（{st['ceiling']}）")
+    # 本机上限（[tools] ceiling）已删除：这里不再做第二道全局上限检查。
     # 会话按自己的工作区文件夹指定沙箱根；没传才用 [tools] workspace 的默认值。
     # 只接受绝对、存在、是目录的路径，避免相对路径在面板进程 cwd 下解析出歧义。
     workspace = st["workspace"]
@@ -207,7 +200,7 @@ def exec_tool(payload: dict) -> dict:
                           "ok": result.get("ok"), "elapsed": result.get("elapsed"),
                           "level": level, "role": role, "workspace": workspace,
                           "risks": shell_risks})
-    log(f"tool {name} level={level} role={role or '-'} ceiling={st['ceiling']} ok={result.get('ok')}")
+    log(f"tool {name} level={level} role={role or '-'} ok={result.get('ok')}")
     return result
 
 

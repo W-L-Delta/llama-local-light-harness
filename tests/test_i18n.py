@@ -34,8 +34,6 @@ class I18nTests(unittest.TestCase):
         # 真实消息是 f-string 插值后的（审计 P2-4），dict 里的「模板键」永远匹配不上
         self.assertEqual(i18n.translate("图片太大（上限 12 MB）", "en"),
                          "Image too large (limit 12 MB)")
-        self.assertEqual(i18n.translate("超出本机允许的上限（write）", "en"),
-                         "Exceeds the local ceiling (write)")
 
     def test_tool_result(self):
         result = {"ok": True, "result": "已写入 C:\\a.txt（3 字符）"}

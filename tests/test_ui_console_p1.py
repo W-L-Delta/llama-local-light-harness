@@ -6,7 +6,7 @@
 1. **UI-01**：自绘下拉以前只派发 change，监听 input 的 `trust.js` 自定义草稿收不到更新，
    选完「只问高危」2.5s 后又被轮询顶回服务端旧值。现在点击选项同时派发 input + change。
 2. **UI-02**：`theme.js` 的 FIELDS/vars 缺 `--panel2/--line2/--dim2`，深色主题下
-   权限说明（自动判定 / 本机上限 / 只对这张卡生效）几乎看不见；现在按 skins.js 的
+   权限说明（自动判定 / 工具权限上限 / 只对这张卡生效）几乎看不见；现在按 skins.js 的
    明暗公式生成，并由 `tests/js/console_theme.test.cjs` 在 vm 里真跑一遍校验对比度。
 3. **UI-03**：`/api/state.warning` 从未显示，`#confBanner` 是死元素。现在 refresh 读
    `d.warning`、去 hidden，颜色走主题变量，中英文都有词条。
