@@ -189,6 +189,7 @@ def _find_powershell():
     return None
 
 
+@unittest.skipUnless(SH.exists(), "setup-linux.sh 仅 linux 分支；main 无该文件")
 class CudaPairingStaticTest(unittest.TestCase):
     """R-13：两个安装器都要按「主包 + 同 CUDA 版本 cudart」配对选版。"""
 

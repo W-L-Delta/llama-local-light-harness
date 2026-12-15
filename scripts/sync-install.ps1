@@ -24,6 +24,10 @@ param(
 $ErrorActionPreference = 'Stop'
 if (-not (Test-Path (Join-Path $Target 'panel'))) { throw "目标不像 TLH 安装目录（缺 panel）：$Target" }
 if (-not (Test-Path (Join-Path $Source 'panel'))) { throw "源不像仓库（缺 panel）：$Source" }
+# 规范化成长路径：GitHub Windows runner 的 TEMP 是 8.3 短路径（RUNNER~1），
+# 而 Get-ChildItem 返回长路径；若直接按 $Source.Length 截相对路径会错位（R-14 CI）。
+$Source = (Get-Item -LiteralPath $Source).FullName.TrimEnd('\')
+$Target = (Get-Item -LiteralPath $Target).FullName.TrimEnd('\')
 
 $roots = @('panel', 'web', 'chat-app', 'scripts', 'docs', 'tests', 'shell', '.github')
 $single = @('setup.ps1', 'README.md', 'README.en.md', 'pyproject.toml', '.gitignore',
