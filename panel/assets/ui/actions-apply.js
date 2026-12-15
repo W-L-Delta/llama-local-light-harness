@@ -71,6 +71,10 @@
       extra_args: $("#extraArgs").value.trim(),
       mtp: $("#mtp").checked,
       mtp_model: $("#mtpModel").value.trim(),
+      draft_threads: $("#draftThreads").value.trim(),
+      draft_threads_batch: $("#draftThreadsBatch").value.trim(),
+      draft_n_max: $("#draftNMax").value.trim(),
+      draft_n_min: $("#draftNMin").value.trim(),
     };
     const d = state.data || {};
     const pool = d.pool || {};

@@ -122,15 +122,16 @@ class LauncherParityTest(unittest.TestCase):
                         "-PrintArgs", "-ConfOverride", str(self.conf)])
         self.assertEqual(sh, ps, "两端 argv 不一致 —— 同一份 conf 必须产出同一串参数")
 
-    def _mtp_conf(self, with_file=True):
+    def _mtp_conf(self, with_file=True, draft_lines=""):
         model = self.tmp / "m.gguf"
         mtp = self.tmp / "mtp.gguf"
         if with_file:
             mtp.write_text("draft", encoding="ascii")
         conf = self.tmp / ("mtp-" + ("on" if with_file else "missing") + ".ini")
         text = CONF.format(model=str(model).replace("\\", "/"))
+        extra = ("\n" + draft_lines.strip()) if draft_lines.strip() else ""
         text = text.replace("[gpu]", "[gpu]\nmtp = true\nmtp_model = "
-                            + str(mtp).replace("\\", "/"))
+                            + str(mtp).replace("\\", "/") + extra)
         conf.write_text(text, encoding="utf-8")
         return conf
 
@@ -146,7 +147,25 @@ class LauncherParityTest(unittest.TestCase):
         for tokens in (sh, ps):
             self.assertIn("draft-mtp", tokens)
             self.assertIn("--spec-draft-model", tokens)
-            self.assertIn("2", tokens)
+            self.assertEqual(tokens[tokens.index("--spec-draft-n-max") + 1], "2")
+            self.assertNotIn("--threads-draft", tokens)
+            self.assertNotIn("--spec-draft-n-min", tokens)
+
+    @retry(times=2, delay=2.0)
+    def test_mtp_draft_params_match_and_are_emitted(self):
+        conf = self._mtp_conf(draft_lines=(
+            "draft_threads = 4\n"
+            "draft_threads_batch = 5\n"
+            "draft_n_max = 4\n"
+            "draft_n_min = 1\n"
+        ))
+        sh, ps = self._both(conf)
+        self.assertEqual(sh, ps, "MTP 草稿参数两端必须逐字一致")
+        for tokens in (sh, ps):
+            self.assertEqual(tokens[tokens.index("--threads-draft") + 1], "4")
+            self.assertEqual(tokens[tokens.index("--threads-batch-draft") + 1], "5")
+            self.assertEqual(tokens[tokens.index("--spec-draft-n-max") + 1], "4")
+            self.assertEqual(tokens[tokens.index("--spec-draft-n-min") + 1], "1")
 
     @retry(times=2, delay=2.0)
     def test_missing_mtp_file_is_skipped_on_both_sides(self):

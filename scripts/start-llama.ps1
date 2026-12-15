@@ -498,7 +498,17 @@ try {
     if ($mtpOn) {
         $argList.Add('--spec-type');        $argList.Add('draft-mtp')
         if ($mtpPath) { $argList.Add('--spec-draft-model'); $argList.Add($mtpPath) }
-        $argList.Add('--spec-draft-n-max'); $argList.Add('2')
+        # W7-06：草稿线程（空 = 跟随 threads）、草稿批处理（空 = 跟随草稿线程）
+        $draftThreads = (Get-Val $conf $section 'draft_threads' '').Trim()
+        if ($draftThreads -ne '') { $argList.Add('--threads-draft'); $argList.Add($draftThreads) }
+        $draftThreadsBatch = (Get-Val $conf $section 'draft_threads_batch' '').Trim()
+        if ($draftThreadsBatch -ne '') { $argList.Add('--threads-batch-draft'); $argList.Add($draftThreadsBatch) }
+        # --spec-draft-n-max：旧版固定 2；空值仍按 2（填 3 即 llama.cpp 默认）
+        $draftNMax = (Get-Val $conf $section 'draft_n_max' '2').Trim()
+        if ($draftNMax -eq '') { $draftNMax = '2' }
+        $argList.Add('--spec-draft-n-max'); $argList.Add($draftNMax)
+        $draftNMin = (Get-Val $conf $section 'draft_n_min' '').Trim()
+        if ($draftNMin -ne '') { $argList.Add('--spec-draft-n-min'); $argList.Add($draftNMin) }
     }
     # ---- 采样参数：[sampling] 段，值为空则跳过（保持 llama.cpp 默认）----
     $samplingFlags = @(

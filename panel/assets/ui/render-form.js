@@ -105,6 +105,14 @@ function fillForm() {
       // 用户正在输入时不覆盖（这些值只在「应用并重启」时提交）
       if (document.activeElement !== $("#mtpModel")) $("#mtpModel").value = m.mtp_model || "";
       if (document.activeElement !== $("#extraArgs")) $("#extraArgs").value = m.extra_args || "";
+      const dtEl = $("#draftThreads");
+      if (dtEl && document.activeElement !== dtEl) dtEl.value = m.draft_threads || "";
+      const dtbEl = $("#draftThreadsBatch");
+      if (dtbEl && document.activeElement !== dtbEl) dtbEl.value = m.draft_threads_batch || "";
+      const dnMaxEl = $("#draftNMax");
+      if (dnMaxEl && document.activeElement !== dnMaxEl) dnMaxEl.value = m.draft_n_max || "2";
+      const dnMinEl = $("#draftNMin");
+      if (dnMinEl && document.activeElement !== dnMinEl) dnMinEl.value = m.draft_n_min || "";
     }
     const s = m.sampling || d.sampling || {};
     $("#sTemp").value = s.temp ?? "";

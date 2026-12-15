@@ -396,6 +396,11 @@ def _mtp_fields(values: dict, section: str) -> dict:
         "mtp_model": mtp_rel,
         "mtp_ok": mtp_ok,
         "mtp_size": image_size(mtp_path) if mtp_ok else 0,
+        # W7-06：按卡的草稿线程 / spec-draft token 参数（空 = 跟随/默认）
+        "draft_threads": str(cfg_get(values, section, "draft_threads", "") or "").strip(),
+        "draft_threads_batch": str(cfg_get(values, section, "draft_threads_batch", "") or "").strip(),
+        "draft_n_max": str(cfg_get(values, section, "draft_n_max", "2") or "2").strip(),
+        "draft_n_min": str(cfg_get(values, section, "draft_n_min", "") or "").strip(),
     }
 
 

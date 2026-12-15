@@ -389,7 +389,7 @@ build_args() {
     fi ;; esac
 
   # MTP 投机解码：草稿文件可选（Qwen4 用 mtp-*.gguf），文件不存在就跳过
-  local mtp_on mtp_model mtp_path
+  local mtp_on mtp_model mtp_path draft_threads draft_threads_batch draft_n_max draft_n_min
   mtp_on="$(gvr "$section" gpu mtp '')"
   case "$mtp_on" in true|1|yes|on)
     mtp_model="$(gvr "$section" gpu mtp_model '')"
@@ -405,7 +405,16 @@ build_args() {
     if [ -z "$mtp_model" ] || [ -n "$mtp_path" ]; then
       ARGS+=(--spec-type draft-mtp)
       [ -n "$mtp_path" ] && ARGS+=(--spec-draft-model "$mtp_path")
-      ARGS+=(--spec-draft-n-max 2)
+      # W7-06：草稿线程（空 = 跟随 threads）、草稿批处理（空 = 跟随草稿线程）
+      draft_threads="$(gv "$section" draft_threads '')"
+      draft_threads_batch="$(gv "$section" draft_threads_batch '')"
+      draft_n_max="$(gv "$section" draft_n_max '2')"
+      [ -n "$draft_n_max" ] || draft_n_max=2
+      draft_n_min="$(gv "$section" draft_n_min '')"
+      [ -n "$draft_threads" ] && ARGS+=(--threads-draft "$draft_threads")
+      [ -n "$draft_threads_batch" ] && ARGS+=(--threads-batch-draft "$draft_threads_batch")
+      ARGS+=(--spec-draft-n-max "$draft_n_max")
+      [ -n "$draft_n_min" ] && ARGS+=(--spec-draft-n-min "$draft_n_min")
     fi ;; esac
 
   # 采样参数（角色段优先，其次 [sampling]）

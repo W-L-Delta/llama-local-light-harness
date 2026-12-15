@@ -25,6 +25,13 @@ _ALIASES: dict[str, tuple[str, str, bool]] = {
     "--reasoning-budget": ("--reasoning-budget", "思考预算", True),    "--spec-type": ("--spec-type", "MTP", True),
     "--spec-draft-model": ("--spec-draft-model", "MTP", True),
     "--spec-draft-n-max": ("--spec-draft-n-max", "MTP", True),
+    "--spec-draft-n-min": ("--spec-draft-n-min", "MTP", True),
+    "--threads-draft": ("--threads-draft", "MTP", True),
+    "-td": ("--threads-draft", "MTP", True),
+    "--spec-draft-threads": ("--threads-draft", "MTP", True),
+    "--threads-batch-draft": ("--threads-batch-draft", "MTP", True),
+    "-tbd": ("--threads-batch-draft", "MTP", True),
+    "--spec-draft-threads-batch": ("--threads-batch-draft", "MTP", True),
     "--no-kv-offload": ("--no-kv-offload", "KV 不进显存", False),
     "--no-op-offload": ("--no-op-offload", "输出层不上卡", False),
     "--mlock": ("--mlock", "锁定内存", False),
@@ -133,7 +140,15 @@ def card_flags(effective: dict) -> dict[str, tuple[str | None, str]]:
         flags["--spec-type"] = ("draft-mtp", "MTP")
         if str(effective.get("mtp_model") or ""):
             flags["--spec-draft-model"] = (str(effective["mtp_model"]), "MTP")
-            flags["--spec-draft-n-max"] = ("2", "MTP")
+        # W7-06：旧版固定 n-max=2；现在字段默认也是 2，空值兼容旧行为。
+        draft_n_max = str(effective.get("draft_n_max") or "2").strip() or "2"
+        flags["--spec-draft-n-max"] = (draft_n_max, "MTP")
+        if str(effective.get("draft_n_min") or ""):
+            flags["--spec-draft-n-min"] = (str(effective["draft_n_min"]), "MTP")
+        if str(effective.get("draft_threads") or ""):
+            flags["--threads-draft"] = (str(effective["draft_threads"]), "MTP")
+        if str(effective.get("draft_threads_batch") or ""):
+            flags["--threads-batch-draft"] = (str(effective["draft_threads_batch"]), "MTP")
     for key, flag, label, on_value in (
         ("no_kv_offload", "--no-kv-offload", "KV 不进显存", None),
         ("no_op_offload", "--no-op-offload", "输出层不上卡", None),
