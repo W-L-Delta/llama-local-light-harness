@@ -121,12 +121,18 @@ mtp_model = C:\Temp\Qwen4-35B-A3B\mtp-Qwen4-35B-A3B-Q4_K_M.gguf
 extra_args = --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU
 ```
 
-- `mtp = true` 时启动器追加 `--spec-type draft-mtp --spec-draft-n-max 2`；配了
+- `mtp = true` 时启动器追加 `--spec-type draft-mtp --spec-draft-n-max <draft_n_max>`；
+  默认 `draft_n_max = 2`（旧版固定值；填 3 即 llama.cpp 当前默认）；配了
   `mtp_model` 再加 `--spec-draft-model <path>`（Qwen4 的独立 MTP 文件）。草稿文件
   不存在就跳过 MTP 并在日志里提示，不让服务直接起不来
+- W7-06 草稿参数按卡：`draft_threads` → `--threads-draft`（空 = 跟随 `--threads`）；
+  `draft_threads_batch` → `--threads-batch-draft`（空 = 跟随草稿线程）；
+  `draft_n_min` → `--spec-draft-n-min`（空 = 不传，llama.cpp 默认 0）；`draft_n_max`
+  → `--spec-draft-n-max`（空 = 2）；只在 `mtp = true` 时发出，`extra_args` 仍最后追加并覆盖
 - `extra_args` 原样拼在命令行末尾（在 `[extra] args` 之后），最后出现的参数生效
-- 控制台「模型参数」卡里能直接改这两项，保存走 `/api/apply`，会重启该模型；
-  `build_models` 同时下发 `mtp/mtp_ok/mtp_size`；一键推荐在 `mtp = true` 且配了
+- 控制台「模型参数」卡里能直接改这些项，保存走 `/api/apply`，会重启该模型；
+  `build_models` 同时下发 `mtp/mtp_ok/mtp_size` 与 `draft_threads` /
+  `draft_threads_batch` / `draft_n_max` / `draft_n_min`；一键推荐在 `mtp = true` 且配了
   独立草稿文件时按 `mtp_size` 全额预留显存（`recommend_card` 的 `budget.mtp_mb` /
   `peak_mb`，底层 `need_mb(..., draft_mb=)`；默认 `--spec-draft-ngl auto` 跟主模型
   上卡，所以保守按全部上卡算；草稿文件存在但 MTP 未开启则不计）。调参参考的

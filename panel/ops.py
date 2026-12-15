@@ -194,6 +194,39 @@ class OpsMixin:
         updates[section]["mtp"] = "true" if mtp_on else "false"
         updates[section]["mtp_model"] = mtp_rel.replace("/", os.sep).replace("\\", os.sep)
 
+        # ---- MTP 草稿参数（W7-06）：-td / -tbd / --spec-draft-n-max / --spec-draft-n-min ----
+        # 只在该键出现时写，老客户端不会抹掉手写值；空线程 = 跟随，draft_n_max 空 = 2。
+        draft_threads = str(payload.get("draft_threads") or "").strip()
+        draft_threads_batch = str(payload.get("draft_threads_batch") or "").strip()
+        for label, raw in (("草稿线程", draft_threads), ("草稿批处理线程", draft_threads_batch)):
+            if raw and (not raw.isdigit() or not 1 <= int(raw) <= 256):
+                return self._error(f"{label}需在 1..256 之间（留空 = 跟随）")
+        draft_n_max = str(payload.get("draft_n_max") or "").strip()
+        draft_n_min = str(payload.get("draft_n_min") or "").strip()
+        for label, raw, lo, hi in (("草稿最多 token", draft_n_max, 1, 256),
+                                   ("草稿最少 token", draft_n_min, 0, 256)):
+            if raw and (not raw.isdigit() or not lo <= int(raw) <= hi):
+                return self._error(f"{label}需在 {lo}..{hi} 之间")
+        d_threads_eff = (draft_threads if "draft_threads" in payload
+                         else str(_info.get("draft_threads") or ""))
+        d_threads_batch_eff = (draft_threads_batch if "draft_threads_batch" in payload
+                               else str(_info.get("draft_threads_batch") or ""))
+        d_n_max_eff = ((draft_n_max or "2") if "draft_n_max" in payload
+                       else str(_info.get("draft_n_max") or "2"))
+        d_n_min_eff = (draft_n_min if "draft_n_min" in payload
+                       else str(_info.get("draft_n_min") or ""))
+        if as_int(d_n_min_eff, 0) > as_int(d_n_max_eff, 2):
+            return self._error(
+                f"草稿最少 token 不能大于最多 token：{d_n_min_eff} > {d_n_max_eff}")
+        if "draft_threads" in payload:
+            updates[section]["draft_threads"] = draft_threads
+        if "draft_threads_batch" in payload:
+            updates[section]["draft_threads_batch"] = draft_threads_batch
+        if "draft_n_max" in payload:
+            updates[section]["draft_n_max"] = d_n_max_eff
+        if "draft_n_min" in payload:
+            updates[section]["draft_n_min"] = draft_n_min
+
         # ---- Engram（W3-04）：位置 + 外置表；外置与内置只能二选一 ----
         # 只在 payload 带了这两个键时才写：老控制台没有它们，不能把手工配的值抹掉。
         engram_mode_eff = str(_info.get("engram_mode") or "")
@@ -230,6 +263,10 @@ class OpsMixin:
             "ctk": ctk, "ctv": ctv, "fa": bool(fa),
             "sampling": sampling_eff,
             "mtp": bool(mtp_on), "mtp_model": mtp_rel if mtp_on else "",
+            "draft_threads": d_threads_eff,
+            "draft_threads_batch": d_threads_batch_eff,
+            "draft_n_max": d_n_max_eff,
+            "draft_n_min": d_n_min_eff,
             "thinking_budget": as_int(_info.get("think_max_tok"), 0),
             "no_kv_offload": offload_flags.get("no_kv_offload", bool(_info.get("no_kv_offload"))),
             "no_op_offload": offload_flags.get("no_op_offload", bool(_info.get("no_op_offload"))),

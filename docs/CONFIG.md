@@ -102,6 +102,21 @@ engram_path =           ; 空 = 用模型 split 里的内置表；非空 = 外�
 控制台「Engram」卡可以直接选位置、填外置表路径（`POST /api/model/engram`），
 保存只写 conf，点「应用并重启」后生效；外置表在保存时就会校验（存在、是 GGUF、有表、不与内置表同时）。
 
+## MTP / 草稿参数（按卡，W7-06）
+
+```ini
+[qwen4]
+mtp = true
+mtp_model = C:\Temp\Qwen4-35B-A3B\mtp-Qwen4-35B-A3B-Q4_K_M.gguf
+draft_threads =            ; -td；空 = 跟随 --threads
+draft_threads_batch =      ; -tbd；空 = 跟随草稿线程
+draft_n_max = 2            ; --spec-draft-n-max；空 = 2（保留旧行为；3 是 llama.cpp 默认）
+draft_n_min =              ; --spec-draft-n-min；空 = 不传（默认 0）
+```
+
+草稿参数只在 `mtp = true` 时传给启动器；`extra_args` 里手写同名 flag 仍按最后出现者生效，
+控制台保存/推荐时会先做冲突确认。
+
 ## 三级回退
 
 同一个键可以出现在三个地方，优先级：

@@ -372,6 +372,26 @@
       </div>
 
       <div class="field">
+        <label><b data-i18n="MTP 草稿线程">MTP 草稿线程</b><span class="k">-td / -tbd</span></label>
+        <div class="ctl">
+          <input type="number" id="draftThreads" min="1" max="256">
+          <span class="hint" data-i18n="草稿线程（留空=跟随）">草稿线程（留空=跟随）</span>
+          <input type="number" id="draftThreadsBatch" min="1" max="256">
+          <span class="hint" data-i18n="草稿批处理（留空=跟随）">草稿批处理（留空=跟随）</span>
+        </div>
+      </div>
+
+      <div class="field">
+        <label><b data-i18n="MTP 草稿 token">MTP 草稿 token</b><span class="k">--spec-draft-n-max / --spec-draft-n-min</span></label>
+        <div class="ctl">
+          <input type="number" id="draftNMax" min="1" max="256">
+          <span class="hint" data-i18n="最多（留空=2）">最多（留空=2）</span>
+          <input type="number" id="draftNMin" min="0" max="256">
+          <span class="hint" data-i18n="最少（留空=0）">最少（留空=0）</span>
+        </div>
+      </div>
+
+      <div class="field">
         <label><b data-i18n="额外启动参数">额外启动参数</b><span class="k">extra_args</span></label>
         <div class="ctl">
           <input id="extraArgs" placeholder="--load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU" style="flex:1">

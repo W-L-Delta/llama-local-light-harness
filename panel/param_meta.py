@@ -38,6 +38,10 @@ PARAM_APPLIES = {
     "mmproj": RESTART,          # 视觉投影（以及那张卡的 vision 开关）
     "mtp": RESTART,
     "mtp_model": RESTART,
+    "draft_threads": RESTART,       # W7-06：-td 草稿线程；空 = 跟随
+    "draft_threads_batch": RESTART, # W7-06：-tbd 草稿批处理；空 = 跟随草稿线程
+    "draft_n_max": RESTART,         # W7-06：--spec-draft-n-max；默认 2
+    "draft_n_min": RESTART,         # W7-06：--spec-draft-n-min；空 = 不传
     "extra_args": RESTART,
     "temp": RESTART,
     "top_p": RESTART,
