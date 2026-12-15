@@ -1,0 +1,189 @@
+// sandbox.js —— 控制台模块：沙箱等级 / 实际能力 / 降级风险确认
+// 说明：与同目录模块共享全局作用域（classic script），加载顺序见 HTML。
+// 入口位于 HTML 的「权限与外观」(#permsGroup) 内。
+
+  const SANDBOX_LEVEL_TEXT = {
+    off: "未启用", L0: "未隔离", L1: "L1 文件隔离",
+    L2: "L2 文件 + 网络隔离", L3: "L3 严格隔离",
+  };
+  const SANDBOX_FEATURE_TEXT = {
+    fs_isolation: "文件隔离", net_isolation: "网络隔离",
+    privilege_hardening: "权限/系统调用加固",
+  };
+
+  let sandboxLast = null;
+  let sandboxReq = 0;
+  let sandboxBusy = false;
+
+  function sandboxLevelText(level) {
+    return T(SANDBOX_LEVEL_TEXT[level] || level || "off");
+  }
+  function sandboxFeatureText(name) {
+    return T(SANDBOX_FEATURE_TEXT[name] || name);
+  }
+  function sandboxSyncSelect() {
+    const sel = $("#sandboxLevel");
+    if (sel && window.TLSelect) TLSelect.sync(sel);
+  }
+
+  function sandboxApply(st) {
+    if (!st || typeof st !== "object") return;
+    sandboxLast = st;
+    const sel = $("#sandboxLevel");
+    if (sel) {
+      sel.value = st.requested || "off";
+      sandboxSyncSelect();
+    }
+    const backend = $("#sandboxBackend");
+    if (backend) {
+      const mech = (st.details && st.details.mechanism) || st.backend || "—";
+      backend.textContent = mech;
+    }
+    const status = $("#sandboxStatus");
+    const reasons = $("#sandboxReasons");
+    const acceptRow = $("#sandboxAcceptRow");
+    const acceptBtn = $("#sandboxAccept");
+    const levelHint = $("#sandboxLevelHint");
+    if (levelHint) {
+      levelHint.textContent = T("本机最高可用：{level}", {
+        level: sandboxLevelText(st.supported || "L0"),
+      });
+    }
+    if (st.error) {
+      if (status) status.textContent = T("沙箱状态读取失败：{msg}", { msg: st.error });
+      if (reasons) reasons.style.display = "none";
+      if (acceptRow) acceptRow.style.display = "none";
+      return;
+    }
+    const req = st.requested || "off";
+    const eff = st.effective || "off";
+    const missing = (st.missing || []).map(sandboxFeatureText).join(" / ") || "—";
+    const enabled = req !== "off";
+    if (status) {
+      let text;
+      if (!enabled) {
+        text = T("沙箱未启用；触宿主机工具按原路径执行，不经过沙箱。");
+      } else if (st.degraded) {
+        text = T("请求 {req}，实际 {eff}；缺少：{missing}", {
+          req: sandboxLevelText(req), eff: sandboxLevelText(eff), missing: missing,
+        });
+        text += st.consent_required
+          ? T("；尚未确认风险，触宿主机工具会被拦住")
+          : T("；已确认当前降级风险");
+      } else {
+        text = T("请求 {req}，实际 {eff}；所有要求的能力可用", {
+          req: sandboxLevelText(req), eff: sandboxLevelText(eff),
+        });
+      }
+      status.textContent = text;
+    }
+    if (reasons) {
+      const rows = [];
+      if (enabled && st.degraded && (st.missing || []).length) {
+        (st.missing || []).forEach((name) => {
+          const why = (st.reasons && st.reasons[name]) || "";
+          rows.push(sandboxFeatureText(name) + (why ? "：" + why : ""));
+        });
+      }
+      const shellNote = enabled && st.details && st.details.shell_note;
+      if (shellNote) rows.push(T("提示：{note}", { note: shellNote }));
+      if (rows.length) {
+        reasons.textContent = rows.join("；");
+        reasons.style.display = "";
+      } else {
+        reasons.style.display = "none";
+      }
+    }
+    if (acceptRow) {
+      const show = Boolean(enabled && st.degraded && st.consent_required);
+      acceptRow.style.display = show ? "" : "none";
+      if (show && acceptBtn) {
+        acceptBtn.textContent = T("允许按 {eff} 继续（承担风险）", {
+          eff: sandboxLevelText(eff),
+        });
+      }
+    }
+  }
+
+  async function loadSandbox(refresh) {
+    if (sandboxBusy) return;
+    const seq = ++sandboxReq;
+    try {
+      const st = await api("/api/sandbox" + (refresh ? "?refresh=1" : ""));
+      if (seq !== sandboxReq) return;
+      sandboxApply(st);
+    } catch (e) {
+      if (seq === sandboxReq && $("#sandboxStatus")) {
+        $("#sandboxStatus").textContent = T("沙箱状态读取失败：{msg}", { msg: e.message });
+      }
+    }
+  }
+
+  async function sandboxSetLevel(level) {
+    if (sandboxBusy) return;
+    sandboxBusy = true;
+    ++sandboxReq;  // 作废正在返回的轮询结果
+    try {
+      const st = await api("/api/sandbox", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ level }),
+      });
+      sandboxApply(st);
+      if (st.enabled && st.degraded && st.consent_required) {
+        toast(T("沙箱降级到 {eff}：缺少 {missing}；请在「权限与外观」确认风险。", {
+          eff: sandboxLevelText(st.effective),
+          missing: (st.missing || []).map(sandboxFeatureText).join(" / ") || "—",
+        }), true);
+      } else if (st.enabled) {
+        toast(T("沙箱级别：{level}", { level: sandboxLevelText(st.effective) }));
+      } else {
+        toast(T("沙箱已关闭"));
+      }
+    } catch (e) {
+      toast(e.message, true);
+      sandboxBusy = false;
+      await loadSandbox();
+    } finally {
+      sandboxBusy = false;
+    }
+  }
+
+  async function sandboxAcceptRisk() {
+    const st = sandboxLast;
+    if (!st || !st.degraded) return;
+    const req = st.requested || "off";
+    const eff = st.effective || "off";
+    const missing = (st.missing || []).map(sandboxFeatureText).join(" / ") || "—";
+    if (!confirm(T("请求 {req} 高于当前可用级别 {eff}：缺少 {missing}。\n\n确认后，触宿主机工具会按 {eff} 运行（不是请求的 {req}）。\n这个风险由你明确承担；平台能力或请求级别变化后会重新要求确认。\n\n继续？",
+      { req: sandboxLevelText(req), eff: sandboxLevelText(eff), missing: missing }))) {
+      return;
+    }
+    if (sandboxBusy) return;
+    sandboxBusy = true;
+    ++sandboxReq;
+    try {
+      const out = await api("/api/sandbox/accept", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      sandboxApply(out);
+      toast(T("已确认当前降级风险；可按 {eff} 运行。", { eff: sandboxLevelText(out.effective) }));
+    } catch (e) {
+      toast(e.message, true);
+      sandboxBusy = false;
+      await loadSandbox();
+    } finally {
+      sandboxBusy = false;
+    }
+  }
+
+  document.addEventListener("change", (e) => {
+    if (!e.target || e.target.id !== "sandboxLevel" || sandboxBusy) return;
+    sandboxSetLevel(e.target.value);
+  });
+  document.addEventListener("click", (e) => {
+    if (e.target && e.target.id === "sandboxAccept") sandboxAcceptRisk();
+  });
+  window.addEventListener("focus", () => { loadSandbox(); });
+  loadSandbox();
+  setInterval(() => { loadSandbox(); }, 10000);

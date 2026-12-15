@@ -124,7 +124,7 @@
   </div>
 
   <div class="group" id="permsGroup">
-    <div class="group-head"><h3 data-i18n="权限与外观">权限与外观</h3><span class="hint" data-i18n="信任、工具上限与对话页显示">信任、工具上限与对话页显示</span></div>
+    <div class="group-head"><h3 data-i18n="权限与外观">权限与外观</h3><span class="hint" data-i18n="信任、沙箱、工具上限与对话页显示">信任、沙箱、工具上限与对话页显示</span></div>
   <!-- 信任等级 -->
   <section class="card" id="trustCard">
     <div class="card-head">
@@ -163,6 +163,33 @@
     </div>
     <div class="trust-auto" id="trustAuto"></div>
     <div class="trust-note" data-i18n="信任等级决定问不问、每个工具每轮最多自动调几次；工具权限上限决定这张卡最多能用哪些工具。">信任等级决定问不问、每个工具每轮最多自动调几次；工具权限上限决定这张卡最多能用哪些工具。</div>
+  </section>
+
+  <!-- 沙箱 -->
+  <section class="card" id="sandboxCard">
+    <div class="card-head">
+      <h2 data-i18n="沙箱">沙箱</h2>
+      <span class="hint" id="sandboxBackend">—</span>
+    </div>
+    <div class="field">
+      <label><b data-i18n="隔离级别">隔离级别</b><span class="k" data-i18n="按隔离强度分级；每次工具调用都走平台原生实现">按隔离强度分级；每次工具调用都走平台原生实现</span></label>
+      <div class="ctl">
+        <select id="sandboxLevel">
+          <option value="off" data-i18n="未启用">未启用</option>
+          <option value="L1" data-i18n="L1 文件隔离">L1 文件隔离</option>
+          <option value="L2" data-i18n="L2 文件 + 网络隔离">L2 文件 + 网络隔离</option>
+          <option value="L3" data-i18n="L3 严格隔离">L3 严格隔离</option>
+        </select>
+        <span class="hint" id="sandboxLevelHint"></span>
+      </div>
+    </div>
+    <div class="trust-line" id="sandboxStatus">—</div>
+    <div class="trust-line" id="sandboxReasons" style="display:none"></div>
+    <div class="trust-tools" id="sandboxAcceptRow" style="display:none">
+      <button class="btn" id="sandboxAccept" type="button" data-i18n="允许按实际级别继续（承担风险）">允许按实际级别继续（承担风险）</button>
+      <span class="hint" data-i18n="确认后才放行当前降级；平台能力或请求级别变化后会重新拦住">确认后才放行当前降级；平台能力或请求级别变化后会重新拦住</span>
+    </div>
+    <div class="trust-note" data-i18n="沙箱只隔离文件、网络与系统调用；不改变工具权限与审批。请求级别高于本机能力时会拦住，必须由你在这里明确确认才按实际级别运行。">沙箱只隔离文件、网络与系统调用；不改变工具权限与审批。请求级别高于本机能力时会拦住，必须由你在这里明确确认才按实际级别运行。</div>
   </section>
 
   <!-- 模型外观 -->
@@ -611,6 +638,7 @@
 <script src="/ui-assets/ui/recommend.js"></script>
 <script src="/ui-assets/ui/dropdown.js"></script>
 <script src="/ui-assets/ui/trust.js"></script>
+<script src="/ui-assets/ui/sandbox.js"></script>
 <script src="/ui-assets/ui/init.js"></script>
 </body>
 </html>

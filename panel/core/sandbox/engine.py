@@ -1,0 +1,228 @@
+# -*- coding: utf-8 -*-
+"""沙箱平台适配层的 core 逻辑（平台无关）。
+
+这里负责：请求级别 -> 实际可用级别、缺失能力、降级、用户风险确认、平台调用路由。
+平台差异只通过 registry 选的 adapter 实现；这里不写 if win/linux。
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import threading
+from typing import Any, Callable, Mapping
+
+from .contract import (
+    FEATURE_LABELS, HOST_TOOLS, L0, LEVEL_LABELS, LEVEL_REQUIRES, LEVELS, OFF,
+    ProbeResult, RunSpec, SandboxBackend, SandboxConsentRequired, SandboxError,
+    SandboxUnavailable,
+)
+from .registry import get_backend
+
+DEFAULT_REQUESTED = OFF   # 已有配置/老安装默认不启用；控制台选级别后启用
+_CACHE: dict[str, ProbeResult] = {}
+_CACHE_LOCK = threading.Lock()
+
+
+def reset_probe_cache() -> None:
+    with _CACHE_LOCK:
+        _CACHE.clear()
+
+
+def _normalize_requested(raw: Any) -> str | None:
+    text = str(raw or "").strip()
+    if not text:
+        return OFF
+    lower = text.lower()
+    if lower in ("off", "0", "false", "disabled", "none"):
+        return OFF
+    if lower in ("l0", "未隔离"):
+        return OFF
+    if lower in ("l1", "1", "file", "文件"):
+        return "L1"
+    if lower in ("l2", "2", "net", "网络"):
+        return "L2"
+    if lower in ("l3", "3", "strict", "严格"):
+        return "L3"
+    return None
+
+
+def requested_from_values(values: Mapping[str, Any] | None = None) -> str:
+    if values is None:
+        from config import parse_conf
+        values = parse_conf()
+    raw = ""
+    section = (values or {}).get("sandbox")
+    if isinstance(section, Mapping):
+        raw = section.get("level", "")
+    level = _normalize_requested(raw)
+    return level if level is not None else OFF
+
+
+def _probe(backend: SandboxBackend | None, *, refresh: bool = False) -> tuple[SandboxBackend, ProbeResult]:
+    backend = backend or get_backend()
+    name = str(getattr(backend, "name", "backend") or "backend")
+    if not refresh:
+        with _CACHE_LOCK:
+            cached = _CACHE.get(name)
+        if cached is not None:
+            return backend, cached
+    probe = backend.probe()
+    if not isinstance(probe, ProbeResult):
+        raise SandboxError("沙箱 adapter probe 返回了非法结果")
+    with _CACHE_LOCK:
+        _CACHE[name] = probe
+    return backend, probe
+
+
+def _supported_level(features: Mapping[str, bool]) -> str:
+    for level in reversed(LEVELS):
+        if all(features.get(name) for name in LEVEL_REQUIRES[level]):
+            return level
+    return L0
+
+
+def _effective_for(requested: str, supported: str) -> str:
+    if requested == OFF:
+        return OFF
+    if requested not in LEVELS:
+        return OFF
+    if supported == L0:
+        return L0
+    # 用户选了较低级别时不自动套更高级别；只处理请求高于可用的情况。
+    return requested if LEVELS.index(requested) <= LEVELS.index(supported) else supported
+
+
+def _signature(requested: str, effective: str, probe: ProbeResult) -> str:
+    features = {k: bool(v) for k, v in sorted(probe.features.items())}
+    raw = json.dumps({
+        "backend": probe.backend,
+        "requested": requested,
+        "effective": effective,
+        "features": features,
+    }, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
+
+
+def _status_dict(probe: ProbeResult, requested: str, ack: str = "") -> dict[str, Any]:
+    features = {k: bool(v) for k, v in probe.features.items()}
+    supported = _supported_level(features)
+    effective = _effective_for(requested, supported)
+    degraded = requested in LEVELS and effective != requested
+    missing: list[str] = []
+    if requested in LEVELS:
+        missing = [name for name in LEVEL_REQUIRES[requested] if not features.get(name)]
+    sig = _signature(requested, effective, probe) if degraded else ""
+    consent_required = bool(degraded and ack != sig)
+    return {
+        "enabled": requested != OFF,
+        "requested": requested,
+        "supported": supported,
+        "effective": effective,
+        "degraded": bool(degraded),
+        "missing": missing,
+        "missing_labels": [FEATURE_LABELS.get(x, x) for x in missing],
+        "consent_required": consent_required,
+        "consent_signature": sig,
+        "backend": probe.backend,
+        "features": features,
+        "feature_labels": {k: FEATURE_LABELS.get(k, k) for k in features},
+        "reasons": dict(probe.reasons),
+        "details": dict(probe.details),
+        "levels": [OFF] + list(LEVELS),
+        "level_labels": dict(LEVEL_LABELS),
+        "feature_requirements": {k: list(v) for k, v in LEVEL_REQUIRES.items()},
+    }
+
+
+def _ack_from_values(values: Mapping[str, Any] | None = None) -> str:
+    if values is None:
+        from config import parse_conf
+        values = parse_conf()
+    section = (values or {}).get("sandbox")
+    if not isinstance(section, Mapping):
+        return ""
+    return str(section.get("ack", "") or "").strip()
+
+
+def status(*, refresh: bool = False, backend: SandboxBackend | None = None,
+           values: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """带缓存地探测平台能力，返回请求/实际级别和风险确认状态。"""
+    backend, probe = _probe(backend, refresh=refresh)
+    requested = requested_from_values(values)
+    return _status_dict(probe, requested, _ack_from_values(values))
+
+
+def set_requested_level(level: Any, *, backend: SandboxBackend | None = None) -> dict[str, Any]:
+    """控制台改请求级别；清掉旧确认，避免把旧降级同意的签名带过去。"""
+    normalized = _normalize_requested(level)
+    if normalized is None:
+        raise ValueError("沙箱级别只能是 off / L1 / L2 / L3")
+    from config import update_conf
+    update_conf({"sandbox": {"level": normalized, "ack": ""}})
+    reset_probe_cache()
+    return status(backend=backend)
+
+
+def accept_downgrade(*, backend: SandboxBackend | None = None) -> dict[str, Any]:
+    """用户显式承担当前降级的风险（只绑定当前请求/能力组合）。"""
+    backend, probe = _probe(backend, refresh=True)
+    requested = requested_from_values()
+    st = _status_dict(probe, requested, _ack_from_values())
+    if not st["degraded"]:
+        return st
+    from config import update_conf
+    update_conf({"sandbox": {"ack": st["consent_signature"]}})
+    return _status_dict(probe, requested, st["consent_signature"])
+
+
+def is_host_tool(name: str) -> bool:
+    return str(name or "") in HOST_TOOLS
+
+
+def _fallback_result(fallback: Callable[[], Mapping[str, Any]] | None) -> Mapping[str, Any]:
+    if fallback is None:
+        raise SandboxUnavailable("沙箱未隔离，且调用方没有提供显式回落执行器")
+    return fallback()
+
+
+def run_tool(name: str, args: Mapping[str, Any], workspace: str, permission: str, *,
+             fallback: Callable[[], Mapping[str, Any]] | None = None,
+             backend: SandboxBackend | None = None,
+             values: Mapping[str, Any] | None = None) -> Mapping[str, Any]:
+    """执行一个触宿主机工具。
+
+    只有显式请求沙箱且用户已确认降级风险时，L0 才允许回落 fallback；
+    沙箱启动/执行失败绝不静默回落。
+    """
+    if name not in HOST_TOOLS:
+        raise SandboxError(f"不是需要沙箱的工具：{name}")
+    requested = requested_from_values(values)
+    if requested == OFF:
+        # 老配置/未启用：不探测、不创建平台资源，保持原执行路径。
+        return _fallback_result(fallback)
+    backend, probe = _probe(backend)
+    st = _status_dict(probe, requested, _ack_from_values(values))
+
+    if st["degraded"] and st["consent_required"]:
+        raise SandboxConsentRequired(
+            "沙箱请求级别高于当前可用级别（缺少："
+            + " / ".join(st["missing_labels"] or ["未知"])
+            + "），尚未确认风险；在控制台「权限与外观」里确认后才会执行。",
+            st,
+        )
+    if st["effective"] == L0:
+        # 显式同意后的“无原生隔离”回落；不是静默降级。
+        return _fallback_result(fallback)
+    spec = RunSpec(
+        tool=str(name), args=dict(args or {}), workspace=str(workspace or ""),
+        permission=str(permission or "off"), sandbox_level=st["effective"],
+    )
+    try:
+        result = backend.run(spec)
+    except SandboxError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - adapter/worker 异常一律按沙箱失败，不回退
+        raise SandboxError(f"沙箱执行失败：{type(exc).__name__}: {exc}") from exc
+    if not isinstance(result, Mapping):
+        raise SandboxError("沙箱 adapter 返回了非法工具结果")
+    return result

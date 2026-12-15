@@ -146,7 +146,20 @@ def get_9_skins(h, path, query, A):
     return h._send(200, target.read_bytes(), ctype)
 
 def get_10_tools(h, path, query, A):
-    return h._json(A.tools_state())
+    data = A.tools_state()
+    try:
+        data["sandbox"] = A.sandbox.status()
+    except Exception as exc:  # noqa: BLE001 - 沙箱状态失败不能把 /api/tools 整体打挂
+        data["sandbox"] = {"error": str(exc)}
+    return h._json(data)
+
+
+def get_10c_sandbox(h, path, query, A):
+    refresh = str((query.get("refresh") or [""])[0]).lower() in ("1", "true", "yes")
+    try:
+        return h._json(A.sandbox.status(refresh=refresh))
+    except Exception as exc:  # noqa: BLE001
+        return h._json({"error": str(exc)}, 500)
 
 def get_12_tuning_reference(h, path, query, A):
     role = (query.get("role") or [""])[0]
@@ -187,6 +200,7 @@ ROUTES = {
     "/api/shell-audit": get_shell_audit,
     "/api/tools": get_10_tools,
     "/api/tools/approval": get_10b_tools_approval,
+    "/api/sandbox": get_10c_sandbox,
     "/api/tuning-reference": get_12_tuning_reference,
     "/api/fs": get_11_fs,
 }

@@ -163,6 +163,30 @@ extra_args = --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU
   不限制参数与命令里引用的路径，**不是沙箱**；`bash --noprofile --norc -c`（Linux，不加载用户 profile）
   与 `powershell -NoProfile -NonInteractive`（Windows）保持一致
 
+### 沙箱平台适配层（2026-12-15）
+
+沙箱是**核心里的统一平台适配层**，不是把现有权限/审批/工具逻辑重写一遍：
+
+- `panel/core/sandbox/contract.py`：跨平台契约（能力名、级别、`ProbeResult`/`RunSpec`）。
+- `panel/core/sandbox/engine.py`：core 唯一一份逻辑——请求级别 → 实际可用级别、缺失能力、降级判断、
+  风险确认签名、`run_tool` 路由；不写平台分支。
+- `panel/core/sandbox/registry.py`：唯一按平台选 adapter 的地方。
+- `panel/core/sandbox/win.py`：AppContainer（+ 工作区 ACL / 网络 capability / 可选 LPAC 路径）；
+  Job Object 只用于资源上限和收尸，显式不当作隔离。数据盘根在 AppContainer 下不可挂载，
+  shell 的 cwd 使用 `C:\TLH-Sandbox` 下的 junction 别名；文件工具仍用真实工作区。
+  另外，老于 Windows 11 26H2（build 26300）的 Windows PowerShell 5.1 在 AppContainer 里会因
+  C:\ 根不可读而跳过模块加载（PowerShell #27253），部分 cmdlet 不可用；控制台/聊天会显示提示，
+  文件/网络隔离与 `cmd.exe` 等外部命令仍可用。
+- `panel/core/sandbox/linux.py`：Landlock（文件）+ seccomp-bpf（网络、L3 危险系统调用）。
+- `panel/core/sandbox/worker.py`：一次工具调用一个受限 worker，stdin/stdout 一行 JSON；在
+  Linux 上先导入现有 `panel/tools.py`，套 Landlock/seccomp 后才读取请求；Windows 上隔离在
+  `CreateProcess` 时已经生效。有子进程时由内核机制继承，不依赖 Python 清理。
+- 接入点仍在 `ctl.exec_tool()` 的原有权限/审批/审计检查**之后**；`web_search` / `web_fetch` 留在面板
+  （联网隔离后置），`todo` 也不走沙箱。
+- 级别：L1 文件、L2 文件+网络、L3 再加权限/系统调用加固。请求高于本机可用级别时默认拦住，
+  必须在控制台「权限与外观 → 沙箱」显式确认风险后才按实际级别运行；`ack` 签名绑定当前能力组合，
+  能力或请求级别变化自动失效。无原生能力时只有显式确认后才按原路径回落；沙箱启动/执行失败绝不静默回落。
+
 ### 前端不做消息持久化
 
 会话消息由服务端 `agent.sessions` 写入。页面保存时发 `uiOnly: true` 的整包快照（settings /

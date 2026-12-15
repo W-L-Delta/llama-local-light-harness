@@ -152,9 +152,33 @@ def post_11_debug_log(h, path, payload, A):
 
 def post_14_tools_config(h, path, payload, A):
     try:
-        return h._json(A.apply_tool_config(payload))
+        out = A.apply_tool_config(payload)
+        if isinstance(out, dict):
+            try:
+                out["sandbox"] = A.sandbox.status()
+            except Exception:  # noqa: BLE001
+                pass
+        return h._json(out)
     except ValueError as exc:
         return h._error(str(exc), 400)
+
+
+def post_14b_sandbox_config(h, path, payload, A):
+    if not isinstance(payload, dict) or "level" not in payload:
+        return h._error("需要 {level: off|L1|L2|L3}", 400)
+    try:
+        return h._json(A.sandbox.set_requested_level(payload.get("level")))
+    except ValueError as exc:
+        return h._error(str(exc), 400)
+    except Exception as exc:  # noqa: BLE001
+        return h._error(f"沙箱状态探测失败：{exc}", 500)
+
+
+def post_14c_sandbox_accept(h, path, payload, A):
+    try:
+        return h._json(A.sandbox.accept_downgrade())
+    except Exception as exc:  # noqa: BLE001
+        return h._error(f"沙箱风险确认失败：{exc}", 500)
 
 
 def post_16_recommend(h, path, payload, A):
@@ -381,6 +405,8 @@ ROUTES = {
     "/api/web/config": post_10_web_config,
     "/api/debug/log": post_11_debug_log,
     "/api/tools/config": post_14_tools_config,
+    "/api/sandbox": post_14b_sandbox_config,
+    "/api/sandbox/accept": post_14c_sandbox_accept,
     # 工具执行只允许 agent 执行面调用 ctl.exec_tool()；HTTP 不再暴露可伪造 level/workspace 的入口。
     "/api/tools/check": post_15_tools_check,
     "/api/tools/confirm/request": post_15b_tools_confirm_request,
