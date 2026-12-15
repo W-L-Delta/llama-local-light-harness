@@ -29,6 +29,20 @@ if (-not (Test-Path (Join-Path $Source 'panel'))) { throw "源不像仓库（缺
 $Source = (Get-Item -LiteralPath $Source).FullName.TrimEnd('\')
 $Target = (Get-Item -LiteralPath $Target).FullName.TrimEnd('\')
 
+function Get-Sha256([string]$Path) {
+    # 不依赖 Get-FileHash：GitHub Windows runner 上该 cmdlet 曾不可用（R-14 CI）；
+    # 直接走 .NET SHA256，Windows PowerShell 5.1 / .NET Framework 4.x 都可用。
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    $stream = [System.IO.File]::OpenRead($Path)
+    try {
+        $bytes = $sha.ComputeHash($stream)
+        return ([System.BitConverter]::ToString($bytes) -replace '-', '').ToLowerInvariant()
+    } finally {
+        $stream.Dispose()
+        $sha.Dispose()
+    }
+}
+
 $roots = @('panel', 'web', 'chat-app', 'scripts', 'docs', 'tests', 'shell', '.github')
 $single = @('setup.ps1', 'README.md', 'README.en.md', 'pyproject.toml', '.gitignore',
             '.gitattributes', 'LICENSE')
@@ -72,7 +86,7 @@ foreach ($root in $roots + $single) {
         $dest = Join-Path $Target $rel
         $state = 'new'
         if (Test-Path -LiteralPath $dest) {
-            $state = if ((Get-FileHash $f.FullName).Hash -eq (Get-FileHash $dest).Hash) { 'same' } else { 'update' }
+            $state = if ((Get-Sha256 $f.FullName) -eq (Get-Sha256 $dest)) { 'same' } else { 'update' }
         }
         $plan.Add([pscustomobject]@{ Rel = $rel; Src = $f.FullName; Dest = $dest; State = $state })
     }
