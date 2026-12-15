@@ -102,8 +102,10 @@ class LinuxSandboxTest(unittest.TestCase):
 
         r2 = self._shell("L2", cmd)
         out2 = str(r2.get("output") or "")
-        self.assertNotIn("OPEN", out2, out2)
+        # 注意：不能用 `assertNotIn("OPEN", out2)` —— traceback 会把源码里的
+        # `print('OPEN')` 原样打出来；看退出码和 EPERM/PermissionError。
         self.assertTrue(out2.startswith("exit=1"), out2)
+        self.assertIn("PermissionError", out2, out2)
 
     def test_l3_if_available(self):
         if not self.probe.features.get("privilege_hardening"):

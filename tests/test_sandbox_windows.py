@@ -67,6 +67,11 @@ class WindowsSandboxTest(unittest.TestCase):
         self.assertIn("C:\\TLH-Sandbox", out)
         self.assertIn("child-ok", out)
 
+        # cwd 在 C: 别名，但绝对的工作区路径仍应可用（真实工作区 ACL 仍在）。
+        p = str(self.ws / "inside.txt").replace("'", "''")
+        r = self._run("shell", {"command": "Get-Content -LiteralPath '%s' -TotalCount 1" % p})
+        self.assertIn("inside sandbox", str(r.get("output")), r)
+
     def test_outside_read_write_blocked(self):
         r = self._run("read", {"path": str(self.outside / "secret.txt")}, "full")
         self.assertFalse(r.get("ok"), r)
