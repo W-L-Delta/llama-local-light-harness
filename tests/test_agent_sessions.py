@@ -176,6 +176,52 @@ class SessionsCase(unittest.TestCase):
         self.assertEqual(out["removed"], 2)
         self.assertEqual([m["content"] for m in self._messages()], ["正常问", "正常答"])
 
+    def test_delete_normal_turn_does_not_cross_next_user(self):
+        """B-04 跨轮回归：`[u1,a1,u2,a2,u3!,a3!]` 删 index=0 只能删前 2 条。
+
+        旧实现一直向后扫到 u3 的中断 assistant，会把 6 条全删掉。
+        """
+        sessions.append_many("c1", [
+            {"role": "user", "content": "u1"},
+            {"role": "assistant", "content": "a1"},
+            {"role": "user", "content": "u2"},
+            {"role": "assistant", "content": "a2"},
+            {"role": "user", "content": "u3", "interrupted": True},
+            {"role": "assistant", "content": "a3", "interrupted": True},
+        ])
+        out = sessions.delete_turn("c1", 0)
+        self.assertEqual(out["removed"], 2)
+        self.assertEqual([m["content"] for m in self._messages()],
+                         ["u2", "a2", "u3", "a3"])
+
+    def test_delete_interrupted_turn_with_tool_messages(self):
+        """轮内工具往返与中断占位一起删；仍不越过下一条 user。"""
+        sessions.append_many("c1", [
+            {"role": "user", "content": "问1"},
+            {"role": "assistant", "content": "想调工具", "tool_calls": [{"id": "t1"}]},
+            {"role": "tool", "tool_call_id": "t1", "content": "结果"},
+            {"role": "assistant", "content": "半截", "interrupted": True},
+            {"role": "user", "content": "问2"},
+            {"role": "assistant", "content": "答2"},
+        ])
+        out = sessions.delete_turn("c1", 0)
+        self.assertEqual(out["removed"], 4)
+        self.assertEqual([m["content"] for m in self._messages()], ["问2", "答2"])
+
+    def test_delete_turn_index_covers_whole_turn_including_failed_placeholder(self):
+        """失败占位也在当前轮内；整轮删除到下一轮 user 之前。"""
+        sessions.append_many("c1", [
+            {"role": "user", "content": "问"},
+            {"role": "assistant", "content": "半截", "failed": True},
+            {"role": "assistant", "content": "同轮残余"},
+            {"role": "user", "content": "下一问"},
+            {"role": "assistant", "content": "下一答"},
+        ])
+        out = sessions.delete_turn("c1", 0)
+        self.assertEqual(out["removed"], 3)
+        self.assertEqual([m["content"] for m in self._messages()],
+                         ["下一问", "下一答"])
+
     def test_mark_last_user_interrupted(self):
         sessions.append("c1", {"role": "user", "content": "问"})
         sessions.append("c1", {"role": "assistant", "content": "半截", "interrupted": True})

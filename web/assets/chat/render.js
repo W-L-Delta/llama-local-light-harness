@@ -5,6 +5,24 @@
 
   function renderAll() { renderWs(); renderConvs(); renderHeader(); renderChat(); fillSettings(); updatePermChip(); refreshCtx(); if (window.I18N) I18N.apply(document); }
 
+  // 下拉选项的签名：内容不变时 connect() 不重建 <option>（F-09）。
+  // 8 秒轮询重建会触发共享下拉的 MutationObserver 刷新，把正在浏览的高亮/焦点拉回选中项。
+  function modelListSignature(list) {
+    const cat = (modelCatalog || []).map((c) => {
+      const inst = (poolCfg.instances || {})[c.role] || null;
+      return c.id + ":" + (loadedIds.has(c.id) ? "1" : "0") + ":"
+        + (inst && inst.running ? "r" + (inst.port || "") : "n") + ":" + (cfgNames[c.id] || "");
+    }).join(",");
+    const extra = (list || []).map((m) => m.id).join(",");
+    return (poolCfg.enabled ? "1" : "0") + "|" + cat + "|" + extra;
+  }
+  function modelMenuOpen(sel) {
+    if (!sel) return false;
+    if (sel._tlsel && sel._tlsel.wrap && sel._tlsel.wrap.classList
+        && sel._tlsel.wrap.classList.contains("open")) return true;
+    return !!(sel.closest && sel.closest(".tlsel.open"));
+  }
+
   // ---------------- 连接 ----------------
   let modelMisses = 0;
   async function connect() {
@@ -17,30 +35,36 @@
         list.filter((m) => !m.status || m.status.value === "loaded").map((m) => m.id)
       );
       const keep = sel.value;
-      sel.innerHTML = "";
-      const seen = new Set();
-      // 先是所有配置过的模型（标注载入状态），再补上服务端额外暴露的
-      modelCatalog.forEach((c) => {
-        const o = document.createElement("option");
-        o.value = c.id;
-        const loaded = loadedIds.has(c.id);
-        const inst = (poolCfg.instances || {})[c.role] || null;
-        const resident = !!(inst && inst.running);
-        const poolTag = poolCfg.enabled ? (resident ? I18N.t("（常驻）") : I18N.t("（未常驻）")) : "";
-        o.textContent = (cfgNames[c.id] || c.id) + poolTag + (loaded && !poolCfg.enabled ? "" : (resident ? "" : (poolCfg.enabled ? "" : I18N.t("（未载入）"))));
-        o.title = resident ? I18N.t("常驻实例：端口 {port}（切换不用重启）", { port: inst.port })
-          : (poolCfg.enabled ? I18N.t("未常驻：{id} —— 去控制台「加载的模型」勾选常驻", { id: c.id })
-             : (loaded ? I18N.t("已载入：{id}", { id: c.id }) : I18N.t("未载入：{id} —— 需要先在控制台切换", { id: c.id })));
-        o.dataset.loaded = loaded ? "1" : "0";
-        seen.add(c.id);
-        sel.appendChild(o);
-      });
-      list.forEach((m) => {
-        if (seen.has(m.id)) return;
-        const o = document.createElement("option");
-        o.value = m.id; o.textContent = m.id; o.dataset.loaded = "1";
-        sel.appendChild(o);
-      });
+      const sig = modelListSignature(list);
+      // 菜单打开中：即使列表变了也推迟重建，等下一轮（8s 后）菜单关了再重建；
+      // 列表没变：直接跳过，不重置用户正在浏览的高亮/键盘焦点（F-09）。
+      if (sel.dataset.sig !== sig && !modelMenuOpen(sel)) {
+        sel.innerHTML = "";
+        const seen = new Set();
+        // 先是所有配置过的模型（标注载入状态），再补上服务端额外暴露的
+        modelCatalog.forEach((c) => {
+          const o = document.createElement("option");
+          o.value = c.id;
+          const loaded = loadedIds.has(c.id);
+          const inst = (poolCfg.instances || {})[c.role] || null;
+          const resident = !!(inst && inst.running);
+          const poolTag = poolCfg.enabled ? (resident ? I18N.t("（常驻）") : I18N.t("（未常驻）")) : "";
+          o.textContent = (cfgNames[c.id] || c.id) + poolTag + (loaded && !poolCfg.enabled ? "" : (resident ? "" : (poolCfg.enabled ? "" : I18N.t("（未载入）"))));
+          o.title = resident ? I18N.t("常驻实例：端口 {port}（切换不用重启）", { port: inst.port })
+            : (poolCfg.enabled ? I18N.t("未常驻：{id} —— 去控制台「加载的模型」勾选常驻", { id: c.id })
+               : (loaded ? I18N.t("已载入：{id}", { id: c.id }) : I18N.t("未载入：{id} —— 需要先在控制台切换", { id: c.id })));
+          o.dataset.loaded = loaded ? "1" : "0";
+          seen.add(c.id);
+          sel.appendChild(o);
+        });
+        list.forEach((m) => {
+          if (seen.has(m.id)) return;
+          const o = document.createElement("option");
+          o.value = m.id; o.textContent = m.id; o.dataset.loaded = "1";
+          sel.appendChild(o);
+        });
+        sel.dataset.sig = sig;
+      }
       if (keep) sel.value = keep;
       const c0 = conv();
       // 优先用「这个会话选中的模型」（右上角下拉的值），其次当前值，最后列表第一个
@@ -65,15 +89,19 @@
       const ctx = instCtx || (cur.meta || {}).n_ctx;
       ctxLimit = ctx ? Number(ctx) : 0;
       refreshCtx();
-      $("dot").classList.add("on"); $("stat").textContent = I18N.t("已连接");
+      $("dot").classList.add("on");
+      const stat = $("stat");
+      if (stat) { stat.setAttribute("data-i18n-dynamic", "1"); stat.textContent = I18N.t("已连接"); }
       modelMisses = 0;
     } catch (e) {
-      $("dot").classList.remove("on"); $("stat").textContent = I18N.t("未连接");
+      $("dot").classList.remove("on");
+      const stat = $("stat");
+      if (stat) { stat.setAttribute("data-i18n-dynamic", "1"); stat.textContent = I18N.t("未连接"); }
       modelMisses++;
       // 连续两次拿不到模型（服务停了 / 没加载模型）→ 清空下拉，皮肤回落成全黑
       if (modelMisses >= 2 && !poolCfg.enabled) {
         const sel = $("model");
-        if (sel) sel.innerHTML = "";
+        if (sel) { sel.innerHTML = ""; delete sel.dataset.sig; }
         modelId = "";
         ctxLimit = 0; refreshCtx();
       } else if (poolCfg.enabled) {
@@ -99,6 +127,8 @@
   // ---- 显式导出：classic script 之间只通过这份清单通信 ----
   window.renderAll = renderAll;
   window.connect = connect;
+  window.modelListSignature = modelListSignature;
+  window.modelMenuOpen = modelMenuOpen;
   // 可变量用访问器导出：别的文件赋值也能落到本文件的闭包里
   Object.defineProperty(window, "modelMisses", {
     get: () => modelMisses, set: (v) => { modelMisses = v; }, configurable: true,

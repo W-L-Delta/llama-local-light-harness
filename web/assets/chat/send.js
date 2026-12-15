@@ -301,7 +301,7 @@
     renderAttach();
   }
 
-  function visionOk() { return !!cfgVision[modelId]; }
+  // 旧视觉预检 visionOk() 已被服务端能力判定取代，前端不再预判（DC-06）。
 
   // ---- 显式导出：classic script 之间只通过这份清单通信 ----
   window.localPathSep = localPathSep;
@@ -324,7 +324,6 @@
   window.shrinkDataUrl = shrinkDataUrl;
   window.attachFromPath = attachFromPath;
   window.addFiles = addFiles;
-  window.visionOk = visionOk;
   window.TEXT_EXT = TEXT_EXT;
   window.IMG_EXT_RE = IMG_EXT_RE;
   // 可变量用访问器导出：别的文件赋值也能落到本文件的闭包里

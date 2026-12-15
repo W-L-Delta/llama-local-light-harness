@@ -10,6 +10,9 @@
     fs_isolation: "文件隔离", net_isolation: "网络隔离",
     privilege_hardening: "权限/系统调用加固",
   };
+  // S-04：L1 只做文件隔离、不隔离网络；Linux L1 的 shell 可访问本机面板 API（默认无 token 时等于控制面）。
+  // 不改 L1 语义/后端，只把风险显式写在级别状态与降级确认里。
+  const L1_WARNING = "L1 仅做文件隔离、不隔离网络；Linux 下 L1 的 shell 可访问本机面板 API（默认无 token 时等于控制面）。";
 
   let sandboxLast = null;
   let sandboxReq = 0;
@@ -79,6 +82,8 @@
     }
     if (reasons) {
       const rows = [];
+      // L1 风险提示：无论是否降级都显示（它是级别本身的边界，不是降级信息）
+      if (enabled && (req === "L1" || eff === "L1")) rows.push(T(L1_WARNING));
       if (enabled && st.degraded && (st.missing || []).length) {
         (st.missing || []).forEach((name) => {
           const why = (st.reasons && st.reasons[name]) || "";
@@ -154,8 +159,11 @@
     const req = st.requested || "off";
     const eff = st.effective || "off";
     const missing = (st.missing || []).map(sandboxFeatureText).join(" / ") || "—";
-    if (!confirm(T("请求 {req} 高于当前可用级别 {eff}：缺少 {missing}。\n\n确认后，触宿主机工具会按 {eff} 运行（不是请求的 {req}）。\n这个风险由你明确承担；平台能力或请求级别变化后会重新要求确认。\n\n继续？",
-      { req: sandboxLevelText(req), eff: sandboxLevelText(eff), missing: missing }))) {
+    const l1 = req === "L1" || eff === "L1";
+    const msg = T("请求 {req} 高于当前可用级别 {eff}：缺少 {missing}。\n\n确认后，触宿主机工具会按 {eff} 运行（不是请求的 {req}）。\n这个风险由你明确承担；平台能力或请求级别变化后会重新要求确认。\n\n继续？",
+      { req: sandboxLevelText(req), eff: sandboxLevelText(eff), missing: missing })
+      + (l1 ? "\n\n" + T(L1_WARNING) : "");
+    if (!confirm(msg)) {
       return;
     }
     if (sandboxBusy) return;

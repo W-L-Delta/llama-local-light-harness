@@ -1,39 +1,65 @@
 # 配置说明
 
 配置文件：`scripts/llama.conf.ini`（从 `llama.conf.example.ini` 复制而来）。
-控制台和聊天页「设置」（目前只有 llama.cpp 路径）的改动会写回这里，写之前自动备份到 `panel/backups/`。
+控制台的改动和聊天页「设置」（目前只有 llama.cpp 路径）都会写回这里，写之前自动备份到 `panel/backups/`。
 
 ## 段一览
 
 | 段 | 作用 |
 |---|---|
 | `[models]` | `active` 指定当前加载哪个槽位，保活也认它 |
-| `[model]` | 各槽位的 gguf 路径；`mmproj` 是视觉投影的默认值 |
-| `[server]` | host / port / alias / threads / parallel |
-| `[gpu]` | base 模型的参数（ngl、ctx、KV 类型、flash-attn、采样、max_tokens） |
-| `[llama]` | `server_exe`：指定 llama-server 可执行文件（留空自动按 `[gpu] backend` 探测；非空严格使用，不回退）；聊天页「设置」可选/扫描并重启 |
-| `[qwen36]` `[deepseek]` | 覆盖段：只写和 `[gpu]` 不同的键 |
-| `[vision]` | `enabled` 是否加载 mmproj |
-| `[extra]` | 追加到命令行的通用参数（如 `--reasoning-budget 512`） |
-| `[sampling]` | 采样参数兜底值（模型段没写时用） |
-| `[tools]` | 工具权限：`level` 默认级别、`workspace` 沙箱根、`max_rounds`；单卡上限在卡段 `tools_level`（未写回落 `level`） |
-| `[sandbox]` | 触宿主机工具的平台原生隔离：`level`（`off` / `L1` / `L2` / `L3`）；`ack` 是控制台风险确认写入的内部签名 |
-| `[web]` | 联网：`enabled`、搜索链（`searxng` / `custom_api` / `custom_api_headers` / `engine` / `fallback`）、`max_results` / `scan_pages` / `fetch_pages` / `max_chars`、`timeout` 与按引擎的 `timeout_<引擎>`、`engine_fail_limit` / `engine_cooldown`、渲染（`render` / `render_timeout` / `render_max_kb`）、`site_api` / `jina` / `jina_base` / `search_fallback` / `use_system_proxy`、`block_private` |
+| `[model]` | 各槽位的 gguf 路径；`mmproj` / `think_max_tok` 是旧单模型配置的遗留键，**只有 base 卡**会回落读取（见「键的读取范围与回退」） |
+| `[server]` | host / port / alias / threads / parallel（`threads`、`threads_batch`、`batch_size`、`ubatch_size`、`cont_batching`、`parallel`、`n_cpu_moe` 等可被卡段覆盖，未写回落本段） |
+| `[gpu]` | base 卡（内置卡）的参数段：ngl、ctx、KV 类型、flash-attn、采样、max_tokens、`extra_args`、MTP/Engram/卸载等；其中 `n_gpu_layers`/`ctx_size`/`cache_type_*`/`flash_attn` 也是自建卡可回落的默认（见下） |
+| `[llama]` | `server_exe`：指定 llama-server 可执行文件；留空按 `[gpu] backend` 自动探测；非空严格使用、不回退；聊天页「设置」可选/扫描/探测并重启 |
+| `[qwen36]` `[deepseek]` 等 | 模型卡段：base 用 `[gpu]`，其余每个槽位一个段；只写与本卡不同的键（哪些键会回落、哪些只读本卡段见下） |
+| `[vision]` | `enabled` 是视觉投影的全局默认；卡段 `vision = true/false` 可覆盖。投影文件按卡配，只有 base 卡回落 `[model] mmproj` |
+| `[extra]` | `args`：追加到命令行的通用参数；卡段 `extra_args` 追加在其后，同名参数以最后一次出现为准 |
+| `[sampling]` | 采样参数兜底值（卡段没写时用） |
+| `[tools]` | 工具权限：`level` 默认级别、`workspace` 默认工作区（工具路径边界，不是沙箱）、`max_rounds` 回合上限；单卡上限在卡段 `tools_level`（未写回落 `level`） |
+| `[sandbox]` | 触宿主机工具的平台原生隔离：`level`（`off` / `L1` / `L2` / `L3`）；`ack` 是控制台风险确认写入的内部签名。**默认**：配置文件里没写/留空/未知值 = `off`；示例配置（新装复制）是 `L2` |
+| `[web]` | 联网：`enabled`（**默认 `false`**）、搜索链（`searxng` / `custom_api` / `custom_api_headers` / `engine` / `fallback`）、`max_results` / `scan_pages` / `fetch_pages` / `fetch_chars` / `max_chars`、`search_budget`、`timeout` 与按引擎的 `timeout_<引擎>`、`engine_fail_limit` / `engine_cooldown`、渲染（`render` / `render_timeout` / `render_max_kb`）、`site_api` / `jina` / `jina_base` / `search_fallback` / `use_system_proxy`、`block_private` |
 | `[chat]` | 对话程序：`summarize`、`sum_threshold`、`sum_keep` |
-| `[pool]` | **多模型就靠这个**：常驻集合里每张卡各跑一个 llama-server（各自端口），切模型不用重启；`enabled` / `models` / `max_instances` |
+| `[pool]` | **多模型就靠这个**：常驻集合里每张卡各跑一个 llama-server（各自端口），切模型不用重启；`enabled` / `models` / `port_base` / `ports`（`ports` 由面板自动写，读侧会防御坏值） |
 | `[panel]` | 控制台自身：`token`（可选访问口令，留空 = 不启用） |
 | `[shell]` | shell 工具的可选白名单（默认留空 = 不限制，**不是沙箱**）：`allow_commands`（只限程序名） / `allow_cwd`（只限命令工作目录；旧名 `allow_dirs` 兼容） |
 
 > `[tools] ceiling`（本机上限）已于 2026-12-15 删除：旧配置里残留该键会被忽略；
 > 单卡上限写卡段 `tools_level`，未写时回落 `[tools] level`。
 
-### `[llama]` 可执行文件与版本切换（2026-12-15）
+### `[pool]` 多模型常驻（2026-12-15 校正）
 
-- `server_exe` 留空时按 `[gpu] backend` 自动探测（cuda → vulkan → rocm → cpu）。
-- 非空时严格使用：文件不存在 / 不是 `.exe`（Windows）/ 不可执行（Linux）时启动脚本直接失败，
-  不会回退到自动探测。路径可绝对，或相对项目根；带空格的路径直接写，不要加引号。
-- 聊天页「设置 → llama.cpp 可执行文件」可以浏览、扫描候选、保存并重启。扫描只查安装目录
-  `bin/`（最多 3 层）和当前可执行文件所在目录，不执行候选；「保存并重启」走正常重启流程。
+- `enabled`（默认 `false`）、`models`（常驻角色，逗号分隔）、`port_base`（新角色端口起点，默认 `8081`；
+  `[server] port` 留给单实例）、`ports`（`role:port,...` 映射，面板改集合时自动写；**不要手改**，
+  固定后增删角色不会让在跑的角色换端口）。
+- 旧文档里的 `max_instances` **不存在**（全仓无消费，已从文档删除）。端口由 `port_base` + 常驻集合自动补位。
+- 读侧防御（B-09）：`ports` 里只接受 `1..65535` 的数字；同端口只保留先出现的角色；越界/重复/非数字
+  被忽略并走自动补位；`[server] port` 不会被分给常驻实例。自动补位也会避开已用端口和 `[server] port`。
+
+### `[llama]` 可执行文件、校验与版本探测（S-03，2026-12-15）
+
+- `server_exe` 留空时自动探测：Windows 按 `[gpu] backend`（若有）→ cuda → vulkan → rocm → cpu 找
+  `bin/<后端>/llama-server.exe`；Linux 先看 `[gpu] backend` 对应目录，再扫 `bin/*/llama-server`、
+  `bin/llama-server`、`bin/build/bin/llama-server` 与 `PATH`（面板 `auto_server_exe` 同理）。
+- 非空时严格使用：文件不存在 / 不可执行时启动脚本直接失败，**不会回退**到自动探测。路径可绝对、
+  可 `~`（POSIX），或相对项目根；带空格的路径直接写，不要加引号。
+- **面板/API/设置页的校验（`validate_server_exe`）**：必须是**常规文件**（目录拒绝）且可执行；
+  basename 必须以 `llama-server` 开头；Windows 必须 `.exe`，POSIX 必须无后缀或 `.bin` 且有可执行位。
+- **启动器对「手改 conf」更宽松**：只要求常规文件 + 可执行（Windows `.exe`；POSIX 可执行位），
+  **不限制 basename**；`--print-server` / `-PrintServer` 也拒绝目录/非文件。因此旧配置里手写的
+  `custom.exe` 仍能被 `/api/restart` 和启动器使用，但面板会显示不可用、`GET /api/llama` 报错、
+  `POST /api/llama/probe` 与扫描会拒绝它。**只选择可信的 `llama-server*` 文件**。
+- **版本探测会真的执行配置的 exe，且只在显式请求时发生**：
+  - `GET /api/llama`：只读配置/实际路径/可执行性/运行中版本（`/props.build_info`），**不执行文件**；
+    `version` / `version_raw` 为空、`matches_running` 为 `null`。
+  - `POST /api/llama/probe`：显式执行一次 `llama-server --version`（5 秒超时、按 path+mtime+size 缓存），
+    返回文件版本并与运行版本比对；受 Host/Origin/可选 token 保护；探测前仍走同一套 `validate_server_exe`。
+  - `POST /api/llama/server-exe`：只校验 + 写配置（空串 = 自动），**不执行、不重启**。
+  - `GET /api/llama/scan`：只扫描安装目录 `bin/`（最多 3 层、跳过 symlink 目录、上限 60 个）与当前
+    可执行文件所在目录，不执行候选。
+  - `POST /api/restart`：按配置启动（仍会执行 `server_exe`，属正常重启能力）。
+- 聊天页「设置 → llama.cpp 可执行文件」：打开设置、保存后、保存并重启（重启完成后）都会显式
+  POST probe 刷新「文件版本 / 与运行版本一致或不一致」；扫描不执行候选；「保存并重启」走正常重启流程。
 - 版本显示：**文件版本**来自 `llama-server --version`；**运行版本**来自运行中 `/props` 的
   `build_info`。两者 build/commit 不一致时提示重启后生效。
 
@@ -41,6 +67,13 @@
 
 - **级别只按隔离强度分**：`L1` 文件隔离；`L2` 文件 + 网络隔离；`L3` 文件 + 网络 + 权限/系统调用加固。
   与工具权限 `off/read/write/full`、审批、审计互相独立，不改变原来的权限/审批逻辑。
+- **默认值**：配置文件里**没有 `[sandbox]` 段、`level` 留空或写成未知值 = `off`**（保持原有执行路径）；
+  示例配置（`scripts/llama.conf.example.ini`）里 `level = L2`，新装复制示例即默认 L2。
+  老配置升级后若没写这个段，默认仍是 `off`，需要到控制台显式选择/确认。
+- **L1 不隔离网络（重要）**：`L1` 只做文件隔离，**不隔离网络**。Linux 下 L1 的 `shell` / 子进程可以访问
+  本机回环地址，包括面板 API（`127.0.0.1:8090`）；`[panel] token` 默认留空时，这等于能访问控制面。
+  需要网络隔离请用 `L2`/`L3`。Windows 下 L1 保留网络能力（AppContainer 是否放行 loopback 取决于系统
+  loopback exemption，不要假设 L1 会断网）。
 - **请求高于可用**：触宿主机工具默认被拦住。必须在控制台「权限与外观 → 沙箱」里显式确认风险，
   才按**实际可用级别**运行；`ack` 存的就是这个确认的签名。平台能力或请求级别一变，签名失效、重新拦住。
   `off` 不启用沙箱；无原生能力又已确认时按显式回落到原执行路径。
@@ -69,21 +102,43 @@
   这类程序放进白名单 ≈ 放开执行。示例里不再放它们；触发拒绝时 hint 也会带这条警告。
 - `allow_cwd = D:\work, /home/me/work`：只校验命令的**工作目录**是否落在这些目录里；
   **不限制命令参数里引用的路径**（`cat /etc/passwd` 照样能读）。要限路径得用 OS 级沙箱/容器。
-- 两条都只是"防手滑"的粗粒度护栏；真正边界是工具权限（`shell` 仅在 `full` 档可用）+ 审批 + 审计。
+- 两条都只是"防手滑"的粗粒度护栏；真正边界是工具权限（`shell` 仅在 `full` 档可用）+ 审批 + 审计
+  + `[sandbox]` 的可选隔离。
 - 改配置后重启面板生效；面板没有给这两个键做 UI。
 
 ### `[web]` 联网与 SSRF（2026-12-14 审计收口）
 
+- **默认关闭**：`[web] enabled` 默认 `false`；此时没有单独写 `web = true` 的模型卡都看不到
+  `web_search` / `web_fetch`，也不会自己发请求。卡段 `web = true` 可单独打开（与 `vision` 同一规则）；
+  全局打开后卡段 `web = false` 仍可关掉。
+- **行内注释**：除 `custom_api_headers` 外，普通键支持 `空白 + #/;` 行内注释，写回时保留旧注释。
+  `custom_api_headers` 是自由文本（`;` 是多个 header 的分隔符、`#` 属于值），**不支持行内注释**。
 - **直连（默认 `use_system_proxy = false`）**：先解析并逐个 IP 拦截内网 / 回环 / 保留地址；
   连接时**钉在已校验的 IP** 上（Host / SNI 仍用原主机名，TLS 证书按主机名校验），
   重定向逐跳重新校验并钉 IP。旧实现「解析 → 连接之间二次解析 + 请求先发出再核对对端」的
   DNS 重绑定窗口已去掉，对端校验不再需要。
 - **`use_system_proxy = true`**：请求交给代理，目标地址由代理解析；本端只做解析前置校验，
   无法防代理侧的 DNS 重绑定——已知残余，只在需要代理上网时打开。
-- **`block_private = false`** 或 `trusted_local`（用户显式配置的本机端点，如 SearXNG）：
-  跳过内网拦截，走普通 urllib 路径。
+- **`block_private = false`** 或内部 `trusted_local`（用户显式配置的本机端点，如回环地址上的
+  SearXNG）：跳过内网拦截，走普通 urllib 路径。`trusted_local` 不是配置键，由面板对回环 SearXNG
+  自动启用。
 - 无头渲染兜底是独立网络客户端：直连被 SSRF 拒绝时不进入渲染；含 meta refresh 的页面不渲染；
   渲染前对目标主机做第二次解析并用 `--host-resolver-rules` 钉 IP（残余风险见 `panel/core/fetch.py` 注释）。
+
+### 工作区、`/api/reveal` 与已删除的旧接口（2026-12-15）
+
+- `[tools] workspace` 是**默认工作区**（工具相对路径的边界，兼 `/api/reveal` 的默认允许根），
+  不是 `[sandbox]`：留空回落 `<安装根>/workspace`；Linux 上若配了 Windows 盘符路径会提示并给出说明。
+  聊天会话可以自带工作区文件夹（会话索引 `workspaces[].folder`）：工具执行优先用会话工作区，没有才用默认工作区。
+- `POST /api/reveal`：在文件管理器里显示文件（`path` 必填；目标必须存在）。允许根 = 默认
+  `[tools] workspace` + 会话索引里的工作区；可带 `conv`（或旧名 `cid`）收窄到该会话的工作区
+  （未知会话 404），也可带 `workspace` 但必须是上述允许根之一（否则 403）。解析后的真实路径
+  （含 symlink/junction 跳转）必须落在允许根内，越界 403。
+- 已删除的旧 HTTP 端点（B-22 / DC-05）：`POST /api/tools/check`、`POST /api/tools/confirm/request`
+  （审批判定/签票已全部在服务端进程内完成）、`POST /api/open-app`（打开应用；无调用，已删除；
+  在文件管理器里显示文件改走 `POST /api/reveal`）。现役审批端点是
+  `POST /api/tools/confirm/decide`、`confirm/grant`、`confirm/revoke` 与 `GET /api/tools/approval?conv=`；
+  `/api/tools/exec` 从不暴露。详见 `docs/TOOLS.md` 与 `docs/ARCHITECTURE.md`。
 
 ## 常用键
 
@@ -104,6 +159,11 @@ ctx_size     = 163840
 cache_type_k = q4_0    ; KV 量化，q8_0 更准、q4_0 更省
 flash_attn   = on
 
+[model]
+; 思考预算（W2-11）：0/留空 = 不限（启动时不发或发 -1）；>0 才发 --reasoning-budget
+; 卡段（base 是 [gpu]）优先；只有 base 卡回落 [model] think_max_tok（旧单模型配置）
+think_max_tok = 0
+
 [qwen36]
 ctx_size     = 65536
 n_gpu_layers = 99
@@ -118,6 +178,10 @@ args = --reasoning-budget 512 --cache-reuse 256 --keep 256
 控制台保存并重启时如果发现两边值不同，会先弹窗列出冲突，确认后才写入并重启；取消则配置和服务都不动。
 「一键推荐 → 写入本卡」走同一套确认。
 
+**保存不重置未提交的键（B-10）**：`POST /api/apply` 对 `mtp` / `mtp_model` / `extra_args` 改为
+「请求里带了这个键才写」；最小 payload（例如只改 ngl/ctx）不会清掉卡上原有的 MTP / 草稿文件 /
+`extra_args`。冲突检测按**生效值**进行（缺键时用卡上现有值），不会因为没传 `extra_args` 就绕过手写参数检查。
+
 ## 卸载 / Engram（按卡）
 
 ```ini
@@ -130,42 +194,86 @@ no_mmap       = false   ; true = 不用 mmap（--no-mmap）
 cpu_moe       = false   ; true = 专家全放内存（--cpu-moe）
 n_cpu_moe     = 0       ; 前 N 层专家放内存（--n-cpu-moe N）；与 cpu_moe 二选一
 
-; Engram（W3-06）：表放哪里；留空 = 不生成 Engram 参数（按普通权重处理）
+; Engram（W3-06）：表放哪里；留空/未知 = 不启用外置 Engram
 engram_mode = ssd       ; ssd | ram | vram
-engram_path =           ; 空 = 用模型 split 里的内置表；非空 = 外置 --ple 文件
+engram_path =           ; 外置 --ple 表；仅 engram_mode 非空时生效
 ; vram 会额外发 --lazy-mode off（W3-10 真机：lazy 默认 on 时 -ot CUDA0 不生效，表仍在 CPU_Mapped）
 ```
 
-启动器生成的顺序固定在 `extra_args` **之前**；`extra_args` 里如果已经手写了
-`--lazy-mode` / `--load-mode` / `-ot` / `--ple` / MoE 或卸载 flag，同名字段会自动跳过并在日志里提示。
-
-控制台「Engram」卡可以直接选位置、填外置表路径（`POST /api/model/engram`），
-保存只写 conf，点「应用并重启」后生效；外置表在保存时就会校验（存在、是 GGUF、有表、不与内置表同时）。
+- **`engram_mode` 空/未知 = 禁用外置 Engram**（B-07）：配置里 `engram_mode` 留空、写成非
+  `ssd/ram/vram` 时，`engram_path` 被忽略——两端启动器即使看到路径也不再生成 `--ple` /
+  `--load-mode` / `--lazy-mode` / `-ot` 这些 Engram 参数，面板预算不计外置表（`weights=模型自身大小`、
+  `engram_mb=0`），也不校验旧路径；配置里的路径原值仍保留（表单用 `engram_path_cfg` 回显）。
+  内置表（随模型分片加载）不受影响，仍按分片加载，只是预算按普通权重算。
+- **「配置文件空 mode」与「建卡 API 未传 mode」是两件事**：新建模型卡（`POST /api/models/new`）
+  自动带出外置表时表单没有位置选择，**未传 `engram_mode` 键默认写 `ssd`**（建完即生效，预算最保守）；
+  显式传 `engram_mode=""` 或之后在控制台 Engram 卡切回「不启用」= 写空 mode = 禁用。
+- 外置表只在 `ssd/ram/vram` 时校验与加载：`POST /api/model/engram` 与 `/api/apply` 在空 mode 下
+  不校验 `engram_path`（旧路径失效也不影响停用），保存只写 conf，点「应用并重启」后生效。
+- 启动器生成的 Engram 参数顺序固定在 `extra_args` **之前**；`extra_args` 里如果已经手写了
+  `--lazy-mode` / `--load-mode` / `-ot` / `--ple` / MoE 或卸载 flag，同名字段会自动跳过并在日志里提示。
+  `--ple` 只在 mode 非空时才被当作「卡片会传的 flag」参与冲突检测。
+- 控制台「Engram」卡可以直接选位置、填外置表路径（`POST /api/model/engram`）；外置表在保存时校验
+  （存在、是 GGUF、有表、不与内置表同时、不是主模型/分片）。
 
 ## MTP / 草稿参数（按卡，W7-06）
 
 ```ini
 [qwen4]
 mtp = true
-mtp_model = C:\Temp\Qwen4-35B-A3B\mtp-Qwen4-35B-A3B-Q4_K_M.gguf
+mtp_model = C:\Temp\Qwen4-35B-A3B\mtp-Qwen4-35B-A3B-Q4_K_M.gguf   ; 可留空 = 内置 MTP
 draft_threads =            ; -td；空 = 跟随 --threads
 draft_threads_batch =      ; -tbd；空 = 跟随草稿线程
 draft_n_max = 2            ; --spec-draft-n-max；空 = 2（保留旧行为；3 是 llama.cpp 默认）
 draft_n_min =              ; --spec-draft-n-min；空 = 不传（默认 0）
 ```
 
-草稿参数只在 `mtp = true` 时传给启动器；`extra_args` 里手写同名 flag 仍按最后出现者生效，
-控制台保存/推荐时会先做冲突确认。
+- **内置 MTP（B-06）**：`mtp = true` 且 **不写** `mtp_model` 合法——启动器只发
+  `--spec-type draft-mtp`（不加 `--spec-draft-model`），使用模型内置 MTP 头。新建卡弹窗同样允许
+  `mtp_on=true` 不带草稿文件。
+- 写了 `mtp_model` 但文件不存在：启动器跳过整个 MTP 并在日志里提示（不会让服务起不来）；面板新建卡 /
+  `/api/apply` 则会直接校验草稿文件并拒绝。
+- 草稿参数只在 `mtp = true` 时传给启动器；`extra_args` 里手写同名 flag 仍按最后出现者生效，
+  控制台保存/推荐时会先做冲突确认。
+- **只读各自卡段**：`mtp` / `mtp_model` / `draft_threads` / `draft_threads_batch` / `draft_n_max` /
+  `draft_n_min` 都只读本卡段（base 读 `[gpu]`）；自建卡不再回落 `[gpu]`。一键推荐在 `mtp = true`
+  且配了独立草稿文件时按 `mtp_size` 全额预留显存；内置 MTP 不计草稿文件显存。
 
-## 三级回退
+## 键的读取范围与回退（2026-12-15）
 
-同一个键可以出现在三个地方，优先级：
+旧的「模型段 → 全局段 → 内置默认」三级回退已按 B-01/B-02 收窄。**只有 base 卡**保留旧单模型键的回落；
+自建卡只读自己的卡段（`[<role>]`），不再借用 base 的 `[gpu]` / `[model]`。
 
-```
-模型自己的段  >  [gpu] / [sampling]  >  脚本内置默认
-```
+| 键 | base 卡（段 `[gpu]`） | 自建卡（段 `[<role>]`） |
+|---|---|---|
+| `mmproj` | 卡段 → 回落 `[model] mmproj` | 只读卡段；**不回落** `[model]` 或 `[gpu]` |
+| `think_max_tok` | 卡段 → 回落 `[model] think_max_tok` | 只读卡段；**不回落** |
+| `n_gpu_layers` / `ctx_size` / `cache_type_k` / `cache_type_v` / `flash_attn` | 卡段 → 内置默认 | 卡段 → 回落 `[gpu]` → 内置默认 |
+| `threads` / `threads_batch` / `batch_size` / `ubatch_size` / `cont_batching` / `parallel` | 卡段 → 回落 `[server]` → 默认 | 卡段 → 回落 `[server]` → 默认 |
+| 采样键（`temp` / `top_p` / `top_k` / …） | 卡段 → 回落 `[sampling]` | 卡段 → 回落 `[sampling]` |
+| `extra_args` / `reasoning_format` / `mtp` / `mtp_model` / `draft_*` / `max_tokens`（请求级） | 只读 `[gpu]` | 只读本卡段；**不回落** `[gpu]` |
+| `engram_mode` / `engram_path` | 只读 `[gpu]` | 只读本卡段；**不回落** `[gpu]` |
+| 卸载 / 内存布尔项（`no_kv_offload` / `no_op_offload` / `mlock` / `no_mmap` / `cpu_moe` / `n_cpu_moe`） | 卡段 → 回落 `[server]` → 默认 | 卡段 → 回落 `[server]` → 默认 |
+| `vision` | 卡段 → 回落 `[vision] enabled` | 卡段 → 回落 `[vision] enabled`；`enabled=true` 但卡段无 `mmproj` 时**不借用 base 的 `[model] mmproj`**（视为无投影） |
+| `web` | 卡段 → 回落 `[web] enabled` | 卡段 → 回落 `[web] enabled` |
+| `tools_level` / `trust` | 卡段 → 回落 `[tools] level` / 默认 `standard` | 卡段 → 回落 `[tools] level` / 默认 `standard` |
 
-所以新增模型时，只写和默认不同的部分即可。
+- 因此新增自建模型卡时，只需写与本卡不同的键；会回落的是上表列出的那几组，其余卡级参数必须写在自己的段里。
+- 新建卡弹窗只展示分片模型的第一片；非第一片会被后端拒绝。`mtp-*.gguf` 草稿文件不进主模型下拉。
+
+### 视觉投影（mmproj）校验（B-08）
+
+- `/api/models/new`（新建卡填了投影）与 `/api/model-auto-mmproj`（手动指定投影或自动配对）共用同一套校验：
+  **常规文件**（`is_file`，目录拒绝）→ 扩展名 `.gguf` → 名字匹配 → 读 GGUF 元数据并比对维度
+  （`clip.vision.projection_dim == 模型 <arch>.embedding_length`）。
+- 名字不匹配、GGUF 读失败、读不到维度、维度不一致都直接 400 拒绝（不再只警告后落盘，也不再留给
+  llama-server 启动时才发现）；自动配对时候选只要有一项不过就淘汰，找不到合格候选返回 404。
+- 通用投影名（如 `mmproj-F16.gguf`，名字里没有模型信息）名字检查放行，归属由维度校验决定；
+  带模型名的投影仍按名字匹配、拒绝跨模型。
+- 读侧 `build_models` 仍按「名字 + 维度（能读到才比）」给 `vision_ok`；对读不出维度的假文件/旧夹具
+  保持宽松。`/api/model/file` 只换模型文件、不重校验旧投影，读侧会给 `vision_ok=false` 提示。
+- 投影只按卡读：base 回落 `[model] mmproj`；自建卡不回落，`[vision] enabled=true` 但卡段没有
+  `mmproj` 时视为无投影（不借用 base 的）。详见 `docs/ARCHITECTURE.md` 的「分片 GGUF 与视觉投影」。
 
 ## 环境变量
 
@@ -174,11 +282,23 @@ draft_n_min =              ; --spec-draft-n-min；空 = 不传（默认 0）
 | `LLAMA_CPP_ROOT` | 项目根目录（默认取 `panel/` 的上一级） |
 | `LLAMA_PANEL_CONF` | 指定别的配置文件 |
 | `LLAMA_PANEL_DATA` | 会话数据目录（**测试隔离用**，指向临时目录即可跑一份独立实例） |
+| `LLAMA_PANEL_LOG` | 面板日志文件路径；默认 `<panel>/panel.log`，父目录不存在会创建；超过 2MB 轮转为 `panel.log.1`（保留上一份）。**在进程 import 时读取**，改后需重启面板/子进程 |
+| `LLAMA_PANEL_PORT` | `panel/app.py --port` 的默认值（默认 `8090`） |
+| `LLAMA_PANEL_BACKUPS` | 配置自动备份目录（默认 `panel/backups`） |
+| `TLH_SYSTEMD_SCOPE` | 面板控制 llama-server 时强制 `user` / `system` / `none`（排障/测试用） |
+
+- `LLAMA_PANEL_LOG` 用于测试/多实例：`python -m unittest` 进程内测试默认不写仓库 `panel/panel.log`；
+  会 spawn `panel/app.py` 的测试必须显式把 `LLAMA_PANEL_LOG` 指到临时目录。
+- 面板日志会记录请求异常；浏览器关页/刷新/取消导致的客户端断连（WinError 10053/10054 等）只记一行
+  「客户端已断开 …」，不再写「内部错误」Traceback；其它异常仍按 500 错误号 + Traceback 记录。
+- 安装器自己的环境变量（`LLAMA_DIR`、`LLAMA_REF`、`LLAMA_API`、`LLAMA_MIRROR`、`LLAMA_SKIP_DOWNLOAD`、
+  `TLH_NUGET_INDEX` 等）见 `docs/INSTALL.md`。
 
 例：起一个不碰真实数据的测试面板
 
 ```powershell
 $env:LLAMA_PANEL_DATA = "$env:TEMP\llama-test"
+$env:LLAMA_PANEL_LOG  = "$env:TEMP\llama-test\panel.log"
 python panel\app.py --port 8091
 ```
 

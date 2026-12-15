@@ -23,8 +23,9 @@ __pycache__/
 
 # 本机配置与会话数据（含绝对路径）
 scripts/llama.conf.ini
+# 旧/本机覆盖配置名：当前面板不读取，仅同步/更新脚本排除；保留忽略以免隐私配置误提交
+scripts/llama.conf.local.ini
 panel/data/
-panel/sessions/
 *.tmp
 # 沙箱测试在工作区根建的临时目录（运行产物）
 .tlh-sandbox-*

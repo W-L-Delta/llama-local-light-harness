@@ -33,21 +33,19 @@ const read = (name) => fs.readFileSync(path.join(CHAT, name), "utf8");
 // ---------------- 沙箱 ----------------
 // send.js 顶层不碰 DOM（只有 let/函数声明/window 导出），所以裸 vm 就能加载；
 // 这里仍给一个最小 document/navigator，是为了将来误加载别的模块时不至于立刻炸。
-// tools.js 只导出 5 个符号，permissionSignature() 是内部函数。为了用它（而不是在录制器里
-// 重抄一遍签名算法）在**内存里**注入一行导出：不写回磁盘、不改生产代码。
-function injectExports(code, filename, names) {
-  const marker = "\n})();";
-  const idx = code.lastIndexOf(marker);
-  if (idx < 0) throw new Error(filename + " 里找不到 IIFE 收尾，注入失败");
-  const line = "\n  window.__record__ = {" + names.join(", ") + "};";
-  return code.slice(0, idx) + line + code.slice(idx);
-}
-
 function makeCtx() {
   const ctx = {
     window: {},
-    // 聊天模块的 UI 文案走 I18N.t()；录制 golden 时保持中文原文即可。
-    I18N: { t: (key) => key },
+    // 聊天模块的 UI 文案走 I18N.t()；录制 golden 时保持中文原文，
+    // 但要像真实 I18N.t 一样替换 {变量}（否则 toApiMessage 的失败/中断提示会把 {msg} 写进 golden）。
+    I18N: {
+      t: (key, vars) => {
+        const text = String(key == null ? "" : key);
+        if (!vars) return text;
+        return text.replace(/\{([A-Za-z0-9_]+)\}/g, (m, k) =>
+          Object.prototype.hasOwnProperty.call(vars, k) ? String(vars[k]) : m);
+      },
+    },
     console,
     setTimeout: () => 0,
     clearTimeout: () => {},
@@ -68,8 +66,8 @@ function makeCtx() {
     },
   };
   vm.createContext(ctx);
-  // 加载顺序照 chat.html：pure → render-msg → send → tools。
-  // 四个模块的顶层都只有声明与 window 导出（不碰 DOM），所以裸 vm 就能跑。
+  // 加载顺序照 chat.html：pure → render-msg → send。
+  // 三个模块的顶层都只有声明与 window 导出（不碰 DOM），所以裸 vm 就能跑。
   vm.runInContext(read("pure.js"), ctx, { filename: "pure.js" });
   vm.runInContext(read("render-msg.js"), ctx, { filename: "render-msg.js" });
   vm.runInContext(read("send.js"), ctx, { filename: "send.js" });
@@ -155,8 +153,8 @@ async function recordSystem(ctx, scenario) {
   };
 }
 
-// 逐字照抄 web/assets/chat/tools.js:431-445 的 system 拼装（前端没有独立的 assemble 函数，
-// 这段逻辑内联在 send() 里，所以只能在录制器里复述一遍；toApiMessage / ctxCut 用真 JS 实现）。
+// 照抄阶段 0 时前端 send() 里的 system 拼装顺序（该逻辑现已迁到 panel/agent/prompt.py，
+// 录制器保留它只为复现既有 golden；toApiMessage / ctxCut 仍用真 JS 实现）。
 function assembleGolden(ctx, system, summary, permNote, history, summaryUpTo, turnMsgs) {
   const cut = ctx.window.ctxCut({ messages: history, summaryUpTo });
   const sysText = [system, summary ? "【较早对话的摘要】\n" + summary : ""]
@@ -179,25 +177,8 @@ function recordMessages(ctx, scenario) {
   };
 }
 
-// 权限签名与提醒：用**真** permissionSignature()（tools.js:22）与
-// permissionNoticeFromSignatures()（pure.js:206），桩掉它们依赖的 effectivePerm/permTools。
-function recordNotice(ctx, scenario) {
-  const c = scenario.input;
-  const signatureFor = (parts) => {
-    ctx.effectivePerm = () => parts.perm;
-    ctx.permTools = () => (parts.tools.length
-      ? parts.tools.map((n) => ({ type: "function", function: { name: n } }))
-      : null);
-    return ctx.window.__record__.permissionSignature();
-  };
-  const prevSig = c.prev === null ? "" : signatureFor(c.prev);
-  const nextSig = signatureFor(c.next);
-  const notice = ctx.window.permissionNoticeFromSignatures(prevSig, nextSig);
-  return {
-    input: c,
-    expect: { prev_signature: prevSig, next_signature: nextSig, notice },
-  };
-}
+// （旧权限签名/提醒录制已随 tools.js#permissionSignature 与 pure.js 旧纯函数删除；
+//  notices.json 已冻结，见 main() 里的说明。）
 
 // ---------------- 用例定义 ----------------
 const PROMPTS = [
@@ -391,65 +372,6 @@ function buildMessageSuite() {
         history: [{ role: "user", content: "搜一下" }],
         turn_msgs: [{ role: "user", content: "【系统提醒】已经检索到足够资料。请直接根据上面的搜索结果回答用户，不要再调用搜索工具；信息不足就说明不足。" }],
       },
-    },
-  ];
-}
-
-function buildNoticeSuite() {
-  return [
-    {
-      name: "notices/no-change",
-      input: { prev: { perm: "read", tools: ["glob", "list", "read"] }, next: { perm: "read", tools: ["read", "list", "glob"] } },
-    },
-    {
-      name: "notices/perm-up",
-      input: { prev: { perm: "read", tools: ["glob", "list", "read"] }, next: { perm: "write", tools: ["glob", "list", "read"] } },
-    },
-    {
-      name: "notices/perm-down",
-      input: { prev: { perm: "write", tools: ["glob", "list", "read"] }, next: { perm: "read", tools: ["glob", "list", "read"] } },
-    },
-    {
-      name: "notices/tools-added-only",
-      input: { prev: { perm: "read", tools: ["read"] }, next: { perm: "read", tools: ["grep", "read"] } },
-    },
-    {
-      name: "notices/tools-removed-only",
-      input: { prev: { perm: "read", tools: ["grep", "read"] }, next: { perm: "read", tools: ["read"] } },
-    },
-    {
-      name: "notices/tools-swapped",
-      input: { prev: { perm: "read", tools: ["glob", "read"] }, next: { perm: "read", tools: ["grep", "read"] } },
-    },
-    {
-      name: "notices/off-to-read",
-      input: { prev: { perm: "off", tools: [] }, next: { perm: "read", tools: ["list"] } },
-    },
-    {
-      name: "notices/read-to-off",
-      input: { prev: { perm: "read", tools: ["list"] }, next: { perm: "off", tools: [] } },
-    },
-    {
-      name: "notices/perm-and-tools-up",
-      input: {
-        prev: { perm: "read", tools: ["read", "list"] },
-        next: { perm: "full", tools: ["read", "list", "write", "shell"] },
-      },
-    },
-    {
-      name: "notices/perm-and-tools-down",
-      input: {
-        prev: { perm: "full", tools: ["read", "list", "write", "shell"] },
-        next: { perm: "write", tools: ["read", "list", "write"] },
-      },
-    },
-    {
-      name: "notices/next-has-no-tools",
-      input: { prev: { perm: "off", tools: [] }, next: { perm: "read", tools: [] } },
-    },
-    {
-      name: "notices/first-ever-empty-signature",
-      input: { prev: null, next: { perm: "read", tools: ["list"] } },
     },
   ];
 }

@@ -1,19 +1,18 @@
 # -*- coding: utf-8 -*-
-"""前端模块化守卫：全局重名 / 加载顺序 / 三处同步。
+"""前端模块化守卫：全局重名 / 加载顺序 / 模块同步。
 
 背景（§11.2）：聊天页和控制台都是 classic script，共享全局作用域，靠 HTML 里的
 <script> 顺序维系。这种结构有两个具体风险，这里都做成可回归的检查：
 
 1. **跨文件重名**：两个文件都 `const X` → 后者静默覆盖前者（或直接报错）。
-2. **三处不同步**：新增前端模块必须同时改 HTML、`26-update-ui.sh` 的两份清单，
-   漏一处就会出现「本地能跑、Linux 装完少文件」。
+2. **不同步**：新增前端模块必须同时改 HTML 与同步/安装清单，漏一处就会出现
+   「本地能跑、装完少文件」（同步走 `scripts/sync-install.ps1` 的整目录复制 +
+   排除规则；旧的 `scripts/linux/26-update-ui.sh` 已随 P2 死脚本清理删除）。
 
 只做静态分析，不需要浏览器。
 """
+import fnmatch
 import re
-import subprocess
-import os
-import shutil
 import unittest
 from pathlib import Path
 
@@ -171,41 +170,47 @@ class ChatGlobalsTest(unittest.TestCase):
                         urls.index("/assets/chat/tools.js"),
                         "tools-policy.js 必须在 tools.js 之前加载")
 
-    def test_26_sync_lists_cover_chat_modules(self):
-        """26-update-ui.sh 的同步清单必须覆盖聊天页用到的每个脚本。
+    def test_chat_modules_are_covered_by_sync_install(self):
+        """聊天页用到的每个脚本都要能被同步/安装清单覆盖。
 
-        清单现在是运行时按目录生成的（find panel web），所以直接跑 `--list` 拿真实结果，
-        比在脚本文本里搜路径可靠——手写清单正是拆模块后漏文件的老坑。
+        安装目录更新走 `scripts/sync-install.ps1`：它按 `$roots` 整目录复制（web 在内），
+        再按 `$skipDirs` / `$skipFiles` 排除运行时数据。这里锁两件事：
+        - chat.html 引用的脚本都真实存在；
+        - sync-install.ps1 的 roots 含 web，且排除规则不会跳过任何聊天模块。
+        （旧 `26-update-ui.sh` 已删除，见模块 docstring；不再依赖它。）
         """
-        script = ROOT / "scripts" / "linux" / "26-update-ui.sh"
-        want = []
-        for url, path in page_scripts(ROOT / "web" / "chat.html"):
-            want.append("web/assets/" + url[len("/assets/"):])
-        bash = shutil.which("bash")
-        listed = None
-        if bash:
-            # Windows 上的 Git Bash 默认 PATH 里没有 coreutils/find，
-            # 把它的 usr/bin 补进去，脚本里的 dirname/date/find 才能用
-            env = os.environ.copy()
-            git_root = Path(bash).parent.parent
-            for cand in (git_root / "usr" / "bin", Path(bash).parent):
-                if cand.is_dir():
-                    env["PATH"] = str(cand) + os.pathsep + env.get("PATH", "")
-            try:
-                proc = subprocess.run([bash, str(script), "--list"],
-                                      capture_output=True, text=True, timeout=60, env=env)
-                if proc.returncode == 0 and proc.stdout.strip():
-                    listed = set(proc.stdout.split())
-            except OSError:
-                listed = None
-        if listed is not None:
-            missing = [rel for rel in want if rel not in listed]
-        else:
-            # 没有可用 bash（部分 Windows CI）：退化为确认清单是动态生成的
-            text = script.read_text(encoding="utf-8")
-            self.assertIn("find panel web", text)
-            missing = []
-        self.assertEqual(missing, [], "26-update-ui.sh 的清单漏了：\n  " + "\n  ".join(missing))
+        script = ROOT / "scripts" / "sync-install.ps1"
+        text = script.read_text(encoding="utf-8")
+        roots_m = re.search(r"\$roots\s*=\s*@\(([^)]*)\)", text, re.S)
+        self.assertIsNotNone(roots_m, "sync-install.ps1 里找不到 $roots 清单")
+        roots = re.findall(r"'([^']+)'", roots_m.group(1))
+        self.assertIn("web", roots, "sync-install.ps1 的 $roots 必须包含 web")
+        dirs_m = re.search(r"\$skipDirs\s*=\s*@\(([^)]*)\)", text, re.S)
+        files_m = re.search(r"\$skipFiles\s*=\s*@\(([^)]*)\)", text, re.S)
+        skip_dirs = set(re.findall(r"'([^']+)'", dirs_m.group(1))) if dirs_m else set()
+        skip_files = re.findall(r"'([^']+)'", files_m.group(1)) if files_m else []
+
+        problems = []
+        modules = page_scripts(ROOT / "web" / "chat.html")
+        self.assertGreaterEqual(len(modules), 20, "聊天页脚本清单突然变少，检查 chat.html 读对没有")
+        for url, path in modules:
+            rel = "web/assets/" + url[len("/assets/"):]
+            if not path.exists():
+                problems.append(f"{rel}: 磁盘上不存在")
+                continue
+            parts = rel.split("/")
+            # sync-install 的 skipDirs：单段名任意层级、带 / 的按相对路径前缀
+            for d in skip_dirs:
+                if "/" in d or "\\" in d:
+                    prefix = d.replace("\\", "/")
+                    if rel == prefix or rel.startswith(prefix + "/"):
+                        problems.append(f"{rel}: 被 skipDirs 前缀 {d!r} 排除")
+                elif d in parts[:-1]:
+                    problems.append(f"{rel}: 被 skipDirs {d!r} 排除")
+            for pat in skip_files:
+                if fnmatch.fnmatch(parts[-1], pat):
+                    problems.append(f"{rel}: 被 skipFiles {pat!r} 排除")
+        self.assertEqual(problems, [], "sync-install.ps1 不会同步这些聊天模块：\n  " + "\n  ".join(problems))
 
 
 class ConsoleGlobalsTest(unittest.TestCase):

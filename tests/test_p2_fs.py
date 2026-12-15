@@ -20,6 +20,7 @@ sys.path.insert(0, str(ROOT / "panel"))
 
 import app  # noqa: E402
 from core import panelfs  # noqa: E402
+from core.sandbox.contract import SandboxError  # noqa: E402
 
 
 def _free_port() -> int:
@@ -118,11 +119,8 @@ class FsMoveLinkTest(unittest.TestCase):
             if not os.path.lexists(self.link):
                 return
             if os.name == "nt":
-                try:
-                    os.rmdir(self.link)
-                except OSError:
-                    subprocess.run(["cmd", "/c", "rmdir", str(self.link)],
-                                   capture_output=True, timeout=15)
+                # 只删 junction 本身（不跟随目标）；os.rmdir 对悬空 junction 同样有效。
+                os.rmdir(self.link)
             else:
                 os.unlink(self.link)
         except OSError:
@@ -131,13 +129,14 @@ class FsMoveLinkTest(unittest.TestCase):
     def _make_dir_link(self) -> bool:
         try:
             if os.name == "nt":
-                done = subprocess.run(["cmd", "/c", "mklink", "/J",
-                                       str(self.link), str(self.real)],
-                                      capture_output=True, timeout=15)
-                return done.returncode == 0 and os.path.lexists(self.link)
+                # S-06：测试夹具也走 Win32 junction API，不再拼 `cmd /c mklink`
+                # （与 panel/core/sandbox/win.py 的生产实现一致，避免测试残留误导）。
+                from core.sandbox import win as sandbox_win
+                sandbox_win._create_junction(str(self.link), str(self.real))
+                return os.path.lexists(self.link) and sandbox_win._is_junction(self.link)
             os.symlink(str(self.real), str(self.link), target_is_directory=True)
             return True
-        except (OSError, NotImplementedError):
+        except (OSError, NotImplementedError, SandboxError):
             return False
 
     def test_symlink_source_rejected_and_target_kept(self):
@@ -302,6 +301,8 @@ class HostStartupGuardTest(unittest.TestCase):
             "LLAMA_CPP_ROOT": str(ROOT),
             "LLAMA_PANEL_CONF": str(conf),
             "LLAMA_PANEL_DATA": str(tmp / "data"),
+            # B-19：面板日志写临时目录，不污染仓库 panel/panel.log
+            "LLAMA_PANEL_LOG": str(tmp / "panel-app.log"),
             # 明确子进程的 stdio 编码：GitHub runner 上曾经把中文写成 \uXXXX 转义，
             # 断言「回环」就永远失败。测试自己定编码，不依赖机器 locale。
             "PYTHONIOENCODING": "utf-8",

@@ -5,14 +5,46 @@
 #  上一轮日志显示：model loaded / listening on 127.0.0.1:8080
 #  说明 llama-server 本身起来了，是「健康检查那一步」没通过。
 #  这个脚本查：进程还在不在、端口有没有在听、curl 有没有、有没有代理变量。
+#
+#  端口不写死：推理服务读 conf [server] port（默认 8080，可用 LLAMA_SERVER_PORT 覆盖）；
+#  面板读 LLAMA_PANEL_PORT（默认 8090）。配置位置可用 LLAMA_PANEL_CONF 覆盖。
 # ============================================================
 set -u
-PORT=8080
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." 2>/dev/null && pwd || echo "$HOME/llama-local")"
+CONF="${LLAMA_PANEL_CONF:-$ROOT/scripts/llama.conf.ini}"
 LOG="$ROOT/logs/llama-server.log"
 ERR_LOG="$ROOT/logs/llama-server.err.log"
 say() { printf "\n\033[36m== %s ==\033[0m\n" "$*"; }
+
+# 读 conf 的 [section] key（与 start-llama.sh 的 gv 同口径：容忍 BOM、忽略注释、大小写不敏感）
+conf_val() {
+  local section="$1" key="$2" def="${3:-}" v
+  [ -f "$CONF" ] || { printf '%s' "$def"; return; }
+  v="$(awk -v sect="$section" -v k="$key" '
+    { sub(/^\357\273\277/, "") }
+    /^[[:space:]]*[#;]/ { next }
+    /^[[:space:]]*\[/ {
+      gsub(/^[[:space:]]*\[|\][[:space:]]*$/, "", $0)
+      cur = tolower($0); next
+    }
+    {
+      line = $0
+      sub(/[[:space:]]+[#;].*$/, "", line)
+      if (line ~ /^[[:space:]]*$/) next
+      split(line, kv, "=")
+      key = kv[1]; gsub(/^[[:space:]]+|[[:space:]]+$/, "", key)
+      if (tolower(cur) == tolower(sect) && tolower(key) == tolower(k)) {
+        val = substr(line, index(line, "=") + 1)
+        gsub(/^[[:space:]]+|[[:space:]]+$/, "", val)
+        print val; exit
+      }
+    }' "$CONF")"
+  if [ -n "$v" ]; then printf '%s' "$v"; else printf '%s' "$def"; fi
+}
+
+PORT="${LLAMA_SERVER_PORT:-$(conf_val server port 8080)}"
+PANEL_PORT="${LLAMA_PANEL_PORT:-8090}"
 
 say "1. 进程"
 if pgrep -af 'llama-server' >/dev/null 2>&1; then
@@ -46,7 +78,7 @@ fi
 
 say "5. 面板（控制台）"
 panel_tmp="$(mktemp)"
-if curl -sf --noproxy '*' --max-time 5 "http://127.0.0.1:8090/api/state" > "$panel_tmp" 2>/dev/null; then
+if curl -sf --noproxy '*' --max-time 5 "http://127.0.0.1:${PANEL_PORT}/api/state" > "$panel_tmp" 2>/dev/null; then
   if command -v python3 >/dev/null 2>&1; then
     python3 - "$panel_tmp" <<'PY'
 import json, sys
@@ -71,7 +103,8 @@ PY
     head -c 400 "$panel_tmp"; echo
   fi
 else
-  echo "   面板 8090 没响应：systemctl --user status llama-panel 看看"
+  echo "   面板 ${PANEL_PORT} 没响应：面板不是 systemd 服务（由 scripts/open-panel.sh 拉起，日志 $ROOT/logs/panel.log）"
+  echo "   llama-server 的服务单元是：systemctl --user status tlh-server"
 fi
 rm -f "$panel_tmp"
 
@@ -130,6 +163,7 @@ say "8. 处理建议"
 cat <<EOT
   - 若「进程」显示还在、端口也在听，但 health 不是 200：
       可能是请求被代理拦了。试试： curl --noproxy '*' http://127.0.0.1:$PORT/health
+      （端口取 conf [server] port，当前 $PORT）
   - 若没有进程：
       说明启动后退出，把日志尾部（第 7 节）发给我
   - 若没有 curl：

@@ -232,5 +232,229 @@ class LoopApprovalCase(unittest.TestCase):
         self.assertIn("用户拒绝执行", events[3].output)
 
 
+class _ForcedApprovalBase(unittest.TestCase):
+    """超限强制审批（executor.force_confirm）的真实 approval 集成夹具。
+
+    旧 bug：force_confirm 调 approval.request() → request 重跑 check() → 在 never /
+    read 类 / kind 已 asked 时说"不用问" → 不签票 → executor fail-closed 成
+    `❌ write 失败：无法申请审批票据`，弹窗永远不出现。
+    """
+
+    ask = "never"
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="approval-force-"))
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.tmp, ignore_errors=True))
+        self.ws = self.tmp / "ws"
+        self.ws.mkdir()
+        patches = [
+            mock.patch.object(approval, "STATE_FILE", self.tmp / "state.json"),
+            mock.patch.object(approval, "AUDIT_FILE", self.tmp / "audit.log"),
+            mock.patch.object(approval, "_ask_mode", lambda role: self.ask),
+        ]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        approval._STATE = None
+        approval._TICKETS.clear()
+        self.addCleanup(approval._TICKETS.clear)
+        self.calls = []
+        self.refused = []
+
+    def _runner(self, payload):
+        """模拟 ctl.exec_tool：带票必须能核销；无票且不需要问时直接执行。"""
+        self.calls.append(dict(payload))
+        ticket = str(payload.get("ticket") or "")
+        if ticket:
+            rejected = approval.consume(
+                ticket, payload["conv"], payload["name"], payload["args"],
+                payload["level"], payload["role"], payload["workspace"])
+            if rejected:
+                return {"ok": False, "error": rejected}
+        return {"ok": True, "output": "执行成功"}
+
+    def _waiter(self, ticket, should_stop=None):
+        self.assertTrue(approval.decide(ticket, True, False)["ok"])
+        return approval.wait_decided(ticket, timeout=2)
+
+    def _view(self, limits=None, **over):
+        base = dict(perm="write", effective_perm="write", workspace=str(self.ws),
+                    tool_levels={"read": "read", "write": "write"},
+                    tool_names=("read", "write"), all_tools=("read", "write"),
+                    tool_limits=dict(limits or {}))
+        base.update(over)
+        return make_view(**base)
+
+    def _executor(self, limits=None, **kw):
+        view = self._view(limits)
+        return Executor(
+            view, headless=False, interactive=True, precheck=approval.check,
+            runner=self._runner, refuser=lambda conv, name, why: self.refused.append((name, why)),
+            waiter=self._waiter,
+        )
+
+    def audit_events(self):
+        path = self.tmp / "audit.log"
+        if not path.exists():
+            return []
+        import json
+        return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+
+
+class ForcedApprovalCase(_ForcedApprovalBase):
+    def test_never_in_workspace_write_over_limit_pops_approval(self):
+        """never 档 + 工作区内 write 超限：第二次必须签票等审批，不能变「无法申请审批票据」。"""
+        self.ask = "never"
+        e = self._executor(limits={"write": 1})
+        first = e.run("write", {"path": "a.md", "content": "x"})
+        self.assertIsNone(first.pending, first.output)
+        self.assertTrue(first.ok, first.output)
+        self.assertEqual(len(self.calls), 1)
+
+        second = e.run("write", {"path": "b.md", "content": "y"},
+                       force_confirm="本轮 write 已调用 2 次（上限 1），继续执行需要你确认")
+        self.assertIsNotNone(second.pending, "超限必须返回 pending 弹窗：" + second.output)
+        pending = second.pending
+        self.assertTrue(pending["ticket"])
+        self.assertIn("上限 1", pending["reason"])
+        self.assertEqual(len(self.calls), 1, "等待审批阶段不能执行工具")
+        self.assertEqual(approval.snapshot("c1")["asked"], [])
+
+        resumed = e.resume(pending)
+        self.assertTrue(resumed.ok, resumed.output)
+        self.assertEqual(resumed.output, "执行成功")
+        self.assertEqual(len(self.calls), 2)
+        self.assertEqual(self.calls[1]["ticket"], pending["ticket"], "执行时必须带 force 票去核销")
+        self.assertEqual(approval.snapshot("c1")["asked"], [], "force 票不得写 asked")
+        events = [e["event"] for e in self.audit_events()]
+        self.assertEqual(events, ["asked", "decided", "consumed"])
+
+    def test_never_read_over_limit_pops_approval(self):
+        """read 类工具 check 永远不需要问；超限 force 仍要能签票弹窗。"""
+        self.ask = "never"
+        e = self._executor(limits={"read": 0})
+        out = e.run("read", {"path": "a.md"},
+                    force_confirm="本轮 read 每调用一次都需要确认（上限 0）")
+        self.assertIsNotNone(out.pending, out.output)
+        self.assertTrue(out.pending["ticket"])
+        self.assertIn("上限 0", out.pending["reason"])
+        self.assertEqual(self.calls, [])
+        resumed = e.resume(out.pending)
+        self.assertTrue(resumed.ok, resumed.output)
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(approval.snapshot("c1")["asked"], [])
+
+    def test_kind_mode_after_asked_over_limit_still_pops_approval(self):
+        """kind 档第一次批准后已记 asked；之后再超限仍必须弹窗（旧 bug 会失败）。"""
+        self.ask = "kind"
+        e = self._executor(limits={"write": 1})
+        first = e.run("write", {"path": "a.md", "content": "x"})
+        self.assertIsNotNone(first.pending, "kind 首问应弹窗：" + first.output)
+        self.assertTrue(e.resume(first.pending).ok)
+        self.assertEqual(approval.snapshot("c1")["asked"], ["write"])
+
+        second = e.run("write", {"path": "b.md", "content": "y"},
+                       force_confirm="本轮 write 已调用 2 次（上限 1），继续执行需要你确认")
+        self.assertIsNotNone(second.pending, "asked 后超限仍必须弹窗：" + second.output)
+        self.assertIn("上限 1", second.pending["reason"])
+        self.assertTrue(e.resume(second.pending).ok)
+        self.assertEqual(approval.snapshot("c1")["asked"], ["write"])
+        self.assertEqual(len(self.calls), 2)
+
+    def test_force_ticket_does_not_write_asked_before_normal_ask(self):
+        """kind 首问同时也是超限（上限 0）：force 票批准后不能把 kind 记成已问过。"""
+        self.ask = "kind"
+        e = self._executor(limits={"write": 0})
+        out = e.run("write", {"path": "a.md", "content": "x"},
+                    force_confirm="本轮 write 每调用一次都需要确认（上限 0）")
+        self.assertIsNotNone(out.pending, out.output)
+        self.assertTrue(e.resume(out.pending).ok)
+        self.assertEqual(approval.snapshot("c1")["asked"], [], "force 票不写 asked")
+        # 非超限的下一次（不 force）仍按 kind 首问规则要问
+        self.assertTrue(approval.check("c1", "write", {"path": "c.md", "content": "z"},
+                                       "write", "base", str(self.ws))["needs_confirm"])
+
+    def test_non_force_never_semantics_unchanged(self):
+        """非 force：never 档工作区内 write 直接执行、无 pending、无票、不写 asked。"""
+        self.ask = "never"
+        e = self._executor(limits={"write": 4})
+        out = e.run("write", {"path": "a.md", "content": "x"})
+        self.assertIsNone(out.pending, out.output)
+        self.assertTrue(out.ok, out.output)
+        self.assertEqual(self.calls[0]["ticket"], "")
+        self.assertEqual(approval.snapshot("c1")["asked"], [])
+
+    def test_headless_force_still_refuses(self):
+        """无头模式仍然 fail-closed：force 超限也只是拒绝，不会自动同意/弹窗。"""
+        self.ask = "never"
+        view = self._view(limits={"write": 0})
+        e = Executor(view, headless=True, allow_write=True, interactive=False,
+                     precheck=approval.check, runner=self._runner,
+                     refuser=lambda conv, name, why: self.refused.append((name, why)))
+        out = e.run("write", {"path": "a.md", "content": "x"},
+                    force_confirm="本轮 write 每调用一次都需要确认（上限 0）")
+        self.assertFalse(out.ok)
+        self.assertIsNone(out.pending)
+        self.assertIn("无头模式不会自动同意", out.output)
+        self.assertIn("上限 0", out.output)
+        self.assertEqual(self.calls, [])
+
+
+class ForcedApprovalLoopCase(_ForcedApprovalBase):
+    """loop 端到端：超限 force 必须产出 `tool.approval` 事件（前端据此弹窗），
+    用户允许后带票执行并产出 `tool.result`。"""
+
+    class _Transport:
+        def __init__(self, name="write", args='{"path":"a.md","content":"x"}'):
+            self.rounds = [
+                [StreamEnd(finish_reason="tool_calls",
+                           tool_calls=[{"id": "c1", "type": "function",
+                                        "function": {"name": name, "arguments": args}}])],
+                [StreamEnd(finish_reason="stop")],
+            ]
+
+        def stream(self, payload, signal=None):
+            for item in self.rounds.pop(0):
+                yield item
+
+    def _run_loop(self, limits, name="write", args='{"path":"a.md","content":"x"}'):
+        view = self._view(limits=limits, tool_names=(name,), all_tools=("read", "write"),
+                          tool_levels={"read": "read", "write": "write"})
+        ex = Executor(view, headless=False, interactive=True, precheck=approval.check,
+                      runner=self._runner, waiter=self._waiter,
+                      refuser=lambda conv, nm, why: self.refused.append((nm, why)))
+        events = list(lp.run_turn(
+            view=view, user_message={"role": "user", "content": "做事"},
+            transport=self._Transport(name=name, args=args), executor=ex, turn_id="t1"))
+        E.validate(events)
+        return events
+
+    def test_never_write_over_limit_emits_tool_approval_event(self):
+        self.ask = "never"
+        events = self._run_loop({"write": 0})
+        kinds = [e.type for e in events]
+        self.assertIn("tool.approval", kinds, kinds)
+        approval_event = next(e for e in events if e.type == "tool.approval")
+        self.assertTrue(approval_event.ticket)
+        self.assertIn("上限 0", approval_event.reason)
+        result = next(e for e in events if e.type == "tool.result")
+        self.assertTrue(result.ok, result.output)
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(self.calls[0]["ticket"], approval_event.ticket)
+        self.assertEqual(approval.snapshot("c1")["asked"], [])
+
+    def test_read_over_limit_emits_tool_approval_event(self):
+        self.ask = "never"
+        events = self._run_loop({"read": 0}, name="read", args='{"path":"a.md"}')
+        kinds = [e.type for e in events]
+        self.assertIn("tool.approval", kinds, kinds)
+        approval_event = next(e for e in events if e.type == "tool.approval")
+        self.assertIn("上限 0", approval_event.reason)
+        result = next(e for e in events if e.type == "tool.result")
+        self.assertTrue(result.ok, result.output)
+        self.assertEqual(self.calls[0]["ticket"], approval_event.ticket)
+        self.assertEqual(approval.snapshot("c1")["asked"], [])
+
+
 if __name__ == "__main__":
     unittest.main()

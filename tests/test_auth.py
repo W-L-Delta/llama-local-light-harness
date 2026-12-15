@@ -246,7 +246,9 @@ class PanelAuthIntegrationTest(unittest.TestCase):
         env = dict(os.environ)
         env.update({"LLAMA_CPP_ROOT": str(ROOT),
                     "LLAMA_PANEL_CONF": str(conf),
-                    "LLAMA_PANEL_DATA": str(data)})
+                    "LLAMA_PANEL_DATA": str(data),
+                    # B-19：面板日志写临时目录，不污染仓库 panel/panel.log
+                    "LLAMA_PANEL_LOG": str(cls.tmp / "panel-app.log")})
         cls.spawn_log = cls.tmp / "panel-spawn.log"
         cls.spawn_fh = open(cls.spawn_log, "wb")
         cls.proc = subprocess.Popen(

@@ -20,7 +20,6 @@ from .contract import (
 from . import audit
 from .registry import get_backend
 
-DEFAULT_REQUESTED = OFF   # 已有配置/老安装默认不启用；控制台选级别后启用
 _CACHE: dict[str, ProbeResult] = {}
 _CACHE_LOCK = threading.Lock()
 

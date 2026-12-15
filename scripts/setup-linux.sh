@@ -18,6 +18,13 @@
 #     ./scripts/setup-linux.sh --dry-run     只打印计划
 #     ./scripts/setup-linux.sh --mirror-first  GitHub 连不上时镜像优先（API 也走镜像）
 #     也可用环境变量 LLAMA_MIRROR_FIRST=1 + LLAMA_MIRROR=https://gh-proxy.com/
+#
+#  退出码：
+#     0  成功
+#     1  参数 / 依赖 / 资产清单等错误
+#     2  二进制没准备好（网络/下载失败等）：配置、systemd、桌面入口照装，末尾非零
+#     3  完整性校验失败（SHA-256 与 API digest 或仓库白名单不匹配）：
+#        **整脚本立即中止**，不写配置 / systemd 单元 / 桌面入口（R-12）
 # ============================================================
 set -euo pipefail
 
@@ -55,6 +62,9 @@ step() { printf '\n[%s] %s\n' "$1" "$2"; }
 ok()   { printf '    OK  %s\n' "$*"; }
 warn() { printf '    !!  %s\n' "$*"; }
 die()  { printf '    XX  %s\n' "$*" >&2; exit 1; }
+# 完整性失败专用：exit 3 交给外层 `( ... ) || { ... }` 识别，整脚本立即中止（R-12）。
+# 普通 die（exit 1）仍只结束下载子 shell，让配置/服务/入口照装（降级契约）。
+die_integrity() { printf '    XX  %s\n' "$*" >&2; exit 3; }
 
 # ------------------------------------------------------------ 模板渲染
 # 把模板里的占位符换成真实路径。**必须用 python3 做字面替换**：
@@ -152,6 +162,8 @@ elif [ "$SKIP_DOWNLOAD" = "1" ]; then
 else
   # 下载这一段放进子 shell：里面的 die 只会结束子 shell，后面的「配置 / 单元 / 桌面入口」
   # 照常执行。旧版直接 die，网络不通时用户装完连桌面图标都没有（2026-12 实测）。
+  # 唯一例外（R-12）：verify 发现 SHA-256 不匹配时用 die_integrity → exit 3，
+  # 外层 `) || { ... }` 看到 3 就整脚本中止，不写配置/服务/入口。
   (
   command -v jq >/dev/null && HAVE_JQ=1 || HAVE_JQ=0
   say "    查询最新版本…"
@@ -188,29 +200,50 @@ PY
   else
     # PAT 已由上面的 llama-assets.json 读出（不再在这里硬编码）
 
-    # 一次解析出主包与 cudart 的 URL / digest：cudart 必须和主包来自同一个 release，
-    # 避免拿旧版本的运行库去配新主包（digest 也来自同一条 asset 记录）。
-    read -r TAG URL DIGEST CU_URL CU_DIGEST < <(python3 - "$JSON" "$PAT" "$AUX_PAT" <<'PY'
+    # 选版规则（R-13，Windows 的 setup.ps1 同口径）：按上游 release 顺序，选第一个
+    # 「主包 + 同 CUDA 版本 cudart」都存在的成对版本；同一个 release 里主包/运行库
+    # 可能各有多个 CUDA 版本（如 12.8 与 13.5），必须按资产名里的 CUDA 版本配对。
+    # 没有任何成对版本时退化为第一个主包（只装主包）并明确告警；绝不拿别的 CUDA
+    # 版本的 cudart 或别的 release 的 cudart 来凑数。
+    read -r TAG URL DIGEST CU_URL CU_DIGEST PAIR_STATE MAIN_CUDA < <(python3 - "$JSON" "$PAT" "$AUX_PAT" <<'PY'
 import json, re, sys
 data = json.loads(sys.argv[1]); pat, aux_pat = sys.argv[2], sys.argv[3]
 def digest_of(asset):
     return (asset.get("digest") or "").split(":", 1)[-1] or "-"
+def cuda_ver(name):
+    m = re.search(r"cuda-([0-9]+(?:\.[0-9]+)*)", name)
+    return m.group(1) if m else ""
+want_aux = bool(aux_pat and aux_pat != "-")
+fallback = None
 for rel in data:
     assets = rel.get("assets", [])
-    main = next((a for a in assets if re.search(pat, a["name"])), None)
-    if not main:
+    mains = [a for a in assets if re.search(pat, a["name"])]
+    if not mains:
         continue
-    aux = None
-    if aux_pat and aux_pat != "-":
-        aux = next((a for a in assets if re.search(aux_pat, a["name"])), None)
+    if fallback is None:
+        fallback = (rel, mains[0])
+    if not want_aux:
+        print(rel["tag_name"], mains[0]["browser_download_url"], digest_of(mains[0]),
+              "-", "-", "noaux", "-")
+        raise SystemExit
+    auxes = [a for a in assets if re.search(aux_pat, a["name"])]
+    for main in mains:
+        mv = cuda_ver(main["name"])
+        match = next((a for a in auxes if mv and cuda_ver(a["name"]) == mv), None)
+        if match:
+            print(rel["tag_name"], main["browser_download_url"], digest_of(main),
+                  match["browser_download_url"], digest_of(match), "paired", mv)
+            raise SystemExit
+if fallback is not None:
+    rel, main = fallback
     print(rel["tag_name"], main["browser_download_url"], digest_of(main),
-          aux["browser_download_url"] if aux else "-", digest_of(aux) if aux else "-")
-    raise SystemExit
+          "-", "-", "nopair", cuda_ver(main["name"]) or "-")
 raise SystemExit(0)
 PY
 ) || true
-    # 第二个输出行的最后一个字段是 cudart digest，同样去掉可能的行尾 CR
-    CU_DIGEST="${CU_DIGEST%$'\r'}"
+    # read 的最后一个字段带行尾 CR（Windows 开发机 Git Bash 跑测试时为 CRLF），去掉；
+    # 前一字段 CU_DIGEST 不再处于行尾，不受影响。
+    MAIN_CUDA="${MAIN_CUDA%$'\r'}"
     [ -n "${TAG:-}" ] || die "近 30 个版本里没有 Linux $BACKEND 包，试试 --backend vulkan 或 cpu"
     say "    版本 $TAG"
 
@@ -245,10 +278,10 @@ trap 'rm -rf "$TMP"' EXIT INT TERM
         pin=""
       fi
       if [ -n "$expected" ] && [ "$actual" != "$expected" ]; then
-        die "SHA-256 不匹配（API 声明 $expected，实际 $actual）：$name —— 下载可能被篡改，已中止"
+        die_integrity "SHA-256 不匹配（API 声明 $expected，实际 $actual）：$name —— 下载可能被篡改，已中止"
       fi
       if [ -n "$pin" ] && [ "$actual" != "$pin" ]; then
-        die "SHA-256 与仓库白名单不一致（白名单 $pin，实际 $actual）：$name"
+        die_integrity "SHA-256 与仓库白名单不一致（白名单 $pin，实际 $actual）：$name"
       fi
       if [ -n "$expected" ] || [ -n "$pin" ]; then
         ok "SHA-256 校验通过（$name）"
@@ -272,13 +305,15 @@ trap 'rm -rf "$TMP"' EXIT INT TERM
     # 而 pin 表只有旧版本 b12681，导致当前上游版本的 cudart 必然 fail-closed（审计 REL-04）。
     if [ "$AUX" != "-" ] && [ "$AUX_PAT" != "-" ]; then
       if [ "${CU_URL:--}" != "-" ]; then
+        say "    CUDA 运行库：$(basename "$CU_URL")（与主包同 CUDA 版本 ${MAIN_CUDA:-?} 配对）"
         fetch "$CU_URL" "$TMP/cudart.tar.gz" || die "cudart 下载失败"
         verify "$TMP/cudart.tar.gz" "$(basename "$CU_URL")" "$CU_DIGEST"
         mkdir -p "$TMP/cudart"
         tar -xzf "$TMP/cudart.tar.gz" -C "$TMP/cudart"
         find "$TMP/cudart" -maxdepth 3 -name '*.so*' -exec cp -a {} "$BIN_DIR"/ \;
       else
-        warn "当前版本（$TAG）没有 $AUX 包，$BACKEND 后端可能缺少运行库"
+        warn "没有找到与主包同 CUDA 版本的 $AUX 包（版本 $TAG，主包 CUDA ${MAIN_CUDA:-未知}）"
+        warn "  只安装主包，$BACKEND 后端可能缺少运行库；可改用 --backend vulkan / cpu，或换一个同时发布主包与 $AUX 的版本"
       fi
     fi
 
@@ -287,6 +322,14 @@ trap 'rm -rf "$TMP"' EXIT INT TERM
     ok "$("$SERVER_BIN" --version 2>&1 | head -n1)"
   fi
   ) || {
+    rc=$?
+    if [ "$rc" = "3" ]; then
+      # R-12：SHA-256 校验失败（主包或 cudart）是完整性错误，不走降级：
+      # 立即中止整个脚本，后面的配置 / systemd 单元 / 桌面入口都不写。
+      warn "SHA-256 完整性校验失败：已中止整个安装（不写配置 / systemd 单元 / 桌面入口）"
+      warn "  请检查网络/镜像是否被篡改，或核对 scripts/llama-bin-hashes.txt 后重试"
+      exit 3
+    fi
     warn "llama.cpp 没准备好（原因见上面的报错）"
     warn "  配置、systemd 单元与桌面入口仍然会装好；恢复网络后重跑本脚本即可补齐二进制"
     BIN_READY=0
@@ -421,7 +464,8 @@ if [ "$INSTALL_SERVICE" = "0" ] || [ "$INSTALL_DESKTOP" = "0" ]; then
   fi
 fi
 
-# 二进制没装好时仍然把服务与入口装完，最后用非零退出码提示「还差一步」
+# 二进制没装好时仍然把服务与入口装完，最后用非零退出码提示「还差一步」。
+# 注意：SHA-256 不匹配已在 step 2 里以 exit 3 整脚本中止，不会走到这里。
 if [ "$BIN_READY" = "0" ]; then
   echo
   warn "还没装 llama.cpp 二进制：$SERVER_BIN 不存在"

@@ -47,7 +47,7 @@
         if (!ok) return;
         state.workspaces = state.workspaces.filter((x) => x.id !== w.id);
         if (!state.workspaces.length) {
-          try { await createWorkspace(I18N.t("默认工作区")); } catch (e) { toast(I18N.t("创建默认工作区失败：{msg}", { msg: e.message })); }
+          try { await createWorkspace(window.LEGACY_DEFAULTS.wsDefault); } catch (e) { toast(I18N.t("创建默认工作区失败：{msg}", { msg: e.message })); }
           return;
         }
         if (!state.workspaces.some((x) => x.id === state.activeWs)) {
@@ -59,7 +59,12 @@
       });
       box.appendChild(el);
     });
-    $("convHead").textContent = I18N.t("会话 · {name}", { name: wsNameText(ws()) });
+    const head = $("convHead");
+    if (head) {
+      // 动态文案（带工作区名）：apply 不再覆盖；语言切换由 renderAll→renderWs 重写（F-01）
+      head.setAttribute("data-i18n-dynamic", "1");
+      head.textContent = I18N.t("会话 · {name}", { name: wsNameText(ws()) });
+    }
   }
   async function convActions(c) {
     const action = await dialog({
@@ -101,7 +106,7 @@
     if (mode === "copy") {
       const copy = JSON.parse(JSON.stringify(c));
       copy.id = uid();
-      copy.title = convTitleText(c) + I18N.t("（副本）");
+      copy.title = copyConvTitle(c);
       copy.createdAt = Date.now();
       copy.autoApprove = [];
       copy.trustAsked = [];
@@ -143,7 +148,9 @@
       },
     });
     if (!box) return;
-    c.title = box.name || window.LEGACY_DEFAULTS.convTitle;
+    // 空名或用户直接接受翻译后的默认标题「新会话」时，存储仍写中文哨兵（F-03）
+    c.title = (!box.name || box.name === I18N.t("新会话"))
+      ? window.LEGACY_DEFAULTS.convTitle : box.name;
     save(); renderConvs(); renderHeader();
   }
 
@@ -156,7 +163,13 @@
       onOpen(b, close) {
         const input = b.querySelector("#rwName");
         input.value = wsNameText(w);
-        const submit = () => close({ name: input.value.trim() });
+        const submit = () => {
+          const val = input.value.trim();
+          // 输入框显示的是翻译后的名字：没改就保留原中文哨兵，避免把 Default workspace 落盘（F-03）；
+          // 清空仍按旧行为回落到默认名「工作区」（由下面 w.name 赋值兜底）。
+          const keep = val === wsNameText(w);
+          close({ name: keep ? w.name : val });
+        };
         b.querySelector("[data-yes]").onclick = submit;
         input.addEventListener("keydown", (e) => {
           if (e.key !== "Enter") return;
@@ -166,7 +179,7 @@
       },
     });
     if (!box) return;
-    w.name = box.name || I18N.t("工作区");
+    w.name = box.name || window.LEGACY_DEFAULTS.wsName;
     save(); renderWs(); renderConvs(); renderHeader();
   }
 
@@ -271,11 +284,16 @@
   function renderHeader() {
     const w = ws(), c = conv();
     $("convTitle").textContent = convTitleText(c);
-    $("chipFolder").innerHTML = ICON_FOLDER + "<span>" + esc(w.folder || I18N.t("未设置")) + "</span>";
-    $("chipFolder").title = (w.folder || I18N.t("未设置")) + (w.legacy ? I18N.t("（旧路径，可在设置里迁移）") : I18N.t("（只读；总工作区在设置里改）"));
-    $("chipListing").textContent = I18N.t(w.includeListing ? "清单 开" : "清单 关");
-    $("chipListing").classList.toggle("on", !!w.includeListing);
-    $("chipListing").title = w.includeListing
+    // 顶部 chip 的文案/标题都是动态拼的（含路径/开关状态），标记后 apply 不覆盖
+    const chipFolder = $("chipFolder");
+    chipFolder.setAttribute("data-i18n-dynamic", "1");
+    chipFolder.innerHTML = ICON_FOLDER + "<span>" + esc(w.folder || I18N.t("未设置")) + "</span>";
+    chipFolder.title = (w.folder || I18N.t("未设置")) + (w.legacy ? I18N.t("（旧路径，可在设置里迁移）") : I18N.t("（只读；总工作区在设置里改）"));
+    const chipListing = $("chipListing");
+    chipListing.setAttribute("data-i18n-dynamic", "1");
+    chipListing.textContent = I18N.t(w.includeListing ? "清单 开" : "清单 关");
+    chipListing.classList.toggle("on", !!w.includeListing);
+    chipListing.title = w.includeListing
       ? I18N.t("sent 时会把该目录的顶层清单放进系统提示词") : I18N.t("点击开关：把目录清单放进上下文");
 
     // 会话绑定的模型 vs 服务端当前模型
@@ -291,6 +309,7 @@
         if (poolCfg && poolCfg.enabled) window.modelId = bound;
       }
       if (bound && modelId && bound !== modelId) {
+        warn.setAttribute("data-i18n-dynamic", "1");
         warn.style.display = "";
         warn.textContent = I18N.t("≠ 原用 {name}", { name: bound });
         warn.title = I18N.t("本会话之前用的是「{prev}」，当前服务端加载的是「{cur}」", { prev: bound, cur: modelId });

@@ -5,6 +5,7 @@
 DOM 应用层 `agentSend()` 靠无头浏览器冒烟验证（`tests/test_browser_sse_smoke.py`）。
 这里额外做一组静态守卫：阶段 4 之后浏览器只剩一条控制面，别让它悄悄长回来。
 """
+import re
 import shutil
 import subprocess
 import unittest
@@ -18,6 +19,12 @@ CHAT = ROOT / "web" / "assets" / "chat"
 
 def read(name: str) -> str:
     return (CHAT / name).read_text(encoding="utf-8")
+
+
+def strip_js_comments(text: str) -> str:
+    """注释里会写「旧 XXX 已删除」，死代码检查只看真实代码。"""
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    return re.sub(r"(?m)(?<!:)//[^\n]*", "", text)
 
 
 class AgentRenderJsTest(unittest.TestCase):
@@ -44,8 +51,25 @@ class AgentRenderJsTest(unittest.TestCase):
         tools = read("tools.js")
         self.assertIn("return window.agentSend(opts);", tools)
         self.assertNotIn("/v1/chat/completions", tools, "浏览器不该再直连推理服务")
-        for gone in ("streamRound", "permissionSignature", "finalizeInterrupted", "clipToolOutput("):
+        for gone in ("streamRound", "permissionSignature", "finalizeInterrupted"):
             self.assertNotIn(gone, tools, f"{gone} 还在 tools.js 里")
+        # DC-01/02/04/06：旧控制面残留的导出/helper 已删，不能再从任何前端模块回流
+        banned = {
+            "pure.js": ("capReasoning", "thinkingKwargs", "permissionNotice", "parseSseLine",
+                        "mergeToolCalls", "isAbortError", "abortError", "decodeTps",
+                        "countTurns", "splitIndex", "MAX_REASONING"),
+            "render-msg.js": ("shortModel", "clipToolOutput", "toolBudgetLeft"),
+            "events-model.js": ("lastAssistantModel",),
+            "send.js": ("visionOk",),
+            "tools-policy.js": ("autoApproved",),
+            "agent-render.js": ("noteAgentFallback", "__agentFallbacks"),
+            "tools-ui.js": ("trimWrittenArgs", "TRIM_KEEP"),
+            "events-input.js": ("CODE_LANG",),
+        }
+        for fname, names in banned.items():
+            text = strip_js_comments(read(fname))
+            for name in names:
+                self.assertNotIn(name, text, f"{name} 还在 {fname} 里（死代码应随 DC 清理删除）")
 
     def test_switch_is_retired(self):
         """阶段 4：开关已退役，设置面板与客户端都不该再出现它。"""

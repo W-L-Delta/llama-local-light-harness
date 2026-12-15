@@ -30,20 +30,20 @@
     <div class="side-foot">
       <div class="row" id="openSettings" role="button" tabindex="0"><span aria-hidden="true">⚙</span><span data-i18n="设置">设置</span></div>
     </div>
-    <div class="sync" id="sync">正在读取服务端会话…</div>
+    <div class="sync" id="sync" data-i18n="正在读取服务端会话…">正在读取服务端会话…</div>
   </aside>
 
   <main>
     <div class="top">
       <h2 id="convTitle"></h2>
-      <span class="chip" id="chipFolder" title="当前工作区目录（只读）">—</span>
-      <span class="chip" id="chipListing" role="button" tabindex="0" title="是否把目录清单放进上下文">清单 关</span>
+      <span class="chip" id="chipFolder" title="当前工作区目录（只读）" data-i18n-title="当前工作区目录（只读）">—</span>
+      <span class="chip" id="chipListing" role="button" tabindex="0" title="把目录清单放进上下文" data-i18n="清单 关" data-i18n-title="把目录清单放进上下文">清单 关</span>
       <div class="spacer"></div>
-      <span class="status"><span class="dot" id="dot"></span><span id="stat">连接中…</span></span>
-      <span class="model-warn" id="modelWarn" style="display:none" title="">≠ 本会话原模型</span>
+      <span class="status"><span class="dot" id="dot"></span><span id="stat" data-i18n="连接中…">连接中…</span></span>
+      <span class="model-warn" id="modelWarn" style="display:none" title="" data-i18n="≠ 本会话原模型">≠ 本会话原模型</span>
       <select id="model" title="已加载模型" data-i18n-title="已加载模型"></select>
     </div>
-    <div class="chat" id="chat">
+    <div class="chat">
       <div class="bglayer" id="bgA"></div>
       <div class="bglayer" id="bgB"></div>
       <div id="tint"></div>
@@ -54,7 +54,7 @@
         <div id="queueDock" class="queue-dock" hidden></div>
         <div id="attachStrip" class="attach-strip" style="display:none"></div>
         <div class="inputrow">
-          <button class="ghost" id="btnPerm" title="本会话的工具权限" data-i18n-title="本会话的工具权限">关闭</button>
+          <button class="ghost" id="btnPerm" title="本会话的工具权限" data-i18n="关闭" data-i18n-title="本会话的工具权限">关闭</button>
         <button class="ghost" id="btnCode" title="插入代码块（选中文字后点：包住选中内容）" data-i18n-title="插入代码块（选中文字后点：包住选中内容）">&lt;/&gt;</button>
         <button class="ghost" id="btnImg" title="添加图片或文本文件（也可直接粘贴或拖入）" data-i18n-title="添加图片或文本文件（也可直接粘贴或拖入）">+</button>
           <input type="file" id="fileImg" accept="image/*" multiple hidden>
@@ -85,7 +85,7 @@
       <div class="ctx-pop-row"><b class="sys"></b><span data-i18n="系统提示词">系统提示词</span><span class="v" id="ctxSys">~0</span></div>
       <div class="ctx-pop-row"><b class="tool"></b><span data-i18n="工具定义">工具定义</span><span class="v" id="ctxTool">~0</span></div>
       <div class="ctx-pop-row"><b class="msg"></b><span data-i18n="对话消息">对话消息</span><span class="v" id="ctxMsg">~0</span></div>
-      <div class="ctx-pop-foot" id="ctxPopFoot" data-i18n="数字为估算；整段请求的实际用量以「用量条」里的 prompt 为准">数字为估算；整段请求的实际用量以「用量条」里的 prompt 为准</div>
+      <div class="ctx-pop-foot" data-i18n="数字为估算；整段请求的实际用量以「用量条」里的 prompt 为准">数字为估算；整段请求的实际用量以「用量条」里的 prompt 为准</div>
     </div>
   </main>
 </div>

@@ -122,7 +122,7 @@
         ok: I18N.t("创建"),
         onOpen(b, close) {
           b.querySelector("[data-yes]").onclick = () => {
-            const name = b.querySelector("#nwName").value.trim() || I18N.t("工作区");
+            const name = b.querySelector("#nwName").value.trim() || window.LEGACY_DEFAULTS.wsName;
             close({ name });
           };
         },

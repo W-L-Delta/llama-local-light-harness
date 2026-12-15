@@ -244,13 +244,6 @@ class ErrorEvent(Event):
         }
 
 
-EVENT_TYPES: dict[str, type[Event]] = {
-    cls.TYPE: cls
-    for cls in (TurnStarted, MessageDelta, ToolCall, ToolResult, ToolApproval, Usage, TurnFinished,
-                ErrorEvent)
-}
-
-
 # ---------------------------------------------------------------- 序列化
 
 

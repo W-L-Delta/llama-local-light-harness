@@ -6,6 +6,9 @@
 //   * 「始终允许」复选框存在时，只有勾上才 remember=true。
 // 旧实现是 `remember: rb ? !!rb.checked : true`，一次允许就变成永久/全类授权。
 //
+// 另含 S-05/F-10 的 C 方案文案回归：never 下工作区内写/删/shell 不弹窗，
+// 只有越界路径与超限仍会问；弹窗只在真实可达场景（越界写 / 超限）出现。
+//
 // 运行：node tests/js/approval_ui.test.cjs   （退出码 0 = 全过）
 const assert = require("assert");
 const fs = require("fs");
@@ -27,7 +30,7 @@ const sandbox = {
   KIND_LABEL: { write: "写入" },
   RISK_LABEL: { mid: "中等风险" },
   TRUST_LABEL: { standard: "标准", strict: "严格", loose: "宽松", never: "从不" },
-  ASK_LABEL: { kind: "按类询问", always: "每次都问", risk: "只问高危", never: "从不询问" },
+  ASK_LABEL: { kind: "按类询问", always: "每次都问", risk: "只问高危", never: "从不询问（越界/超限仍问）" },
 };
 vm.createContext(sandbox);
 vm.runInContext(code, sandbox, { filename: "tools-ui.js" });
@@ -104,12 +107,48 @@ const main = async () => {
     assert.strictEqual(ans.remember, true);
   });
 
-  // never 模式下 shell 被后端强制确认：没有复选框，remember 必须 false
-  await check("never 模式强制确认无复选框时 remember=false", async () => {
+  // never 模式下真实可达的弹窗：越界写（始终强制确认）没有复选框，remember 必须 false
+  await check("never 模式越界写确认无复选框时 remember=false", async () => {
     setAsk("never");
     clickAllow({ hasRemember: false });
-    const ans = await approveTool("shell", { command: "echo hi" }, { kind: "exec", risk: "high" });
+    const ans = await approveTool("write", { path: "../outside.txt" }, { kind: "write", risk: "high" });
     assert.strictEqual(ans.remember, false);
+    assert.ok(/只有越界路径/.test(captured.body), "never 提示应写清只有越界/超限仍会问");
+    assert.ok(!/高危除外|各确认一次/.test(captured.body), "弹窗不应再出现旧 B 方案文案");
+  });
+
+  // ---- S-05/F-10：shell 提示按询问策略区分，never 下不再说「每次都会确认」 ----
+  await check("always 模式 shell 提示仍是每次确认", async () => {
+    setAsk("always");
+    clickAllow({ hasRemember: true, rememberChecked: false });
+    await approveTool("shell", { command: "echo hi" }, { kind: "exec", risk: "high" });
+    assert.ok(/执行命令每次都会确认一次/.test(captured.body), "always 下应说明每次确认");
+  });
+
+  await check("kind 模式 shell 提示写明同类只问一次 + 超限每次", async () => {
+    setAsk("kind");
+    clickAllow({ hasRemember: false });
+    await approveTool("shell", { command: "echo hi" }, { kind: "exec", risk: "high" });
+    assert.ok(/同类只问一次/.test(captured.body) && /超过本轮限额/.test(captured.body),
+      "kind 下应说明同类只问一次、超限后每次");
+    assert.ok(!/执行命令每次都会确认一次/.test(captured.body), "kind 下不该说每次都确认");
+  });
+
+  await check("never 模式 shell 提示写明默认不再确认", async () => {
+    setAsk("never");
+    clickAllow({ hasRemember: false });
+    await approveTool("shell", { command: "echo hi" }, { kind: "exec", risk: "high" });
+    assert.ok(/执行命令默认不再确认/.test(captured.body), "never 下 shell 应说明默认不再确认");
+    assert.ok(!/执行命令每次都会确认一次/.test(captured.body), "never 下不该说每次都确认");
+  });
+
+  await check("弹窗不再出现旧文案「从不询问（高危除外）」/「各确认一次」", async () => {
+    for (const ask of ["always", "kind", "risk", "never"]) {
+      setAsk(ask);
+      clickAllow({ hasRemember: ask === "always", rememberChecked: false });
+      await approveTool("write", { path: "a.txt" }, { kind: "write", risk: "high" });
+      assert.ok(!/从不询问（高危除外）|仍会各确认一次/.test(captured.body), `${ask} 模式仍有旧 B 文案`);
+    }
   });
 
   if (failures.length) {

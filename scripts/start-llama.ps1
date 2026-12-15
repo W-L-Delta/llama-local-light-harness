@@ -128,13 +128,26 @@ if ($ServerExeRaw) {
     $BackendOrder += @('cuda', 'vulkan', 'rocm', 'cpu')
     $Exe = $BackendOrder | Select-Object -Unique |
         ForEach-Object { Join-Path $Root "bin\$_\llama-server.exe" } |
-        Where-Object { Test-Path $_ } |
+        Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } |
         Select-Object -First 1
     if (-not $Exe) { $Exe = Join-Path $Root "bin\$(if ($BackendPref) { $BackendPref } else { 'cuda' })\llama-server.exe" }
 }
+# S-03：server_exe 必须是常规文件 + .exe；目录/非 .exe 文件不能当 llama-server，
+# 否则 -PrintServer 会给假阳性，实际启动才失败。（Windows 没有 POSIX x 位，以 .exe 当可执行判定）
+function Get-ServerExeProblem([string]$ExePath) {
+    if (-not $ExePath) { return '找不到 llama-server.exe' }
+    if (-not (Test-Path -LiteralPath $ExePath -PathType Leaf)) {
+        return ("找不到 llama-server.exe: " + $ExePath)
+    }
+    if ([System.IO.Path]::GetExtension($ExePath).ToLowerInvariant() -ne '.exe') {
+        return ("不是可执行文件（llama-server 需要 .exe）: " + $ExePath)
+    }
+    return ''
+}
 if ($PrintServer) {
-    if (-not (Test-Path -LiteralPath $Exe -PathType Leaf)) {
-        [Console]::Error.WriteLine("找不到 llama-server.exe: " + $Exe)
+    $exeProblem = Get-ServerExeProblem $Exe
+    if ($exeProblem) {
+        [Console]::Error.WriteLine($exeProblem)
         exit 1
     }
     [Console]::Out.WriteLine($Exe)
@@ -353,11 +366,12 @@ try {
     }
 
     $exePath = $Exe
-    if (-not $PrintArgs -and -not (Test-Path -LiteralPath $exePath -PathType Leaf)) {
+    $exeProblem = Get-ServerExeProblem $exePath
+    if (-not $PrintArgs -and $exeProblem) {
         if ($ServerExeRaw) {
-            throw "配置的 [llama] server_exe 不存在或不是文件: $ServerExeRaw（解析为 $exePath）"
+            throw "配置的 [llama] server_exe 不存在或不是文件，或不是 .exe: $ServerExeRaw（解析为 $exePath）"
         }
-        throw "找不到 llama-server.exe: $exePath"
+        throw $exeProblem
     }
 
     $section  = if ($role -eq 'base') { 'gpu' } else { $role }
@@ -371,7 +385,12 @@ try {
     $ngl     = To-Int (Get-Val $conf $section 'n_gpu_layers' (Get-Val $conf 'gpu' 'n_gpu_layers' '99')) 99
     $ctx     = To-Int (Get-Val $conf $section 'ctx_size' (Get-Val $conf 'gpu' 'ctx_size' '8192')) 8192
     # 思考长度上限（W2-11）：0 = 不限（发 -1）；>0 用 --reasoning-budget N
-    $thinkMax = To-Int (Get-Val $conf $section 'think_max_tok' (Get-Val $conf 'model' 'think_max_tok' '0')) 0
+    # B-01：只有 base 卡兼容旧式 [model] think_max_tok（[gpu] 卡段优先）；自建卡只读自己的段
+    if ($role -eq 'base') {
+        $thinkMax = To-Int (Get-Val $conf 'gpu' 'think_max_tok' (Get-Val $conf 'model' 'think_max_tok' '0')) 0
+    } else {
+        $thinkMax = To-Int (Get-Val $conf $section 'think_max_tok' '0') 0
+    }
     if ($thinkMax -lt 0) { $thinkMax = 0 }
     $ctk     = (Get-Val $conf $section 'cache_type_k' (Get-Val $conf 'gpu' 'cache_type_k' 'q8_0')).ToLowerInvariant()
     $ctv     = (Get-Val $conf $section 'cache_type_v' (Get-Val $conf 'gpu' 'cache_type_v' 'q8_0')).ToLowerInvariant()
@@ -383,7 +402,10 @@ try {
     $parallel = To-Int (Get-Val $conf $section 'parallel' (Get-Val $conf 'server' 'parallel' '1')) 1
     # 线程（-t）：卡段优先、回落 [server]（W7-04；两端顺序一致）
     $threads  = To-Int (Get-Val $conf $section 'threads' (Get-Val $conf 'server' 'threads' '8')) 8
-    $mmprojRel = Get-Val $conf $section 'mmproj' (Get-Val $conf 'model' 'mmproj' '')
+    # B-01：投影只给 base 卡兼容旧式 [model] mmproj；自建卡只认自己的段，
+    # 否则 [vision] enabled=true 时会把 base 的投影传给不匹配的自建卡（BE-01）
+    $mmprojRel = Get-Val $conf $section 'mmproj' ''
+    if (-not $mmprojRel -and $role -eq 'base') { $mmprojRel = Get-Val $conf 'model' 'mmproj' '' }
     # 空路径不要走 Resolve-Rel（Join-Path $Root '' 会得到仓库根目录，Test-Path 恒真）
     $mmproj = if ($mmprojRel) { Resolve-Rel $mmprojRel } else { '' }
     $extra   = Get-Val $conf 'extra' 'args' ''
@@ -496,12 +518,18 @@ try {
         }
         if (-not $handled['ot']) { $argList.Add('-ot'); $argList.Add('per_layer_token_embd=CUDA0') }
     }
+    # B-07：engram_mode 为空/未启用 = 禁用外置 Engram；即使 conf 里还留着 engram_path 也不发 --ple
+    # （面板侧同口径：空 mode 不计预算、不生成 --ple；只有 ssd/ram/vram 才算启用）
     if ($engramPath -and -not $handled['ple']) {
-        $plePath = Resolve-Rel $engramPath
-        if (Test-Path -LiteralPath $plePath -PathType Leaf) {
-            $argList.Add('--ple'); $argList.Add($plePath)
+        if ($engramMode -notin @('ssd', 'ram', 'vram')) {
+            Say ("提示：engram_mode 为空/未启用（" + $engramPath + " 已配置），不生成 --ple")
         } else {
-            Say ("提示：外置 Engram 表不存在，已跳过 --ple：" + $engramPath)
+            $plePath = Resolve-Rel $engramPath
+            if (Test-Path -LiteralPath $plePath -PathType Leaf) {
+                $argList.Add('--ple'); $argList.Add($plePath)
+            } else {
+                Say ("提示：外置 Engram 表不存在，已跳过 --ple：" + $engramPath)
+            }
         }
     }
     # 只有设了上限才发：默认不限是 llama.cpp 自己的默认值，不传可兼容不认识该 flag 的旧 bin

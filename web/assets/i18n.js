@@ -30,15 +30,27 @@
     for (const k of Object.keys(map || {})) EN[k] = map[k];
   }
 
+  // 已被动态接管的节点不归 apply() 管：动态文案/标题由写入方按当前语言用 t() 生成，
+  // 语言切换时 renderAll()/connect() 会重写（F-01）。忙碌中的控件（disabled / .busy）
+  // 同理：例如「保存中…」「摘要中…」不该被 apply 重置回静态词。
+  function isDynamic(el) {
+    if (el.hasAttribute("data-i18n-dynamic")) return true;
+    if (el.classList && el.classList.contains("busy")) return true;
+    return el.disabled === true;
+  }
+
   function apply(root) {
     const scope = root || document;
     scope.querySelectorAll("[data-i18n]").forEach((el) => {
+      if (isDynamic(el)) return;
       el.textContent = t(el.getAttribute("data-i18n"));
     });
     scope.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
+      if (isDynamic(el)) return;
       el.setAttribute("placeholder", t(el.getAttribute("data-i18n-placeholder")));
     });
     scope.querySelectorAll("[data-i18n-title]").forEach((el) => {
+      if (isDynamic(el)) return;
       el.setAttribute("title", t(el.getAttribute("data-i18n-title")));
     });
     if (document.documentElement) document.documentElement.lang = lang === "en" ? "en" : "zh-CN";
@@ -60,6 +72,16 @@
         if (wv) wv.postMessage(JSON.stringify({ type: "lang", value: lang }));
       } catch (e) {}
     }
+    return lang;
+  }
+
+  // 聊天页语言以服务端 settings.language 为准，并写回 localStorage —— 控制台只读
+  // localStorage，不写回的话换浏览器/清站点数据后会出现「聊天英文、控制台中文」（F-06）。
+  // 服务端没存过语言时保留本机已选语言（此时不覆盖 localStorage）。
+  function adoptServerLang(serverLang) {
+    if (serverLang) return setLang(serverLang, { persist: true });
+    const saved = readSaved();
+    if (saved !== lang) return setLang(saved, { persist: false });
     return lang;
   }
 
@@ -96,7 +118,7 @@
   document.addEventListener("DOMContentLoaded", init);
 
   window.I18N = {
-    t, register, apply, setLang, init,
+    t, register, apply, setLang, init, adoptServerLang,
     getLang: () => lang,
     isEnglish: () => lang === "en",
     STORE_KEY,

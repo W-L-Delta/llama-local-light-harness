@@ -191,10 +191,15 @@ function fillForm() {
     const esEl = $("#engramStatus");
     if (esEl) {
       const gb = (Number(m.engram_size) || 0) / 1024 ** 3;
+      // B-07：engram_mode 为空 = 禁用外置表（路径留着但不加载、不计预算）；旧代码当成「未检测到」
+      const disabledExternal = !m.engram_present && m.engram_path_cfg && !m.engram_mode && !m.engram_embedded;
       const bits = [];
       if (m.engram_present) {
         bits.push(T(m.engram_embedded ? "内置 · {quant} · {gb} GB" : "外置 · {quant} · {gb} GB",
           { quant: m.engram_quant || "?", gb: gb.toFixed(2) }));
+      } else if (disabledExternal) {
+        bits.push(T("外置 Engram 表未启用（Engram 位置选「不启用」时不加载、不计预算）：{file}",
+          { file: String(m.engram_path_cfg || "").split(/[\\/]/).pop() }));
       } else {
         bits.push(T("未检测到 Engram 表"));
       }

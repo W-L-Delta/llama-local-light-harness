@@ -22,7 +22,8 @@
       .replace(/-\d{5}-of-\d{5}$/i, "")
       .replace(/[._-]?(I?Q\d[\w]*|F16|F32|BF16|F8|MXFP4)$/i, "");
     // 投影名里的模型身份（去掉 mmproj/量化/扩展名后剩余的部分）；
-    // 通用投影（mmproj-F16.gguf）这项为空，靠 llama-server 启动时校验维度
+    // 通用投影（mmproj-F16.gguf）这项为空：名字不参与匹配，保存/自动配对时由后端
+    // 读取 GGUF 校验维度（B-08：维度不一致或元数据读不出都会被拒绝，不再只靠启动时校验）
     const mmIdentity = (name) => nrm(String(name || "").replace(/\.gguf$/i, "")
       .replace(/-\d{5}-of-\d{5}$/i, "")
       .replace(/mmproj|projector/gi, "")
@@ -31,7 +32,7 @@
       const b = nrm(baseName(modelFile));
       const m = mmIdentity(mmFile);
       if (!b) return false;
-      if (!m) return true;                 // 通用投影
+      if (!m) return true;                 // 通用投影：名字放行，交给 GGUF 维度校验（B-08）
       return m.indexOf(b) >= 0 || b.indexOf(m) >= 0;
     };
 
@@ -63,7 +64,7 @@
             </div>
           </label>
           <div class="hint" style="margin:-4px 0 2px">${esc(T("支持绝对路径；文件放在 models 目录之外也可以"))}</div>
-          <label>${esc(T("视觉投影（自动匹配；可手动改，不匹配会警告）"))}
+          <label>${esc(T("视觉投影（自动匹配；可手动改，校验不通过会被拒绝）"))}
             <div style="display:flex;gap:8px;margin-top:3px">
               <select id="nmMmproj" style="flex:1;min-width:0;margin-top:0">${mmOpts}</select>
               <button class="btn ghost" id="nmMmBrowse" type="button">${esc(T("浏览…"))}</button>
@@ -224,13 +225,15 @@
       }
       const mmFile = (mmprojs.find((f) => f.rel === mm) || {}).name || mm;
       if (!mmIdentity(mmFile || mm)) {
-        mmHint.style.color = "var(--green)";
-        mmHint.textContent = T("通用投影（名字里没有模型信息），加载时由 llama-server 校验维度");
+        // B-08：通用投影名字不参与匹配，但保存/自动配对时后端会读 GGUF 校验维度；
+        // 读不出或维度不一致直接 400 拒绝，所以这里不再显示「绿色已通过」，只做中性说明。
+        mmHint.style.color = "";
+        mmHint.textContent = T("通用投影（名字里不含模型信息）：保存/自动配对时会读取 GGUF 校验维度；读不出维度或维度不一致会被拒绝");
         return;
       }
       if (mf && !mmMatches(mf, mmFile || mm)) {
         mmHint.style.color = "var(--red)";
-        mmHint.textContent = T("⚠ 该投影与模型名不匹配，加载很可能失败（确认后仍会写入）");
+        mmHint.textContent = T("⚠ 该投影与模型名不匹配，会被拒绝；请换与模型配套的投影");
       } else {
         mmHint.style.color = "var(--green)";
         mmHint.textContent = T("✓ 与模型名匹配");
@@ -417,7 +420,7 @@
       trustCustomEl.style.display = cur === "custom" ? "flex" : "none";
       if (autoInfo) {
         trustAutoEl.innerHTML = T("自动判定：<b>{label}</b>（{reasons}）", {
-          label: esc(autoInfo.label || autoInfo.level),
+          label: esc(T(autoInfo.label || autoInfo.level)),
           reasons: esc((autoInfo.reasons || []).map(trustReasonText).join(" · ")),
         }) + (autoInfo.lenient_ok ? "<br>" + esc(T("这个模型能力足以用「宽松」，但宽松等于基本不设防。")) : "");
       } else {
@@ -426,8 +429,9 @@
       if (cur !== autoTrust) {
         trustHint.style.color = "var(--amber)";
         trustHint.textContent = T("⚠ 已偏离自动判定（{label}）：{desc}", {
-          label: (TRUST_META[autoTrust] || {}).label,
-          desc: (TRUST_META[cur] || {}).desc,
+          // 表里的 label/desc 是中文源文，必须再包一层 T()，否则英文界面会漏中文（F-02）
+          label: T((TRUST_META[autoTrust] || {}).label || ""),
+          desc: T((TRUST_META[cur] || {}).desc || ""),
         });
       } else {
         trustHint.style.color = "";
@@ -474,14 +478,14 @@
         const wider = (TRUST_RANK[v] || 0) > (TRUST_RANK[autoTrust] || 0) || v === "custom";
         const msg = wider
           ? T("自动判定是「{auto}」，你要改成「{next}」。\n\n{desc}\n\n放宽后模型连续误操作的机会会变大（尤其小模型/工具调用不稳的）。确定改吗？", {
-            auto: (TRUST_META[autoTrust] || {}).label,
-            next: (TRUST_META[v] || {}).label,
-            desc: (TRUST_META[v] || {}).desc,
+            auto: T((TRUST_META[autoTrust] || {}).label || ""),
+            next: T((TRUST_META[v] || {}).label || ""),
+            desc: T((TRUST_META[v] || {}).desc || ""),
           })
           : T("自动判定是「{auto}」，收紧成「{next}」：\n\n{desc}\n\n会更频繁打断你。确定改吗？", {
-            auto: (TRUST_META[autoTrust] || {}).label,
-            next: (TRUST_META[v] || {}).label,
-            desc: (TRUST_META[v] || {}).desc,
+            auto: T((TRUST_META[autoTrust] || {}).label || ""),
+            next: T((TRUST_META[v] || {}).label || ""),
+            desc: T((TRUST_META[v] || {}).desc || ""),
           });
         if (!confirm(msg)) {
           trustSel.value = autoTrust;
@@ -507,8 +511,11 @@
       if (!/^[a-z0-9_]{2,32}$/.test(key)) { hint.style.color = "var(--red)"; hint.textContent = T("槽位名不合法"); return; }
       if (!file) { hint.style.color = "var(--red)"; hint.textContent = T("请选择或填写模型文件"); return; }
       const mmFile = (mmprojs.find((f) => f.rel === mmSel.value) || {}).name || "";
+      // B-08：投影与模型名不匹配现在由后端直接 400 拒绝，这里先在前端拦住并给明确提示
       if (mmSel.value && !mmMatches(file, mmFile || mmSel.value)) {
-        if (!confirm(T("这个视觉投影和模型名对不上，加载大概率会失败。\n确定还要这样配置吗？"))) return;
+        hint.style.color = "var(--red)";
+        hint.textContent = T("该投影与模型名不匹配，会被拒绝；请换与模型配套的投影");
+        return;
       }
       creating = true;
       if (okBtn) okBtn.disabled = true;

@@ -96,7 +96,10 @@ def budget(info: dict) -> dict:
     - `ram`：`engram_mb` 全额加到内存；
     - `vram`：`engram_mb` 全额加到显存，并置 `vram_warning`（放不下会启动失败）。
 
-    外置表（`engram_external`）同样按这三条走：`weights_size` 本来就是主干大小。
+    外置表（`engram_external`）只在 `mode` 非空时按这三条走：此时 `weights_size`
+    本来就是主干大小。**外置表 + mode 为空 = 不启用**（B-07）：启动器不发 `--ple`，
+    预算也不计外置表（`engram_mb=0`、`weights_mb` = 模型自身大小）；内置表不受影响，
+    mode 为空时仍按「表算普通权重」的旧口径（`size` 本来就含表）。
     """
     info = info or {}
     total_mb = float(info.get("size") or 0) / _BYTES_PER_MB
@@ -106,8 +109,14 @@ def budget(info: dict) -> dict:
         return out
     engram_mb = float(info.get("engram_size") or 0) / _BYTES_PER_MB
     mode = str(info.get("engram_mode") or "").strip().lower()
+    if mode not in ("ssd", "ram", "vram"):
+        mode = ""
+    if info.get("engram_external") and not mode:
+        # 外置表未启用：不加载也不计预算；weights_size 就是模型自身（不含外置表）
+        out["weights_mb"] = float(info.get("weights_size") or info.get("size") or 0) / _BYTES_PER_MB
+        return out
     out["engram_mb"] = engram_mb
-    if not engram_mb or mode not in ("ssd", "ram", "vram"):
+    if not engram_mb or not mode:
         return out
     out["weights_mb"] = float(info.get("weights_size") or 0) / _BYTES_PER_MB
     out["mode"] = mode

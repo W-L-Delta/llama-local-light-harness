@@ -198,6 +198,38 @@ class MtpDraftApplyTest(unittest.TestCase):
         for key in ("draft_threads", "draft_threads_batch", "draft_n_max", "draft_n_min"):
             self.assertNotIn(key, written)
 
+    def test_minimal_payload_does_not_clear_mtp_or_extra_args(self):
+        """B-10：最小 payload（不带 mtp/mtp_model/extra_args 键）不能清掉卡上的值。"""
+        payload = {"model": "base", "ngl": 10, "ctx": 4096, "threads": 8, "parallel": 1,
+                   "ctk": "q8_0", "ctv": "q8_0", "flash_attn": True, "vision": False}
+        result = self.h._apply(payload)
+        self.assertEqual(result[0], "json", result)
+        written = self.updates[0]["gpu"]
+        for key in ("mtp", "mtp_model", "extra_args"):
+            self.assertNotIn(key, written)
+
+    def test_present_keys_are_still_written(self):
+        """B-10 另一面：带了键就照写（前端总是带全量键）。"""
+        result = self._apply()     # 带 mtp=true / mtp_model=""；不带 extra_args
+        self.assertEqual(result[0], "json", result)
+        written = self.updates[0]["gpu"]
+        self.assertEqual(written["mtp"], "true")
+        self.assertEqual(written["mtp_model"], "")
+        self.assertNotIn("extra_args", written)
+
+    def test_builtin_mtp_apply_is_accepted_without_draft_file(self):
+        """B-06：mtp=true 且 mtp_model 为空 = 内置 MTP 头，apply 与新建卡口径一致。"""
+        result = self._apply(mtp=True, mtp_model="")
+        self.assertEqual(result[0], "json", result)
+        self.assertEqual(self.updates[0]["gpu"]["mtp"], "true")
+        self.assertEqual(self.updates[0]["gpu"]["mtp_model"], "")
+
+    def test_missing_draft_file_is_rejected_when_mtp_on(self):
+        result = self._apply(mtp=True, mtp_model=str(self.tmp / "nope.gguf"))
+        self.assertEqual(result[0], "error", result)
+        self.assertIn("MTP", result[1])
+        self.assertEqual(self.updates, [])
+
 
 class MtpDraftConflictTest(unittest.TestCase):
     def _effective(self, **extra):

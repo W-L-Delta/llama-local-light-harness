@@ -6,10 +6,10 @@
 1. `SseParser`（纯函数）
    - 按行切、增量解码（`codecs` 的 UTF-8 incremental decoder）——与 JS 的
      `TextDecoder(...).decode(value, {stream:true})` 等价，多字节字符跨 chunk 不会乱码；
-   - `parse_line()` 与 `pure.js:223` `parseSseLine()` 等价：只认 `data:`，跳过 `[DONE]`
-     与坏 JSON（静默，不报错——上游偶尔会发心跳/注释行）；
-   - `merge_tool_calls()` 与 `pure.js:236` 等价：按 `index` 归并，`id` 覆盖，
-     `name`/`arguments` 字符串累加。
+   - `parse_line()` 只认 `data:`，跳过 `[DONE]` 与坏 JSON（静默，不报错——上游偶尔会发
+     心跳/注释行）；旧浏览器控制面 `pure.js` 的 `parseSseLine()` 已随 DC-01 删除；
+   - `merge_tool_calls()` 按 `index` 归并，`id` 覆盖，`name`/`arguments` 字符串累加
+     （对应已删除的旧 `pure.js` `mergeToolCalls()`）。
 
 2. `HttpTransport`（IO）
    - `stream(payload, signal)` 向 `<base>/v1/chat/completions` 发流式请求，
@@ -82,7 +82,7 @@ class StreamEnd:
 
 
 def parse_line(raw: str | bytes) -> dict[str, Any] | None:
-    """解析一行 SSE；非 `data:`、`[DONE]`、坏 JSON 都返回 None（与 `parseSseLine` 等价）。"""
+    """解析一行 SSE；非 `data:`、`[DONE]`、坏 JSON 都返回 None（旧 `pure.js` `parseSseLine` 的服务端版本）。"""
     if isinstance(raw, bytes):
         raw = raw.decode("utf-8", "replace")
     line = raw.strip()
@@ -110,7 +110,7 @@ def parse_line(raw: str | bytes) -> dict[str, Any] | None:
 
 
 def merge_tool_calls(calls: list[dict[str, Any]], deltas: Any) -> list[dict[str, Any]]:
-    """把流式 `tool_calls` 增量按 index 拼起来（`pure.js:236` 的等价实现）。
+    """把流式 `tool_calls` 增量按 index 拼起来（旧 `pure.js` `mergeToolCalls` 的服务端版本）。
 
     - `index` 是数字就用它（可跳号，列表留空位，最后统一 filter 掉）；
       缺省时等价于"新开一个"（JS 用 `calls.length`）；

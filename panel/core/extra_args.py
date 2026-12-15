@@ -171,7 +171,8 @@ def card_flags(effective: dict) -> dict[str, tuple[str | None, str]]:
         # W3-10 真机：vram 必须同时关 lazy，否则 -ot CUDA0 仍留在 CPU_Mapped
         flags["--lazy-mode"] = ("off", "Engram 懒加载")
         flags["-ot"] = ("per_layer_token_embd=CUDA0", "Engram 张量位置")
-    if str(effective.get("engram_path") or ""):
+    # B-07：空 mode = 不启用外置表；此时启动器不发 --ple，冲突检测也不能把它列出来
+    if mode in ("ssd", "ram", "vram") and str(effective.get("engram_path") or ""):
         flags["--ple"] = (str(effective["engram_path"]), "外置 Engram 表")
     return flags
 

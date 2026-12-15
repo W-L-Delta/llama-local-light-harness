@@ -161,13 +161,20 @@ class CpuMoeEstimateTest(unittest.TestCase):
         return (panelhwinfo.estimate_vram_mb(values, "base", self.INFO),
                 panelhwinfo.estimate_ram_mb(values, "base", self.INFO))
 
-    def test_cpu_moe_recognizes_n_cpu_moe_both_forms(self):
-        self.assertTrue(panelhwinfo._cpu_moe(
-            {"gpu": {"extra_args": "--n-cpu-moe 37"}}, "base"))
-        self.assertTrue(panelhwinfo._cpu_moe(
-            {"gpu": {"extra_args": "--n-cpu-moe=37"}}, "base"))
-        self.assertFalse(panelhwinfo._cpu_moe(
-            {"gpu": {"extra_args": "--threads 8"}}, "base"))
+    def test_n_cpu_moe_both_forms_same_split(self):
+        # 旧 `_cpu_moe` helper 已删；直接测公开估算走的 `_moe_weights_split`
+        info = {"layers": LAYERS}
+
+        def split(extra):
+            return panelhwinfo._moe_weights_split(
+                {"gpu": {"extra_args": extra}}, "base", info)
+
+        self.assertEqual(split("--n-cpu-moe 37"), split("--n-cpu-moe=37"))
+        gpu_frac, ram_frac, kv_layers = split("--n-cpu-moe 37")
+        self.assertLess(gpu_frac, 0.5)
+        self.assertGreater(ram_frac, 0.5)
+        self.assertEqual(kv_layers, float(LAYERS))
+        self.assertEqual(split("--threads 8"), (1.0, 0.0, 0.0))
 
     def test_full_offload_baseline(self):
         vram, ram = self._est("")

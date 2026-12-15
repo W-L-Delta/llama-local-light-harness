@@ -334,6 +334,138 @@ class TicketTest(ApprovalCase):
         self.assertEqual(events[0]["event"], "refused")
 
 
+class ForceTicketTest(ApprovalCase):
+    """超限强制审批（force=True）的票：跳过 check 的 needs_confirm 直接签票，且不写 asked。
+
+    旧 bug：executor.force_confirm 调 approval.request()，request 又重跑 check()，
+    在 never / read 类 / kind 已 asked 时 check 说"不用问" → 拿不到票 → 页面显示
+    「无法申请审批票据」，而不是弹窗。
+    """
+
+    def _req(self, name="write", args=None, level="write", force_reason="", **kw):
+        args = args if args is not None else {"path": "a.txt", "content": "x"}
+        return approval.request("c1", name, args, level, "", str(self.workspace),
+                                force=True, force_reason=force_reason, **kw)
+
+    def test_never_write_force_gets_ticket(self):
+        self.ask = "never"
+        args = {"path": "a.txt", "content": "x"}
+        self.assertFalse(self.check("write", args, level="write")["needs_confirm"])
+        req = self._req("write", args, "write", "本轮 write 已调用 2 次（上限 1），继续执行需要你确认")
+        self.assertTrue(req["needs_confirm"])
+        self.assertTrue(req["forced"])
+        self.assertTrue(req.get("ticket"), req)
+        self.assertEqual(req["ask"], "force")
+        self.assertIn("上限 1", req["reason"], "force 原因应透传，而不是 check 的'从不询问'")
+        self.assertTrue(approval.decide(req["ticket"], True, False)["ok"])
+        self.assertEqual(approval.snapshot("c1")["asked"], [], "force 票不得写 asked")
+        self.assertEqual(
+            approval.consume(req["ticket"], "c1", "write", args, "write", "", str(self.workspace)), "")
+        events = self.audit_events()
+        self.assertEqual([e["event"] for e in events], ["asked", "decided", "consumed"])
+        self.assertTrue(events[0]["forced"])
+        self.assertTrue(events[1]["forced"])
+        self.assertNotIn("asked", approval.snapshot("c1")["asked"])
+
+    def test_read_force_gets_ticket_even_though_read_never_asks(self):
+        """read 类工具在 check 里永远 needs_confirm=False；超限时仍要能签票。"""
+        self.ask = "kind"
+        req = self._req("read", {"path": "a.txt"}, "read", "本轮 read 每调用一次都需要确认（上限 0）")
+        self.assertTrue(req["needs_confirm"])
+        self.assertTrue(req.get("ticket"), req)
+        self.assertEqual(req["ask"], "force")
+        self.assertTrue(approval.decide(req["ticket"], True, False)["ok"])
+        self.assertEqual(approval.snapshot("c1")["asked"], [], "read force 不得把 read 记进 asked")
+        self.assertEqual(
+            approval.consume(req["ticket"], "c1", "read", {"path": "a.txt"}, "read", "",
+                             str(self.workspace)), "")
+
+    def test_kind_mode_after_asked_still_gets_force_ticket_and_keeps_asked(self):
+        self.ask = "kind"
+        args = {"path": "a.txt", "content": "x"}
+        # 正常第一次：kind 首问 → 批准后写 asked=["write"]
+        normal = approval.request("c1", "write", args, "write", "", str(self.workspace))
+        self.assertEqual(normal["ask"], "kind")
+        self.assertTrue(approval.decide(normal["ticket"], True, False)["ok"])
+        self.assertEqual(approval.snapshot("c1")["asked"], ["write"])
+        # 之后超限：check 会因为 asked 说不需要问，但 force 票仍要签出来
+        self.assertFalse(self.check("write", args, level="write")["needs_confirm"])
+        forced = self._req("write", args, "write", "本轮 write 已调用 2 次（上限 1），继续执行需要你确认")
+        self.assertTrue(forced.get("ticket"), forced)
+        self.assertTrue(approval.decide(forced["ticket"], True, False)["ok"])
+        self.assertEqual(approval.snapshot("c1")["asked"], ["write"], "force 票不改变已有 asked")
+        # 用 read（不在 asked 里）做 force：仍不能新增 asked 项
+        read_forced = self._req("read", {"path": "a.txt"}, "read")
+        self.assertTrue(approval.decide(read_forced["ticket"], True, False)["ok"])
+        self.assertEqual(approval.snapshot("c1")["asked"], ["write"])
+
+    def test_force_ticket_is_still_bound_one_time_and_expires(self):
+        self.ask = "never"
+        args = {"path": "a.txt", "content": "x"}
+        req = self._req("write", args, "write")
+        self.assertTrue(approval.decide(req["ticket"], True, False)["ok"])
+        # 参数改过 → 拒绝（票据不核销，后面原参数仍可用）
+        self.assertIn("参数被改过",
+                      approval.consume(req["ticket"], "c1", "write",
+                                       {"path": "b.txt", "content": "y"},
+                                       "write", "", str(self.workspace)))
+        self.assertIn("别的工作区",
+                      approval.consume(req["ticket"], "c1", "write", args, "write", "",
+                                       str(self.tmp / "other")))
+        self.assertEqual(
+            approval.consume(req["ticket"], "c1", "write", args, "write", "", str(self.workspace)), "")
+        self.assertIn("没有有效",
+                      approval.consume(req["ticket"], "c1", "write", args, "write", "",
+                                       str(self.workspace)),
+                      "force 票同样只能核销一次")
+        # TTL：过期票拒绝
+        exp = self._req("write", args, "write")
+        self.assertTrue(approval.decide(exp["ticket"], True, False)["ok"])
+        approval._TICKETS[exp["ticket"]]["expires"] = time.time() - 1
+        self.assertIn("过期",
+                      approval.consume(exp["ticket"], "c1", "write", args, "write", "",
+                                       str(self.workspace)))
+
+    def test_force_capacity_still_refuses(self):
+        self.ask = "never"
+        tickets = []
+        for i in range(approval.MAX_TICKETS):
+            req = self._req("write", {"path": f"f{i}.txt"}, "write")
+            self.assertTrue(req.get("ticket"), req)
+            tickets.append(req["ticket"])
+        full = self._req("write", {"path": "x.txt"}, "write")
+        self.assertTrue(full.get("capacity"))
+        self.assertFalse(full.get("ticket"))
+        self.assertTrue(approval.decide(tickets[0], True, False)["ok"], "旧票不能因容量拒绝被丢")
+
+    def test_force_remember_grants_but_never_writes_asked(self):
+        """force 票勾「始终允许」= 用户明示 grant；仍不写 asked。"""
+        self.ask = "always"
+        req = self._req("write", {"path": "a.txt", "content": "x"}, "write")
+        self.assertTrue(approval.decide(req["ticket"], True, True)["ok"])
+        snap = approval.snapshot("c1")
+        self.assertEqual(snap["grants"], ["write"])
+        self.assertEqual(snap["asked"], [])
+
+    def test_non_force_semantics_unchanged(self):
+        """非 force：never 下不签票；kind 首问/已 asked 行为保持；read 不签票。"""
+        self.ask = "never"
+        self.assertNotIn("ticket", approval.request(
+            "c1", "write", {"path": "a.txt"}, "write", "", str(self.workspace)))
+        self.assertNotIn("ticket", approval.request(
+            "c1", "read", {"path": "a.txt"}, "read", "", str(self.workspace)))
+        self.ask = "kind"
+        first = approval.request("c1", "write", {"path": "a.txt"}, "write", "",
+                                 str(self.workspace))
+        self.assertTrue(first.get("ticket"))
+        self.assertEqual(first["ask"], "kind")
+        self.assertTrue(approval.decide(first["ticket"], True, False)["ok"])
+        self.assertFalse(approval.request(
+            "c1", "write", {"path": "a.txt"}, "write", "", str(self.workspace))["needs_confirm"])
+        self.assertNotIn("ticket", approval.request(
+            "c1", "write", {"path": "a.txt"}, "write", "", str(self.workspace)))
+
+
 class TicketCapacityTest(ApprovalCase):
     """票据满了要明确拒绝，且不能丢旧票（审计 S2）。"""
 

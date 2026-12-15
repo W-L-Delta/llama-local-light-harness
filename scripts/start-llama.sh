@@ -207,21 +207,26 @@ find_server() {
       "~/"*) p="$HOME/${configured#\~/}" ;;
       *) [ "${configured#/}" = "$configured" ] && p="$ROOT/$configured" ;;
     esac
-    if [ -x "$p" ]; then
+    # S-03：必须是常规文件 + 可执行位。目录在 POSIX 上也有 x 位，旧写法 [ -x "$p" ]
+    # 会把目录当 llama-server 打印出来（--print-server 返回 0），实际启动才失败。
+    if [ -f "$p" ] && [ -x "$p" ]; then
       printf '%s' "$p"; return 0
     fi
-    warn "配置的 [llama] server_exe 不可用：$configured（解析为 $p）" >&2
+    warn "配置的 [llama] server_exe 不可用（需要常规文件且有可执行权限）：$configured（解析为 $p）" >&2
     return 1
   fi
   # 优先安装时选的后端（setup-linux.sh 写进 [gpu] backend）
   pref="$(gv gpu backend '')"
-  if [ -n "$pref" ] && [ -x "$ROOT/bin/$pref/llama-server" ]; then
+  if [ -n "$pref" ] && [ -f "$ROOT/bin/$pref/llama-server" ] && [ -x "$ROOT/bin/$pref/llama-server" ]; then
     printf '%s' "$ROOT/bin/$pref/llama-server"; return 0
   fi
   for c in "$ROOT"/bin/*/llama-server "$ROOT/bin/llama-server" "$ROOT/bin/build/bin/llama-server"; do
-    [ -x "$c" ] && { printf '%s' "$c"; return 0; }
+    [ -f "$c" ] && [ -x "$c" ] && { printf '%s' "$c"; return 0; }
   done
-  command -v llama-server 2>/dev/null && return 0
+  c="$(command -v llama-server 2>/dev/null || true)"
+  if [ -n "$c" ] && [ -f "$c" ] && [ -x "$c" ]; then
+    printf '%s' "$c"; return 0
+  fi
   return 1
 }
 
@@ -291,8 +296,10 @@ build_args() {
   parallel="$(gvr "$section" server parallel 1)"
   ngl="$(gvr "$section" gpu n_gpu_layers 99)"
   ctx="$(gvr "$section" gpu ctx_size 8192)"
-  # 思考长度上限（W2-11）：0 = 不限（-1）；非数字按 0 处理
-  think_max="$(gvr "$section" model think_max_tok 0)"
+  # 思考长度上限（W2-11）：0 = 不限（-1）；非数字按 0 处理。
+  # B-01：只有 base 卡兼容旧式 [model] think_max_tok（[gpu] 卡段优先）；自建卡只读自己的段。
+  think_max="$(gv "$section" think_max_tok '')"
+  if [ -z "$think_max" ] && [ "$role" = "base" ]; then think_max="$(gv model think_max_tok '')"; fi
   case "$think_max" in ''|*[!0-9]*) think_max=0 ;; esac
   CTX_SIZE="$ctx"
   ctk="$(gvr "$section" gpu cache_type_k 'q8_0')"
@@ -300,7 +307,9 @@ build_args() {
   fa="$(gvr "$section" gpu flash_attn on)"
   # 与 Windows 启动器一致：这两个值统一小写，避免同一份 conf 产出不同 argv
   ctk="${ctk,,}"; ctv="${ctv,,}"; fa="${fa,,}"
-  reason="$(gvr "$section" gpu reasoning_format '')"
+  # B-02：reasoning_format / extra_args / mtp / mtp_model 只读各自卡段（base 段是 [gpu]）；
+  # 自建卡不再回落 [gpu]，与 Windows 启动器、面板 modelcards_build 保持一致。
+  reason="$(gv "$section" reasoning_format '')"
 
   # KV cache 量化必须配 flash-attn：在拼参数之前就把 fa 改好，
   # 避免先加一个 -fa off、后面又补一个 -fa on 的重复参数。
@@ -311,7 +320,7 @@ build_args() {
 
   # 角色段自己的 extra_args 与全局 [extra] args：先读出来，用于「手写参数优先」判断（W3-06/W7-10）
   local role_extra extra
-  role_extra="$(gvr "$section" gpu extra_args '')"
+  role_extra="$(gv "$section" extra_args '')"
   extra="$(gv extra args '')"
   # 卡片上的 think_max_tok 优先：extra 里旧的 --reasoning-budget 会覆盖卡片设置，先剔掉
   if [ "$think_max" -gt 0 ]; then
@@ -379,12 +388,19 @@ build_args() {
       [ "$handled_lazy" = 0 ] && ARGS+=(--lazy-mode off)
       [ "$handled_ot" = 0 ] && ARGS+=(-ot per_layer_token_embd=CUDA0) ;;
   esac
+  # B-07：engram_mode 为空/未启用 = 禁用外置 Engram；即使 conf 里还留着 engram_path 也不发 --ple
+  # （面板侧同口径：空 mode 不计预算、不生成 --ple；只有 ssd/ram/vram 才算启用）
   if [ -n "$engram_path" ] && [ "$handled_ple" = 0 ]; then
-    if ple="$(resolve_model "$engram_path")"; then
-      ARGS+=(--ple "$ple")
-    else
-      warn "外置 Engram 表不存在，已跳过 --ple：$engram_path"
-    fi
+    case "$engram_mode" in
+      ssd|ram|vram)
+        if ple="$(resolve_model "$engram_path")"; then
+          ARGS+=(--ple "$ple")
+        else
+          warn "外置 Engram 表不存在，已跳过 --ple：$engram_path"
+        fi ;;
+      *)
+        warn "engram_mode 为空/未启用（$engram_path 已配置）：不生成 --ple" ;;
+    esac
   fi
   # 只有设了上限才发（默认不限 = llama.cpp 默认，兼容老 bin）
   [ "$think_max" -gt 0 ] && ARGS+=(--reasoning-budget "$think_max")
@@ -399,7 +415,10 @@ build_args() {
   local vision_on; vision_on="$(gv "$section" vision '')"
   [ -z "$vision_on" ] && vision_on="$(gv vision enabled false)"
   case "$vision_on" in true|1|yes|on)
-    mmproj="$(gvr "$section" model mmproj '')"
+    # B-01：投影只给 base 卡兼容旧式 [model] mmproj；自建卡只认自己的段，
+    # 否则 [vision] enabled=true 时会把 base 的投影塞给不匹配的自建卡（BE-01）。
+    mmproj="$(gv "$section" mmproj '')"
+    if [ -z "$mmproj" ] && [ "$role" = "base" ]; then mmproj="$(gv model mmproj '')"; fi
     if [ -n "$mmproj" ]; then
       if resolved="$(resolve_model "$mmproj")"; then
         ARGS+=(--mmproj "$resolved")
@@ -410,9 +429,9 @@ build_args() {
 
   # MTP 投机解码：草稿文件可选（Qwen4 用 mtp-*.gguf），文件不存在就跳过
   local mtp_on mtp_model mtp_path draft_threads draft_threads_batch draft_n_max draft_n_min
-  mtp_on="$(gvr "$section" gpu mtp '')"
+  mtp_on="$(gv "$section" mtp '')"
   case "$mtp_on" in true|1|yes|on)
-    mtp_model="$(gvr "$section" gpu mtp_model '')"
+    mtp_model="$(gv "$section" mtp_model '')"
     mtp_path=""
     if [ -n "$mtp_model" ]; then
       if mtp_path="$(resolve_model "$mtp_model")"; then
@@ -618,19 +637,27 @@ do_switch() {
   fi
   [ -n "$raw_model" ] || die "未知模型角色：$role（[model] 里没有对应键）"
   resolve_model "$raw_model" >/dev/null || die "模型文件不存在：$raw_model（active 未改动）"
-  # 改 [models] active
+  # 改 [models] active（B-13：必须 utf-8-sig 读——带 BOM 的 conf 里 \ufeff 会让
+  # ^\s*\[models\] 匹配不到，旧实现会在文件头再插一个 [models]，写出重复段；
+  # 写回时保留原来的 BOM 与换行风格，面板/ps1 读到的 active 才和 sh 一致）。
   python3 - "$CONF" "$role" <<'PY'
 import re, sys, pathlib
 conf, role = sys.argv[1], sys.argv[2]
 p = pathlib.Path(conf)
-s = p.read_text(encoding="utf-8")
-if re.search(r'(?m)^\s*\[models\]', s):
-    s = re.sub(r'(?m)^(active\s*=).*$', r'\1 ' + role, s, count=1)
-    if not re.search(r'(?m)^active\s*=', s):
-        s = re.sub(r'(?m)^(\[models\]\s*)$', r'\1\nactive = ' + role, s, count=1)
+raw = p.read_bytes()
+bom = raw.startswith(b"\xef\xbb\xbf")
+s = raw.decode("utf-8-sig")             # 剥掉 BOM 再按行匹配（无 BOM 时等价 utf-8）
+if re.search(r'(?m)^[ \t]*\[models\]', s):
+    # 只改 [models] 段里的 active；用 \r? 保留 Windows 换行，不把整行换成 LF
+    s = re.sub(r'(?m)^(active[ \t]*=[ \t]*).*?(\r?)$',
+               lambda m: m.group(1) + role + m.group(2), s, count=1)
+    if not re.search(r'(?m)^\s*active\s*=', s):
+        s = re.sub(r'(?m)^(\[[ \t]*models[ \t]*\][ \t]*\r?)$',
+                   lambda m: m.group(1) + ('\r\n' if m.group(1).endswith('\r') else '\n')
+                   + 'active = ' + role, s, count=1)
 else:
     s = "[models]\nactive = " + role + "\n\n" + s
-p.write_text(s, encoding="utf-8")
+p.write_bytes((b"\xef\xbb\xbf" if bom else b"") + s.encode("utf-8"))
 PY
   ok "已切换到 $role"
   # 单元在管：restart 会重新读配置里的 [models] active，比「先 stop 再手动拉起」稳（L-06）

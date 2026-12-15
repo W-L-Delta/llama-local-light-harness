@@ -113,6 +113,8 @@
   function refreshMigrateLegacyBtn() {
     const migBtn = $("sMigrateLegacy");
     if (!migBtn) return;
+    // 文案带数量/动态标题，标记后 apply 不覆盖；语言切换由 fillSettings 重写（F-01）
+    migBtn.setAttribute("data-i18n-dynamic", "1");
     const legacy = legacyWorkspaces(rootWorkspace());
     migBtn.disabled = legacy.length === 0;
     migBtn.textContent = legacy.length

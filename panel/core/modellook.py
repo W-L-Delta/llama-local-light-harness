@@ -69,10 +69,6 @@ def _update(mutate) -> dict:
         return data
 
 
-def load_look() -> dict:
-    return _read()
-
-
 def look_for(role: str) -> dict:
     entry = _read().get(str(role or "").strip().lower()) or {}
     return {"theme": entry.get("theme", ""), "accent": entry.get("accent", ""),

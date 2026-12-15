@@ -5,7 +5,8 @@
 配置、systemd 单元 / 计划任务、桌面入口 / 快捷方式照样装好，最后用非零退出码
 提示「还差二进制」。用户实测时网络不通，旧版直接退出，结果连桌面图标都没有。
 
-唯一例外：SHA-256 校验失败仍然立即中止（可能被篡改），不降级。
+唯一例外（R-12）：SHA-256 校验失败（主包或 cudart）必须**立即中止整个安装**，
+不写配置 / systemd 单元 / 桌面入口；Linux 用专用退出码 3，Windows 走未捕获异常。
 """
 import unittest
 from pathlib import Path
@@ -31,9 +32,24 @@ class LinuxInstallerTest(unittest.TestCase):
         self.assertIn("  ) || {", self.text, "子 shell 失败要降级而不是退出")
         self.assertIn("BIN_READY=0", self.text)
 
-    def test_hash_mismatch_stays_fatal(self):
-        # 校验失败不能降级：那是可能被篡改的包
-        self.assertIn('die "SHA-256', self.text)
+    def test_hash_mismatch_aborts_whole_script(self):
+        # R-12：SHA-256 失败（API digest 或仓库白名单；主包或 cudart）用 die_integrity → exit 3，
+        # 外层 `( ... ) || { ... }` 看到 3 就整脚本中止，不再走「配置/systemd/桌面照装」的降级路径。
+        self.assertIn("die_integrity() {", self.text)
+        self.assertIn('die_integrity "SHA-256 不匹配', self.text)
+        self.assertIn('die_integrity "SHA-256 与仓库白名单不一致', self.text)
+        self.assertNotIn('die "SHA-256', self.text, "SHA 失败不能再走普通 die（会被子 shell 吞成降级）")
+        self.assertIn('if [ "$rc" = "3" ]; then', self.text)
+        self.assertIn("exit 3", self.text)
+        self.assertIn("SHA-256 完整性校验失败：已中止整个安装", self.text)
+        # 普通 die / 下载失败 / 缺摘要仍按降级契约走 BIN_READY=0 + 末尾 exit 2
+        self.assertIn("BIN_READY=0", self.text)
+
+    def test_exit_codes_documented(self):
+        # 退出码写进 --help 能看到的文件头注释：0 成功 / 1 参数依赖 / 2 降级 / 3 完整性
+        self.assertIn("退出码：", self.text)
+        self.assertIn("3  完整性校验失败", self.text)
+        self.assertIn("整脚本立即中止", self.text)
 
     def test_ends_with_nonzero_when_binary_missing(self):
         self.assertIn("exit 2", self.text)

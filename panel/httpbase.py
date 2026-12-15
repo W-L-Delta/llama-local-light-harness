@@ -2,6 +2,7 @@
 """HTTP 基类：输出、静态资源、回环 Host + 同源 Origin + 可选口令校验。"""
 from __future__ import annotations
 
+import errno
 import json
 import select
 import socket
@@ -27,6 +28,34 @@ _STREAM_SLOTS = threading.BoundedSemaphore(STREAM_LIMIT)
 # 空闲 keep-alive 连接最长占一个线程的时间（秒）。BaseHTTPRequestHandler 从
 # StreamRequestHandler 继承这个类属性并设置 socket 超时。
 IDLE_TIMEOUT = 30
+
+# 客户端提前断开/写不出去：不是服务端内部错误，不该记「内部错误」Traceback（B-19）。
+# WinError 10053/10054/10058/10060 分别对应 CONNABORTED/CONNRESET/SHUTDOWN/TIMEDOUT；
+# POSIX 用 errno 里的同名值（Windows 上 errno 常量就是 WSA 码）。
+_CLIENT_DISCONNECT_ERRNOS = frozenset(
+    getattr(errno, name) for name in
+    ("ECONNRESET", "EPIPE", "ECONNABORTED", "ESHUTDOWN", "ETIMEDOUT")
+    if hasattr(errno, name)
+)
+_CLIENT_DISCONNECT_WINERRORS = frozenset({10053, 10054, 10058, 10060})
+
+
+def is_client_disconnect(exc: BaseException) -> bool:
+    """异常是否属于「对端已经断开/写不出去」。
+
+    只认明确的断连类（BrokenPipe/ConnectionReset/Aborted、WinError 10053/10054 等）；
+    其余 OSError 仍按服务端内部错误处理，避免把真故障吞掉。
+    """
+    if isinstance(exc, (BrokenPipeError, ConnectionAbortedError, ConnectionResetError)):
+        return True
+    if isinstance(exc, TimeoutError):
+        return True
+    if isinstance(exc, OSError):
+        if getattr(exc, "winerror", None) in _CLIENT_DISCONNECT_WINERRORS:
+            return True
+        if getattr(exc, "errno", None) in _CLIENT_DISCONNECT_ERRNOS:
+            return True
+    return False
 
 # ---------------------------------------------------------------------------
 # 浏览器安全响应头（v0.2.5）
@@ -128,21 +157,25 @@ class PanelHTTPBase(BaseHTTPRequestHandler):
         被前面的 `no-store` 抵消（审计 P2-3）。
         """
         extra = list(extra or [])
-        self.send_response(status)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(body)))
-        explicit = {name.strip().lower() for name, _ in extra}
-        if cache and "cache-control" not in explicit:
-            self.send_header("Cache-Control", cache)
-        for name, value in SECURITY_HEADERS:
-            self.send_header(name, value)
-        for name, value in extra:
-            self.send_header(name, value)
-        self.end_headers()
         try:
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            explicit = {name.strip().lower() for name, _ in extra}
+            if cache and "cache-control" not in explicit:
+                self.send_header("Cache-Control", cache)
+            for name, value in SECURITY_HEADERS:
+                self.send_header(name, value)
+            for name, value in extra:
+                self.send_header(name, value)
+            # end_headers() 会真的写响应头；浏览器关页/刷新时这里也可能抛
+            # WinError 10053/10054（旧实现只在 write(body) 外捕获，导致 500/Traceback）。
+            self.end_headers()
             self.wfile.write(body)
-        except (BrokenPipeError, ConnectionResetError):
-            pass
+        except OSError as exc:
+            if not is_client_disconnect(exc):
+                raise
+            self.close_connection = True
 
     # ---- 流式输出（SSE） ----
     #
@@ -162,21 +195,26 @@ class PanelHTTPBase(BaseHTTPRequestHandler):
             return False
         self._stream_slot = stream_slots
         self.close_connection = True
-        self.send_response(200)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Cache-Control", "no-store")
-        # 有反代时别让它攒着：SSE 必须逐块到达
-        self.send_header("X-Accel-Buffering", "no")
-        self.send_header("Connection", "close")
-        for name, value in SECURITY_HEADERS:
-            self.send_header(name, value)
-        for name, value in extra or []:
-            self.send_header(name, value)
-        self.end_headers()
         try:
+            self.send_response(200)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Cache-Control", "no-store")
+            # 有反代时别让它攒着：SSE 必须逐块到达
+            self.send_header("X-Accel-Buffering", "no")
+            self.send_header("Connection", "close")
+            for name, value in SECURITY_HEADERS:
+                self.send_header(name, value)
+            for name, value in extra or []:
+                self.send_header(name, value)
+            self.end_headers()
             self.wfile.flush()
-        except (BrokenPipeError, ConnectionResetError):
-            pass
+        except OSError as exc:
+            # 客户端在发响应头前就断开：归还两个额度、静默收尾（真故障仍按 500 记）
+            self._stream_end()
+            self._release_request_slot()
+            if not is_client_disconnect(exc):
+                raise
+            return False
         # 关键：长连接不再占用短请求槽位，否则几个聊天窗口就能把面板饿死
         self._release_request_slot()
         return True

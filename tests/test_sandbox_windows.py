@@ -3,6 +3,9 @@
 
 S-01 回归（test_zz_cleanup_lifecycle）覆盖本安装级状态记录、cleanup teardown、
 cleanup 幂等与重建、启动清理按状态文件回收，以及「不动 host 已有 TLH profile」。
+S-06 回归（test_ampersand_workspace_no_injection / test_junction_helpers_avoid_subprocess）
+覆盖含 ``&`` 的工作区路径：别名 junction 必须走 Win32 API 精确指向完整工作区，
+建/删 alias 不得调用 cmd.exe / mklink / rmdir（无命令注入、无额外文件/命令）。
 """
 import hashlib
 import json
@@ -12,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import uuid
 from pathlib import Path
 from unittest import mock
 
@@ -138,7 +142,7 @@ class WindowsSandboxTest(unittest.TestCase):
             except Exception as exc:  # noqa: BLE001
                 problems.append(f"tearDownClass cleanup 异常：{type(exc).__name__}: {exc}")
 
-        # 1) 运行前后 host 的 46 个历史 TLH profile / 23 个 alias 不能减少。
+        # 1) host 在运行前已有的 TLH profile / alias 不能被误删（当前 host 基线为 0）。
         host_tlh = getattr(cls, "_host_tlh_before", None)
         if host_tlh is not None:
             now_tlh = _tlh_mappings()
@@ -160,7 +164,7 @@ class WindowsSandboxTest(unittest.TestCase):
         #    同时段其它进程可能新建的 profile）。
         test_names = set()
         test_aliases = set()
-        for attr in ("ws", "ws2"):
+        for attr in ("ws", "ws2", "ws_amp"):
             ws = getattr(cls, attr, None)
             if ws is not None:
                 key = os.path.normcase(os.path.abspath(str(ws)))
@@ -262,6 +266,148 @@ class WindowsSandboxTest(unittest.TestCase):
         r = self._run("shell", {"command": '"%s" "%s"' % (sys.executable, script)})
         self.assertTrue(r.get("ok"), r)
         self.assertFalse(target.exists())
+
+    # ---- S-06 回归：工作区路径含 & 时不得把路径拼进 cmd 命令行（无命令注入）。----
+    def test_ampersand_workspace_no_injection(self):
+        """含 ``&`` 的工作区：别名必须精确指向完整路径，且不执行任何 cmd 命令。
+
+        无害 PoC：工作区为 ``<root>/a&b``（``&`` 后只有字符 ``b``，不是可执行命令）。
+        旧实现 ``cmd /c mklink /J <alias> <ws>`` 会把无空格路径在 ``&`` 处切成命令：
+        mklink 指向截断的 ``<root>/a``，并尝试执行 ``b``。新实现走 Win32 reparse
+        point API，必须同时满足：
+        1) junction 精确指向 ``a&b`` 完整路径，read/write/shell 正常；
+        2) 预置的旧别名被安全清理并重建（清理路径也不经过 cmd）；
+        3) 整个建 profile/别名流程只调用 icacls（无 cmd/mklink/rmdir）；
+        4) 根目录不出现截断目标 ``a`` 或其它额外文件。
+        """
+        ws = self.root / "a&b"
+        ws.mkdir()
+        (ws / "inside.txt").write_text("amp workspace\n", encoding="utf-8")
+        self.__class__.ws_amp = ws
+        ws_key = os.path.normcase(os.path.abspath(str(ws)))
+        alias = win_mod._alias_path(ws_key)
+
+        # 预置一个指向别处的旧别名：走 _ensure_alias 的清理+重建路径。
+        stale = self.root / "stale-target"
+        stale.mkdir()
+        alias_root = win_mod._alias_root()
+        alias_root.mkdir(parents=True, exist_ok=True)
+        win_mod._create_junction(str(alias), str(stale))
+        self.assertTrue(win_mod._is_junction(alias))
+        self.assertEqual(
+            os.path.normcase(os.path.abspath(win_mod._junction_target(alias))),
+            os.path.normcase(os.path.abspath(str(stale))))
+
+        calls = []
+        real_run = subprocess.run
+
+        def spy(args, *a, **kw):
+            if isinstance(args, (list, tuple)):
+                calls.append([str(x) for x in args])
+            else:
+                calls.append([str(args)])
+            return real_run(args, *a, **kw)
+
+        def run(tool, args, permission):
+            return self.backend.run(RunSpec(
+                tool=tool, args=args, workspace=str(ws), permission=permission,
+                sandbox_level="L2", timeout=60))
+
+        with mock.patch.object(win_mod.subprocess, "run", spy):
+            r = run("read", {"path": "inside.txt"}, "read")
+            self.assertTrue(r.get("ok"), r)
+            self.assertIn("amp workspace", str(r.get("output")))
+            r = run("write", {"path": "amp-written.txt", "content": "amp ok"}, "write")
+            self.assertTrue(r.get("ok"), r)
+            r = run("shell", {"command": "cmd.exe /c cd"}, "full")
+            self.assertTrue(r.get("ok"), r)
+
+        self.assertEqual((ws / "amp-written.txt").read_text(encoding="utf-8"), "amp ok")
+        self.assertIn(str(alias), str(r.get("output")), "shell cwd 应为别名 junction")
+        prof = win_mod._PROFILES.get(ws_key)
+        self.assertIsNotNone(prof, "a&b 工作区未建 profile")
+        self.assertEqual(prof.alias, str(alias))
+        self.assertTrue(win_mod._is_junction(alias))
+        self.assertEqual(
+            os.path.normcase(os.path.abspath(win_mod._junction_target(alias))), ws_key,
+            "junction 必须指向完整的 a&b 工作区（而不是 & 截断后的路径）")
+        self.assertEqual(
+            os.path.normcase(os.path.abspath(_link_target(alias))), ws_key)
+        # 没有被截断出来的额外目录/文件；根目录只有 setUpClass + 本用例的已知条目。
+        self.assertFalse((self.root / "a").exists(), "& 被当成命令分隔符：出现截断目标 a")
+        self.assertEqual(
+            sorted(p.name for p in self.root.iterdir()),
+            sorted(["ws", "ws2", "outside", "a&b", "stale-target",
+                    "sandbox-profiles.json"]),
+            "含 & 路径建别名时产生了额外文件/目录")
+
+        # 全程只允许 icacls（_grant），不得出现 cmd.exe / mklink / rmdir。
+        self.assertTrue(calls, "预期有 icacls 授权调用")
+        for args in calls:
+            self.assertIn(os.path.basename(args[0]).lower(), ("icacls", "icacls.exe"), args)
+            lowered = [x.lower() for x in args]
+            self.assertNotIn("mklink", lowered, args)
+            self.assertNotIn("rmdir", lowered, args)
+            self.assertFalse(
+                any(x.endswith("cmd.exe") or x == "cmd" for x in lowered), args)
+        self.assertFalse(
+            [c for c in calls if any("mklink" in x.lower() or "rmdir" in x.lower() for x in c)],
+            "S-06：别名路径仍在调用 cmd/mklink/rmdir")
+
+        # 收尾：只清本用例的 profile/alias/ACE（不跑 cleanup_all，不动 host）。
+        sid = prof.sid
+        self.assertIn(sid, _tlh_mappings())
+        stats = self.backend.cleanup()
+        self.assertEqual(stats.get("errors"), [], stats)
+        self.assertGreaterEqual(stats.get("profiles_deleted", 0), 1, stats)
+        self.assertNotIn(sid, _tlh_mappings())
+        self.assertFalse(os.path.lexists(alias))
+        self.assertNotIn(ws_key, win_mod._PROFILES)
+
+    def test_junction_helpers_avoid_subprocess(self):
+        """S-06 单元级：建/删 junction 走 Win32 API + os.rmdir，不调用任何外部命令。"""
+        src = Path(win_mod.__file__).read_text(encoding="utf-8")
+        self.assertNotIn('"mklink"', src, "S-06：别名创建不得再走 cmd mklink")
+        self.assertNotIn('"/c"', src, "S-06：不得再通过 cmd /c 做别名操作")
+        self.assertNotIn('"rmdir"', src, "S-06：旧别名清理不得再走 cmd rmdir")
+        target = self.root / "unit-target&x"
+        target.mkdir()
+        alias_root = win_mod._alias_root()
+        root_existed = alias_root.is_dir()
+        alias_root.mkdir(parents=True, exist_ok=True)
+        alias = alias_root / ("p2unit" + uuid.uuid4().hex[:18])
+        try:
+            # reparse data 里必须原样包含完整目标路径（& 不被转义/截断）。
+            payload = win_mod._mount_point_reparse_data(str(target))
+            self.assertIn(("\\??\\" + os.path.abspath(str(target))).encode("utf-16-le"),
+                          payload)
+            self.assertIn(os.path.abspath(str(target)).encode("utf-16-le"), payload)
+            with mock.patch.object(
+                    win_mod.subprocess, "run",
+                    side_effect=AssertionError("建 junction 不得调用外部命令")):
+                win_mod._create_junction(str(alias), str(target))
+            self.assertTrue(win_mod._is_junction(alias))
+            self.assertEqual(
+                os.path.normcase(os.path.abspath(win_mod._junction_target(alias))),
+                os.path.normcase(os.path.abspath(str(target))))
+            with mock.patch.object(
+                    win_mod.subprocess, "run",
+                    side_effect=AssertionError("删 junction 不得调用外部命令")):
+                removed, err = win_mod._remove_alias(str(alias))
+            self.assertTrue(removed, err)
+            self.assertFalse(os.path.lexists(alias))
+            self.assertTrue(target.is_dir(), "删除 junction 不能影响目标目录")
+        finally:
+            if os.path.lexists(alias):
+                try:
+                    os.rmdir(alias)
+                except OSError:
+                    pass
+            if not root_existed:
+                try:
+                    alias_root.rmdir()
+                except OSError:
+                    pass
 
     # ---- S-01 回归：名字以 zz 开头排在最后，复用前面用例建好的 profile，
     #      避免重复授权 Python 目录拖慢测试；单独运行本用例也能自建 profile。----

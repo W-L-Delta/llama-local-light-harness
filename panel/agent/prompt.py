@@ -7,8 +7,8 @@
 2. `to_api_message()`    ← `web/assets/chat/render-msg.js:324` `toApiMessage()`
 3. `assemble()`          ← `web/assets/chat/tools.js:429-445` 的 system/摘要/提醒拼装
 4. `permission_signature()` / `permission_notice()`
-                        ← `web/assets/chat/tools.js:22` 与 `pure.js:180-213`
-5. `ctx_cut()`           ← `web/assets/chat/pure.js:128`
+                        ← 旧 `tools.js:22` 与 `pure.js:180-213`（前端旧函数已随 DC 删除）
+5. `ctx_cut()`           ← `web/assets/chat/pure.js` `ctxCut()`（仍在用）
 
 **纯函数**：不读文件、不读环境变量、不发请求、不 import 面板其它模块。
 目录清单是**输入**（`dir_listing`），由调用方先取好——JS 里的 `buildSystem()` 是 async
@@ -52,15 +52,15 @@ PERM_LABEL = {"off": "关闭", "read": "只读", "write": "可写", "full": "完
 
 NOTICE_SUFFIX = "请只使用当前可用的工具；此前不可用的工具现在可能可用，反之亦然。）"
 
-MAX_REASONING = 20000                                  # pure.js:9
-REASONING_TRUNCATE_NOTE = "\n…（思考过长，已截断）"      # pure.js:26
+MAX_REASONING = 20000                                  # 旧 pure.js MAX_REASONING 的服务端值
+REASONING_TRUNCATE_NOTE = "\n…（思考过长，已截断）"      # 旧 pure.js capReasoning 的服务端截断尾注
 
 
 # ---------------------------------------------------------------- 文本清理
 
 
 def cap_reasoning(text: str) -> str:
-    """思考过长就截断并加固定尾注（`pure.js:24` 的等价实现）。"""
+    """思考过长就截断并加固定尾注（旧 `pure.js` `capReasoning` 的服务端版本）。"""
     value = str(text or "")
     if len(value) > MAX_REASONING:
         return value[:MAX_REASONING] + REASONING_TRUNCATE_NOTE
@@ -70,7 +70,7 @@ def cap_reasoning(text: str) -> str:
 def _strip_think_prefix(text: str) -> str | None:
     """剥掉开头的 `</?think>`（允许前后空白）；没有就返回 None。
 
-    对应 `pure.js:16` 的 `/^\\s*<\\/?think>\\s*/i`（大小写不敏感）。
+    对应旧 `pure.js` `sanitizeAnswer` 的 `/^\\s*<\\/?think>\\s*/i`（大小写不敏感）。
     """
     lower = text.lower()
     index = 0
@@ -89,7 +89,7 @@ def _strip_think_prefix(text: str) -> str | None:
 
 
 def sanitize_answer(text: str) -> str:
-    """去掉漏进正文的 think 残片与前导空白（`pure.js:11` 的等价实现）。"""
+    """去掉漏进正文的 think 残片与前导空白（`pure.js` `sanitizeAnswer` 的服务端版本）。"""
     value = str(text or "")
     for _ in range(4):
         stripped = _strip_think_prefix(value)
@@ -119,21 +119,6 @@ class PromptInput:
     workspace_note: str = ""      # toolCfg.workspace_note（仅在没有 folder 时生效）
     sys_override: bool = False    # settings.sysOverride
     sys_override_text: str = ""   # settings.sysOverrideText
-
-    @classmethod
-    def from_mapping(cls, data: Mapping[str, Any]) -> "PromptInput":
-        """从会话/配置文件形状的 mapping 构造；缺键用默认值，未知键忽略。"""
-        return cls(
-            model_prompt=str(data.get("model_prompt") or ""),
-            user_system=str(data.get("user_system") or ""),
-            perm=str(data.get("perm") or "off"),
-            workspace_folder=str(data.get("workspace_folder") or ""),
-            include_listing=bool(data.get("include_listing")),
-            dir_listing=str(data.get("dir_listing") or ""),
-            workspace_note=str(data.get("workspace_note") or ""),
-            sys_override=bool(data.get("sys_override")),
-            sys_override_text=str(data.get("sys_override_text") or ""),
-        )
 
 
 def build_system(inp: PromptInput, *, ignore_override: bool = False) -> str:
@@ -280,7 +265,8 @@ def assemble(
 # ---------------------------------------------------------------- 权限提醒
 
 
-# 文本附件：与 `events-input.js:6-14` 的 CODE_LANG / fence() 逐字等价。
+# 文本附件：与旧 `events-input.js` 的 CODE_LANG / fence() 逐字等价（前端旧表已随 DC 删除，
+# 服务端这份成为唯一实现；扩展名→语言围栏的取值保持迁移时的快照）。
 # 迁移时这里是**内容拼装**，必须和浏览器拼出一样的字符串，否则模型看到的东西就变了。
 CODE_LANG = {
     "py": "python", "js": "js", "ts": "ts", "json": "json", "c": "c", "h": "c",
@@ -355,7 +341,7 @@ def permission_signature(perm: str, tool_names: Sequence[str], *,
 def permission_notice(prev_sig: str, next_sig: str) -> str:
     """两个签名 → 一句给模型看的权限变更提醒；没有变化或签名坏了返回空串。
 
-    与 `pure.js:206` `permissionNoticeFromSignatures()` 等价，兼容历史上的数组形状
+    与旧 `pure.js` `permissionNoticeFromSignatures()` 等价（前端旧函数已随 DC 删除），兼容历史上的数组形状
     `[perm, tools]`（老版本把数组直接塞进来，导致 `prev.perm` 全是 undefined，模型永远收不到提醒）。
     """
     prev = _parse_signature(prev_sig)

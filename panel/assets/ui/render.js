@@ -22,6 +22,14 @@
     if (missing) return T("投影文件不存在：{file}", { file: missing[1] });
     const mismatch = r.match(/^投影与模型名不匹配，已禁用：(.*)$/);
     if (mismatch) return T("投影与模型名不匹配，已禁用：{file}", { file: mismatch[1] });
+    // B-08：现在还会按 GGUF 元数据校验维度（名字对得上也可能维度不匹配）
+    const dimBad = r.match(/^投影维度与模型不匹配（(\d+) ≠ (\d+)），已禁用：(.*)$/);
+    if (dimBad) {
+      return T("投影维度与模型不匹配（{proj} ≠ {embd}），已禁用：{file}",
+        { proj: dimBad[1], embd: dimBad[2], file: dimBad[3] });
+    }
+    const dimReady = r.match(/^视觉可用（(.*)，维度匹配）$/);
+    if (dimReady) return T("视觉可用（{file}，维度匹配）", { file: dimReady[1] });
     const ready = r.match(/^视觉可用（(.*)）$/);
     if (ready) return T("视觉可用（{file}）", { file: ready[1] });
     return T(r);

@@ -4,12 +4,17 @@
 #       或中间链路被篡改。格式：<文件名> <sha256>，以 # 开头为注释。
 #
 # 校验来源（默认 fail-closed；两端优先级不同）：
-#   - GitHub release JSON 的 assets[].digest：主包与 cudart 都从同一次 release 里取；
-#     当前上游（如 b13331）的包不需要先写进本表，装的时候用 API digest 校验。
+#   - GitHub release JSON 的 assets[].digest：主包与 cudart 按同一 CUDA 版本配对、
+#     从同一个 release 里取（R-13：按上游顺序取第一个「主包 + 同版本 cudart」成对的
+#     release；没有成对版本时退化为第一个主包并明确告警）；当前上游（如 b13331）的包
+#     不需要先写进本表，装的时候用 API digest 校验。
 #   - 本 pin 表：Windows 命中同名 pin 时 **pin 优先**、命中即返回（没有 pin 才用 API digest）；
 #     Linux 若同名 pin 与 API digest 同时存在则 **两者都要匹配**（交叉校验），API digest
 #     缺失时用 pin 兜底；两端 pin 与 API digest 都缺时 fail-closed（除非显式 --allow-unpinned /
 #     -AllowUnpinned）。
+#   - SHA-256 不匹配（API digest 或本表 pin 任一不符）属于完整性失败，**不降级**：
+#     Linux 立即中止整个脚本（exit 3，不写配置 / systemd 单元 / 桌面入口，R-12）；
+#     Windows 由未捕获异常中止（不写配置/外壳/保活）。
 #
 # 下面保留 b12681 两条（主包 + cudart）：Windows 作为优先 pin，Linux 作为交叉校验 / 离线兜底；
 # 值同时与 GitHub API 的 assets[].digest 一致（可交叉验证）：

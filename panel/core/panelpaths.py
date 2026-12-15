@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import os
+import sys
 from datetime import datetime
 from pathlib import Path
 
@@ -32,7 +33,6 @@ DATA_DIR = Path(os.environ.get("LLAMA_PANEL_DATA", str(PANEL_DIR / "data")))
 SESS_FILE = DATA_DIR / "chat-sessions.json"
 BENCH_FILE = DATA_DIR / "bench.json"
 FS_LIMIT = 400
-APP_EXE = ROOT / "chat-app" / "tlh.exe"
 SKIN_DIR = ROOT / "web" / "skins"
 VENDOR_DIR = ROOT / "web" / "vendor"
 VENDOR_MIME = {
@@ -52,7 +52,21 @@ SKIN_MIME = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
 # --------------------------------------------------------------------------
 # 小工具
 # --------------------------------------------------------------------------
-LOG_FILE = PANEL_DIR / "panel.log"
+# 日志路径可用 LLAMA_PANEL_LOG 覆盖（B-19）：测试/多实例运行时不要把日志写进仓库
+# panel/panel.log；未设置时保持原行为（<panel>/panel.log）。
+LOG_FILE = Path(os.environ.get("LLAMA_PANEL_LOG") or str(PANEL_DIR / "panel.log"))
+_DEFAULT_LOG_FILE = PANEL_DIR / "panel.log"
+
+
+def _skip_repo_log_in_tests() -> bool:
+    """进程内测试（unittest/pytest）不写仓库默认日志（B-19）。
+
+    子进程测试（真面板/CLI）不是测试进程，必须用 `LLAMA_PANEL_LOG` 显式改到临时目录；
+    测试里显式 patch 了 `LOG_FILE` 或设了环境变量的，仍照常写（轮转等用例需要）。
+    """
+    if LOG_FILE != _DEFAULT_LOG_FILE:
+        return False
+    return "unittest" in sys.modules or "pytest" in sys.modules
 
 
 def log(msg: str) -> None:
@@ -61,7 +75,10 @@ def log(msg: str) -> None:
         print(f"[panel] {msg}", flush=True)
     except Exception:  # pythonw 下 sys.stdout 为 None
         pass
+    if _skip_repo_log_in_tests():
+        return
     try:
+        LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
         if LOG_FILE.exists() and LOG_FILE.stat().st_size > 2_000_000:
             # 改名保留上一份（`.1`），不要直接 unlink —— 删掉等于把排障线索一起丢了。
             # 与 shellguard / approval 审计日志的轮转方式保持一致。

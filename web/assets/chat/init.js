@@ -32,7 +32,8 @@
     try {
       state = await loadState();
       // 用上次持久化的信任签名做基线：没变就不要清「已批准」记录
-      I18N.setLang((state.settings && state.settings.language) || I18N.getLang(), { persist: false });
+      // 语言以服务端 settings.language 为准并写回 localStorage（控制台只读 localStorage，F-06）
+      I18N.adoptServerLang(state.settings && state.settings.language);
       document.title = I18N.t("TL Harness");
       document.addEventListener("llama-langchange", () => {
         document.title = I18N.t("TL Harness");

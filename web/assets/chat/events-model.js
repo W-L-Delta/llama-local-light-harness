@@ -49,16 +49,9 @@
     return hit ? hit.role : "";
   }
 
-  function lastAssistantModel(c) {
-    const msgs = (c && c.messages) || [];
-    for (let i = msgs.length - 1; i >= 0; i--) {
-      if (msgs[i].role === "assistant" && msgs[i].model) return msgs[i].model;
-    }
-    return "";
-  }
+  // 旧多模型「换模型继续」流程已移除，lastAssistantModel 不再需要（DC-06）。
 
   // ---- 显式导出：classic script 之间只通过这份清单通信 ----
   window.handleModelChange = handleModelChange;
   window.roleOfAlias = roleOfAlias;
-  window.lastAssistantModel = lastAssistantModel;
 })();

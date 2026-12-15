@@ -106,7 +106,26 @@ class AgentApiContractCase(unittest.TestCase):
 
     scripts: list = []
 
+    @staticmethod
+    def _repo_log_snapshot():
+        """仓库 panel/panel.log* 的大小+mtime（B-19 守卫：测试不得写仓库日志）。"""
+        out = {}
+        for p in sorted((ROOT / "panel").glob("panel.log*")):
+            try:
+                st = p.stat()
+            except OSError:
+                continue
+            out[p.name] = (st.st_size, st.st_mtime_ns)
+        return out
+
+    def _assert_repo_logs_unchanged(self):
+        self.assertEqual(
+            self._repo_log_snapshot(), self._repo_log_before,
+            "测试运行改动了仓库 panel/panel.log*（B-19：面板子进程必须设 LLAMA_PANEL_LOG）")
+
     def setUp(self):
+        self._repo_log_before = self._repo_log_snapshot()
+        self.addCleanup(self._assert_repo_logs_unchanged)
         self.tmp = Path(tempfile.mkdtemp(prefix="agent-api-"))
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         self.ws = self.tmp / "ws"
@@ -153,6 +172,8 @@ class AgentApiContractCase(unittest.TestCase):
             "LLAMA_CPP_ROOT": str(ROOT),
             "LLAMA_PANEL_CONF": str(self.conf),
             "LLAMA_PANEL_DATA": str(self.data),
+            # B-19：panel.log 写到临时目录；否则真面板进程会把日志写进仓库 panel/panel.log
+            "LLAMA_PANEL_LOG": str(self.tmp / "panel-app.log"),
             "PYTHONIOENCODING": "utf-8",
         })
         self.panel_port = _free_port()
@@ -167,8 +188,7 @@ class AgentApiContractCase(unittest.TestCase):
         deadline = time.time() + 40
         while time.time() < deadline:
             if proc.poll() is not None:
-                raise RuntimeError("面板退出了：" + (self.tmp / "panel.log").read_text(
-                    encoding="utf-8", errors="replace")[-2000:])
+                raise RuntimeError("面板退出了：" + self._panel_log_tail(4000))
             try:
                 with urllib.request.urlopen(self.base + "/api/state", timeout=2) as resp:
                     if resp.status == 200:
@@ -185,12 +205,20 @@ class AgentApiContractCase(unittest.TestCase):
             proc.kill()
 
     def _panel_log_tail(self, limit=2500):
-        """失败信息里带上面板日志尾巴：并发 500 只有那里能看到真实异常。"""
-        try:
-            text = (self.tmp / "panel.log").read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            return "\n（没有 panel.log）"
-        return "\n--- panel.log ---\n" + text[-limit:]
+        """失败信息里带上面板日志尾巴：并发 500 只有那里能看到真实异常。
+
+        stdout/stderr 在 `panel.log`；`panelpaths.log()` 写到 `panel-app.log`
+        （B-19：LLAMA_PANEL_LOG 注入临时目录），失败信息两份都带上。
+        """
+        parts = []
+        for name in ("panel-app.log", "panel.log"):
+            try:
+                text = (self.tmp / name).read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            if text:
+                parts.append(f"\n--- {name} ---\n" + text[-limit:])
+        return "".join(parts) or "\n（没有 panel.log）"
 
     def _post(self, path, body, timeout=60):
         data = json.dumps(body, ensure_ascii=False).encode("utf-8")

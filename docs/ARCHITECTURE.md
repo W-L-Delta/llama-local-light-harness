@@ -22,7 +22,7 @@
                                   └──────────────────────┘
 ```
 
-三个进程，职责清楚：
+Windows 上是三个进程，职责清楚：
 
 | 进程 | 角色 |
 |---|---|
@@ -30,17 +30,22 @@
 | `pythonw app.py` | 控制台后端 + 静态文件服务 + 工具执行；**唯一**读写配置和会话的地方 |
 | `llama-server.exe` | 推理服务，OpenAI 兼容接口 |
 
+Linux 没有 `tlh.exe`：桌面入口 `scripts/open-tlh.sh` 优先启动 `shell/tlh_shell.py`
+（GTK3 + WebKit2 原生窗口，文件锁 `shell/shell.lock`、日志 `shell/shell.log`）；GTK/WebKit2
+不可用或启动失败时回退 `open-panel.sh`（面板 + 默认浏览器）。面板与 llama-server 的职责不变。
+
 ## 数据流
 
 **发一条消息**：
 
 1. 页面只发 `conv` + `prompt`（+ 附件 id / 文本附件）到面板的 `/api/agent/stream`
-2. 面板的 `agent.loop` 组装 prompt、直连 8080 推理服务并解析 SSE
+2. 面板的 `agent.loop` 组装 prompt、按 `[server] port` 直连 llama-server 并解析 SSE
 3. 若模型返回 `tool_calls`，`agent.executor` 在服务端走审批并调用 `ctl.exec_tool`
 4. 面板把工具结果放回下一轮请求，直到模型给出正文
 5. 面板把消息、usage/meta 写进会话；页面只消费事件并 `loadState()` 重画
 
-旧路径（浏览器直连 8080、自己跑工具循环、整包写会话）已经删除。
+旧路径（浏览器直连推理服务跑对话/工具循环、整包写会话）已经删除；现在只有 `/v1/models`
+仍由聊天页直连 llama-server 列出模型（见「浏览器安全头」）。
 
 **改一个参数**：控制台 → `POST /api/apply` → 写入 `llama.conf.ini`（先备份）→ 停止旧进程 → 按新参数重启 → 轮询 `/health` 就绪。
 
@@ -59,12 +64,24 @@
 ```ini
 [gpu]        # base（Qwen3.5-9B）
 ctx_size = 163840
-[ qwen36 ]   # 覆盖同一组键
+[qwen36]     # 自建卡：只读自己的段（会回落的几组键见下）
 ctx_size = 65536
 extra_args = --cpu-moe
 ```
 
-启动时按「模型段 → 全局段 → 内置默认」三级回退，所以只写差异即可。
+键的读取范围不是统一的「三级回退」（2026-12-15 B-01/B-02 收窄）：
+
+- **base 卡**用 `[gpu]` 段；只有 base 卡保留旧单模型键的回落：`[model] mmproj`、`[model] think_max_tok`。
+- **自建卡**只读自己的 `[<role>]` 段，不回落 `[gpu]` / `[model]`；少数分组仍回落全局：
+  `n_gpu_layers` / `ctx_size` / `cache_type_k` / `cache_type_v` / `flash_attn` → `[gpu]`；
+  `threads` / `threads_batch` / `batch_size` / `ubatch_size` / `cont_batching` / `parallel` /
+  `n_cpu_moe` → `[server]`；采样键 → `[sampling]`；卸载布尔项（`no_kv_offload` 等）→ `[server]`。
+- `mtp` / `mtp_model` / `extra_args` / `reasoning_format` / `draft_*` / `max_tokens` / `engram_*`
+  一律只读各自卡段（base 读 `[gpu]`），**不回落** `[gpu]`。
+- `[vision] enabled` / `[web] enabled` 是全局默认，卡段 `vision` / `web` 可覆盖；自建卡即使
+  `[vision] enabled=true`，没有自己卡段的 `mmproj` 时也不借用 base 的 `[model] mmproj`。
+
+完整对照表见 `docs/CONFIG.md` 的「键的读取范围与回退」。
 
 ### base 只是「默认卡」，可以退化成空占位槽
 
@@ -93,17 +110,23 @@ llama.cpp 支持把一个大模型拆成 *-00001-of-00002.gguf / *-00002-of-0000
 - 新建卡弹窗只展示第一片（split_primary），非第一片不会出现在可选模型里；
   模型卡尺寸按整组求和（只看第一片会把 33GB 报成 22GB，推荐参数会过于乐观）
 - 后端 /api/models/new 直接拒绝非第一片，提示选第一片
-- 视觉投影匹配先去掉分片后缀再比名字；mmproj-F16.gguf 这种**通用投影名**（Unsloth
-  的 Qwen4 就是）没有模型信息时视为通用投影，用户显式选中即可，维度由 llama-server
-  启动时校验；带模型名的投影仍旧按名字匹配、拒绝跨模型
+- 视觉投影匹配先去掉分片后缀再比名字；`mmproj-F16.gguf` 这种**通用投影名**（Unsloth
+  的 Qwen4 就是）没有模型信息，名字匹配放行，归属靠 GGUF 维度硬校验；带模型名的投影按名字匹配、
+  拒绝跨模型
+- **写入口统一校验（B-08）**：`/api/models/new` 与 `/api/model-auto-mmproj`（含手动指定投影）
+  共用 `validate_mmproj`，顺序为：常规文件（`is_file`，目录拒绝）→ `.gguf` → 名字匹配 →
+  GGUF 元数据可读且 `clip.vision.projection_dim == 模型 <arch>.embedding_length`。
+  名字不匹配、元数据读失败、缺少维度、维度不一致都直接 400 拒绝——不再只 WARN 后落盘，也不再
+  留给 llama-server 启动时才发现。面板读侧 `build_models` 仍按「名字 + 维度（能读到才比）」给
+  `vision_ok`；对读不出维度的假文件/旧夹具保持宽松，严格拒绝只在上面的写入口。更换模型文件
+  （`/api/model/file`）只换模型文件，不重新校验旧投影，读侧会给 `vision_ok=false` 提示。
 - 注意：分片/投影的加载能力取决于 llama.cpp 版本（例如 Qwen4 需要含
   qwen4exp tokenizer 的构建），本项目只负责把路径和参数传对
 - 手填绝对路径建卡时，新建卡弹窗会先扫**模型所在目录**找投影（扫描接口支持
   `?dir=绝对路径`）；已经建好的卡可以在「视觉投影」旁点「自动配对投影」：
-  先只看模型同目录，没有可用候选才去 `models/`；候选必须通过 GGUF 元数据校验
-  （`clip.vision.projection_dim == 模型 <arch>.embedding_length`），维度对不上的
-  直接淘汰，再按「具名匹配优先、唯一通用投影次之」挑。新建/分配模型卡同样校验，
-  维度不匹配直接 400 拒绝——通用命名的投影只靠名字分不出归属，维度才是硬凭据
+  先只看模型同目录，没有可用候选才去 `models/`；候选必须通过同一套 GGUF 维度校验，
+  坏/不可读/不匹配的候选直接淘汰，找不到则 404，再按「具名匹配优先、唯一通用投影次之」挑。
+  通用命名的投影只靠名字分不出归属，维度才是硬凭据
 - gguf 头解析对词表这类十几万条的字符串数组做了缓冲跳读（否则每次 state 都要
   多花一两秒）；外壳看门狗改用轻量 `/api/ping` 探活，`/api/state` 冷启动慢
   不会再被误判成「面板挂了」而反复重启
@@ -122,22 +145,47 @@ extra_args = --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU
 ```
 
 - `mtp = true` 时启动器追加 `--spec-type draft-mtp --spec-draft-n-max <draft_n_max>`；
-  默认 `draft_n_max = 2`（旧版固定值；填 3 即 llama.cpp 当前默认）；配了
-  `mtp_model` 再加 `--spec-draft-model <path>`（Qwen4 的独立 MTP 文件）。草稿文件
-  不存在就跳过 MTP 并在日志里提示，不让服务直接起不来
+  默认 `draft_n_max = 2`（旧版固定值；填 3 即 llama.cpp 当前默认）。**不带 `mtp_model` 合法
+  （B-06 内置 MTP）**：只发 `--spec-type draft-mtp`，用模型内置 MTP 头；配了 `mtp_model`
+  才再加 `--spec-draft-model <path>`（Qwen4 的独立 MTP 文件）。写了 `mtp_model` 但文件不存在时，
+  启动器跳过 MTP 并在日志里提示（不让服务直接起不来）；新建卡与 `/api/apply` 则会校验草稿文件
+  并直接拒绝。
 - W7-06 草稿参数按卡：`draft_threads` → `--threads-draft`（空 = 跟随 `--threads`）；
   `draft_threads_batch` → `--threads-batch-draft`（空 = 跟随草稿线程）；
   `draft_n_min` → `--spec-draft-n-min`（空 = 不传，llama.cpp 默认 0）；`draft_n_max`
-  → `--spec-draft-n-max`（空 = 2）；只在 `mtp = true` 时发出，`extra_args` 仍最后追加并覆盖
+  → `--spec-draft-n-max`（空 = 2）；只在 `mtp = true` 时发出，`extra_args` 仍最后追加并覆盖。
+  `mtp` / `mtp_model` / `draft_*` 都只读各自卡段（base 读 `[gpu]`），自建卡不回落 `[gpu]`（B-02）。
 - `extra_args` 原样拼在命令行末尾（在 `[extra] args` 之后），最后出现的参数生效
 - 控制台「模型参数」卡里能直接改这些项，保存走 `/api/apply`，会重启该模型；
+  `/api/apply` 对 `mtp` / `mtp_model` / `extra_args` 改为**带键才写**（B-10）：只改 ngl/ctx 的
+  最小请求不会清掉卡上原有 MTP / 草稿文件 / `extra_args`，冲突检测按生效值进行。
   `build_models` 同时下发 `mtp/mtp_ok/mtp_size` 与 `draft_threads` /
   `draft_threads_batch` / `draft_n_max` / `draft_n_min`；一键推荐在 `mtp = true` 且配了
   独立草稿文件时按 `mtp_size` 全额预留显存（`recommend_card` 的 `budget.mtp_mb` /
   `peak_mb`，底层 `need_mb(..., draft_mb=)`；默认 `--spec-draft-ngl auto` 跟主模型
   上卡，所以保守按全部上卡算；草稿文件存在但 MTP 未开启则不计）。调参参考的
   `peak_mb` 与实例显存粗估也按同一口径计入
-- 新建卡弹窗把 `mtp-*.gguf` 标记成草稿文件、不进主模型下拉；后端也拒绝把它当主模型
+- 新建卡弹窗把 `mtp-*.gguf` 标记成草稿文件、不进主模型下拉；后端也拒绝把它当主模型。
+  新建卡允许 `mtp_on=true` 且不带草稿文件（内置 MTP，B-06）；没有草稿文件时不再报
+  「请先选择 MTP 草稿文件」
+
+### Engram（按卡，B-07）
+
+- **`engram_mode` 为空/非 `ssd/ram/vram` = 禁用外置 Engram**：即使配置里还留着 `engram_path`，
+  两端启动器也不再生成 `--ple` / `--load-mode` / `--lazy-mode` / `-ot` 这些 Engram 参数；
+  面板不计外置表预算（`weights_size` 按模型自身大小、`engram_mb=0`），也不校验旧路径。
+  `engram_path_cfg` 保留配置原值供表单回显，`engram_external` 只表示「外置表生效中」。
+- **内置表**（模型 split 自带）仍随分片加载；`engram_mode` 决定预算拆分与加载参数：
+  `ssd` → `--load-mode mmap` + `--lazy-mode on` + `-ot per_layer_token_embd=CPU`；
+  `ram` → mmap + lazy off + CPU；`vram` → `--lazy-mode off` + `-ot per_layer_token_embd=CUDA0`
+  （W3-10 真机：lazy 默认 on 时 `-ot CUDA0` 不生效，表仍在 CPU_Mapped）。
+  `extra_args` 里手写同名 flag 时跳过生成；`--ple` 只在 mode 非空时列入「卡片会传的 flag」参与冲突检测。
+- **建卡 API 的缺省 vs 显式空**：`/api/models/new` 带外置表且**未传** `engram_mode` 键时默认写
+  `ssd`（建卡表单没有位置选择，保证自动带出的表建完即生效）；显式传 `engram_mode=""`，或之后在
+  控制台 Engram 卡切回「不启用」，都是写空 mode = 禁用。`/api/model/engram` 与 `/api/apply`
+  在空 mode 下不校验 `engram_path`、不加载外置表，只写 conf；点「应用并重启」后生效。
+- 外置表写入时校验（存在、是 GGUF、有表、不是主模型/分片、不与内置表同时）；启动器在 mode 非空
+  且路径存在时才发 `--ple`，路径失效只警告跳过。
 
 ### 工具调用的信任边界
 
@@ -145,20 +193,31 @@ extra_args = --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU
 
 - 权限：会话级 `off / read / write / full`，外面只夹「这张卡的上限」（卡段 `tools_level`，
   未写时回落 `[tools] level`）；本机全局上限 `[tools] ceiling` 已于 2026-12-15 删除
-- 路径：`resolve()` 后必须落在 `[tools] workspace` 内
-- 审批：**判定在后端**（[approval.py](../panel/core/approval.py)），前端只负责画弹窗：
-  - `POST /api/tools/check` 按工具种类 + 权限级别 + 这张卡的信任策略算出「要不要问人」
-  - 要问时 `POST /api/tools/confirm/request` 签一张**一次性票据**（绑定会话 + 工具 + 参数哈希 + 级别 + 模型卡 + 工作区），
+- 路径：默认必须落在工作区内（会话工作区；没设才用 `[tools] workspace`）；`full` 档才允许
+  工作区外，越界写 / 删除仍每次确认
+- 审批：**判定在后端**（[approval.py](../panel/core/approval.py)），前端只负责画弹窗。判定与签票
+  都在服务端 agent 执行面（`agent/executor` → `approval.check` / `approval.request`）内完成：
+  - 旧 HTTP 入口 `POST /api/tools/check`、`POST /api/tools/confirm/request` 无生产调用，已于
+    2026-12-15 删除（B-22）；`/api/open-app` 也删除。浏览器现役只调：
+    `POST /api/tools/confirm/decide`（回填允许/拒绝）、`confirm/grant`（本会话始终允许）、
+    `confirm/revoke`（撤销）、`GET /api/tools/approval?conv=`（快照）。
+  - 要问时签一张**一次性票据**（绑定会话 + 工具 + 参数哈希 + 级别 + 模型卡 + 工作区），
     用户点允许后 `POST /api/tools/confirm/decide` 回填
   - 票据只由 agent 执行面在 `ctl.exec_tool()` 内部消费；HTTP **不再**暴露
     `/api/tools/exec`。参数、工作区、级别或模型卡被改过，票据一律失效；工作区按
     realpath+normcase 归一化后比对（末尾斜杠、大小写不误伤，真的换目录一定拒绝）
   - 「本会话始终允许」（`confirm/grant` 与 `confirm/revoke`）和「同类已问过」存在服务端
-    `panel/data/approval-state.json`，不再混在客户端可整体覆盖的会话快照里
-  - 全程写 `panel/data/approval.log`（asked / decided / consumed / refused / grant / revoke / reset-asked，JSONL + 轮转）
+    `panel/data/approval-state.json`，不再混在客户端可整体覆盖的会话快照里；切换权限档位时
+    前端会调 `confirm/revoke` 清空本会话授权
+  - 全程写 `panel/data/approval.log`（asked / decided / consumed / refused / grant / revoke / reset-asked / capacity，JSONL + 轮转）
+  - `ask` 四档、越界/超限两道底线与 C 方案（`never` 下工作区内写/删/shell 不问，仅越界路径与
+    超限强制审批仍问）、每工具限额与 `max_rounds` 都在服务端判定，详见 `docs/TOOLS.md` 与
+    `docs/agent-mode-verification.md`
   - 权限/工具/信任签名变化提醒：`conv.toolsSig` 按会话持久化（含权限、工具名、信任/询问/限额）；
     变化时把当前工具列表拼进唯一的 system 消息，并重置本会话「同类已问过」；聊天页用
-    提问消息的 `perm_changed` 展示字段画「工具权限已更新」小分隔（不发给模型）
+    提问消息的 `perm_changed` 展示字段画「工具权限已更新」小分隔（不发给模型）。提醒文案只比较
+    权限与工具名单（`prompt.permission_notice`）；只改信任/询问/限额时签名会更新并清空「已问过」，
+    但不生成提醒文案
 - 联网：SSRF 校验（解析后逐个 IP 拦截；直连时**连接钉在已校验 IP 上**，Host/SNI 仍用原主机名，
   避免 DNS 重绑定窗口）+ 逐跳重定向校验 + 结果相关性打分；`use_system_proxy` 时地址由代理解析，
   只做前置校验（见 `panel/core/net.py` 顶部说明）
@@ -189,6 +248,11 @@ extra_args = --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU
 - 级别：L1 文件、L2 文件+网络、L3 再加权限/系统调用加固。请求高于本机可用级别时默认拦住，
   必须在控制台「权限与外观 → 沙箱」显式确认风险后才按实际级别运行；`ack` 签名绑定当前能力组合，
   能力或请求级别变化自动失效。无原生能力时只有显式确认后才按原路径回落；沙箱启动/执行失败绝不静默回落。
+- **L1 不隔离网络（重要）**：L1 只做文件隔离，不隔离网络。Linux 下 L1 的 `shell` / 子进程可访问
+  本机回环，包括面板 API（`127.0.0.1:8090`）；`[panel] token` 默认留空时，这等于能访问控制面。
+  需要网络隔离请用 `L2` / `L3`。Windows 下 L1 也保留网络能力（AppContainer 的 loopback 是否放行
+  取决于系统 loopback exemption，不要假设 L1 会断网）。默认值：配置缺 `[sandbox]`/空/未知 = `off`，
+  示例配置（新装复制）为 `L2`；详见 `docs/CONFIG.md`。
 - 审计：`panel/data/sandbox.log`（JSONL + 4MB 轮转）记录级别变更、风险确认、拦截、无隔离回落、
   沙箱运行和错误；写入失败由统一审计告警出口暴露，不静默。现有 shell / 审批审计不变。
 
@@ -241,10 +305,9 @@ AI 还在回答时，用户继续输入并点发送（或 Ctrl+Enter）不会开
 
 - 队列存在会话里（`conv.queue`，`panelsess` 的 `_META_KEYS` 会一并持久化），刷新/切会话不丢
 - 忙碌时发送按钮文字变成「排队」，输入框始终可编辑；附件暂不支持排队（会提示）
-- 点「停止」只中止当前这一轮，并把队列**暂停**（不自动发下一条）；点队列栏的 ▶ 继续
+- 点「停止」只中止当前这一轮，并把队列**暂停**（不自动发下一条；半截回答按「中断」规则落库，
+  见下）；点队列栏的 ▶ 继续
 - 队列是纯前端的：不新增接口，后端只当普通会话字段存
-- 注意：被停止的那一轮，用户消息留在上下文里、半截回答不会落库（见下），
-  模型可能看到两条连续 user 消息；重要回答建议重发或重新生成而不是直接停
 
 ### 中断、删除与提问底栏
 
@@ -253,10 +316,12 @@ AI 还在回答时，用户继续输入并点发送（或 Ctrl+Enter）不会开
   `meta` 照样带用量；气泡里显示「（用户中断了这一轮）」/「（生成中断，回答不完整）」
 - 回传给模型时（`toApiMessage`）会在这条消息后面补“这一轮被中断、回答没写完”，
   模型不会再面对“两条连续 user 消息”而答错目标
-- 对应的用户消息会被标 `interrupted: true`；它的底栏在「发出时间 + 复制」之外多一个
-  「删除这条提问」——只有被中断的那一轮才有，平时不显示
-- 删除会把「提问 + 半截回答 + 思考 + 中间的工具结果」作为连续一段一起删掉；
-  找不到占位时只删提问，避免误删后面的正常轮次
+- 对应的用户消息会被标 `interrupted: true`（断线时前端也会按「下一条 assistant 是
+  interrupted/failed」推导）；这一轮提问的底栏在「发出时间 + 复制」之外多一个「删除这条提问」，
+  平时不显示。最后一轮回答底栏另有「删除本轮」（删最后一条提问起的整轮）
+- 删除走 `POST /api/agent/delete`：带 `index` 时删该提问起的**整轮到下一条 user 之前**
+  （提问 + 回答/半截回答 + 思考 + 中间工具往返 + 中断/失败占位），不带 `index` 时删最后一条
+  提问起的整轮；不会越过下一条 user，也不会留下孤儿回答（B-04）
 - 用户消息的 `at` 是**实际发出去/被模型收到**的时间；排队任务在出队发送时才记录，
   所以显示的是真正开始执行的时间而不是排队时间
 
@@ -276,25 +341,66 @@ Permissions-Policy: camera=(), microphone=(), geolocation=()
 
 - `script-src 'self'`：两个页面都没有内联 `<script>`、没有 `on*="…"` 处理器，脚本全走外部文件。
   模型输出 / 网页抓取内容 / 工具回显都是拼 HTML 后塞进 DOM，漏转义时这层能兜住「不执行」。
-- `connect-src` 放行整个回环网段：聊天页是**浏览器直连 llama-server** 拉 `/v1/models` 和流式对话，
-  端口可配、常驻实例还会用 8081+，写死端口会坏；外网来源仍然一律不放。
-- `style-src` 必须留 `'unsafe-inline'`：`chat.html` 4 处 + `ui.html` 27 处内联样式，登录页还有一段 `<style>`；
+- `connect-src` 放行整个回环网段：`/v1/models` 仍由聊天页**直连 llama-server**（`render.js`），
+  端口可配、常驻实例还会用 8081+，写死端口会坏；流式对话已改走面板的 `POST /api/agent/stream`
+  （同源，不再需要直连 8080）。外网来源仍然一律不放。
+- `style-src` 必须留 `'unsafe-inline'`：`chat.html` 4 处 + `ui.html` 43 处内联样式，登录页还有一段 `<style>`；
   要收紧得先把它们改成 class，暂时不做。
 - 守卫：`tests/test_security_headers.py` 禁止内联脚本/事件处理器出现，并校验策略本身；
   `tests/test_api_smoke.py` / `tests/test_auth.py` 校验 `/`、`/chat`、401 登录页都真的带上了头。
   登录页是动态生成的，同样不能有内联脚本或 `on*` 处理器（用普通 GET 表单提交 `/?token=` 再种 cookie），
   由 `tests/test_security_headers.py` 的 `LoginPageCspTest` 覆盖——静态页扫描漏掉它正是这次的教训。
 
-### 无窗口启动
+### 外壳（tlh.exe）：启动、看门狗与消息路由
 
-任务计划程序启动控制台程序时会先分配一个控制台窗口（即使 `-WindowStyle Hidden` 也会闪一下）。
-解决办法是让**任务动作本身**是 GUI 子系统程序：`windowless-runner.exe`（PE subsystem = 2）
-以 `CREATE_NO_WINDOW` 拉起 `powershell.exe`，全程不创建控制台。
+- **单实例**：`Global\TLH.Shell` 命名 Mutex（W4-25）；第二次启动只把已有主窗口恢复（若最小化）并前置，然后自行退出。
+- **启动面板（B-16）**：`Program.FindPython` 按 PATH `pythonw` → 用户级 `%LOCALAPPDATA%\Programs\Python\Python*`
+  → 系统级 `%ProgramFiles%\Python*` → WindowsApps Store 别名（`pythonw`/`python`/`python3`）→
+  `pyw`/`py`（`-3`）→ PATH `python`/`python3` 的顺序找 Python；找不到、启动失败或 15 秒内没就绪时，
+  原因写进 `LastPanelError` 并弹 MessageBox，同时记 `%LOCALAPPDATA%\tlh\shell.log`。
+- **探活**：`/api/ping` 只有 HTTP 200 且 JSON 为 `{"ok": true}` 才算面板存活（`Program.Ping` /
+  `ProbePanel`）；401 视为旧版面板要口令、仍算活着（兼容垫片）；其它 200 判为「端口 8090 被别的
+  程序占用」。
+- **看门狗（W4-24）**：每 15 秒 ping 一次 `/api/ping`（不是 `/api/state`——后者要跑 nvidia-smi、读
+  GGUF 头，冷启动慢；`Program.StateUrl` 已删除），连续 2 次失败就重新拉起面板，并记 `shell.log`；
+  面板恢复后若聊天页此前没加载成功会自动重载一次。
+- **消息路由（B-14 / W4-27）**：聊天页、内嵌控制台、浮出控制台三处的 WebView2 消息都按 JSON 的
+  `type` 字段分发（`Program.MsgType` / `StrField` → `WebMessage`），旧 `IndexOf` 嗅探与 `HexValue`
+  已删除；`"open-console"` 之类字样出现在字段值里不会误触发。C# 行为用例在
+  `chat-app/tests/MiniJsonTests.cs`（`build.ps1 -Test` 运行）。
+- **配色兼容垫片（W4-28）**：`ConsoleForm` 里 `accent` 显式字段优先；旧页面没回传 `accent` 时用
+  `border` 兜底。这是有意保留的旧页面兼容垫片（P2-BRIEF §4.3），**没有删除**；主窗聊天/控制台
+  处理器都显式读 `accent`，不再用 `border` 顶替。
+- **主题**：上次主题存 `%LOCALAPPDATA%\tlh\theme.txt`（bg,fg,accent），主窗与浮出控制台都用它铺底，
+  避免重启/浮出先闪默认深色（见「首屏配色」）。
+
+### 构建与无窗口启动
+
+- `chat-app/build.ps1` 主构建**只编 `chat-app\tlh.exe`**（把 `lib\*.dll` 拷到 `chat-app\`）；
+  `-Test` 另编 `MiniJson.cs + WebMessage.cs + PythonFinder.cs + MiniJsonTests.cs` →
+  `tests\minijson-tests.exe`。`bin\windowless-runner.exe` **不由 build.ps1 编译**：由 `setup.ps1`
+  或手工 `csc.exe` 编译（`scripts/windowless-runner.cs`）。
+- 任务计划程序启动控制台程序时会先分配一个控制台窗口（即使 `-WindowStyle Hidden` 也会闪一下）。
+  解决办法是让**任务动作本身**是 GUI 子系统程序：`windowless-runner.exe`（PE subsystem = 2）
+  以 `CREATE_NO_WINDOW` 拉起 `powershell.exe`，全程不创建控制台；保活任务由
+  `scripts/register-keepalive.ps1` 注册（`setup.ps1` 不自动注册）。
+- `scripts/windowless-runner.cs` 仍是手写 P/Invoke `CreateProcess` + 按 Win32 规则实现的
+  `QuoteArg`（**不是** `ProcessStartInfo.ArgumentList`，W4-44）；本轮只补了 `.cs` 的 UTF-8 BOM。
 
 ## 控制面（C 方案：在服务端）
 
 会话的控制面（prompt 组装、上下文裁剪、摘要、工具循环、流式解析、会话写入）在
-**面板**里，浏览器只负责渲染事件与 UI 状态。设计依据见仓库外的 `C-控制面迁移设计.md`，
+**面板**里，浏览器只负责渲染事件与 UI 状态。原设计文档在仓库外（审计资料，不在本仓库），要点：
+
+- 浏览器只通过 `/api/agent/stream`（及 `/run`、`/upload`、`/summarize`、`/delete`、附件读取
+  `/api/agent/attachment`）与面板交互；请求体里的 `level` / `workspace` / `role` 不被读取，
+  权威由服务端从会话与模型卡推导。
+- 服务端复用既有审批 / 审计 / 沙箱执行面（`ctl.exec_tool`）与工具目录；浏览器不再直连推理服务
+  跑工具循环。
+- 事件协议 v1（`panel/agent/events.py`）是唯一输出；会话写入方只有服务端，浏览器只写 UI 状态（`uiOnly`）。
+- 旧浏览器控制面（`tools.js` 的工具循环、`pure.js` 的旧 SSE 解析等）已删除，没有运行时开关；
+  回退路径见 `docs/agent-mode-verification.md`。
+
 验收与已知差异见 `docs/agent-mode-verification.md`。
 
 ### 模块与依赖方向
@@ -344,13 +450,18 @@ panel/cli.py        无头入口：python -m panel.cli --prompt "..."
 
 ## 进程与计划任务
 
-| 计划任务 | 作用 |
+| 项 | 作用 |
 |---|---|
-| `tlh-keepalive` | 每 3 分钟 `start-llama.ps1 -EnsureRunning`，服务挂了自动拉起 |
-| `tlh`（可选） | 让对话程序脱离调用者进程树启动，避免被连带杀掉 |
+| Windows 计划任务 `tlh-keepalive` | 每 3 分钟（`-Interval` 可改）经 `bin\windowless-runner.exe` 调 `start-llama.ps1 -EnsureRunning`，服务挂了自动拉起；由 `scripts/register-keepalive.ps1` 注册/删除，**`setup.ps1` 不自动注册**（只编译 runner 并提示命令）。电池策略保持 Windows 默认（不插电不保活） |
+| Linux systemd 用户单元 `tlh-server` | `setup-linux.sh` 写入并 enable（`scripts/tlh-server.service` 模板）；旧单元 `llama-server` 会自动迁移；`scripts/start-llama.sh` 在单元已安装且未 mask 时优先交给 systemd 托管 |
+| Linux 桌面入口 | `~/.local/share/applications/tlh.desktop` + 桌面副本；`scripts/open-tlh.sh` 判断原生壳能否运行，否则回退浏览器；旧入口 `llama-local.desktop` 会被清理 |
+
+> 旧文档里的 `tlh`（可选）计划任务**无实现**（全仓没有注册名为 `tlh` 的计划任务），已从表中删除。
 
 ## 看门狗与自愈
 
-- 外壳每 15 秒 ping 一次 `/api/state`，连续 2 次失败就重新拉起面板
+- 外壳每 15 秒 ping 一次 `/api/ping`（200 且 `{"ok": true}`；401 旧面板兼容视为存活），连续 2 次
+  失败就重新拉起面板；失败/恢复/启动失败都记 `%LOCALAPPDATA%\tlh\shell.log`；面板恢复后若聊天页
+  此前没加载成功会自动重载
 - 面板在索引元数据变化时留一份快照到 `panel/data/backups/`，最多保留 20 份
 - 保活任务检测到 `llama-server` 不在就重启

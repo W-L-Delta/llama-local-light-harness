@@ -30,8 +30,3 @@ def props(port: int, timeout: float = 0.6) -> dict:
         data = {}
     _CACHE[key] = (now + (TTL_OK if data else TTL_FAIL), data)
     return data
-
-
-def clear_cache() -> None:
-    """测试/切换实例时用。"""
-    _CACHE.clear()

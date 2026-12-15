@@ -3,10 +3,8 @@
 // 说明：与同目录模块共享全局作用域（classic script），加载顺序见 HTML。
 
   // ---- 代码块：手动包裹 + 粘贴自动识别 ----
-    const CODE_LANG = { py: "python", js: "js", ts: "ts", json: "json", c: "c", h: "c",
-    cpp: "cpp", hpp: "cpp", cs: "csharp", java: "java", go: "go", rs: "rust",
-    sql: "sql", html: "html", css: "css", ps1: "powershell", sh: "bash", bat: "bat",
-    yml: "yaml", yaml: "yaml", ini: "ini", toml: "toml", md: "markdown" };
+  // 文本附件按扩展名选语言围栏的逻辑在服务端（panel/agent/prompt.py CODE_LANG）；
+  // 前端旧 CODE_LANG 表已删除（DC-01 收尾）。
 
   function fence(text, lang) {
     const body = text.replace(/```/g, "ʼʼʼ");
@@ -196,6 +194,5 @@
   window.insertAtCursor = insertAtCursor;
   window.wrapAsCode = wrapAsCode;
   window.lineIndent = lineIndent;
-  window.CODE_LANG = CODE_LANG;
   window.PAIRS = PAIRS;
 })();

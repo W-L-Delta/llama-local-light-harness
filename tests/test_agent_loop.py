@@ -314,7 +314,7 @@ class ToolRoundCase(unittest.TestCase):
 
 
 class WrittenFilesCase(unittest.TestCase):
-    """write/edit：参数正文裁剪 + 本轮新建文件（旧 `trimWrittenArgs` / `createdPath`）。
+    """write/edit：参数正文裁剪 + 本轮新建文件（旧前端 `trimWrittenArgs` 已删；`createdPath` 仍在用）。
 
     迁移后浏览器不再组装历史，这两件事只能由服务端做；否则每写一个文件，历史里会
     多留一整份正文，而且写完文件后前端再也没有「打开文件」的药丸。

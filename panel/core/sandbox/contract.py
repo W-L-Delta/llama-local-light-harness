@@ -12,7 +12,6 @@ from typing import Any, Mapping, Protocol, Sequence
 OFF = "off"
 L0 = "L0"
 LEVELS = ("L1", "L2", "L3")
-ALL_LEVELS = (L0,) + LEVELS
 
 # 隔离强度：每一级都是最低保证；平台原生机制顺带更严没问题。
 LEVEL_REQUIRES: dict[str, tuple[str, ...]] = {

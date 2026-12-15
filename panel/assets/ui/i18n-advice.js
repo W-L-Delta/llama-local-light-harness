@@ -43,16 +43,6 @@ window.UI_I18N_ADVICE = {
 
   // ---------------- 调参建议（对话测速 / 调参参考提示语） ----------------
   "对话程序的默认上限": "Default cap for the chat app.",
-  "已是全部 32 层上 GPU，再往上加没有收益；往下调显存省得很少、速度掉很多。":
-    "already puts all 32 layers on the GPU; raising it gains nothing, while lowering it saves little VRAM and costs a lot of speed.",
-  "显存吃紧时优先压": "When VRAM is tight, lower",
-  "（q8_0 → q4_0），而不是降 ngl。": "(q8_0 → q4_0) instead of ngl.",
-  "长上下文很吃显存：先看 KV 缓存涨了多少，再决定要不要降。":
-    "Long contexts eat VRAM: check how much KV cache grew before lowering anything.",
-  "MoE 模型可以用": "For MoE models, use",
-  "让专家留在内存，显著降低显存占用。": "to keep experts in RAM and cut VRAM use significantly.",
-  "改完点「应用并重启」，再用上面的对话测速对比速度。":
-    "Click Apply & restart, then compare speed with the chat benchmark above.",
 
   // ---------------- 调参参考条目（tips 长句） ----------------
   "未检测到": "Not detected",
@@ -86,6 +76,15 @@ window.UI_I18N_ADVICE = {
     "--n-cpu-moe is active: experts are on CPU; keep the attention layers on the GPU.",
   "并发 {parallel} × 每会话 ctx = 总上下文 {ctx}；并发越高总 KV 越大。":
     "Parallel {parallel} × per-session ctx = total context {ctx}; more slots means a larger total KV cache.",
+  // F-02：Engram 调参建议（render-status.js TIP_TEXT 的动态 code 值，之前缺英文）
+  "检测到 Engram 表（{size} GB），但 `engram_mode` 没配：现在按普通权重估算；设为 ssd / ram / vram 后预算才分开。":
+    "Engram table detected ({size} GB) but `engram_mode` is unset: it is currently counted as ordinary weights; set ssd / ram / vram to split the budget.",
+  "Engram 表按 SSD 分页（{size} GB）：显存/内存都不计整张表，只留 {cache} MiB 行缓存（OS page cache 另算）。":
+    "Engram table is paged from SSD ({size} GB): neither VRAM nor RAM counts the full table, only a {cache} MiB row cache (OS page cache is extra).",
+  "Engram 表常驻内存（{size} GB）：内存预算已加回。":
+    "Engram table is resident in RAM ({size} GB): the RAM budget includes it again.",
+  "Engram 表常驻显存（{size} GB）：显存预算已加回，可能放不下；放不下会启动失败，建议改 SSD / 内存。":
+    "Engram table is resident in VRAM ({size} GB): the VRAM budget includes it again and may not fit; if it doesn't, startup fails — use SSD or RAM instead.",
   "最近一次测速：{tps} tok/s（记录于 ctx {ctx}）。":
     "Latest benchmark: {tps} tok/s (recorded at ctx {ctx}).",
   "需要按用途 / 质量 / 并发重算一套具体数值：点右上角「一键推荐」。":

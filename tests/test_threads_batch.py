@@ -61,7 +61,6 @@ class ThreadsBatchModelTest(unittest.TestCase):
 
     def test_param_meta_marks_restart(self):
         self.assertEqual(param_meta.applies_of("threads_batch"), param_meta.RESTART)
-        self.assertEqual(param_meta.group_of("threads_batch"), param_meta.RESTART)
 
 
 class ThreadsBatchWiringTest(unittest.TestCase):

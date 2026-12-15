@@ -95,6 +95,14 @@ class ConflictTest(unittest.TestCase):
         self.assertEqual(rows[0]["card"], "off")
         self.assertEqual(rows[0]["extra"], "on")
 
+    def test_ple_is_only_a_card_flag_when_engram_mode_is_enabled(self):
+        # B-07：空 mode = 不启用外置表，启动器不发 --ple，冲突列表也不能出现它
+        self.assertNotIn("--ple", card_flags(_eff(engram_path="ext.gguf")))
+        self.assertEqual(conflicts(_eff(engram_path="ext.gguf"), "--ple other.gguf"), [])
+        self.assertIn("--ple", card_flags(_eff(engram_mode="ssd", engram_path="ext.gguf")))
+        rows = conflicts(_eff(engram_mode="ssd", engram_path="ext.gguf"), "--ple other.gguf")
+        self.assertEqual([r["flag"] for r in rows], ["--ple"])
+
     def test_sampling(self):
         rows = conflicts(_eff(sampling={"temp": "0.7"}), "--temp 0.9")
         self.assertEqual(rows[0]["label"], "采样 temp")
@@ -170,6 +178,17 @@ class ApplyConflictTest(unittest.TestCase):
         self.assertEqual(result[0], "json", result)
         self.assertEqual(result[2], 202)
         self.assertEqual(self.updates[0]["gpu"]["extra_args"], "--ctx-size 8192")
+
+    def test_missing_extra_args_key_still_guards_against_existing_conf(self):
+        # B-10：payload 不带 extra_args 时不写它，但卡上已有的 extra_args 仍参与冲突检测
+        self.info["extra_args"] = "--ctx-size 32768"
+        payload = {"model": "base", "ngl": 40, "ctx": 8192, "threads": 8, "parallel": 1,
+                   "ctk": "q8_0", "ctv": "q8_0", "flash_attn": True, "vision": False}
+        result = self.h._apply(payload)
+        self.assertEqual(result[0], "json", result)
+        self.assertEqual(result[2], 409)
+        self.assertTrue(result[1]["need_confirm"])
+        self.assertEqual(self.updates, [])
 
 
 class RecommendApplyConflictTest(unittest.TestCase):

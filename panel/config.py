@@ -22,6 +22,50 @@ HEADER_RE = re.compile(r"^\s*\[([^\]]+)\]\s*$")
 KV_RE = re.compile(r"^(\s*)([A-Za-z0-9_.\-]+)(\s*=\s*)(.*)$")
 CONF_LOCK = threading.RLock()
 
+# 自由文本键：值里合法包含「空白 + #/;」（典型是 `[web] custom_api_headers` 用分号分隔
+# 多个请求头：`X-API-Key: abc ; Accept: application/json`）。这些键不做行内注释剥离，
+# 写回时也不把旧值尾部拼到新值后面（审计 BE-06 / B-05）。
+NO_INLINE_COMMENT_KEYS = frozenset({("web", "custom_api_headers")})
+
+
+def _inline_comment_at(text: str):
+    """行内注释起点：`空白 + #/;`；空值后紧跟 #/; 也算（`key = # 注释`）。"""
+    marker = re.search(r"(?<=\s)[#;]", text)
+    if marker is not None:
+        return marker
+    if text[:1] in ("#", ";"):
+        return re.match(r"[#;]", text)
+    return None
+
+
+def _strip_inline_comment(raw: str, section: str, key: str) -> str:
+    """按 section/key 规则剥掉行内注释；自由文本键保留原值。"""
+    if (section, key) in NO_INLINE_COMMENT_KEYS:
+        return raw.strip()
+    marker = _inline_comment_at(raw)
+    if marker is not None:
+        raw = raw[:marker.start()]
+    return raw.strip()
+
+
+def _inline_comment_tail(rest: str, section: str, key: str, value: str) -> str:
+    """写回时保留旧值后面的行内注释；自由文本键/新值自带注释样片段时不保留。"""
+    if (section, key) in NO_INLINE_COMMENT_KEYS:
+        return ""
+    marker = _inline_comment_at(rest)
+    if marker is None:
+        return ""
+    if _inline_comment_at(value) is not None:
+        # 新值本身含「空白 + #/;」：再拼旧尾注释会把值截断或拼出重复尾串（BE-06）
+        return ""
+    head = rest[:marker.start()]
+    if head.strip():
+        # 保留值后面的原始空白 + 注释
+        return rest[len(head.rstrip()):]
+    # 空值 + 行内注释：把 "=" 后的空白补回去，否则会拼成
+    # `token =    abc# 待填`，读侧认不出注释（审计 P1-12）
+    return " " + rest[marker.start():].lstrip()
+
 
 def write_conf_bytes(data: bytes) -> None:
     """原子替换配置文件：同目录临时文件 + os.replace，失败保留原文件。"""
@@ -60,13 +104,11 @@ def parse_conf(path: Path | None = None) -> dict:
             continue
         if "=" in text:
             key, val = text.split("=", 1)
+            key = key.strip().lower()
             # 行内注释只认「空白 + #/;」：Windows 文件名合法包含 #，
             # `D:\m\qwen#4.gguf` 不能被截成 `D:\m\qwen`（审计 P2-19）。
-            hash_at = re.search(r"(?<=\s)[#;]", val)
-            if hash_at:
-                val = val[:hash_at.start()]
-            val = val.strip()
-            values.setdefault(section, {})[key.strip().lower()] = val
+            # 自由文本键（custom_api_headers）不剥离，否则多个请求头会被截断（BE-06）。
+            values.setdefault(section, {})[key] = _strip_inline_comment(val, section, key)
     return values
 
 
@@ -145,21 +187,8 @@ def _update_conf_locked(updates: dict[str, dict[str, str]]) -> None:
                 rest = match.group(4)
                 # 行内注释只认「空白 + #/;」：Windows 文件名合法包含 #，
                 # 旧规则会把 `D:\m\qwen#4.gguf` 截成 `D:\m\qwen`（审计 P2-19）。
-                marker = re.search(r"\s[#;]", rest)
-                if marker is None and rest[:1] in ("#", ";"):
-                    # 空值时 group(3) 的 \s* 已经把 "=" 后的空白吃光，rest 直接以 # 开头
-                    marker = re.match(r"[#;]", rest)
-                if marker:
-                    head = rest[:marker.start()]
-                    if head.strip():
-                        # 保留值后面的原始空白 + 注释
-                        tail = rest[len(head.rstrip()):]
-                    else:
-                        # 空值 + 行内注释：把 "=" 后的空白补回去，否则会拼成
-                        # `token =    abc# 待填`，读侧认不出注释（审计 P1-12）
-                        tail = " " + rest[marker.start():].lstrip()
-                else:
-                    tail = ""
+                # 写侧同样不能把已经含注释样片段的新值再拼一遍旧尾注释（BE-06/B-05）。
+                tail = _inline_comment_tail(rest, section, key, value)
                 replaced = f"{match.group(1)}{match.group(2)}{match.group(3)}{value}{tail}"
         out.append(replaced if replaced is not None else line)
         last_pos[section] = len(out) - 1

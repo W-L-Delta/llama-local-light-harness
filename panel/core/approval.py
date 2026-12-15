@@ -11,9 +11,10 @@
   票据只能成功核销一次、五分钟过期；参数/工作区/级别/模型卡任何一项被改过都拒绝
   （防「批准 A 执行 B」，包括「批准在 A 目录写、实际在 B 目录写」）。
 - **fail closed**：没票、票过期、票被拒、参数不符 —— 一律不执行，返回明确原因。
-- **高危不能静默**：执行命令 / 删除 / 工作区外写（README 定义的这三类高危）在
-  「从不询问」下仍各确认一次；**越界操作每次都要确认，且不受「始终允许」豁免**——
-  grant 按工具名记，无法表达「只允许工作区内」，而越界的目标文件是这次上下文决定的。
+- **C 方案（用户定稿）**：`never`/「从不询问」真的不弹窗——工作区内的写 / 删 / 执行命令
+  都不问，连高危也不问；只剩两道底线：**越界路径每次都要确认**（不受「始终允许」豁免：
+  grant 按工具名记，无法表达「只允许工作区内」，而越界的目标文件是这次上下文决定的），
+  以及每个工具超过本轮限额时由 `executor.force_confirm` 强制确认（与 ask 无关）。
 - **授权状态也在后端**：`grant()` 记录「本会话始终允许这个工具」（只有用户显式勾选
   「始终允许」才会写入），`asked` 只记录 `kind` 模式下已经问过的同类操作；
   `risk` / `always` 模式每次都重新判定，不写 `asked`。状态存在
@@ -422,14 +423,27 @@ def _prune_tickets() -> None:
 
 
 def request(conv: str, name: str, args: dict, level: str, role: str,
-            workspace: str) -> dict:
-    """要问人：签发一张一次性票据。不需要问时返回 needs_confirm=False。"""
+            workspace: str, *, force: bool = False, force_reason: str = "") -> dict:
+    """要问人：签发一张一次性票据。不需要问时返回 needs_confirm=False。
+
+    `force=True` 用于「每工具单轮限额超限」这类强制审批（executor.force_confirm）：
+    `check()` 在 never 档 / read 类工具 / kind 档已记住同类时本来会说"不用问"，
+    但超限必须能弹窗，所以 force 场景**跳过 needs_confirm 直接签票**（审计 B-19 后续小 bug）。
+    force 票仍走同一套一次性/绑定/TTL/审计；`ask` 记为 `"force"`，`decide()` 不会把它
+    写进 `asked`（否则一次强制批准会污染同类记忆），`remember` 勾选仍可显式 grant。
+    """
     conv = str(conv or "").strip()
     args = args if isinstance(args, dict) else {}
     if not _valid_id(conv):
         return {"needs_confirm": False, "error": "缺少会话 id，无法记录审批"}
     verdict = check(conv, name, args, level, role, workspace)
-    if not verdict["needs_confirm"]:
+    if force:
+        # 保留 check 的 kind/risk/ask_key/outside 等展示/审计信息，只强制要确认；
+        # reason 用调用方给的实际超限原因（如「本轮 write 已调用 2 次（上限 1）…」）。
+        forced_reason = str(force_reason or "").strip() or "本轮调用已超过该工具上限，需要人工确认"
+        verdict = {**verdict, "needs_confirm": True, "forced": True,
+                   "reason": forced_reason, "ask": "force"}
+    elif not verdict["needs_confirm"]:
         return verdict
     lvl = _norm_level(level)
     rl = _norm_role(role)
@@ -447,8 +461,9 @@ def request(conv: str, name: str, args: dict, level: str, role: str,
                 "hash": _args_hash(name, args, lvl, rl, wk),
                 "level": lvl, "role": rl, "workspace": wk,
                 # 记录这张票是在哪种询问模式下发起的：decide() 只给 kind 模式的同类记账，
-                # risk/always 每次都要重新判定（否则批准过一次高危 = 同类高危永久静默）。
+                # risk/always/force 都不写 asked（否则批准过一次 = 同类/超限永久静默）。
                 "ask": str(verdict.get("ask") or "kind").strip().lower(),
+                "forced": bool(force),
                 "created": now, "expires": now + TICKET_TTL,
                 "allow": None, "ask_key": verdict["ask_key"], "used": False,
             }
@@ -459,7 +474,7 @@ def request(conv: str, name: str, args: dict, level: str, role: str,
                 "error": "待审批过多，请稍后重试"}
     _audit({"event": "asked", "ticket": tid, "conv": conv, "tool": name,
             "kind": verdict["kind"], "risk": verdict["risk"], "level": level,
-            "role": role, "reason": verdict["reason"]})
+            "role": role, "reason": verdict["reason"], "forced": bool(force)})
     return {**verdict, "ticket": tid, "expires_at": int(now + TICKET_TTL)}
 
 
@@ -517,12 +532,15 @@ def decide(ticket: str, allow: bool, remember: bool = False) -> dict:
         rec["allow"] = bool(allow)
         conv, name, key = rec["conv"], rec["name"], rec.get("ask_key") or ""
         ask = str(rec.get("ask") or "").strip().lower()
+        forced = bool(rec.get("forced"))
     if allow and remember:
         # 只有前端显式勾了「始终允许」才会走到这里：grant 是用户明示的本会话永久放行
         grant(conv, name)
-    elif allow and key and ask == "kind":
-        # 「同类只问一次」只属于 kind（标准）模式；risk/always 不记 asked，
-        # 否则批准过一次高危操作后，同类的下一次高危调用会被静默放行。
+    elif allow and key and ask == "kind" and not forced:
+        # 「同类只问一次」只属于 kind（标准）模式；risk/always/force 不记 asked，
+        # 否则批准过一次高危/超限操作后，同类调用会被静默放行。
+        # force 票（每工具超限）尤其不能写 asked：否则浏览器/脚本批准一次后，
+        # 同工具下一次超限（甚至下一轮）会被误认为「已经问过」而不再弹窗。
         with _STATE_LOCK:
             r = _conv_rec(conv, create=True)
             if key not in r["asked"]:
@@ -530,7 +548,8 @@ def decide(ticket: str, allow: bool, remember: bool = False) -> dict:
                 r["updatedAt"] = round(time.time(), 3)
                 _save_state()
     _audit({"event": "decided", "ticket": tid, "conv": conv, "tool": name,
-            "allow": bool(allow), "remember": bool(remember), "ask": ask})
+            "allow": bool(allow), "remember": bool(remember), "ask": ask,
+            "forced": forced})
     return {"ok": True, "allow": bool(allow)}
 
 

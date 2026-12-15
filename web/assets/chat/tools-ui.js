@@ -22,7 +22,8 @@
       ? I18N.t("模型想用 <b>{name}</b> 动<b>工作区之外</b>的内容", { name: esc(name) })
       : I18N.t("模型想执行一次{risk}的 <b>{name}</b>（{kind}）", { risk: riskText, name: esc(name), kind: kindText });
     // 询问策略说明：不同 ask 模式的「问法」完全不同，写错会让用户以为程序坏了。
-    // 特别是 never：它现在仍会为高危（越界写 / 删除 / 执行）各问一次（审计 P0-1）。
+    // C 方案（用户定稿）：never 下工作区内写 / 删 / shell 都不弹窗，只有越界路径与
+    // 超限强制审批仍会问；弹窗只在真的需要确认时出现（越界 / 超限 / 其它 ask 模式）。
     let askHint;
     if (pol.ask === "always") {
       askHint = '<label style="display:flex;gap:8px;align-items:center;margin-top:10px;font-size:12px;color:var(--dim);cursor:pointer">' +
@@ -30,7 +31,7 @@
         I18N.t("本会话内「{kind}」不再询问", { kind: kindText }) + '</label>';
     } else if (pol.ask === "never") {
       askHint = '<div class="hintx" style="margin-top:10px">' +
-        I18N.t("这张卡设为「从不询问」；但越界写 / 删除 / 执行命令属于高危，仍会各确认一次。") + '</div>';
+        I18N.t("这张卡设为「从不询问」；工作区内写 / 删 / 执行命令都不再弹窗，只有越界路径（以及某个工具超过本轮限额时）仍会确认。") + '</div>';
     } else if (pol.ask === "risk") {
       askHint = '<div class="hintx" style="margin-top:10px">' +
         I18N.t("「只问高危」：越界写 / 删除 / 执行命令每次都会确认。") + '</div>';
@@ -38,6 +39,13 @@
       askHint = '<div class="hintx" style="margin-top:10px">' +
         I18N.t("本等级固定：本会话内「{kind}」只问一次，之后同类自动放行（🔒 菜单可清除已记住的批准）", { kind: kindText }) + '</div>';
     }
+    // shell 的提醒要按实际询问策略写：只有 always/risk 才是「每次都确认」；
+    // kind 是同类只问一次、超限后每次问；never 默认不问（仅超限）。
+    const shellHint = pol.ask === "never"
+      ? I18N.t("这张卡设为「从不询问」：执行命令默认不再确认（只有超过本轮限额才会问）；执行记录写入审计日志 panel/data/shell-audit.log")
+      : (pol.ask === "always" || pol.ask === "risk"
+        ? I18N.t("执行命令每次都会确认一次，并写入审计日志 panel/data/shell-audit.log")
+        : I18N.t("本等级下「执行命令」同类只问一次；超过本轮限额后每次都会确认；执行记录写入审计日志 panel/data/shell-audit.log"));
     return new Promise((resolve) => {
       dialog({
         title: I18N.t("{risk}操作：{kind}（{name}）", { risk: riskText, kind: kindText, name: name }),
@@ -47,8 +55,7 @@
               '<div class="hintx">' + I18N.t("信任等级：{trust} · {ask}<br>不是权限——权限决定能不能用，信任等级只决定问不问、每个工具每轮能用几次",
                 { trust: I18N.t(TRUST_LABEL[pol.level] || pol.level), ask: I18N.t(ASK_LABEL[pol.ask] || pol.ask) }) + '</div>' +
               (name === "shell"
-                ? '<div class="hintx" style="margin-top:10px;color:var(--danger-fg,#ffb4a8)">' +
-                  I18N.t("执行命令每次都会确认一次，并写入审计日志 panel/data/shell-audit.log") + '</div>'
+                ? '<div class="hintx" style="margin-top:10px;color:var(--danger-fg,#ffb4a8)">' + shellHint + '</div>'
                 : ""),
         ok: I18N.t("允许"), cancel: I18N.t("拒绝"), danger: risk === "high",
         onOpen(box, close) {
@@ -86,23 +93,8 @@
     try { return new URL(url).hostname.replace(/^www\./, ""); } catch (e) { return ""; }
   }
 
-  // 写/追加成功后，把 tool_call 里的大段正文换成「路径 + 字数」，
-  // 否则已落盘的正文会一直占着上下文（每轮重发）。需要引用时用 read 读回。
-  const TRIM_KEEP = 400;   // 参数小于这个长度就不动，避免把小写入弄乱
-  function trimWrittenArgs(tc, args, result) {
-    try {
-      if (!tc || !tc.function) return;
-      if (tc.function.name !== "write" && tc.function.name !== "edit") return;
-      if (!/^已(写入|追加|修改)/.test(result || "")) return;
-      const raw = tc.function.arguments || "";
-      const content = typeof args.content === "string" ? args.content : "";
-      const newText = typeof args.new === "string" ? args.new : "";
-      if (content.length < TRIM_KEEP && newText.length < TRIM_KEEP) return;
-      const slim = { path: args.path || args.file || "", chars: content.length || newText.length,
-                     appended: !!args.append, trimmed: true };
-      tc.function.arguments = JSON.stringify(slim);
-    } catch (e) {}
-  }
+  // 写/追加成功后把大段正文换成「路径 + 字数」的逻辑已服务端化（panel/agent/loop.py）；
+  // 前端不再裁剪 tool_call 参数（旧 trimWrittenArgs / TRIM_KEEP 已删除，DC-01 收尾）。
 
   function createdPath(tc, result) {
     const name = tc.function.name;
@@ -228,11 +220,9 @@
   window.approveTool = approveTool;
   window.parseSearchResults = parseSearchResults;
   window.hostOf = hostOf;
-  window.trimWrittenArgs = trimWrittenArgs;
   window.createdPath = createdPath;
   window.traceLabel = traceLabel;
   window.revealFile = revealFile;
   window.renderFilePill = renderFilePill;
   window.renderTrace = renderTrace;
-  window.TRIM_KEEP = TRIM_KEEP;
 })();

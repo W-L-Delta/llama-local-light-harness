@@ -1,4 +1,4 @@
-// windowless-runner.cs
+﻿// windowless-runner.cs
 //
 // A console-free launcher for the keepalive task.
 //

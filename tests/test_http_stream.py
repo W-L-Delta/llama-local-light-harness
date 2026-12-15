@@ -11,6 +11,7 @@
    而长连接自己的额度满时回 503。
 """
 
+import errno
 import http.client
 import socket
 import sys
@@ -174,6 +175,121 @@ class SlotHandoffCase(unittest.TestCase):
             finally:
                 conn.close()
             time.sleep(0.1)   # 让 handler 走完 _stream_end
+
+
+class _DeadWriter:
+    def __init__(self, exc):
+        self.exc = exc
+
+    def write(self, data):
+        if self.exc is not None:
+            raise self.exc
+        return len(data)
+
+    def flush(self):
+        if self.exc is not None:
+            raise self.exc
+
+
+class _DeadClient:
+    """假 handler：在 end_headers / wfile.write / flush 指定位置抛断连异常。"""
+
+    def __init__(self, exc=None, fail="end_headers"):
+        self.exc = exc
+        self.fail = fail
+        self.close_connection = False
+        self.closed_slots = []
+        self._wfile = _DeadWriter(exc if fail == "write" else None)
+        self._slot = None
+        self._stream_slot = None
+
+    @property
+    def wfile(self):
+        return self._wfile
+
+    def send_response(self, status):
+        return None
+
+    def send_header(self, name, value):
+        return None
+
+    def end_headers(self):
+        if self.fail == "end_headers" and self.exc is not None:
+            raise self.exc
+
+    # 与 PanelHTTPBase 同名的槽位方法（可重复调用）
+    def _release_request_slot(self):
+        slot = getattr(self, "_slot", None)
+        if slot is None:
+            return
+        self._slot = None
+        slot.release()
+
+    def _stream_end(self):
+        slot = getattr(self, "_stream_slot", None)
+        if slot is None:
+            return
+        self._stream_slot = None
+        slot.release()
+
+
+class ClientDisconnectTest(unittest.TestCase):
+    """B-19：客户端断连要静默收尾，不能变成 500 / 内部错误 Traceback。"""
+
+    def setUp(self):
+        self._old_slots = httpbase._SLOTS
+        self._old_stream = httpbase._STREAM_SLOTS
+        self.addCleanup(self._restore)
+
+    def _restore(self):
+        httpbase._SLOTS = self._old_slots
+        httpbase._STREAM_SLOTS = self._old_stream
+
+    def test_classifier(self):
+        self.assertTrue(httpbase.is_client_disconnect(BrokenPipeError(errno.EPIPE, "pipe")))
+        self.assertTrue(httpbase.is_client_disconnect(ConnectionResetError(errno.ECONNRESET, "reset")))
+        self.assertTrue(httpbase.is_client_disconnect(ConnectionAbortedError(errno.ECONNABORTED, "abort")))
+        self.assertTrue(httpbase.is_client_disconnect(TimeoutError("timed out")))
+        self.assertTrue(httpbase.is_client_disconnect(OSError(errno.EPIPE, "pipe")))
+        self.assertFalse(httpbase.is_client_disconnect(OSError(errno.EIO, "io")))
+        self.assertFalse(httpbase.is_client_disconnect(ValueError("bug")))
+
+    def test_send_swallows_disconnect_at_end_headers_and_write(self):
+        for exc in (ConnectionAbortedError(errno.ECONNABORTED, "aborted"),
+                    ConnectionResetError(errno.ECONNRESET, "reset"),
+                    BrokenPipeError(errno.EPIPE, "pipe")):
+            for fail in ("end_headers", "write"):
+                handler = _DeadClient(exc, fail=fail)
+                httpbase.PanelHTTPBase._send(handler, 200, b"x", "text/plain")
+                self.assertTrue(handler.close_connection, f"{exc!r}@{fail} 应标记关连接")
+
+    def test_send_still_raises_real_errors(self):
+        handler = _DeadClient(OSError(errno.EIO, "disk io"), fail="end_headers")
+        with self.assertRaises(OSError):
+            httpbase.PanelHTTPBase._send(handler, 200, b"x", "text/plain")
+
+    def test_stream_start_swallows_disconnect_and_returns_slots(self):
+        httpbase._STREAM_SLOTS = threading.BoundedSemaphore(1)
+        httpbase._SLOTS = threading.BoundedSemaphore(1)
+        handler = _DeadClient(ConnectionAbortedError(errno.ECONNABORTED, "aborted"))
+        self.assertTrue(httpbase._SLOTS.acquire(blocking=False))
+        handler._slot = httpbase._SLOTS      # PanelHTTPBase 的 _slot 记的是信号量对象
+        self.assertFalse(httpbase.PanelHTTPBase._stream_start(handler, "text/event-stream"))
+        self.assertTrue(handler.close_connection)
+        # 两个额度都已归还：可再次 acquire
+        self.assertTrue(httpbase._STREAM_SLOTS.acquire(blocking=False))
+        self.assertTrue(httpbase._SLOTS.acquire(blocking=False))
+
+    def test_stream_start_releases_slots_on_real_error(self):
+        httpbase._STREAM_SLOTS = threading.BoundedSemaphore(1)
+        httpbase._SLOTS = threading.BoundedSemaphore(1)
+        handler = _DeadClient(OSError(errno.EIO, "io"))
+        self.assertTrue(httpbase._SLOTS.acquire(blocking=False))
+        handler._slot = httpbase._SLOTS
+        with self.assertRaises(OSError):
+            httpbase.PanelHTTPBase._stream_start(handler, "text/event-stream")
+        self.assertTrue(httpbase._STREAM_SLOTS.acquire(blocking=False))
+        self.assertTrue(httpbase._SLOTS.acquire(blocking=False))
 
 
 if __name__ == "__main__":

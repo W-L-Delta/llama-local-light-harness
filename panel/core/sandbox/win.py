@@ -13,6 +13,7 @@ import msvcrt
 import os
 import shutil
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
@@ -51,6 +52,16 @@ JOB_OBJECT_LIMIT_ACTIVE_PROCESS = 0x00000008
 JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
 JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
 ACTIVE_PROCESS_LIMIT = 64
+# 目录 junction（mount point reparse point）：直接用 Win32 API 建/删，不经过 cmd.exe。
+# 工作区路径是用户可控变量；把它拼进 `cmd /c mklink` 时，无空格路径里的 `&` 会被
+# cmd 当成命令分隔符（S-06）。Win32 API 按字节写 reparse data，元字符不参与解析。
+GENERIC_WRITE = 0x40000000
+OPEN_EXISTING = 3
+FILE_FLAG_BACKUP_SEMANTICS = 0x02000000
+FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000
+FSCTL_SET_REPARSE_POINT = 0x000900A4
+IO_REPARSE_TAG_MOUNT_POINT = 0xA0000003
+INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
 
 _CAPABILITY_SIDS = {
     "internetClient": "S-1-15-3-1",
@@ -204,6 +215,16 @@ _kernel32.TerminateJobObject.argtypes = [wintypes.HANDLE, wintypes.UINT]
 _kernel32.TerminateJobObject.restype = wintypes.BOOL
 _kernel32.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
 _kernel32.TerminateProcess.restype = wintypes.BOOL
+_kernel32.CreateFileW.argtypes = [
+    wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
+    wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE,
+]
+_kernel32.CreateFileW.restype = wintypes.HANDLE
+_kernel32.DeviceIoControl.argtypes = [
+    wintypes.HANDLE, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD,
+    ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p,
+]
+_kernel32.DeviceIoControl.restype = wintypes.BOOL
 
 
 def _sid_to_string(psid: ctypes.c_void_p) -> str:
@@ -471,6 +492,91 @@ def _junction_target(path: str | os.PathLike[str]) -> str:
     return raw
 
 
+def _mount_point_reparse_data(target: str) -> bytes:
+    """构造 IO_REPARSE_TAG_MOUNT_POINT 的 reparse data（UTF-16LE）。
+
+    布局（REPARSE_DATA_BUFFER）：
+      ReparseTag(4) ReparseDataLength(2) Reserved(2)
+      SubstituteNameOffset(2) SubstituteNameLength(2) PrintNameOffset(2) PrintNameLength(2)
+      PathBuffer: substitute NUL print NUL
+    两个名字的长度按字节计、**不含**结尾 NUL；PrintNameOffset 相对 PathBuffer 起点。
+    substitute 用 NT 对象路径（``\\??\\D:\\...``），print name 用普通绝对路径。
+    """
+    path = os.path.abspath(str(target))
+    if path.startswith("\\\\"):
+        substitute = "\\??\\UNC\\" + path[2:]
+    else:
+        substitute = "\\??\\" + path
+    sub = substitute.encode("utf-16-le")
+    prn = path.encode("utf-16-le")
+    pathbuf = sub + b"\0\0" + prn + b"\0\0"
+    data = struct.pack("<HHHH", 0, len(sub), len(sub) + 2, len(prn)) + pathbuf
+    return struct.pack("<IHH", IO_REPARSE_TAG_MOUNT_POINT, len(data), 0) + data
+
+
+def _set_mount_point(alias: str, target: str) -> None:
+    """把已存在的空目录 alias 设成指向 target 的目录 junction。"""
+    data = _mount_point_reparse_data(target)
+    buf = ctypes.create_string_buffer(data, len(data))
+    long_alias = alias if alias.startswith("\\\\?\\") else "\\\\?\\" + alias
+    handle = _kernel32.CreateFileW(
+        long_alias, GENERIC_WRITE, 0, None, OPEN_EXISTING,
+        FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, None)
+    if handle in (None, 0, INVALID_HANDLE_VALUE):
+        raise OSError(f"CreateFileW 失败（Win32 error {ctypes.get_last_error()}）")
+    try:
+        returned = wintypes.DWORD(0)
+        ok = _kernel32.DeviceIoControl(
+            handle, FSCTL_SET_REPARSE_POINT, buf, len(data), None, 0,
+            ctypes.byref(returned), None)
+        if not ok:
+            raise OSError("DeviceIoControl(FSCTL_SET_REPARSE_POINT) 失败"
+                          f"（Win32 error {ctypes.get_last_error()}）")
+    finally:
+        _kernel32.CloseHandle(handle)
+
+
+def _discard_alias_dir(alias: str) -> None:
+    """创建失败时清掉刚建的目录/junction（只删链接本身，不跟随目标）。"""
+    try:
+        if os.path.lexists(alias):
+            os.rmdir(alias)
+    except OSError:
+        pass
+
+
+def _create_junction(alias: str, target: str) -> None:
+    """用 Win32 reparse point API 建 alias -> target 的目录 junction。
+
+    绝不调用 cmd.exe：工作区路径含 ``&``、``%``、``^``、``!``、空格、中文时都按
+    字面路径写入 reparse data，不做命令行拼接/展开/转义。创建后校验 junction
+    确实指向完整 target，失败即回收并报 SandboxError（fail-closed）。
+    """
+    alias_path = os.path.abspath(str(alias))
+    target_path = os.path.abspath(str(target))
+    if not os.path.isdir(target_path):
+        raise SandboxError(f"创建沙箱别名失败（{alias_path}）：工作区不存在：{target_path}")
+    try:
+        os.mkdir(alias_path)
+    except OSError as exc:
+        raise SandboxError(f"创建沙箱别名失败（{alias_path}）：{exc}") from exc
+    try:
+        _set_mount_point(alias_path, target_path)
+        if not _is_junction(alias_path):
+            raise SandboxError(f"创建沙箱别名失败（{alias_path}）：结果不是 junction")
+        got = _junction_target(alias_path)
+        if (not got
+                or os.path.normcase(os.path.abspath(got)) != os.path.normcase(target_path)):
+            raise SandboxError(
+                f"创建沙箱别名失败（{alias_path}）：junction 目标不符（{got or '空'}）")
+    except SandboxError:
+        _discard_alias_dir(alias_path)
+        raise
+    except Exception as exc:  # noqa: BLE001 - 统一转 SandboxError，不回落
+        _discard_alias_dir(alias_path)
+        raise SandboxError(f"创建沙箱别名失败（{alias_path}）：{exc}") from exc
+
+
 def _ensure_alias(ws: str, sid: str) -> str:
     """为工作区做一个 C: 盘别名。
 
@@ -478,6 +584,9 @@ def _ensure_alias(ws: str, sid: str) -> str:
     FileSystem provider 在 cwd 位于该盘时会报 “找不到驱动器”。把工作区
     通过 junction 放到可访问的 C: 路径下作为 shell cwd：相对路径/绝对路径
     都能继续用，文件仍然落在原工作区；sandbox 不因此多放行任何文件。
+
+    建/删 junction 都用 Win32 API + os.rmdir，不经过 cmd.exe（S-06：工作区
+    路径里的 ``&`` 等元字符不得有机会被 cmd 解析成命令）。
     """
     root = _alias_root()
     root.mkdir(parents=True, exist_ok=True)
@@ -492,21 +601,12 @@ def _ensure_alias(ws: str, sid: str) -> str:
                 return str(alias)
         except OSError:
             pass
-        # 只清理本命名空间下的旧 junction/空目录；/s 会误删目录，绝不用。
-        r = subprocess.run(
-            [os.environ.get("COMSPEC") or "cmd.exe", "/c", "rmdir", str(alias)],
-            capture_output=True, text=True, encoding="utf-8", errors="replace",
-            timeout=30, creationflags=CREATE_NO_WINDOW)
-        if r.returncode != 0:
-            detail = (r.stderr or r.stdout or "").strip()[-300:]
-            raise SandboxError(f"清理沙箱别名失败（{alias}）：{detail}")
-    r = subprocess.run(
-        [os.environ.get("COMSPEC") or "cmd.exe", "/c", "mklink", "/J", str(alias), ws],
-        capture_output=True, text=True, encoding="utf-8", errors="replace",
-        timeout=30, creationflags=CREATE_NO_WINDOW)
-    if r.returncode != 0:
-        detail = (r.stderr or r.stdout or "").strip()[-300:]
-        raise SandboxError(f"创建沙箱别名失败（{alias}）：{detail}")
+        # 只清理本命名空间下的旧 junction：_remove_alias 校验在别名根内、且只对
+        # junction 做 os.rmdir（不跟随目标、不删真实目录，也绝不用 cmd rmdir）。
+        removed, err = _remove_alias(str(alias))
+        if not removed and os.path.lexists(alias):
+            raise SandboxError(f"清理沙箱别名失败（{alias}）：{err or '路径仍存在'}")
+    _create_junction(str(alias), ws)
     # junction 本身不复制目标 ACL；这里确保可遍历/读取。真正的写入仍按原工作区 ACL。
     _grant(alias, sid, "(RX)")
     return str(alias)

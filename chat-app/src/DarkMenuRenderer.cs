@@ -1,4 +1,4 @@
-// DarkMenuRenderer.cs —— 深色菜单渲染器（含内部 DarkColors 配色表）
+﻿// DarkMenuRenderer.cs —— 深色菜单渲染器（含内部 DarkColors 配色表）
 // 菜单项画成强调色渐变泡泡：和网页里的主按钮 / 选中行共用一套配色（bg + accent）。
 
 using System;
@@ -11,16 +11,14 @@ namespace LlamaChat
     internal sealed class DarkMenuRenderer : ToolStripProfessionalRenderer
     {
         private readonly Color bg;
-        private readonly Color fg;
         private readonly Color accent;
 
-        public DarkMenuRenderer(Color bg, Color fg) : this(bg, fg, Color.FromArgb(76, 141, 255)) { }
-
-        public DarkMenuRenderer(Color bg, Color fg, Color accent)
-            : base(new DarkColors(bg, fg, accent))
+        // B-20/DC-03：删掉未使用的 2 参构造与只赋值不读的 fg（DarkColors.fg 一并清掉）。
+        // 菜单文字颜色由 OnRenderItemText 的 TextOn() 按泡泡底色自适应，不吃传入的 fg。
+        public DarkMenuRenderer(Color bg, Color accent)
+            : base(new DarkColors(bg, accent))
         {
             this.bg = bg;
-            this.fg = fg;
             this.accent = accent;
         }
 
@@ -138,13 +136,11 @@ namespace LlamaChat
         private sealed class DarkColors : ProfessionalColorTable
         {
             private readonly Color bg;
-            private readonly Color fg;
             private readonly Color accent;
 
-            public DarkColors(Color bg, Color fg, Color accent)
+            public DarkColors(Color bg, Color accent)
             {
                 this.bg = bg;
-                this.fg = fg;
                 this.accent = accent;
             }
 

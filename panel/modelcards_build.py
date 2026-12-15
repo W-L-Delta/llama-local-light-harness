@@ -276,10 +276,12 @@ def _fill_thinking_from_props(values: dict, models: dict) -> None:
     if not pending:
         return
     try:
-        from core import llama_props
+        # 从子模块直接取函数：`from core import llama_props` 依赖 core.llama_props 已被导入，
+        # 单独跑 test_module_references 时会因导入顺序误报（守卫按 hasattr(core, ...) 查）。
+        from core.llama_props import props as llama_props_props
         from core.panelproc import server_port
 
-        data = llama_props.props(server_port(values))
+        data = llama_props_props(server_port(values))
     except Exception:  # noqa: BLE001  读不到服务端不影响出卡
         return
     if not isinstance(data, dict) or not data:
@@ -350,7 +352,8 @@ def _vision_fields(values: dict, role: str, rel: str, path) -> dict:
     """
     mmproj_rel = effective_mmproj(values, role)
     mmproj_path = resolve_path(mmproj_rel) if mmproj_rel else None
-    mmproj_ok = bool(mmproj_path and mmproj_path.exists())
+    # 目录不算投影（is_file 而不是 exists；B-08：同名目录不能混过存在性检查）
+    mmproj_ok = bool(mmproj_path and mmproj_path.is_file())
     # 读模型/投影的 GGUF 元数据：projection_dim 必须等于 embedding_length。
     # 只在真配了投影时才读（没配投影的卡不需要，避免每次 state 都扫一遍大模型头）
     model_meta, mm_meta, dim_ok = {}, {}, None
@@ -488,21 +491,30 @@ def _card_size(path, rel: str) -> int:
 
 
 def _engram_fields(values: dict, section: str, path, size: int):
-    """Engram（W3-02/W3-04）字段 + 主干权重，返回 (weights_size, 字段字典)。
+    """Engram（W3-02/W3-04/W3-07）字段 + 主干权重，返回 (weights_size, 字段字典)。
 
     内置表已经算进 size，主干权重要减掉；外置表不在模型文件里，不参与这个减法。
+
+    B-07：`engram_mode` 为空/非法 = **禁用外置 Engram**。此时 `engram_path` 被忽略
+    （启动器不发 `--ple`、预算不计表），`engram_path_cfg` 仍保留配置原值供表单回显；
+    内置表不受影响（它随主模型分片加载，mode 只决定预算怎么拆）。
     """
     # Qwen4 把表放在 split 2/2，所以 `size`（整组总量）里含表。
     # 检测只能读 tensor 段（part2 没有 arch）；gguf 层按 mtime 缓存，冷启动每张卡约 0.2s。
     engram = engram_info(str(path)) if (path and path.exists()) else {}
     embedded_present = bool(engram.get("present"))
     engram_rel = str(cfg_get(values, section, "engram_path", "") or "").strip()
-    engram_abs = resolve_path(engram_rel) if engram_rel else None
+    engram_mode = str(cfg_get(values, section, "engram_mode", "") or "").strip().lower()
+    if engram_mode not in ("ssd", "ram", "vram"):
+        engram_mode = ""
+    # 外置表只在选了位置时生效；空 mode 时整条 engram_path 被忽略（不检测/不校验/不占预算）
+    external_active = bool(engram_rel) and bool(engram_mode)
+    engram_abs = resolve_path(engram_rel) if external_active else None
     ext = external_table_info(str(engram_abs)) if engram_abs else {}
     # 外置表校验错误（保存时会被拒；手改 conf 时读侧也要能看见原因）
-    engram_error = validate_external(str(path or ""), str(engram_abs or "")) if engram_rel else ""
-    engram_conflict = embedded_present and bool(engram_rel)
-    if embedded_present or not engram_rel:
+    engram_error = validate_external(str(path or ""), str(engram_abs or "")) if external_active else ""
+    engram_conflict = embedded_present and external_active
+    if embedded_present or not external_active:
         # 内置表优先；A+B 同时存在时以内置为准，冲突由 engram_error 标出（保存路径拒绝）
         engram_present = embedded_present
         engram_size = int(engram.get("size") or 0)
@@ -521,16 +533,14 @@ def _engram_fields(values: dict, section: str, path, size: int):
     weights_size = size - engram_size if (engram_present and engram_embedded) else size
     if weights_size < 0:
         weights_size = 0
-    engram_mode = str(cfg_get(values, section, "engram_mode", "") or "").strip().lower()
-    if engram_mode not in ("ssd", "ram", "vram"):
-        engram_mode = ""
     fields = {
         # Engram（W3-02）：present/embedded/path/size/quant/split/mode/ok。
         # `engram_size` 是 tensor 数据字节数（不是文件大小）；`engram_mode` 留给
         # W3-06/07 生成启动参数，这里只原样下发（非法值归一成空，不猜默认）。
         "engram_present": engram_present,
         "engram_embedded": engram_embedded,
-        "engram_external": bool(engram_rel),
+        # 外置表是否**生效**（mode 非空才算）；配置原值见 engram_path_cfg
+        "engram_external": external_active,
         "engram_conflict": engram_conflict,
         "engram_error": engram_error,
         "engram_path": engram_path,
@@ -543,6 +553,19 @@ def _engram_fields(values: dict, section: str, path, size: int):
         "engram_ok": engram_ok,
     }
     return weights_size, fields
+
+
+def _think_max_tok(values: dict, role: str, section: str) -> int:
+    """思考长度上限（W2-11）：0 = 不限（启动时映射 --reasoning-budget -1）。
+
+    旧版单模型配置把 `[model] think_max_tok` 当全局值；只有 **base 卡**回落它
+    （与两端启动器同一口径，B-01）。自建卡只读自己的卡段，不继承 base 的预算，
+    否则给自建卡传了不属于它的思考预算。
+    """
+    raw = cfg_get(values, section, "think_max_tok", "")
+    if not str(raw or "").strip() and role == "base":
+        raw = cfg_get(values, "model", "think_max_tok", "")
+    return max(0, min(65536, as_int(raw, 0)))
 
 
 def _param_fields(values: dict, role: str, section: str, rel: str, info: dict,
@@ -565,8 +588,7 @@ def _param_fields(values: dict, role: str, section: str, rel: str, info: dict,
                      for k in SAMPLING_KEYS},
         "max_tokens": as_int(cfg_get(values, section, "max_tokens", "4096"), 4096),
         # 思考长度上限（W2-11）：0 = 不限（启动时映射 --reasoning-budget -1）
-        "think_max_tok": max(0, min(65536,
-                                    as_int(cfg_get(values, section, "think_max_tok", "0"), 0))),
+        "think_max_tok": _think_max_tok(values, role, section),
     }
 
 

@@ -24,7 +24,7 @@ I18N = (ROOT / "web" / "assets" / "i18n.js").read_text(encoding="utf-8")
 # 外壳源码已按类拆成多个 .cs 文件（Program/Dwm/WindowMemory/MainForm/ConsoleForm/DarkMenuRenderer），
 # 断言按「整个外壳源码」拼接后检查，语义不变。
 SHELL_SRC = ROOT / "chat-app" / "src"
-PROGRAM = "\n".join(p.read_text(encoding="utf-8") for p in sorted(SHELL_SRC.glob("*.cs")))
+PROGRAM = "\n".join(p.read_text(encoding="utf-8-sig") for p in sorted(SHELL_SRC.glob("*.cs")))
 
 
 class AccentTextTest(unittest.TestCase):
@@ -65,11 +65,13 @@ class ConsoleTitleBarTest(unittest.TestCase):
         self.assertGreaterEqual(CONSOLE_THEME.count("postTheme("), 2, "apply 和 reset 都要发")
 
     def test_shell_routes_messages_by_type(self):
-        # W4-27：消息类型不再用 IndexOf 猜，改为解析 JSON 的 type 字段
+        # W4-27/B-14：聊天页与控制台都改为解析 JSON 的 type 字段（不再用 IndexOf 猜）
         self.assertIn("internal static string MsgType(", PROGRAM)
-        self.assertEqual(PROGRAM.count("string kind = Program.MsgType(raw);"), 2,
-                         "主窗与浮出控制台都要按 type 分发")
+        self.assertEqual(PROGRAM.count("string kind = Program.MsgType(raw);"), 3,
+                         "聊天页、内嵌控制台与浮出控制台都要按 type 分发")
         self.assertIn('if (kind == "theme")', PROGRAM)
+        self.assertIn('if (kind == "open-console")', PROGRAM)
+        self.assertIn('if (kind == "open-chat")', PROGRAM)
         self.assertIn("Dwm.ApplyColors", PROGRAM)
         self.assertIn("ApplyMenuTheme", PROGRAM)
 
@@ -105,7 +107,7 @@ class ShellLangTest(unittest.TestCase):
 
     def test_shell_has_apply_lang(self):
         self.assertIn("internal void ApplyLang(bool en)", PROGRAM)
-        self.assertIn('\\"lang\\"', PROGRAM)
+        self.assertIn('if (kind == "lang")', PROGRAM, "语言切换也要按 type == lang 分发，不能嗅探字面量")
         self.assertIn("ReadLangEn()", PROGRAM)
 
 
@@ -426,6 +428,152 @@ class CardModalThemeTest(unittest.TestCase):
         js = (ROOT / "panel/assets/ui/render-card.js").read_text(encoding="utf-8")
         self.assertIn('mask.className = "mcard-mask"', js)
         self.assertIn('<div class="mcard-dlg">', js)
+
+
+class MessageRoutingGuardTest(unittest.TestCase):
+    """B-14：聊天 WebView 也走 Program.MsgType / StrField，不用 IndexOf / HexValue 嗅探。"""
+
+    def test_no_indexof_message_sniffing(self):
+        for needle in ('IndexOf("\\"open-console\\"")',
+                       'IndexOf("\\"lang\\"")',
+                       'IndexOf("\\"theme\\"")'):
+            self.assertNotIn(needle, PROGRAM, f"外壳仍在用 IndexOf 嗅探消息：{needle}")
+        self.assertNotIn("HexValue", PROGRAM, "旧手写 JSON 扫描 HexValue 应已删除")
+        self.assertIn("WebMessage.Kind(raw)", PROGRAM)
+        self.assertIn("WebMessage.Field(raw, key)", PROGRAM)
+
+    def test_chat_handler_uses_msgtype_and_strfield(self):
+        chat = (SHELL_SRC / "MainForm.cs").read_text(encoding="utf-8-sig")
+        marker = "chatView.CoreWebView2.WebMessageReceived"
+        block = chat[chat.index(marker):chat.index("consoleView.CoreWebView2.WebMessageReceived")]
+        self.assertIn("string kind = Program.MsgType(raw);", block)
+        self.assertIn('if (kind == "open-console")', block)
+        self.assertIn('if (kind == "lang")', block)
+        self.assertIn("Program.StrField(raw, \"caption\")", block)
+        self.assertIn("Program.StrField(raw, \"accent\")", block)
+        self.assertNotIn("IndexOf(", block, "聊天处理器不能再手写 IndexOf 扫描")
+
+    def test_csharp_test_covers_value_containing_open_console(self):
+        # 行为级用例在 MiniJsonTests.cs（CI 的 build.ps1 -Test 会编译运行）：
+        # type=notice 而 text 含 open-console 时，Kind 必须是 notice，不能误触发切控制台。
+        tests = (ROOT / "chat-app" / "tests" / "MiniJsonTests.cs").read_text(encoding="utf-8-sig")
+        self.assertIn("WebMessage.Kind", tests)
+        self.assertIn('Eq("msg.open-console-in-value"', tests)
+        self.assertIn("please click open-console now", tests)
+        self.assertIn("\"notice\"", tests)
+        self.assertIn("PythonFinder.Find", tests)
+        self.assertIn("MiniJson.Bool", tests)
+
+
+class ConsoleNavRetryTest(unittest.TestCase):
+    """B-15：内嵌控制台导航失败重试，consoleLoaded 只在成功后置真。"""
+
+    def test_shared_retry_helper(self):
+        program = (SHELL_SRC / "Program.cs").read_text(encoding="utf-8-sig")
+        self.assertIn("ConsoleRetryAttempts = 20", program)
+        self.assertIn("ConsoleRetryDelayMs = 1500", program)
+        self.assertIn("RetryConsoleNavigateAsync", program)
+        console = (SHELL_SRC / "ConsoleForm.cs").read_text(encoding="utf-8-sig")
+        self.assertIn("Program.RetryConsoleNavigateAsync", console)
+        self.assertNotIn("for (int i = 0; i < 20; i++)", console,
+                         "浮出控制台应复用公共重试，不再各自写死 20 次循环")
+
+    def test_embedded_console_retries_and_sets_loaded_on_success(self):
+        form = (SHELL_SRC / "MainForm.cs").read_text(encoding="utf-8-sig")
+        self.assertIn("consoleView.CoreWebView2.NavigationCompleted", form)
+        self.assertIn("Program.RetryConsoleNavigateAsync", form)
+        start = form.index("private void EnsureConsoleLoaded()")
+        end = form.index("\n        }\n", start)
+        block = form[start:end]
+        self.assertNotIn("consoleLoaded = true", block,
+                         "consoleLoaded 只能在 NavigationCompleted 成功后置真")
+        self.assertIn("consoleLoading = true", block)
+        nav = form[form.index("consoleView.CoreWebView2.NavigationCompleted"):]
+        self.assertIn("consoleLoaded = false;", nav)
+        self.assertIn("consoleLoaded = recovered;", nav)
+
+    def test_float_console_cancels_embedded_retry(self):
+        form = (SHELL_SRC / "MainForm.cs").read_text(encoding="utf-8-sig")
+        block = form[form.index("internal void FloatConsole()"):]
+        self.assertIn('Navigate("about:blank")', block)
+        self.assertIn("consoleNavSeq++", block)
+        self.assertIn("consoleLoaded = false", block)
+        self.assertIn("consoleLoading = false", block)
+
+
+class PanelStartupGuardTest(unittest.TestCase):
+    """B-16：面板起不来要有用户可见提示；FindPython 覆盖 Store/py -3；Ping 校验 JSON 特征。"""
+
+    def test_ensure_panel_failure_is_surfaced(self):
+        main = (SHELL_SRC / "MainForm.cs").read_text(encoding="utf-8-sig")
+        self.assertIn("bool panelReady = await Program.EnsurePanelAsync();", main)
+        self.assertIn("if (!panelReady)", main)
+        self.assertIn("ShowPanelProblem(Program.LastPanelError)", main)
+        self.assertIn("MessageBox.Show", main)
+        program = (SHELL_SRC / "Program.cs").read_text(encoding="utf-8-sig")
+        for needle in ("LastPanelError", "LogShell", "ShellLogPath", "找不到 Python", "被其它程序占用"):
+            self.assertIn(needle, program)
+
+    def test_find_python_covers_store_and_py3(self):
+        finder = (SHELL_SRC / "PythonFinder.cs").read_text(encoding="utf-8-sig")
+        for needle in ("WindowsApps", "pyw.exe", "py.exe", '"-3"', "pythonw.exe", "python3.exe"):
+            self.assertIn(needle, finder)
+        program = (SHELL_SRC / "Program.cs").read_text(encoding="utf-8-sig")
+        self.assertIn("PythonFinder.Find()", program)
+        self.assertIn("BuildPanelArgs", program)
+        self.assertIn('internal static string FindPythonw()', program)
+
+    def test_ping_checks_json_ok_not_just_200(self):
+        program = (SHELL_SRC / "Program.cs").read_text(encoding="utf-8-sig")
+        probe = program[program.index("internal static PanelProbeResult ProbePanel"):
+                        program.index("internal static bool Ping")]
+        self.assertIn('MiniJson.Bool(MiniJson.ParseObject(body), "ok")', probe)
+        self.assertIn("PanelProbeResult.Foreign", probe)
+        self.assertNotIn("return (int)resp.StatusCode == 200;", probe,
+                         "ProbePanel 不能只看 200，必须校验 {\"ok\": true}")
+        ping = program[program.index("internal static bool Ping("):]
+        ping = ping[:ping.index("internal static string StrField")]
+        self.assertIn("PanelProbeResult.Unauthorized", ping, "旧面板 401 仍视为活着（兼容）")
+        self.assertIn("IsPanelPing", ping)
+
+    def test_watchdog_logs_failures(self):
+        main = (SHELL_SRC / "MainForm.cs").read_text(encoding="utf-8-sig")
+        wd = main[main.index("private void StartPanelWatchdog()"):]
+        self.assertIn("Program.LogShell", wd)
+        self.assertIn("/api/ping 失败", wd)
+        self.assertIn("尝试重新拉起", wd)
+        self.assertIn("面板已恢复", wd)
+
+
+class ShellDeadCodeCleanupTest(unittest.TestCase):
+    """B-20/§4.1：StateUrl、HexValue、2 参 DarkMenuRenderer、未读 fg、defaultMaximized 清理。"""
+
+    def test_dead_symbols_removed(self):
+        program = (SHELL_SRC / "Program.cs").read_text(encoding="utf-8-sig")
+        self.assertNotIn("StateUrl", program, "StateUrl 死常量已删（W4-24 验收）")
+        self.assertNotIn("HexValue", PROGRAM, "HexValue 旧手写扫描已删（B-14）")
+        renderer = (SHELL_SRC / "DarkMenuRenderer.cs").read_text(encoding="utf-8-sig")
+        self.assertNotIn("DarkMenuRenderer(Color bg, Color fg)", renderer)
+        self.assertNotIn("this.fg = fg", renderer)
+        self.assertNotIn("private readonly Color fg;", renderer)
+        self.assertIn("public DarkMenuRenderer(Color bg, Color accent)", renderer)
+        window = (SHELL_SRC / "WindowMemory.cs").read_text(encoding="utf-8-sig")
+        self.assertNotIn("bool defaultMaximized", window)
+        self.assertNotIn("!applied && defaultMaximized", window)
+        self.assertIn("public static void Restore(Form f, string name)", window)
+        main = (SHELL_SRC / "MainForm.cs").read_text(encoding="utf-8-sig")
+        self.assertIn('WindowMemory.Restore(this, "window");', main)
+        self.assertIn("new DarkMenuRenderer(startBg, startAccent)", main)
+        self.assertIn("new DarkMenuRenderer(bg, accent)", main)
+        console = (SHELL_SRC / "ConsoleForm.cs").read_text(encoding="utf-8-sig")
+        self.assertIn('WindowMemory.Restore(this, "console");', console)
+
+    def test_console_accent_fallback_kept_as_documented_shim(self):
+        # W4-28 口径：accent 缺失时回落 border 是旧页面兼容垫片（P2-BRIEF §4.3 有意保留），
+        # 不是未清理的死代码；注释已写明，文档按「保留垫片」表述（见 p2-launcher-cs 报告）。
+        console = (SHELL_SRC / "ConsoleForm.cs").read_text(encoding="utf-8-sig")
+        self.assertIn('if (acc.Length == 0) acc = Program.StrField(raw, "border");', console)
+        self.assertIn("兼容垫片", console)
 
 
 if __name__ == "__main__":

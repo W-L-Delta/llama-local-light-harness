@@ -1,4 +1,4 @@
-// WindowMemory.cs —— 窗口尺寸/位置的持久化（主窗口和控制台各存一份）；关窗询问与面板 POST 小工具
+﻿// WindowMemory.cs —— 窗口尺寸/位置的持久化（主窗口和控制台各存一份）；关窗询问与面板 POST 小工具
 
 using System;
 using System.Diagnostics;
@@ -17,7 +17,9 @@ namespace LlamaChat
             return Path.Combine(Program.StateDir, name + ".txt");
         }
 
-        public static void Restore(Form f, string name, bool defaultMaximized)
+        // B-20/§4.1：原 defaultMaximized 参数两个调用点都传 false、分支永不触达，已删除
+        // （首次运行 = 没有记录，保留窗体构造时的默认尺寸/位置）。
+        public static void Restore(Form f, string name)
         {
             bool applied = false;
             try
@@ -60,8 +62,7 @@ namespace LlamaChat
                 }
             }
             catch { }
-            // 没有记录（首次运行）才用默认布局
-            if (!applied && defaultMaximized) f.WindowState = FormWindowState.Maximized;
+            // 没有记录（首次运行）时保留构造时的默认布局；原 defaultMaximized 分支已删除
         }
 
         public static void Save(Form f, string name)

@@ -11,6 +11,34 @@ sys.path.insert(0, str(ROOT / "panel"))
 from core import proc_pool  # noqa: E402
 
 
+class PoolCfgPortsTest(unittest.TestCase):
+    """B-09：`[pool] ports` 读侧过滤非法端口 / 重复 / 与单实例 server_port 冲突。"""
+
+    def _values(self, ports, server_port="8080"):
+        return {"model": {"model": "m.gguf", "aa": "a.gguf", "bb": "b.gguf", "cc": "c.gguf"},
+                "pool": {"models": "aa,bb,cc", "ports": ports},
+                "server": {"port": str(server_port)}}
+
+    def test_filters_out_of_range_duplicate_and_server_port(self):
+        cfg = proc_pool.pool_cfg(
+            self._values("aa:abc,aa:99999,bb:8081,bb:8082,cc:8081,aa:8080"))
+        # 99999/abc 范围外丢弃；bb 重复只留先出现的；cc 与 bb 撞端口丢弃；8080 是 server_port
+        self.assertEqual(cfg["ports"], {"bb": 8081})
+
+    def test_keeps_valid_ports_and_excludes_server_port(self):
+        cfg = proc_pool.pool_cfg(self._values("aa:8081,bb:8082,cc:8080"))
+        self.assertEqual(cfg["ports"], {"aa": 8081, "bb": 8082})
+
+    def test_boundary_ports(self):
+        cfg = proc_pool.pool_cfg(self._values("aa:0,bb:65535"))
+        self.assertEqual(cfg["ports"], {"bb": 65535})
+
+    def test_pool_port_map_skips_bad_conf_ports(self):
+        # 过滤后 bb:8081 保留；aa/cc 自动补位，避开已用端口与 server_port
+        ports = proc_pool.pool_port_map(self._values("aa:99999,bb:8081,cc:8081"))
+        self.assertEqual(ports, {"bb": 8081, "aa": 8082, "cc": 8083})
+
+
 class PortBoundTest(unittest.TestCase):
     def test_port_in_use_treats_invalid_port_as_used(self):
         self.assertTrue(proc_pool.port_in_use(70000))

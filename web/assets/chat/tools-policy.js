@@ -1,7 +1,7 @@
 (function () {
 // tools-policy.js —— 工具策略与权限（分级 / 风险 / 信任等级 / 会话权限菜单）
 // 说明：与同目录模块共享全局作用域（classic script）。
-//       必须在 tools.js 之前加载（chat.html 的顺序 + 26-update-ui.sh 的清单同步）。
+//       必须在 tools.js 之前加载（加载顺序见 chat.html；新增模块要同步进安装/更新清单）。
 
   // ---------------- 工具（照 DSH 分级） ----------------
   let toolCfg = { level: "off", tools: [], workspace: "", max_rounds: 8 };
@@ -81,8 +81,9 @@
   const KIND_RISK = { read: "low", write: "mid", delete: "high", exec: "high", web: "mid", other: "mid" };
   const RISK_LABEL = { high: "高危", mid: "中等风险", low: "低风险" };
   const TRUST_LABEL = { conservative: "保守", standard: "标准", lenient: "宽松", custom: "自定义" };
+  // never = C 方案（用户定稿）：工作区内写/删/shell 都不弹窗；只有越界路径与超限仍会问。
   const ASK_LABEL = { always: "每次都问", kind: "同类问一次", risk: "只问高危",
-                      never: "从不询问（高危除外）" };
+                      never: "从不询问（越界/超限仍问）" };
 
   function trustPolicy() {
     const c = cardOf(modelId) || {};
@@ -107,7 +108,8 @@
 
   // ---------------- 审批状态（v0.2.5：判定在后端） ----------------
   // 前端只显示「本会话始终允许了哪些工具」，要不要问人、票据怎么签都由
-  // /api/tools/check、/api/tools/confirm/* 决定（见 panel/core/approval.py）。
+  // 服务端 agent loop/ctl 走 approval.check/request 决定（见 panel/core/approval.py）；
+  // 前端现役接口是 /api/tools/approval 与 /api/tools/confirm/{decide,grant,revoke}。
   let approvalState = { grants: [], asked: [] };
 
   async function loadApproval(convId) {
@@ -136,8 +138,6 @@
   }
 
   function approvalGrants() { return (approvalState.grants || []).slice(); }
-
-  function autoApproved(name) { return (approvalState.grants || []).includes(name); }
 
   const PERM_RANK = { off: 0, read: 1, write: 2, full: 3 };
   const PERM_LABEL = { off: "关闭", read: "只读", write: "可写", full: "完全" };
@@ -209,6 +209,8 @@
     if (!state || !ws()) return;   // 会话还没加载完时别让这里把整页渲染打断
     const perm = effectivePerm();
     const raw = convPerm();
+    // 按钮文案/标题都是动态的（权限 + 信任 + 自动批准）：apply 不覆盖，语言切换由 renderAll 重写（F-01）
+    btn.setAttribute("data-i18n-dynamic", "1");
     btn.textContent = "🔒 " + permText(perm);
     btn.classList.toggle("on", perm !== "off");
     btn.classList.toggle("warn", perm === "full");
@@ -353,7 +355,6 @@
   window.riskOf = riskOf;
   window.approvalGrants = approvalGrants;
   window.loadApproval = loadApproval;
-  window.autoApproved = autoApproved;
   window.permText = permText;
   window.permDesc = permDesc;
   window.convPerm = convPerm;

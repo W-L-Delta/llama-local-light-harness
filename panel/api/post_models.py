@@ -8,17 +8,41 @@ from config import model_section, resolve_path
 from core.engram import validate_external
 from trust import DEFAULT_LIMITS
 
-def _mmproj_dim_error(model_path: Path, mm_path: Path, A) -> str:
-    """投影的 projection_dim 必须等于模型 hidden size；读不到就不拦（返回空串）。"""
+def _mmproj_read_error(model_path: Path, mm_path: Path, A) -> str:
+    """读模型/投影的 GGUF 元数据并比对维度；读不出来也拒绝（B-08）。"""
     try:
-        dim = A.mmproj_dim_ok(A.gguf_meta(str(model_path)), A.gguf_meta(str(mm_path)))
+        model_meta = A.gguf_meta(str(model_path)) or {}
+        mm_meta = A.gguf_meta(str(mm_path)) or {}
     except Exception:  # noqa: BLE001
-        return ""
-    if dim is False:
-        pd = int(A.gguf_meta(str(mm_path)).get("proj_dim") or 0)
-        emb = int(A.gguf_meta(str(model_path)).get("embd") or 0)
-        return "投影维度与模型不匹配（%d ≠ %d）：请换与模型配套的投影" % (pd, emb)
+        return "读取 GGUF 元数据失败，无法校验投影维度：" + mm_path.name
+    try:
+        emb = int(model_meta.get("embd") or 0)
+        proj = int(mm_meta.get("proj_dim") or 0)
+    except (TypeError, ValueError):
+        emb = proj = 0
+    if not (emb and proj):
+        # 读不到维度时以前放行，坏投影能落盘并在启动时把 llama-server 打挂
+        return "读取 GGUF 元数据失败（缺少维度信息），无法校验投影维度：" + mm_path.name
+    if not A.mmproj_dim_ok(model_meta, mm_meta):
+        return "投影维度与模型不匹配（%d ≠ %d）：请换与模型配套的投影" % (proj, emb)
     return ""
+
+
+def validate_mmproj(model_path: Path, mm_path: Path, A, shown: str = "") -> str:
+    """视觉投影的共用校验（B-08）：`/api/models/new` 与 `/api/model-auto-mmproj` 同一口径。
+
+    顺序：常规文件 → `.gguf` → 名字匹配 → GGUF 元数据可读且维度一致。
+    返回错误文案，空串 = 通过。名字不匹配直接拒绝（不再只 WARN 后照常落盘）；
+    GGUF 读失败也拒绝，不放行「维度未知」的投影。
+    """
+    label = shown or str(mm_path.name)
+    if not mm_path.is_file():
+        return "投影文件不存在：" + label
+    if mm_path.suffix.lower() != ".gguf":
+        return "投影文件不存在或不是 .gguf：" + label
+    if not A.mmproj_matches(model_path.name, mm_path.name):
+        return "投影与模型名不匹配：" + label
+    return _mmproj_read_error(model_path, mm_path, A)
 
 
 def post_4_models_remove(h, path, payload, A):
@@ -222,6 +246,16 @@ def post_6_models_promote_base(h, path, payload, A):
 
 
 def post_7_models_new(h, path, payload, A):
+    """新建自建模型卡（W3-13）。
+
+    - MTP（B-06）：`mtp_on=true` 且没有草稿文件 = 启用模型内置 MTP 头（写 `mtp=true`、
+      不写 `mtp_model`），与 `/api/apply`、启动器、推荐一致。
+    - 外置 Engram（B-07）：`engram_path` 非空时，`engram_mode` **未传**默认写 `ssd`
+      （建卡表单没有位置选择，保证自动带出的外置表建完即生效）；显式传
+      `engram_mode=""` 或之后在控制台把位置改回「不启用」= 禁用（读侧忽略
+      `engram_path`，不加载、不计预算）。外置表 + 空 mode 的读侧语义见
+      `modelcards_build._engram_fields` / `core.engram.budget`。
+    """
     key = str(payload.get("key") or "").strip().lower()
     rel = str(payload.get("file") or "").strip()
     label = str(payload.get("label") or "").strip()[:40]
@@ -285,23 +319,20 @@ def post_7_models_new(h, path, payload, A):
                 updates[key]["limit_" + name] = str(max(-1, min(999, value)))
     if mm_rel_in:
         mm_target = A.resolve_path(mm_rel_in)
-        if not mm_target.is_file():
-            return h._error("投影文件不存在：" + mm_rel_in, 400)
-        mm_norm = str(mm_rel_in).replace("/", A.os.sep).replace("\\", A.os.sep)
-        updates[key]["mmproj"] = mm_norm
-        err = _mmproj_dim_error(target, mm_target, A)
+        # B-08：与 /api/model-auto-mmproj 共用校验（is_file / .gguf / 名字 / GGUF 维度）
+        err = validate_mmproj(target, mm_target, A, shown=mm_rel_in)
         if err:
             return h._error(err, 400)
-        if not A.mmproj_matches(str(rel), mm_rel_in):
-            A.log(f"WARN mmproj mismatch for {key}: {mm_rel_in}")
+        mm_norm = str(mm_rel_in).replace("/", A.os.sep).replace("\\", A.os.sep)
+        updates[key]["mmproj"] = mm_norm
 
-    # W3-13：建卡时自动发现的 MTP 草稿 / 外置 Engram 表也一并落盘
+    # W3-13：建卡时自动发现的 MTP 草稿 / 外置 Engram 表也一并落盘。
+    # B-06：`mtp_on=true` 且没有草稿文件 = 启用模型内置 MTP 头（与 /api/apply、
+    # 启动器、推荐一致），不再要求必须有独立草稿文件；有文件时才写 mtp_model。
     mtp_on_raw = payload.get("mtp_on")
     mtp_on = (None if mtp_on_raw is None
               else str(mtp_on_raw).strip().lower() in ("true", "1", "yes", "on"))
     mtp_rel_in = str(payload.get("mtp") or "").strip()
-    if mtp_on and not mtp_rel_in:
-        return h._error("请先选择 MTP 草稿文件", 400)
     if mtp_rel_in:
         mt_target = A.resolve_path(mtp_rel_in)
         if not mt_target.is_file() or mt_target.suffix.lower() != ".gguf":
@@ -313,8 +344,12 @@ def post_7_models_new(h, path, payload, A):
         updates[key]["mtp_model"] = str(mtp_rel_in).replace("/", A.os.sep).replace("\\", A.os.sep)
         # 没传开关、但明确给了草稿文件：默认启用；UI 会显式传 true/false
         updates[key]["mtp"] = "true" if (mtp_on is None or mtp_on) else "false"
+    elif mtp_on is not None:
+        # 没有草稿文件：true = 启用模型内置 MTP 头（不写 mtp_model），false = 明确关闭
+        updates[key]["mtp"] = "true" if mtp_on else "false"
 
     en_rel_in = str(payload.get("engram") or "").strip()
+    en_mode_given = "engram_mode" in payload
     en_mode = str(payload.get("engram_mode") or "").strip().lower()
     if en_mode not in ("", "ssd", "ram", "vram"):
         return h._error("Engram 位置只能是 ssd / ram / vram（留空 = 不启用）", 400)
@@ -324,6 +359,11 @@ def post_7_models_new(h, path, payload, A):
         if err:
             return h._error(err, 400)
         updates[key]["engram_path"] = str(en_rel_in).replace("/", A.os.sep).replace("\\", A.os.sep)
+        # B-07：空 mode = 禁用外置 Engram（读侧忽略 engram_path）。建卡表单没有位置
+        # 选择，自动带出外置表时默认 SSD 分页，保证建完卡就按预期生效；显式传
+        # `engram_mode=""` 或之后在控制台 Engram 卡把位置改回「不启用」即为停用。
+        if not en_mode and not en_mode_given:
+            en_mode = "ssd"
     if en_mode:
         updates[key]["engram_mode"] = en_mode
     A.backup_conf()
@@ -413,22 +453,16 @@ def post_9_model_auto_mmproj(h, path, payload, A):
     model_path = Path(str(info.get("path") or ""))
     if not model_path.is_file():
         return h._error("模型文件不存在：" + str(model_path), 400)
-    model_meta = A.gguf_meta(str(model_path))
 
     manual = str(payload.get("path") or "").strip().strip('"')
     if "path" in payload and not manual:
         return h._error("请选择投影文件", 400)
     if manual:
         mm_target = Path(A.resolve_path(manual))
-        if not mm_target.is_file():
-            return h._error("投影文件不存在：" + manual, 400)
-        if mm_target.suffix.lower() != ".gguf":
-            return h._error("投影文件不存在或不是 .gguf：" + manual, 400)
-        err = _mmproj_dim_error(model_path, mm_target, A)
+        # B-08：与 /api/models/new 共用校验（is_file / .gguf / 名字 / GGUF 维度）
+        err = validate_mmproj(model_path, mm_target, A, shown=manual)
         if err:
             return h._error(err, 400)
-        if not A.mmproj_matches(model_path.name, mm_target.name):
-            return h._error("投影与模型名不匹配：" + mm_target.name, 400)
         rel = str(mm_target)
         try:
             rel = str(mm_target.relative_to(A.ROOT))
@@ -452,12 +486,10 @@ def post_9_model_auto_mmproj(h, path, payload, A):
             low = p.name.lower()
             if not (("mmproj" in low) or ("projector" in low) or (".mmproj." in low)):
                 continue
-            dim = A.mmproj_dim_ok(model_meta, A.gguf_meta(str(p)))
-            if dim is False:          # 维度对不上，直接淘汰（名字再像也不用）
+            # 与 /api/models/new 同一校验：维度对不上、元数据读不出、名字不匹配都不收
+            if validate_mmproj(model_path, p, A):
                 continue
-            if not A.mmproj_matches(model_path.name, p.name):
-                continue
-            out.append({"path": p, "dim_ok": dim, "identity": A.mmproj_identity(p.name)})
+            out.append({"path": p, "dim_ok": True, "identity": A.mmproj_identity(p.name)})
         return out
 
     # 同目录优先：只有同目录一个可用候选都没有时才去 models/ 找
@@ -594,7 +626,8 @@ def post_25_model_engram(h, path, payload, A):
         engram_rel = str(payload.get("path") or "").strip()
     else:
         engram_rel = str(info.get("engram_path_cfg") or "").strip()
-    if engram_rel:
+    if engram_rel and mode:
+        # B-07：空 mode = 不启用外置表；禁用时忽略路径（也不因旧路径失效而卡住「不启用」）
         err = validate_external(str(info.get("path") or ""), str(resolve_path(engram_rel)))
         if err:
             return h._error(err, 400)

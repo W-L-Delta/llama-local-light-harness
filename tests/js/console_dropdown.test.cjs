@@ -395,11 +395,6 @@ function addSelect(dom, values, selected, disabled) {
   return sel;
 }
 
-function menuOf(dom, sel) {
-  const st = sel._tlsel;
-  return st ? st.menu : null;
-}
-
 function click(dom, el) {
   return el.dispatchEvent(new dom.Event("click", { bubbles: true }));
 }
