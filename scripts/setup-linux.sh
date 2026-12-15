@@ -171,6 +171,10 @@ aux_pat = (data.get("aux", {}).get(aux) or {}).get("pattern", "-") if aux != "-"
 print(data["api"], spec["pattern"], aux, aux_pat)
 PY
   ) || die "读取 scripts/llama-assets.json 失败"
+  # Windows 开发机用 Git Bash 跑测试时，原生 python3 的 stdout 是 CRLF，read 会把行尾
+  # 的 CR 留在最后一个字段里（AUX_PAT / CU_DIGEST），正则和哈希都会对不上；Linux 上
+  # 这里是空操作。CI 在 Windows 上跑本脚本测试时也需要它。
+  AUX_PAT="${AUX_PAT%$'\r'}"
   # release 元数据也走镜像：只镜像资产 URL 的话，被墙时脚本会在查版本这一步静默中止
   API_URL="${LLAMA_API:-$API}"
   if [ -z "${LLAMA_API:-}" ] && [ "$MIRROR_FIRST" = "1" ] && [ -n "$MIRROR" ]; then
@@ -184,19 +188,30 @@ PY
   else
     # PAT 已由上面的 llama-assets.json 读出（不再在这里硬编码）
 
-    read -r TAG URL DIGEST < <(python3 - "$JSON" "$PAT" <<'PY'
+    # 一次解析出主包与 cudart 的 URL / digest：cudart 必须和主包来自同一个 release，
+    # 避免拿旧版本的运行库去配新主包（digest 也来自同一条 asset 记录）。
+    read -r TAG URL DIGEST CU_URL CU_DIGEST < <(python3 - "$JSON" "$PAT" "$AUX_PAT" <<'PY'
 import json, re, sys
-data = json.loads(sys.argv[1]); pat = sys.argv[2]
+data = json.loads(sys.argv[1]); pat, aux_pat = sys.argv[2], sys.argv[3]
+def digest_of(asset):
+    return (asset.get("digest") or "").split(":", 1)[-1] or "-"
 for rel in data:
-    for a in rel.get("assets", []):
-        if re.search(pat, a["name"]):
-            digest = (a.get("digest") or "").split(":", 1)[-1]
-            print(rel["tag_name"], a["browser_download_url"], digest or "-")
-            raise SystemExit
+    assets = rel.get("assets", [])
+    main = next((a for a in assets if re.search(pat, a["name"])), None)
+    if not main:
+        continue
+    aux = None
+    if aux_pat and aux_pat != "-":
+        aux = next((a for a in assets if re.search(aux_pat, a["name"])), None)
+    print(rel["tag_name"], main["browser_download_url"], digest_of(main),
+          aux["browser_download_url"] if aux else "-", digest_of(aux) if aux else "-")
+    raise SystemExit
 raise SystemExit(0)
 PY
 ) || true
-    [ -n "${TAG:-}" ] || die "近 15 个版本里没有 Linux $BACKEND 包，试试 --backend vulkan 或 cpu"
+    # 第二个输出行的最后一个字段是 cudart digest，同样去掉可能的行尾 CR
+    CU_DIGEST="${CU_DIGEST%$'\r'}"
+    [ -n "${TAG:-}" ] || die "近 30 个版本里没有 Linux $BACKEND 包，试试 --backend vulkan 或 cpu"
     say "    版本 $TAG"
 
     mkdir -p "$BIN_DIR"
@@ -214,7 +229,8 @@ trap 'rm -rf "$TMP"' EXIT INT TERM
       done
       return 1
     }
-    # 校验下载到的包：优先用 GitHub API 的 digest，其次用仓库里的 pin 表
+    # 校验下载到的包：GitHub API digest 与仓库 pin 表都是可信来源；
+    # 同名 pin 与 digest 同时存在时两者都要匹配（交叉校验），都缺则 fail-closed。
     HASH_PIN="$SCRIPT_DIR/llama-bin-hashes.txt"
     verify() {
       local file="$1" name="$2" digest="${3:--}" expected actual pin
@@ -251,25 +267,18 @@ trap 'rm -rf "$TMP"' EXIT INT TERM
     tar -xzf "$TMP/llama.tar.gz" -C "$BIN_DIR" --strip-components=1 2>/dev/null \
       || tar -xzf "$TMP/llama.tar.gz" -C "$BIN_DIR"
 
-    # 需要额外运行库的后端（目前是 linux/cuda 的 cudart）：正则来自 llama-assets.json
+    # 需要额外运行库的后端（目前是 linux/cuda 的 cudart）：正则来自 llama-assets.json。
+    # cudart 的 URL 与 digest 都来自上面同一次 release JSON；旧版把 digest 传成 "-"，
+    # 而 pin 表只有旧版本 b12681，导致当前上游版本的 cudart 必然 fail-closed（审计 REL-04）。
     if [ "$AUX" != "-" ] && [ "$AUX_PAT" != "-" ]; then
-      CU_URL="$(python3 - "$JSON" "$AUX_PAT" <<'PY'
-import json, re, sys
-pat = sys.argv[2]
-for rel in json.loads(sys.argv[1]):
-    for a in rel.get("assets", []):
-        if re.search(pat, a["name"]):
-            print(a["browser_download_url"]); raise SystemExit
-PY
-)"
-      if [ -n "$CU_URL" ]; then
+      if [ "${CU_URL:--}" != "-" ]; then
         fetch "$CU_URL" "$TMP/cudart.tar.gz" || die "cudart 下载失败"
-        verify "$TMP/cudart.tar.gz" "$(basename "$CU_URL")" "-"
+        verify "$TMP/cudart.tar.gz" "$(basename "$CU_URL")" "$CU_DIGEST"
         mkdir -p "$TMP/cudart"
         tar -xzf "$TMP/cudart.tar.gz" -C "$TMP/cudart"
         find "$TMP/cudart" -maxdepth 3 -name '*.so*' -exec cp -a {} "$BIN_DIR"/ \;
       else
-        warn "没找到 $AUX 包，$BACKEND 后端可能缺少运行库"
+        warn "当前版本（$TAG）没有 $AUX 包，$BACKEND 后端可能缺少运行库"
       fi
     fi
 

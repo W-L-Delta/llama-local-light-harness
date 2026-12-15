@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "note": "两个安装器（setup.ps1 与 scripts/setup-linux.sh）共用的 llama.cpp 资产选择规则。改这里两端同时生效；发行包仍然按 Windows / Linux 分开打。",
+  "note": "两个安装器（setup.ps1 与 scripts/setup-linux.sh）共用的 llama.cpp 资产选择规则。改这里两端同时生效（Windows 新增后端还要同步 setup.ps1 的 -Backend ValidateSet）；发行包仍然按 Windows / Linux 分开打。",
   "api": "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=30",
   "backends": {
     "win": {
@@ -10,6 +10,12 @@
       },
       "vulkan": {
         "pattern": "^llama-.*-bin-win-vulkan-x64\\.zip$"
+      },
+      "rocm": {
+        "pattern": "^llama-.*-bin-win-rocm-[0-9.]+-x64\\.zip$"
+      },
+      "cpu": {
+        "pattern": "^llama-.*-bin-win-cpu-x64\\.zip$"
       }
     },
     "linux": {
@@ -30,12 +36,12 @@
   },
   "aux": {
     "cudart": {
-      "pattern": "^cudart-llama-b\\d+-bin-win-cuda-[0-9.]+-x64\\.zip$",
-      "note": "Windows + CUDA 还要额外拉运行库包；Linux 的 cuda 包已自带"
+      "pattern": "^cudart-llama-(?:b\\d+-)?bin-win-cuda-[0-9.]+-x64\\.zip$",
+      "note": "Windows + CUDA 的额外运行库包。当前上游不带 build 号（cudart-llama-bin-win-cuda-13.5-x64.zip），旧版带 b<build>（cudart-llama-b12681-...），两种都要兼容"
     },
     "cudart_linux": {
-      "pattern": "^cudart-llama-b\\d+-bin-ubuntu-cuda-[0-9.]+-x64\\.tar\\.gz$",
-      "note": "Linux + CUDA 的运行库包（资产名以 cudart- 开头，解压后把 .so* 拷进 bin/cuda）"
+      "pattern": "^cudart-llama-(?:b\\d+-)?bin-ubuntu-cuda-[0-9.]+-x64\\.tar\\.gz$",
+      "note": "Linux + CUDA 的运行库包（资产名以 cudart- 开头，解压后把 .so* 拷进 bin/cuda）。当前上游带 build 号（cudart-llama-b13331-...），正则也兼容不带 build 号"
     }
   }
 }

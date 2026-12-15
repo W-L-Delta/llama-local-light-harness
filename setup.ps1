@@ -7,8 +7,8 @@
 #
 #  它会：
 #     1. 检查环境（PowerShell / .NET 编译器 / 显卡）
-#     2. 下载 llama.cpp 二进制（GitHub，失败自动换镜像）
-#     3. 下载 WebView2 托管库（NuGet）
+#     2. 下载 llama.cpp 二进制（GitHub；查询/下载先直连再镜像，失败降级不中断）
+#     3. 下载 WebView2 托管库（NuGet；获取失败降级，签名校验失败仍中止）
 #     4. 编译 chat-app\tlh.exe 和 bin\windowless-runner.exe（保活启动器）
 #     5. 生成 scripts\llama.conf.ini
 #     6. 自检（二进制、配置、外壳、保活启动器）
@@ -20,8 +20,9 @@ param(
     [string]$Model = "",
     # 显存大小（GB），用来选默认的 ngl / 上下文
     [int]$VramGb = 8,
-    # 计算后端：cuda（N 卡）或 vulkan（通用）
-    [ValidateSet('auto', 'cuda', 'vulkan')]
+    # 计算后端：auto（按显卡自动选 cuda/vulkan）、cuda（N 卡）、vulkan（通用）、
+    # cpu（无显卡/兜底）、rocm（AMD；上游提供 Windows ROCm 包）
+    [ValidateSet('auto', 'cuda', 'vulkan', 'cpu', 'rocm')]
     [string]$Backend = 'auto',
     # 下载加速前缀，可多个，用逗号分隔；空字符串表示直连
     [string]$Mirror = 'https://gh-proxy.com/,https://ghfast.top/',
@@ -120,6 +121,31 @@ function Invoke-WithMirror {
     # 抛异常而不是 Die：让 step 2 的 catch 能降级，继续装后面的外壳与面板
     throw "下载失败（所有源都不可用）：$lastErr"
 }
+
+# 查询类请求（GitHub release API / NuGet 索引）也要能走镜像：
+# 和 Invoke-WithMirror 一样按「直连 → -Mirror 前缀」依次尝试，失败抛「查询失败…」，
+# 由调用方决定降级（step 2 / step 3 都按网络/获取失败处理）。
+function Invoke-MirrorQuery {
+    param([string]$Url, [string]$Label, [int]$TimeoutSec = 60)
+    $prefixes = @('')
+    if ($Mirror) { $prefixes += ($Mirror -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) }
+    $lastErr = $null
+    foreach ($p in $prefixes) {
+        $try = if ($p) { $p.TrimEnd('/') + '/' + $Url } else { $Url }
+        $tag = if ($p) { "镜像 $p" } else { "直连" }
+        try {
+            Say "    查询 $Label（$tag）…"
+            $sw = [System.Diagnostics.Stopwatch]::StartNew()
+            $resp = Invoke-RestMethod -Uri $try -Headers @{ 'User-Agent' = 'tlh-setup' } -TimeoutSec $TimeoutSec
+            Ok ("查询完成（{0:N0} 秒）" -f $sw.Elapsed.TotalSeconds)
+            return $resp
+        } catch {
+            $lastErr = $_.Exception.Message
+            Warn "失败：$lastErr"
+        }
+    }
+    throw "查询失败（所有源都不可用）：$lastErr"
+}
 # ------------------------------------------------------------ 1. 环境
 Step 1 "检查环境"
 
@@ -147,7 +173,7 @@ if (Test-Path 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226
 $hasNvidia = [bool](Get-Command nvidia-smi -ErrorAction SilentlyContinue)
 if ($Backend -eq 'auto') { $Backend = if ($hasNvidia) { 'cuda' } else { 'vulkan' } }
 Ok "计算后端：$Backend$(if ($hasNvidia) { '（检测到 NVIDIA 显卡）' } else { '' })"
-if ($Backend -eq 'cuda' -and -not $hasNvidia) { Warn "选了 CUDA 但没找到 nvidia-smi，可能跑不起来；可改用 -Backend vulkan" }
+if ($Backend -eq 'cuda' -and -not $hasNvidia) { Warn "选了 CUDA 但没找到 nvidia-smi，可能跑不起来；可改用 -Backend vulkan / -Backend cpu" }
 
 # ------------------------------------------------------------ 2. llama.cpp
 Step 2 "准备 llama.cpp 二进制"
@@ -159,8 +185,9 @@ if (Test-Path $serverExe) {
 } elseif ($SkipDownload) {
     Warn "指定了 -SkipDownload，跳过下载（此时缺 llama-server.exe）"
 } else {
-    # 下载失败只降级、不中断：旧版直接 Die，网络不通时外壳和面板都装不上。
-    # 只吞「下载/查版本」这类网络错误；SHA 校验失败仍然抛出去（可能是被篡改）。
+    # 下载/查询失败只降级、不中断：旧版直接 Die，网络不通时外壳和面板都装不上。
+    # 只吞「查询/下载/版本缺失」这类网络错误；清单/正则错误与 SHA 校验失败仍然抛出去
+    # （可能是被篡改或资产规则坏了），强度不可降级。
     try {
     # 注意：/releases/latest 有时指向没有二进制的版本（如 v1.0.0），
     # 所以按时间倒序列出，选第一个真正带 Windows 包的版本。
@@ -170,25 +197,36 @@ if (Test-Path $serverExe) {
     # 必须显式 -Encoding UTF8：PS 5.1 默认按 ANSI 读，中文 note 会让 ConvertFrom-Json 直接失败
     $Assets = Get-Content -Raw -Encoding UTF8 -Path $AssetsPath | ConvertFrom-Json
     $api = [string]$Assets.api
+    if (-not $api) { Die "资产清单里缺少 api（release 查询地址）" }
     $spec = $Assets.backends.win.$Backend
     if (-not $spec -or -not $spec.pattern) { Die "资产清单里没有 win/$Backend 的规则" }
-    Say "    查询可用版本…"
     $pat = [string]$spec.pattern
+    # 资产规则来自清单：正则写错/缺失是清单 bug（不可降级），先直接判死
+    try { $null = [regex]$pat } catch { Die "资产清单里 win/$Backend 的正则不合法：$pat" }
+    $cudartPat = ''
+    if ($Backend -eq 'cuda') {
+        $cudartPat = [string]$Assets.aux.cudart.pattern
+        if (-not $cudartPat) { Die "资产清单里缺少 aux/cudart 的规则（Windows CUDA 需要运行库包）" }
+        try { $null = [regex]$cudartPat } catch { Die "资产清单里 aux/cudart 的正则不合法：$cudartPat" }
+    }
     $rel = $null; $pkg = $null
     if (-not $DryRun) {
-        foreach ($r in (Invoke-RestMethod -Uri $api -Headers @{ 'User-Agent' = 'tlh-setup' } -TimeoutSec 60)) {
+        # 查询也走镜像 helper：直连失败自动换 -Mirror；查询失败抛「查询失败…」并在下面降级
+        foreach ($r in (Invoke-MirrorQuery -Url $api -Label 'llama.cpp 版本列表')) {
             $cand = $r.assets | Where-Object { $_.name -match $pat } | Select-Object -First 1
             if ($cand) { $rel = $r; $pkg = $cand; break }
         }
-        if (-not $pkg) { throw "近 30 个版本里都没有 Windows $Backend 包，试试 -Backend vulkan" }
+        if (-not $pkg) { throw "近 30 个版本里都没有 Windows $Backend 包，试试 -Backend vulkan / -Backend cpu" }
     }
     if ($rel) {
         $ver = $rel.tag_name
         Say "    使用的版本：$ver（$($pkg.name)）"
         $cudart = $null
         if ($Backend -eq 'cuda') {
-            $cudart = $rel.assets | Where-Object { $_.name -match [string]$Assets.aux.cudart.pattern } |
-                Select-Object -First 1
+            $cudart = $rel.assets | Where-Object { $_.name -match $cudartPat } | Select-Object -First 1
+            if (-not $cudart) {
+                Warn "这个版本里没有匹配 cudart 规则的运行库包（$cudartPat）；CUDA 后端可能缺 DLL"
+            }
         }
         New-Item -ItemType Directory -Force -Path $binDir | Out-Null
         $tmp = Join-Path $env:TEMP $pkg.name
@@ -213,7 +251,7 @@ Expand-Archive -Path $tmp2 -DestinationPath $binDir -Force
         Say "    （dry-run：跳过实际下载）"
     }
     } catch {
-        if ($_.Exception.Message -like '下载失败*' -or $_.Exception.Message -like '近 30 个版本*') {
+        if ($_.Exception.Message -like '下载失败*' -or $_.Exception.Message -like '查询失败*' -or $_.Exception.Message -like '近 30 个版本*') {
             Warn $_.Exception.Message
             Warn "llama.cpp 没准备好：继续安装外壳与面板，联网后重跑 setup.ps1 补齐二进制"
             $fail++
@@ -238,53 +276,70 @@ $needWv = $false
 foreach ($n in $wvFiles) {
     if (-not (Test-Path (Join-Path $wvDir $n))) { $needWv = $true }
 }
+$wvReady = $false   # 三件套是否就绪：决定第 4 步能否编译 tlh.exe（不影响配置/保活）
 if (-not $needWv) {
     Ok "已存在：chat-app\lib（三件套齐全）"
+    $wvReady = $true
 } elseif ($SkipDownload) {
     Warn "缺 WebView2 托管库但指定了 -SkipDownload，已跳过（编译会失败）"
 } else {
-    $nuget = 'https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/index.json'
-    Say "    查询 NuGet 版本…"
-    $ver = if ($DryRun) { '1.0.0' } else {
-        $idx = Invoke-RestMethod -Uri $nuget -TimeoutSec 60
-        ($idx.versions | Where-Object { $_ -match '^\d+\.\d+\.\d+(\.\d+)?$' } | Select-Object -Last 1)
-    }
-    Say "    版本：$ver"
-    $nupkg = Join-Path $env:TEMP "webview2.$ver.zip"
-    $url = "https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/$ver"
-    Invoke-WithMirror -Url $url -OutFile $nupkg -Label "Microsoft.Web.WebView2 $ver" | Out-Null
-    if (-not $DryRun) {
-        $ex = Join-Path $env:TEMP "webview2.$ver"
-        Remove-Item $ex -Recurse -Force -ErrorAction SilentlyContinue
-        Expand-Archive -Path $nupkg -DestinationPath $ex -Force
-        New-Item -ItemType Directory -Force -Path $wvDir | Out-Null
-        # 包结构随版本变（net45 / net462 / lib_manual），按名字找更稳
-        $coreDll = Get-ChildItem $ex -Recurse -Filter 'Microsoft.Web.WebView2.Core.dll' |
-                   Where-Object { $_.FullName -match '\\lib\\(net4|netstandard)' } | Select-Object -First 1
-        $formDll = Get-ChildItem $ex -Recurse -Filter 'Microsoft.Web.WebView2.WinForms.dll' |
-                   Where-Object { $_.FullName -match '\\lib\\(net4|netstandard)' } | Select-Object -First 1
-        $loader = Get-ChildItem $ex -Recurse -Filter 'WebView2Loader.dll' |
-                  Where-Object { $_.FullName -match 'win-x64|native\\x64' } | Select-Object -First 1
-        if (-not $coreDll -or -not $formDll) { Die "NuGet 包里没找到 WebView2 托管 DLL（版本布局变了？）" }
-        # 完整性（审计 P2-10）：NuGet 包自己不带 Authenticode，但三个 DLL 都是微软签名的。
-        # 走镜像下载时这一步能挡住被替换的包；哈希会随版本变，签名不会。
-        foreach ($item in @($coreDll, $formDll, $loader)) {
-            if (-not $item) { continue }
-            $sig = Get-AuthenticodeSignature -FilePath $item.FullName
-            if ($sig.Status -ne 'Valid' -or -not ($sig.SignerCertificate.Subject -match 'Microsoft')) {
-                Die ("WebView2 签名校验失败：{0}（{1}）" -f $item.Name, $sig.Status)
+    # 获取 WebView2（查询 / 下载 / 解压 / 布局变化）失败只降级：WebView2 拉不到时
+    # 不应把配置、保活启动器这些离线可完成的部分一起拖死。签名校验失败仍是致命错误，
+    # 用 Die（exit）直接退出，不经过下面的 catch（exit 不会被 catch 捕获）。
+    try {
+        $nuget = $env:TLH_NUGET_INDEX
+        if (-not $nuget) { $nuget = 'https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/index.json' }
+        Say "    查询 NuGet 版本…"
+        $ver = if ($DryRun) { '1.0.0' } else {
+            $idx = Invoke-MirrorQuery -Url $nuget -Label 'NuGet WebView2 版本'
+            ($idx.versions | Where-Object { $_ -match '^\d+\.\d+\.\d+(\.\d+)?$' } | Select-Object -Last 1)
+        }
+        if (-not $ver) { throw "查询失败：NuGet 索引里没有可用的 WebView2 版本号" }
+        Say "    版本：$ver"
+        $nupkg = Join-Path $env:TEMP "webview2.$ver.zip"
+        $url = "https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/$ver"
+        Invoke-WithMirror -Url $url -OutFile $nupkg -Label "Microsoft.Web.WebView2 $ver" | Out-Null
+        if (-not $DryRun) {
+            $ex = Join-Path $env:TEMP "webview2.$ver"
+            Remove-Item $ex -Recurse -Force -ErrorAction SilentlyContinue
+            Expand-Archive -Path $nupkg -DestinationPath $ex -Force
+            New-Item -ItemType Directory -Force -Path $wvDir | Out-Null
+            # 包结构随版本变（net45 / net462 / lib_manual），按名字找更稳
+            $coreDll = Get-ChildItem $ex -Recurse -Filter 'Microsoft.Web.WebView2.Core.dll' |
+                       Where-Object { $_.FullName -match '\\lib\\(net4|netstandard)' } | Select-Object -First 1
+            $formDll = Get-ChildItem $ex -Recurse -Filter 'Microsoft.Web.WebView2.WinForms.dll' |
+                       Where-Object { $_.FullName -match '\\lib\\(net4|netstandard)' } | Select-Object -First 1
+            $loader = Get-ChildItem $ex -Recurse -Filter 'WebView2Loader.dll' |
+                      Where-Object { $_.FullName -match 'win-x64|native\\x64' } | Select-Object -First 1
+            if (-not $coreDll -or -not $formDll) { throw "NuGet 包里没找到 WebView2 托管 DLL（版本布局变了？）" }
+            # 完整性（审计 P2-10）：NuGet 包自己不带 Authenticode，但三个 DLL 都是微软签名的。
+            # 走镜像下载时这一步能挡住被替换的包；哈希会随版本变，签名不会。
+            # 签名失败必须致命：用 Die（exit）而不是 throw，避免被下面的 catch 降级吞掉。
+            foreach ($item in @($coreDll, $formDll, $loader)) {
+                if (-not $item) { continue }
+                try { $sig = Get-AuthenticodeSignature -FilePath $item.FullName }
+                catch { Die ("WebView2 签名校验失败：{0}（{1}）" -f $item.Name, $_.Exception.Message) }
+                if ($sig.Status -ne 'Valid' -or -not ($sig.SignerCertificate.Subject -match 'Microsoft')) {
+                    Die ("WebView2 签名校验失败：{0}（{1}）" -f $item.Name, $sig.Status)
+                }
+            }
+            Copy-Item $coreDll.FullName $wvDir -Force
+            Copy-Item $formDll.FullName $wvDir -Force
+            if ($loader) { Copy-Item $loader.FullName $wvDir -Force } else { Warn "没找到 WebView2Loader.dll" }
+            Remove-Item $nupkg, $ex -Recurse -Force -ErrorAction SilentlyContinue
+            # 三件套齐全才算装好：缺任何一个，编译或运行都会在后面的步骤里踩坑
+            foreach ($n in $wvFiles) {
+                if (-not (Test-Path (Join-Path $wvDir $n))) { throw "WebView2 库不完整：缺 chat-app\lib\$n（见 chat-app\lib\README.md）" }
             }
         }
-        Copy-Item $coreDll.FullName $wvDir -Force
-        Copy-Item $formDll.FullName $wvDir -Force
-        if ($loader) { Copy-Item $loader.FullName $wvDir -Force } else { Warn "没找到 WebView2Loader.dll" }
-        Remove-Item $nupkg, $ex -Recurse -Force -ErrorAction SilentlyContinue
-        # 三件套齐全才算装好：缺任何一个，编译或运行都会在后面的步骤里踩坑
-        foreach ($n in $wvFiles) {
-            if (-not (Test-Path (Join-Path $wvDir $n))) { Die "WebView2 库不完整：缺 chat-app\lib\$n（见 chat-app\lib\README.md）" }
-        }
+        $wvReady = $true
+        Ok "已就位：chat-app\lib"
+    } catch {
+        Warn ("WebView2 托管库没准备好：" + $_.Exception.Message)
+        Warn "继续安装配置与保活启动器（跳过编译 chat-app\tlh.exe）；联网后重跑 setup.ps1 补齐"
+        $wvReady = $false
+        $fail++
     }
-    Ok "已就位：chat-app\lib"
 }
 
 # ------------------------------------------------------------ 4. 编译外壳
@@ -293,6 +348,9 @@ Step 4 "编译对话程序"
 $exe = Join-Path $Root 'chat-app\tlh.exe'
 if ($SkipBuild -or $DryRun -or (Test-Path $exe)) {
     if (Test-Path $exe) { Ok "已存在：chat-app\tlh.exe" } else { Say "    （跳过编译）" }
+} elseif (-not $wvReady) {
+    # WebView2 三件套缺失时 build.ps1 必然失败；跳过而不是 Die，让配置/保活继续。
+    Warn "WebView2 托管库未就绪，跳过编译 chat-app\tlh.exe（修好后重跑 setup.ps1）"
 } else {
     if (Get-Process tlh -ErrorAction SilentlyContinue) { Die "tlh.exe 正在运行，请先退出" }
     & (Join-Path $Root 'chat-app\build.ps1')
@@ -387,8 +445,8 @@ if (Test-Path $serverExe) {
         # 只看文件存不存在不够：缺 cudart/vulkan DLL 的 exe 也在，但 --version 会失败。
         if ($verCode -ne 0 -or -not ($v -match 'version')) {
             Warn "llama-server 起不来（exit $verCode）：$v"
-            Warn "  多半是缺运行库：确认 bin/<backend> 下有 cudart*.dll / vulkan-1.dll；" +
-                 "或改用 -Backend vulkan / cpu 重装"
+            Warn "  多半是缺运行库：确认 bin/<backend> 下有 cudart*.dll / vulkan-1.dll（ROCm 后端还需 ROCm 运行库）；" +
+                 "或改用其他后端重装（-Backend vulkan / -Backend cpu）"
             $fail++
         } else { Ok "llama-server：$v" }
     } else { Ok "llama-server.exe 已就位" }

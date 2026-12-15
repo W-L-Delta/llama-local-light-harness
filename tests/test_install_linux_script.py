@@ -114,6 +114,27 @@ class SetupLinuxP2StaticTest(unittest.TestCase):
         self.assertIn("awk 'NR > 1 && /^set -euo pipefail$/ {exit} NR > 1 {print}'", SETUP)
 
 
+@unittest.skipUnless(SETUP_FILE.exists(), "main 分支没有 Linux 安装脚本")
+class SetupLinuxCudartDigestTest(unittest.TestCase):
+    """R-02：cudart 的 URL 与 digest 必须来自同一次 release JSON，并真的传给 verify。"""
+
+    def test_cudart_digest_parsed_with_main_asset(self):
+        self.assertIn('read -r TAG URL DIGEST CU_URL CU_DIGEST', SETUP)
+        self.assertIn('"$PAT" "$AUX_PAT"', SETUP)
+        # cudart 与主包从同一个 release 的 assets 里选
+        self.assertIn('rel.get("assets", [])', SETUP)
+        self.assertIn('aux = next((a for a in assets if re.search(aux_pat, a["name"])), None)', SETUP)
+
+    def test_cudart_verify_gets_real_digest_not_dash(self):
+        self.assertIn('verify "$TMP/cudart.tar.gz" "$(basename "$CU_URL")" "$CU_DIGEST"', SETUP)
+        self.assertNotIn('verify "$TMP/cudart.tar.gz" "$(basename "$CU_URL")" "-"', SETUP)
+        self.assertNotIn('CU_DIGEST="-"', SETUP)
+
+    def test_pin_fallback_and_fail_closed_kept(self):
+        self.assertIn('pin="$(awk -v n="$name" \'$1 == n { print $2; exit }\' "$HASH_PIN")"', SETUP)
+        self.assertIn("白名单与 API digest 均缺失，拒绝安装未校验的包", SETUP)
+
+
 @unittest.skipUnless((ROOT / ".github" / "workflows" / "ci.yml").exists(), "没有 CI 配置")
 class CiStaticChecksTest(unittest.TestCase):
     """P2-33：CI 静态检查要覆盖 shell/（Linux-only GTK 外壳，不检查就等真机报错）。"""
