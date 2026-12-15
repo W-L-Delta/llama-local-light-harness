@@ -84,6 +84,10 @@ class ConflictTest(unittest.TestCase):
         self.assertEqual(conflicts(ssd, "--lazy-mode off")[0]["flag"], "--lazy-mode")
         self.assertEqual(conflicts(ssd, "-ot per_layer_token_embd=CUDA0")[0]["flag"], "-ot")
         self.assertEqual(conflicts(ssd, "--lazy-mode on"), [])
+        vram = _eff(engram_mode="vram")
+        self.assertEqual(conflicts(vram, "--lazy-mode on")[0]["flag"], "--lazy-mode")
+        self.assertEqual(conflicts(vram, "--lazy-mode off"), [])
+        self.assertEqual(conflicts(vram, "-ot per_layer_token_embd=CPU")[0]["flag"], "-ot")
 
     def test_mmap_pair(self):
         self.assertEqual(conflicts(_eff(no_mmap=True), "--no-mmap"), [])

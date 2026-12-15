@@ -131,6 +131,7 @@ n_cpu_moe     = 0       ; 前 N 层专家放内存（--n-cpu-moe N）；与 cpu_
 ; Engram（W3-06）：表放哪里；留空 = 不生成 Engram 参数（按普通权重处理）
 engram_mode = ssd       ; ssd | ram | vram
 engram_path =           ; 空 = 用模型 split 里的内置表；非空 = 外置 --ple 文件
+; vram 会额外发 --lazy-mode off（W3-10 真机：lazy 默认 on 时 -ot CUDA0 不生效，表仍在 CPU_Mapped）
 ```
 
 启动器生成的顺序固定在 `extra_args` **之前**；`extra_args` 里如果已经手写了

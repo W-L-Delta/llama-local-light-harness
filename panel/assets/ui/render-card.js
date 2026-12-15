@@ -10,7 +10,11 @@
       if (r.ok) files = j.files || [];
     } catch (e) {}
     const models = files.filter((f) => !f.mmproj && !f.mtp && !f.engram && f.split_primary !== false);
-    let mmprojs = files.filter((f) => f.mmproj);
+    const baseFiles = files.slice();
+    let scanFiles = baseFiles.slice();
+    let mmprojs = scanFiles.filter((f) => f.mmproj);
+    let externalEngrams = scanFiles.filter((f) => f.engram && !f.split_no);
+    let mtps = scanFiles.filter((f) => f.mtp);
 
     // 与后端一致的「名字+版本」规范化，用于自动配对投影
     const nrm = (t) => String(t || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
@@ -66,6 +70,23 @@
             </div>
           </label>
           <div class="hint" id="nmMmHint" style="margin:-4px 0 2px"></div>
+          <label>${esc(T("Engram 表（自动发现；不需要外置表时留空）"))}
+            <div style="display:flex;gap:8px;margin-top:3px">
+              <select id="nmEngram" style="flex:1;min-width:0;margin-top:0"></select>
+              <button class="btn ghost" id="nmEngramBrowse" type="button">${esc(T("浏览…"))}</button>
+            </div>
+          </label>
+          <div class="hint" id="nmEngramHint" style="margin:-4px 0 2px"></div>
+          <label>${esc(T("MTP 草稿文件（可选）"))}
+            <div style="display:flex;gap:8px;margin-top:3px">
+              <select id="nmMtp" style="flex:1;min-width:0;margin-top:0"></select>
+              <button class="btn ghost" id="nmMtpBrowse" type="button">${esc(T("浏览…"))}</button>
+            </div>
+          </label>
+          <label style="display:flex;align-items:center;gap:6px;margin-top:2px">
+            <input type="checkbox" id="nmMtpOn" style="width:auto;margin:0"> ${esc(T("启用 MTP"))}
+          </label>
+          <div class="hint" id="nmMtpHint" style="margin:-4px 0 2px"></div>
           <div style="display:flex;gap:10px">
             <label style="flex:1">${esc(T("上下文"))}
               <input id="nmCtx" type="number" value="32768" min="1024" step="1024">
@@ -109,6 +130,13 @@
     const mmSel = mask.querySelector("#nmMmproj");
     const keyHint = mask.querySelector("#nmKeyHint");
     const mmHint = mask.querySelector("#nmMmHint");
+    const engSel = mask.querySelector("#nmEngram");
+    const engHint = mask.querySelector("#nmEngramHint");
+    const engBrowse = mask.querySelector("#nmEngramBrowse");
+    const mtpSel = mask.querySelector("#nmMtp");
+    const mtpOn = mask.querySelector("#nmMtpOn");
+    const mtpHint = mask.querySelector("#nmMtpHint");
+    const mtpBrowse = mask.querySelector("#nmMtpBrowse");
 
     // 只替换非法字符，不删除尾随字符（否则刚敲的空格/点会立刻消失）
     const softSlug = (t) => String(t || "").toLowerCase().replace(/[^a-z0-9_]+/g, "_");
@@ -122,6 +150,31 @@
       const i = Math.max(s.lastIndexOf("\\"), s.lastIndexOf("/"));
       return i >= 0 ? s.slice(0, i) : "";
     };
+    // W3-13：主模型 / MTP / Engram 的自动配对（去掉量化、分片、UD 和附件前缀后比对）
+    const fileBase = (p) => String(p || "").trim().replace(/^["']|["']$/g, "")
+      .split(/[\\/]/).pop();
+    const stripAttach = (name) => String(name || "").replace(/\.gguf$/i, "")
+      .replace(/-\d{5}-of-\d{5}$/i, "")
+      .replace(/^engram[-_.]?/i, "")
+      .replace(/^mtp[-_.]?/i, "")
+      .replace(/[._-]?(I?Q\d[\w]*|F16|F32|BF16|F8|MXFP4)$/i, "")
+      .replace(/[-_.]?UD$/i, "");
+    const attachIdentity = (name) => nrm(stripAttach(name));
+    const sameAttach = (mainName, attachName) => {
+      const a = attachIdentity(mainName), b = attachIdentity(attachName);
+      if (!a || !b) return false;
+      return a === b || a.indexOf(b) >= 0 || b.indexOf(a) >= 0;
+    };
+    const dirKey = (p) => dirOf(p).replace(/\\/g, "/").toLowerCase();
+    const isAbsPath = (p) => /^([a-zA-Z]:[\\/]|\\\\|\/)/.test(String(p || ""));
+    const scanPath = (f, mf) => (isAbsPath(mf) && f.abs) ? f.abs : f.rel;
+    const inSameDir = (a, b) => dirKey(a) === dirKey(b);
+    const inMainDir = (f, mf) => inSameDir(mf, scanPath(f, mf));
+    const embeddedEngramFor = (mf) => {
+      const want = fileBase(mf);
+      return scanFiles.find((f) => f.engram && f.engram_of && fileBase(f.engram_of) === want
+        && inMainDir(f, mf)) || null;
+    };
 
     const syncKeyHint = () => {
       const v = keyInput.value.trim();
@@ -134,8 +187,10 @@
     const autoPickMm = () => {
       const mf = currentModel();
       if (!mf) return;
-      const generic = mmprojs.filter((f) => !mmIdentity(f.name));
-      const hit = mmprojs.find((f) => mmIdentity(f.name) && mmMatches(mf, f.name))
+      // W3-13：优先只配同目录的附件，别选到别的模型目录里的通用投影
+      const pool = mmprojs.filter((f) => inMainDir(f, mf));
+      const generic = pool.filter((f) => !mmIdentity(f.name));
+      const hit = pool.find((f) => mmIdentity(f.name) && mmMatches(mf, f.name))
         || (generic.length === 1 ? generic[0] : null);
       mmSel.value = hit ? hit.rel : "";
       syncMmHint();
@@ -155,12 +210,7 @@
         const r = await fetch("/api/models/scan?dir=" + encodeURIComponent(dir), { cache: "no-store" });
         if (!r.ok) return;
         const j = await r.json();
-        const local = (j.files || []).filter((f) => f.mmproj);
-        let added = false;
-        local.forEach((f) => {
-          if (!mmprojs.some((x) => x.rel === f.rel)) { mmprojs.push(f); added = true; }
-        });
-        if (added) { rebuildMmOptions(); autoPickMm(); }
+        applyScanFiles(j.files || []);
       } catch (e) { /* 目录扫不到就保持原样 */ }
     };
 
@@ -187,6 +237,81 @@
       }
     };
 
+    // W3-13：Engram / MTP 候选与预填（同目录扫描结果；主模型变化时重新发现）
+    let mtpTouched = false;
+    const rebuildEngramOptions = () => {
+      engSel.innerHTML = ['<option value="">' + esc(T("不使用外置 Engram")) + "</option>"]
+        .concat(externalEngrams.map((f) =>
+          `<option value="${esc(f.rel)}">${esc(f.name)}</option>`)).join("");
+    };
+    const rebuildMtpOptions = () => {
+      mtpSel.innerHTML = ['<option value="">' + esc(T("不使用 MTP")) + "</option>"]
+        .concat(mtps.map((f) =>
+          `<option value="${esc(f.rel)}">${esc(f.name)}</option>`)).join("");
+    };
+    const applyScanFiles = (list) => {
+      scanFiles = (list || []).slice();
+      mmprojs = scanFiles.filter((f) => f.mmproj);
+      externalEngrams = scanFiles.filter((f) => f.engram && !f.split_no);
+      mtps = scanFiles.filter((f) => f.mtp);
+      rebuildMmOptions();
+      rebuildEngramOptions();
+      rebuildMtpOptions();
+    };
+    const syncEngramHint = () => {
+      const mf = currentModel();
+      const embedded = mf ? embeddedEngramFor(mf) : null;
+      const disabled = !!embedded;
+      engSel.disabled = disabled;
+      if (engBrowse) engBrowse.disabled = disabled;
+      if (embedded) {
+        engSel.value = "";
+        engHint.style.color = "var(--green)";
+        engHint.textContent = T("内置 Engram 表：{file}（自动随主模型分片加载）",
+          { file: embedded.name });
+      } else if (engSel.value) {
+        engHint.style.color = "";
+        engHint.textContent = T("外置 Engram 表：{file}", { file: fileBase(engSel.value) });
+      } else {
+        engHint.style.color = "";
+        engHint.textContent = T("没有发现同目录的 Engram 表");
+      }
+    };
+    const autoPickEngram = () => {
+      const mf = currentModel();
+      const embedded = mf ? embeddedEngramFor(mf) : null;
+      if (embedded) {
+        engSel.value = "";
+        syncEngramHint();
+        return;
+      }
+      const pool = mf ? externalEngrams.filter((f) => inMainDir(f, mf)) : [];
+      const hit = (mf && (pool.find((f) => sameAttach(fileBase(mf), f.name))
+        || (pool.length === 1 && !attachIdentity(pool[0].name) ? pool[0] : null))) || null;
+      engSel.value = hit ? hit.rel : "";
+      syncEngramHint();
+    };
+    const syncMtpHint = () => {
+      mtpHint.textContent = mtpSel.value
+        ? T("MTP 草稿文件：{file}", { file: fileBase(mtpSel.value) })
+        : T("没有发现同目录的 MTP 草稿文件");
+      mtpOn.disabled = !mtpSel.value;
+    };
+    const autoPickMtp = () => {
+      const mf = currentModel();
+      const pool = mf ? mtps.filter((f) => inMainDir(f, mf)) : [];
+      const hit = (mf && (pool.find((f) => sameAttach(fileBase(mf), f.name))
+        || (pool.length === 1 && !attachIdentity(pool[0].name) ? pool[0] : null))) || null;
+      mtpSel.value = hit ? hit.rel : "";
+      if (!mtpTouched) mtpOn.checked = !!hit;
+      syncMtpHint();
+    };
+    const refreshPicks = () => {
+      autoPickMm();
+      autoPickEngram();
+      autoPickMtp();
+    };
+
     keyInput.addEventListener("input", () => {
       const pos = keyInput.selectionStart;
       const v = softSlug(keyInput.value);
@@ -199,13 +324,27 @@
     labelInput.addEventListener("input", () => {
       if (!keyInput.value.trim()) { keyInput.value = softSlug(labelInput.value); syncKeyHint(); }
     });
-    fileSel.addEventListener("change", () => { pathInput.value = ""; autoPickMm(); syncTrust(); });
+    fileSel.addEventListener("change", () => {
+      pathInput.value = "";
+      mtpTouched = false;
+      applyScanFiles(baseFiles);
+      refreshPicks();
+      syncTrust();
+    });
     pathInput.addEventListener("change", async () => {
+      mtpTouched = false;
       await scanNearPath();
-      autoPickMm();
+      refreshPicks();
       syncTrust();
     });
     mmSel.addEventListener("change", syncMmHint);
+    engSel.addEventListener("change", syncEngramHint);
+    mtpSel.addEventListener("change", () => {
+      mtpTouched = true;
+      mtpOn.checked = !!mtpSel.value;
+      syncMtpHint();
+    });
+    mtpOn.addEventListener("change", () => { mtpTouched = true; });
     // W9：原生文件选择（外壳里走 C# OpenFileDialog，浏览器里走 /api/pick-file）
     const nmBrowse = mask.querySelector("#nmBrowse");
     if (nmBrowse) {
@@ -214,8 +353,9 @@
         const res = await window.pickFile("model", dirOf(currentModel()), T("选择模型文件"));
         if (!res.ok) { if (res.error) toast(res.error, true); return; }
         pathInput.value = res.path;
+        mtpTouched = false;
         await scanNearPath();
-        autoPickMm();
+        refreshPicks();
         syncTrust();
       };
     }
@@ -232,6 +372,35 @@
         }
         mmSel.value = res.path;
         syncMmHint();
+      };
+    }
+    // W3-13：新建卡也可以手动补 Engram / MTP（仍优先自动发现）
+    if (engBrowse) {
+      engBrowse.onclick = async () => {
+        if (typeof window.pickFile !== "function") return;
+        const res = await window.pickFile("engram", dirOf(currentModel()), T("选择 Engram 外置表"));
+        if (!res.ok) { if (res.error) toast(res.error, true); return; }
+        if (!externalEngrams.some((f) => f.rel === res.path)) {
+          externalEngrams.push({ rel: res.path, name: fileBase(res.path) });
+          rebuildEngramOptions();
+        }
+        engSel.value = res.path;
+        syncEngramHint();
+      };
+    }
+    if (mtpBrowse) {
+      mtpBrowse.onclick = async () => {
+        if (typeof window.pickFile !== "function") return;
+        const res = await window.pickFile("mtp", dirOf(currentModel()), T("选择 MTP 草稿文件"));
+        if (!res.ok) { if (res.error) toast(res.error, true); return; }
+        if (!mtps.some((f) => f.rel === res.path)) {
+          mtps.push({ rel: res.path, name: fileBase(res.path) });
+          rebuildMtpOptions();
+        }
+        mtpSel.value = res.path;
+        mtpOn.checked = true;
+        mtpTouched = true;
+        syncMtpHint();
       };
     }
 
@@ -348,6 +517,7 @@
         const r = await fetch("/api/models/new", {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ key, label, file, mmproj: mmSel.value,
+            engram: engSel.value, mtp: mtpSel.value, mtp_on: mtpOn.checked,
             ctx: Number(mask.querySelector("#nmCtx").value) || 32768,
             ngl: Number(mask.querySelector("#nmNgl").value) || 99,
             trust: trustSel.value,
@@ -378,7 +548,9 @@
     });
 
     syncKeyHint();
-    autoPickMm();
+    rebuildEngramOptions();
+    rebuildMtpOptions();
+    refreshPicks();
     syncTrust();
   }
 

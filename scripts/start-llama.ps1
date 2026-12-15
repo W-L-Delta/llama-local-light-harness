@@ -479,7 +479,8 @@ try {
         if ($nCpuMoe -gt 0) { $argList.Add('--n-cpu-moe'); $argList.Add("$nCpuMoe") }
         elseif ($cpuMoe) { $argList.Add('--cpu-moe') }
     }
-    # Engram：ssd=mmap+lazy on，ram=mmap+lazy off，vram 只指定 -ot 目标；外置表才加 --ple
+    # Engram：ssd=mmap+lazy on，ram=mmap+lazy off，vram 要关 lazy 才能把表真正放显存
+    # （W3-10 真机：只给 -ot CUDA0、lazy 仍为默认 on 时，表会留在 CPU_Mapped，显存不涨）
     $engramMode = (Get-Val $conf $section 'engram_mode' '').Trim().ToLowerInvariant()
     $engramPath = (Get-Val $conf $section 'engram_path' '').Trim()
     if ($engramMode -in @('ssd', 'ram')) {
@@ -490,6 +491,9 @@ try {
         }
         if (-not $handled['ot']) { $argList.Add('-ot'); $argList.Add('per_layer_token_embd=CPU') }
     } elseif ($engramMode -eq 'vram') {
+        if (-not $handled['lazy-mode']) {
+            $argList.Add('--lazy-mode'); $argList.Add('off')
+        }
         if (-not $handled['ot']) { $argList.Add('-ot'); $argList.Add('per_layer_token_embd=CUDA0') }
     }
     if ($engramPath -and -not $handled['ple']) {

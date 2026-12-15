@@ -85,6 +85,7 @@ __all__ = [
     "PURPOSE_PROFILES",
     "SAMPLING_KEYS",
     "apply_recommend",
+    "card_parts_mb",
     "current_server_pids",
     "foreign_vram_mb",
     "hardware_snapshot",
@@ -97,6 +98,33 @@ __all__ = [
 # PID 校验的实现只剩一份（core.proc_panel.pid_is_llama_server），这里保留旧名字：
 # 池/推荐/控制台三处必须同一口径，「各自实现一份」正是审计 P1-1 的成因。
 _pid_is_llama_server = pid_is_llama_server
+
+
+MIB = 1024.0 * 1024.0
+
+
+def card_parts_mb(info: dict) -> dict:
+    """W3-08：卡的四分量（主干 / Engram / MTP / 投影）与合计，单位 MiB。
+
+    用 `weights_size` 而不是 `size`：内置 Engram 表不混进主干参数/参数量。
+    缺字段时回退到旧口径（`size`）以兼容旧调用/测试。
+    """
+    info = info or {}
+
+    def mb(value):
+        return float(value or 0) / MIB
+
+    backbone = info.get("weights_size")
+    if backbone is None:
+        backbone = info.get("size") or 0
+    out = {
+        "backbone_mb": mb(backbone),
+        "engram_mb": mb(info.get("engram_size")),
+        "mtp_mb": mb(info.get("mtp_size")),
+        "mmproj_mb": mb(info.get("mmproj_size")),
+    }
+    out["total_mb"] = sum(out.values())
+    return out
 
 
 def current_server_pids(values: dict, instances: dict | None = None) -> set[int]:
@@ -220,6 +248,7 @@ def tuning_reference(role: str = "") -> dict:
     ctk = str(info.get("ctk") or "q8_0")
     ctv = str(info.get("ctv") or "q8_0")
     size_mb = (info.get("size") or 0) / (1024 * 1024)
+    parts = card_parts_mb(info)
     # Engram（W3-05）：按 mode 拆主干/表；没配置位置时 budget() 保持旧口径（表当普通权重）
     split = engram_budget(info)
     weights_budget_mb = split["weights_mb"]
@@ -313,6 +342,10 @@ def tuning_reference(role: str = "") -> dict:
             "file": Path(info.get("path") or "").name if info.get("path") else "",
             "quant": info.get("quant") or "",
             "size_mb": round(size_mb),
+            "backbone_mb": round(parts["backbone_mb"]),
+            "mtp_size_mb": round(parts["mtp_mb"]),
+            "mmproj_size_mb": round(parts["mmproj_mb"]),
+            "bundle_mb": round(parts["total_mb"]),
             "layers": layers,
             "experts": experts,
             "ngl": ngl,
@@ -400,6 +433,7 @@ def recommend_card(payload: dict) -> dict:
     experts_used = int(meta.get("experts_used") or 0)
     cur_engram = str(info.get("engram_mode") or "").strip().lower()
     info, auto_engram, split = _rec_engram(info, hw, experts, notes)
+    parts = card_parts_mb(info)
     weights_mb = split["weights_mb"]
     engram_gpu_mb = split["gpu_mb"]
     draft_mb = mtp_mb(info)
@@ -426,8 +460,8 @@ def recommend_card(payload: dict) -> dict:
 
     tps, tps_src = _rec_speed(role, info, quant, weights_mb, experts, experts_used,
                               hw, ngl, layers, nmoe, ctx)
-    # 质量档：参数量 × 量化（经验值）；量化取这张卡文件名里的真实格式
-    pb = estimate_params_b(weights_mb, quant)
+    # 质量档：参数量 × 量化（经验值）；W3-08 用主干权重，内置 Engram 表不算参数
+    pb = estimate_params_b(parts["backbone_mb"], quant)
     tier = quality_tier(pb)
 
     vram_fits = bool(avail <= 0 or peak <= avail)
@@ -451,6 +485,8 @@ def recommend_card(payload: dict) -> dict:
                               mmproj_mb, draft_mb, peak, fits, vram_fits),
         "estimate": {"tps": tps, "tps_src": tps_src,
                      "params_b": round(pb, 1), "quality_tier": tier},
+        # 卡的四分量（MiB）；UI 用它显示「主干 + Engram + MTP + 投影 = 合计」
+        "parts": {k: round(v) for k, v in parts.items()},
         "reasons": reasons,
         "notes": notes,
     }

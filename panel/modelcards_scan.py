@@ -142,6 +142,8 @@ def _gguf_entry(item: Path, configured: dict, roles: dict, root: Path) -> dict:
     return {
         "name": item.name,
         "rel": rel,
+        # 绝对路径：W3-13 前端用它判断附件是否和主模型同目录（避免只拿 rel 比不出来）
+        "abs": str(item),
         "size": size,
         "mmproj": is_mm,
         "mtp": is_mtp,

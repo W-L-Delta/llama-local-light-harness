@@ -79,6 +79,76 @@
     await pickIntoInput("engram", T("选择 Engram 外置表"), $("#engramPath"), currentCardDir());
   });
 
+  // W3-13：编辑卡时也可扫描模型所在目录，回填 Engram / MTP / mmproj（只填表单）
+  const btnAutoDiscover = $("#btnAutoDiscover");
+  if (btnAutoDiscover) btnAutoDiscover.addEventListener("click", async () => {
+    if (!promptModel) return;
+    const input = $("#modelFile");
+    const raw = String((input && input.value) || promptModel.path || "").trim()
+      .replace(/^["']|["']$/g, "");
+    if (!raw) { toast(T("请先选择模型文件"), true); return; }
+    const absRe = /^([a-zA-Z]:[\\/]|\\\\|\/)/;
+    const dir = absRe.test(raw) ? pickPathDir(raw) : currentCardDir();
+    if (!dir) { toast(T("模型路径不是绝对路径，无法扫描同目录"), true); return; }
+    btnAutoDiscover.disabled = true;
+    try {
+      const r = await fetch("/api/models/scan?dir=" + encodeURIComponent(dir), { cache: "no-store" });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
+      const files = j.files || [];
+      const mainAbs = absRe.test(raw);
+      const rawDirKey = pickPathDir(raw).replace(/\\/g, "/").toLowerCase();
+      const inDir = (f) => {
+        const p = mainAbs && f.abs ? f.abs : f.rel;
+        return pickPathDir(p).replace(/\\/g, "/").toLowerCase() === rawDirKey;
+      };
+      const local = files.filter(inDir);
+      const mainName = raw.split(/[\\/]/).pop();
+      const base = (p) => String(p || "").split(/[\\/]/).pop();
+      const nrm = (t) => String(t || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+      const strip = (name) => String(name || "").replace(/\.gguf$/i, "")
+        .replace(/-\d{5}-of-\d{5}$/i, "")
+        .replace(/^engram[-_.]?/i, "")
+        .replace(/^mtp[-_.]?/i, "")
+        .replace(/mmproj|projector/gi, "")
+        .replace(/[._-]?(I?Q\d[\w]*|F16|F32|BF16|F8|MXFP4)$/i, "")
+        .replace(/[-_.]?UD$/i, "");
+      const ident = (name) => nrm(strip(name));
+      const same = (a, b) => {
+        const x = ident(a), y = ident(b);
+        return !!x && !!y && (x === y || x.indexOf(y) >= 0 || y.indexOf(x) >= 0);
+      };
+      const embedded = local.find((f) => f.engram && f.engram_of
+        && base(f.engram_of) === mainName) || null;
+      const extList = local.filter((f) => f.engram && !f.split_no);
+      const ext = embedded ? null : (extList.find((f) => same(mainName, f.name))
+        || (extList.length === 1 ? extList[0] : null));
+      const mtpList = local.filter((f) => f.mtp);
+      const mtp = mtpList.find((f) => same(mainName, f.name))
+        || (mtpList.length === 1 ? mtpList[0] : null);
+      const mmList = local.filter((f) => f.mmproj);
+      const mmNamed = mmList.filter((f) => ident(f.name))
+        .find((f) => same(mainName, f.name)) || null;
+      const mmGeneric = mmList.filter((f) => !ident(f.name));
+      const mm = mmNamed || (mmGeneric.length === 1 ? mmGeneric[0]
+        : (mmList.length === 1 ? mmList[0] : null));
+      if (mtp && $("#mtpModel")) $("#mtpModel").value = mtp.rel;
+      if (ext && $("#engramPath")) $("#engramPath").value = ext.rel;
+      if (mm && $("#mmprojFile")) $("#mmprojFile").value = mm.rel;
+      if (!embedded && !ext && !mtp && !mm) {
+        toast(T("没有发现同目录的 Engram / MTP / 投影"), true);
+        return;
+      }
+      let msg = T("已回填同目录附件（不自动保存）");
+      if (embedded) msg += "；" + T("检测到内置 Engram 表，外置表留空");
+      toast(msg);
+    } catch (e) {
+      toast(e.message, true);
+    } finally {
+      btnAutoDiscover.disabled = false;
+    }
+  });
+
   const btnSaveModelFile = $("#btnSaveModelFile");
   if (btnSaveModelFile) btnSaveModelFile.addEventListener("click", async () => {
     if (!promptModel) return;

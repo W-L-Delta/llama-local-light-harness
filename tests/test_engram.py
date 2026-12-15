@@ -2,7 +2,7 @@
 """Engram 检测（`panel/core/engram.py` / W3-01）。
 
 合成 GGUF 验证分片扫描与字段；真实 Qwen4 两片放在 `RealQwen4EngramTest`，
-没有文件时自动跳过（模板同 `test_kv_cache.RealGgufTest`，可用环境变量覆盖）。
+不写死机器路径，只有设置 `TLH_TEST_ENGRAM` 才跑。
 """
 import os
 import shutil
@@ -107,12 +107,13 @@ class EngramInfoTest(unittest.TestCase):
         self.assertEqual(meta["layers"], 0)
 
 
-REAL_PART1 = Path(os.environ.get(
-    "TLH_TEST_ENGRAM",
-    r"C:\Temp\Qwen4-35B-A3B\Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf"))
+# W3-09：真实文件用例不写死机器路径；只有显式设置 TLH_TEST_ENGRAM 才跑。
+_ENV_PART1 = os.environ.get("TLH_TEST_ENGRAM", "").strip()
+REAL_PART1 = Path(_ENV_PART1) if _ENV_PART1 else None
 
 
-@unittest.skipUnless(REAL_PART1.exists(), "没有 Qwen4 part1（可设 TLH_TEST_ENGRAM）")
+@unittest.skipUnless(REAL_PART1 and REAL_PART1.exists(),
+                     "没有 Qwen4 part1（设置 TLH_TEST_ENGRAM 才跑真实文件用例）")
 class RealQwen4EngramTest(unittest.TestCase):
     """真实文件核对：part2 = 单 tensor / IQ4_NL / 11.52GB；part2 无 arch 也能检测。"""
 
