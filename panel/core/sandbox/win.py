@@ -12,12 +12,15 @@ import json
 import msvcrt
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
 import threading
 import uuid
+import winreg
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from ctypes import wintypes
 from typing import Any, Mapping
@@ -275,12 +278,197 @@ class _Profile:
 _PROFILE_LOCK = threading.Lock()
 _PROFILES: dict[str, _Profile] = {}
 
+# 本安装自己的沙箱资源账本（记录本安装创建过的 profile/SID/别名/工作区）。
+# 用来在启动/退出/测试 teardown 时只回收「本安装」的资源，不碰注册表里其它
+# 安装的 TLH profile，也不碰 DSH 或其它 AppContainer profile。
+# 写入失败只是丢记录（由进程内 _PROFILES 兜底），绝不阻塞沙箱运行。
+STATE_VERSION = 1
+_PROFILE_PREFIX = "TLHSandbox"
+_PROBE_PREFIX = "TLHProbe"
+_TLH_PREFIXES = ("tlhsandbox", "tlhprobe")
+_REG_MAPPINGS = (
+    r"Software\Classes\Local Settings\Software\Microsoft\Windows"
+    r"\CurrentVersion\AppContainer\Mappings"
+)
+
+
+def _state_path() -> Path:
+    data = os.environ.get("LLAMA_PANEL_DATA") or str(PANEL_DIR / "data")
+    return Path(data) / "sandbox-profiles.json"
+
+
+# 测试可临时覆盖 STATE_FILE 到临时目录，避免读写真实安装的状态文件。
+STATE_FILE = _state_path()
+_STATE_LOCK = threading.Lock()
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _read_state_file(path: str | os.PathLike[str] | None = None) -> dict[str, dict[str, Any]]:
+    """读状态文件；不存在/损坏一律当作空记录（不抛异常）。"""
+    p = Path(path) if path is not None else Path(STATE_FILE)
+    try:
+        raw = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    profiles = raw.get("profiles") if isinstance(raw, dict) else None
+    if not isinstance(profiles, dict):
+        return {}
+    out: dict[str, dict[str, Any]] = {}
+    for key, value in profiles.items():
+        if not isinstance(value, dict) or not value.get("sid"):
+            continue
+        rec = dict(value)
+        name = str(rec.get("name") or key)
+        rec["name"] = name
+        out[name] = rec
+    return out
+
+
+def _write_state_file(profiles: Mapping[str, Mapping[str, Any]],
+                      path: str | os.PathLike[str] | None = None) -> bool:
+    """原子写状态文件（同目录临时文件 + os.replace）；失败只返回 False。"""
+    p = Path(path) if path is not None else Path(STATE_FILE)
+    tmp = ""
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(prefix=p.name + ".", suffix=".tmp", dir=str(p.parent))
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(
+                {"version": STATE_VERSION, "updated": _now(),
+                 "profiles": {str(k): dict(v) for k, v in profiles.items()}},
+                fh, ensure_ascii=False, indent=2, sort_keys=True)
+            fh.write("\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, p)
+        return True
+    except Exception:  # noqa: BLE001 - 状态记录失败不能阻塞沙箱
+        if tmp:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+        return False
+
+
+def _state_add(prof: _Profile) -> bool:
+    with _STATE_LOCK:
+        records = _read_state_file()
+        old = records.get(prof.name) or {}
+        records[prof.name] = {
+            "name": prof.name,
+            "sid": prof.sid,
+            "workspace": prof.workspace,
+            "alias": prof.alias,
+            "created": old.get("created") or _now(),
+        }
+        return _write_state_file(records)
+
+
+def _state_remove_matching(*, names: set[str], sids: set[str],
+                           path: str | os.PathLike[str] | None = None) -> int:
+    """只从状态文件删掉 name/SID 命中的记录；其它记录原样保留。"""
+    if not names and not sids:
+        return 0
+    lower = {str(n).lower() for n in names if n}
+    with _STATE_LOCK:
+        records = _read_state_file(path)
+        keep: dict[str, dict[str, Any]] = {}
+        removed = 0
+        for key, rec in records.items():
+            rname = str(rec.get("name") or key)
+            rsid = str(rec.get("sid") or "")
+            if rname.lower() in lower or (rsid and rsid in sids):
+                removed += 1
+            else:
+                keep[key] = rec
+        if removed:
+            _write_state_file(keep, path)
+        return removed
+
+
+def _mapping_monikers() -> dict[str, str]:
+    """读 HKCU AppContainer Mappings：SID -> Moniker。失败返回空 dict。"""
+    out: dict[str, str] = {}
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _REG_MAPPINGS, 0, winreg.KEY_READ) as root:
+            index = 0
+            while True:
+                try:
+                    sid = winreg.EnumKey(root, index)
+                except OSError:
+                    break
+                index += 1
+                moniker = ""
+                try:
+                    with winreg.OpenKey(root, sid) as sub:
+                        moniker, _kind = winreg.QueryValueEx(sub, "Moniker")
+                except OSError:
+                    pass
+                out[str(sid)] = str(moniker or "")
+    except OSError:
+        pass
+    return out
+
+
+def _tlh_registry_profiles() -> list[dict[str, str]]:
+    """注册表里 Moniker 以 tlhsandbox/tlhprobe 开头的 TLH profile（只读）。"""
+    out: list[dict[str, str]] = []
+    for sid, moniker in sorted(_mapping_monikers().items()):
+        if str(moniker).lower().startswith(_TLH_PREFIXES):
+            out.append({"name": moniker, "sid": sid, "workspace": "", "alias": ""})
+    return out
+
+
+def _is_tlh_record(rec: Mapping[str, Any], mappings: Mapping[str, str] | None = None) -> bool:
+    if str(rec.get("name") or "").lower().startswith(_TLH_PREFIXES):
+        return True
+    sid = str(rec.get("sid") or "")
+    if not sid:
+        return False
+    if mappings is None:
+        mappings = _mapping_monikers()
+    return str(mappings.get(sid) or "").lower().startswith(_TLH_PREFIXES)
+
 
 def _alias_root() -> Path:
     # AppContainer 对 C: 根有系统级能力，但对 D:/E: 等数据盘根没有；别名必须放
     # 在系统盘根下（ProgramData 根同样没有 traverse，放那里 PowerShell 仍进不去）。
     drive = os.environ.get("SystemDrive") or "C:"
     return Path(drive + "\\") / "TLH-Sandbox"
+
+
+def _alias_path(ws: str) -> Path:
+    return _alias_root() / hashlib.sha256(ws.encode("utf-8")).hexdigest()[:24]
+
+
+def _is_junction(path: str | os.PathLike[str]) -> bool:
+    """判断路径是不是目录 junction（3.12+ 用 os.path.isjunction，旧版走 lstat）。"""
+    try:
+        if hasattr(os.path, "isjunction"):
+            return bool(os.path.isjunction(path))
+        st = os.lstat(path)
+    except OSError:
+        return False
+    flag = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+    tag = getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", 0xA0000003)
+    return (bool(getattr(st, "st_file_attributes", 0) & flag)
+            and getattr(st, "st_reparse_tag", 0) == tag)
+
+
+def _junction_target(path: str | os.PathLike[str]) -> str:
+    try:
+        raw = os.readlink(path)
+    except OSError:
+        return ""
+    for prefix in ("\\\\?\\", "\\??\\"):
+        if raw.startswith(prefix):
+            raw = raw[len(prefix):]
+            break
+    return raw
 
 
 def _ensure_alias(ws: str, sid: str) -> str:
@@ -296,7 +484,7 @@ def _ensure_alias(ws: str, sid: str) -> str:
     # 根目录只给不继承的读/遍历（import 与 PowerShell provider 需要），不能再加
     # (OI)(CI)，否则会沿 junction 传播到别的 workspace 目标，互相放行。
     _grant(root, sid, "(RX)")
-    alias = root / hashlib.sha256(ws.encode("utf-8")).hexdigest()[:24]
+    alias = _alias_path(ws)
     if os.path.lexists(alias):
         try:
             if os.path.samefile(alias, ws):
@@ -326,7 +514,60 @@ def _ensure_alias(ws: str, sid: str) -> str:
 
 def _profile_name(workspace: str) -> str:
     key = os.path.normcase(os.path.abspath(workspace))
-    return "TLHSandbox" + hashlib.sha256(key.encode("utf-8")).hexdigest()[:24]
+    return _PROFILE_PREFIX + hashlib.sha256(key.encode("utf-8")).hexdigest()[:24]
+
+
+def _python_dirs() -> list[str]:
+    """运行 worker 所需只读/执行的 Python 目录（去重）。"""
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in (sys.base_prefix, sys.prefix, str(Path(sys.executable).parent)):
+        if not item or not os.path.isdir(item):
+            continue
+        path = os.path.abspath(item)
+        key = os.path.normcase(path)
+        if key not in seen:
+            seen.add(key)
+            out.append(path)
+    return out
+
+
+def _dedup_paths(paths: list[str]) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    for raw in paths:
+        if not raw:
+            continue
+        key = os.path.normcase(os.path.abspath(str(raw)))
+        if key not in seen:
+            seen.add(key)
+            out.append(str(raw))
+    return out
+
+
+def _panel_acl_targets(panel: Path) -> list[str]:
+    """面板安装目录的授权点：panel 根、panel/core、panel/*.py（icacls 自行展开通配符）。"""
+    out: list[str] = []
+    if os.path.lexists(panel):
+        out.append(str(panel))
+    core = panel / "core"
+    if core.is_dir():
+        out.append(str(core))
+    try:
+        if any(panel.glob("*.py")):
+            out.append(str(panel / "*.py"))
+    except OSError:
+        pass
+    return out
+
+
+def _shared_acl_targets(*, include_alias_root: bool = True) -> list[str]:
+    """本安装共享的授权点：面板代码目录、Python 运行时、别名根。"""
+    targets = _panel_acl_targets(PANEL_DIR)
+    targets.extend(_python_dirs())
+    if include_alias_root and os.path.lexists(_alias_root()):
+        targets.append(str(_alias_root()))
+    return _dedup_paths(targets)
 
 
 def _ensure_profile(workspace: str) -> _Profile:
@@ -339,25 +580,434 @@ def _ensure_profile(workspace: str) -> _Profile:
             return cached
         name = _profile_name(ws)
         sid = _profile_sid(name)
-        _grant(Path(ws), sid, "(OI)(CI)M")
-        # Python 运行时只读/执行；旧版 Windows 的 AppContainer 只认 SID ACL。
-        py_dirs = {sys.base_prefix, sys.prefix, str(Path(sys.executable).parent)}
-        for py in py_dirs:
-            if py and os.path.isdir(py):
+        prof = _Profile(name=name, sid=sid, workspace=ws, alias=str(_alias_path(ws)))
+        try:
+            # 先记账再授权：授权/别名中途失败、或进程崩溃时都还能按记录回收。
+            _state_add(prof)
+            _grant(Path(ws), sid, "(OI)(CI)M")
+            # Python 运行时只读/执行；旧版 Windows 的 AppContainer 只认 SID ACL。
+            for py in _python_dirs():
                 _grant(Path(py), sid, "(OI)(CI)(RX)")
-        # 只读代码：core 目录 + panel 顶层 .py（不授权 data / backups / 配置文件）
-        # 顶层 panel 目录只给非继承的读/遍历（import 查找需要），不授权其子项；
-        # data / backups / 配置仍然是默认拒绝。
-        _grant(PANEL_DIR, sid, "(RX)")
-        core_dir = PANEL_DIR / "core"
-        if core_dir.is_dir():
-            _grant(core_dir, sid, "(OI)(CI)(RX)")
-        for py_file in sorted(PANEL_DIR.glob("*.py")):
-            _grant(py_file, sid, "(RX)")
-        alias = _ensure_alias(ws, sid)
-        prof = _Profile(name=name, sid=sid, workspace=ws, alias=alias)
+            # 只读代码：core 目录 + panel 顶层 .py（不授权 data / backups / 配置文件）
+            # 顶层 panel 目录只给非继承的读/遍历（import 查找需要），不授权其子项；
+            # data / backups / 配置仍然是默认拒绝。
+            _grant(PANEL_DIR, sid, "(RX)")
+            core_dir = PANEL_DIR / "core"
+            if core_dir.is_dir():
+                _grant(core_dir, sid, "(OI)(CI)(RX)")
+            for py_file in sorted(PANEL_DIR.glob("*.py")):
+                _grant(py_file, sid, "(RX)")
+            alias = _ensure_alias(ws, sid)
+            prof = _Profile(name=name, sid=sid, workspace=ws, alias=alias)
+        except Exception:
+            # 半成品回收：撤掉这次已建的 profile/别名/ACE，避免失败一次就永久泄漏。
+            try:
+                _cleanup_record({"name": name, "sid": sid, "workspace": ws,
+                                 "alias": str(prof.alias)}, prune_state=True,
+                                delete_alias=True)
+            except Exception:  # noqa: BLE001
+                pass
+            raise
         _PROFILES[ws] = prof
         return prof
+
+
+def _remove_sid_ace(path: str, sid: str) -> tuple[bool, str]:
+    """从单个路径移除该 SID 的显式 ACE（icacls /remove:g，不带 /T）。
+
+    对显式 (OI)(CI) 授权的目录，去掉父目录的 ACE 后 Windows 会自动重算子项
+    继承 ACE；ACE 本来不存在时 icacls 也返回 0。成功返回 (True, "")。
+    """
+    try:
+        r = subprocess.run(
+            [_icacls(), str(path), "/remove:g", f"*{sid}", "/C", "/Q"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=60, creationflags=CREATE_NO_WINDOW)
+    except Exception as exc:  # noqa: BLE001
+        return False, f"移除 ACL 失败（{path} / {sid}）：{exc}"
+    if r.returncode != 0:
+        detail = (r.stderr or r.stdout or "").strip()[-200:]
+        return False, (f"移除 ACL 失败（{path} / {sid}，exit {r.returncode}）："
+                       f"{detail or 'icacls failed'}")
+    return True, ""
+
+
+def _remove_alias(alias: str) -> tuple[bool, str]:
+    """删除 C:\\TLH-Sandbox 下的 alias junction；只删 junction，不碰目标与其它文件。"""
+    if not alias:
+        return False, ""
+    root = os.path.abspath(str(_alias_root()))
+    target = os.path.abspath(str(alias))
+    if os.path.normcase(os.path.dirname(target)) != os.path.normcase(root):
+        return False, f"拒绝删除别名根之外的路径：{alias}"
+    if not os.path.lexists(target):
+        return False, ""
+    if not _is_junction(target):
+        return False, f"别名不是 junction，拒绝删除：{alias}"
+    try:
+        os.rmdir(target)
+    except OSError as exc:
+        return False, f"删除别名失败（{alias}）：{exc}"
+    if os.path.lexists(target):
+        return False, f"删除别名后仍存在：{alias}"
+    return True, ""
+
+
+def _list_alias_junctions() -> list[tuple[str, str]]:
+    """列出别名根下所有 junction：(link_path, target_path)；不跟随/不删目标。"""
+    root = _alias_root()
+    out: list[tuple[str, str]] = []
+    try:
+        if not root.is_dir():
+            return out
+        for child in sorted(root.iterdir(), key=lambda p: p.name):
+            if _is_junction(child):
+                out.append((str(child), _junction_target(child)))
+    except OSError:
+        pass
+    return out
+
+
+def _delete_profile(name: str, sid: str) -> tuple[bool, str]:
+    """删除 AppContainer profile；以注册表映射是否消失为准（本来就不存在算成功）。"""
+    err = ""
+    try:
+        hr = _userenv.DeleteAppContainerProfile(name)
+        unsigned = int(hr) & 0xFFFFFFFF
+        if unsigned != 0:
+            err = f"DeleteAppContainerProfile({name}) 失败：HRESULT=0x{unsigned:08x}"
+    except Exception as exc:  # noqa: BLE001
+        err = f"DeleteAppContainerProfile({name}) 异常：{exc}"
+    present = bool(sid) and sid in _mapping_monikers()
+    if present:
+        return False, err or f"profile 仍在注册表映射中：{sid}"
+    return True, ""
+
+
+def _record_acl_targets(rec: Mapping[str, Any],
+                        extra_targets: list[str] | None = None) -> list[str]:
+    """一条 profile 记录要撤 ACE 的路径：workspace、alias、共享目录、额外路径。"""
+    ws = str(rec.get("workspace") or "")
+    alias = str(rec.get("alias") or "")
+    if not alias and ws:
+        try:
+            alias = str(_alias_path(os.path.normcase(os.path.abspath(ws))))
+        except Exception:  # noqa: BLE001
+            alias = ""
+    targets: list[str] = []
+    for raw in (ws, alias):
+        if raw and os.path.lexists(raw):
+            targets.append(raw)
+    for raw in (extra_targets or []):
+        if raw and (os.path.lexists(raw) or "*" in str(raw)):
+            targets.append(str(raw))
+    targets.extend(_shared_acl_targets())
+    return _dedup_paths(targets)
+
+
+def _cleanup_record(rec: Mapping[str, Any], *, extra_targets: list[str] | None = None,
+                    prune_state: bool = True, delete_alias: bool = True,
+                    state_path: str | os.PathLike[str] | None = None) -> dict[str, Any]:
+    """回收一条 profile：显式 ACE -> 别名 junction -> AppContainer profile -> 状态记录。"""
+    name = str(rec.get("name") or "")
+    sid = str(rec.get("sid") or "")
+    ws = str(rec.get("workspace") or "")
+    alias = str(rec.get("alias") or "")
+    if not alias and ws:
+        try:
+            alias = str(_alias_path(os.path.normcase(os.path.abspath(ws))))
+        except Exception:  # noqa: BLE001
+            alias = ""
+    targets = _record_acl_targets(rec, extra_targets)
+
+    errors: list[str] = []
+    ace_ok = 0
+    ace_errors = 0
+    if sid:
+        for target in targets:
+            ok, err = _remove_sid_ace(target, sid)
+            if ok:
+                ace_ok += 1
+            else:
+                ace_errors += 1
+                errors.append(err)
+
+    alias_existed = bool(alias) and os.path.lexists(alias)
+    alias_removed = False
+    if delete_alias and alias:
+        try:
+            alias_removed, err = _remove_alias(alias)
+        except Exception as exc:  # noqa: BLE001
+            alias_removed = False
+            err = f"删除别名异常（{alias}）：{type(exc).__name__}: {exc}"
+        if err:
+            errors.append(err)
+
+    profile_deleted = True
+    if name:
+        try:
+            profile_deleted, err = _delete_profile(name, sid)
+        except Exception as exc:  # noqa: BLE001
+            profile_deleted = False
+            err = f"删除 profile 异常（{name}）：{type(exc).__name__}: {exc}"
+        if err:
+            errors.append(err)
+
+    state_removed = 0
+    if prune_state and profile_deleted and (name or sid):
+        try:
+            state_removed = _state_remove_matching(
+                names={name} if name else set(), sids={sid} if sid else set(),
+                path=state_path)
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"更新状态文件失败：{type(exc).__name__}: {exc}")
+
+    return {
+        "name": name, "sid": sid,
+        "acl_targets": len(targets), "ace_ok": ace_ok, "ace_errors": ace_errors,
+        "alias_existed": alias_existed, "alias_removed": alias_removed,
+        "profile_deleted": bool(profile_deleted), "state_removed": state_removed,
+        "errors": errors,
+    }
+
+
+_SUMMARY_KEYS = ("profiles", "profiles_deleted", "profiles_failed", "aliases",
+                 "aliases_removed", "ace_targets", "ace_ok", "ace_errors",
+                 "state_entries_removed")
+
+
+def _empty_summary() -> dict[str, Any]:
+    out: dict[str, Any] = {key: 0 for key in _SUMMARY_KEYS}
+    out["errors"] = []
+    return out
+
+
+def _summarize(results: list[dict[str, Any]]) -> dict[str, Any]:
+    out = _empty_summary()
+    out["profiles"] = len(results)
+    for rec in results:
+        if rec.get("profile_deleted"):
+            out["profiles_deleted"] += 1
+        else:
+            out["profiles_failed"] += 1
+        if rec.get("alias_existed"):
+            out["aliases"] += 1
+        if rec.get("alias_removed"):
+            out["aliases_removed"] += 1
+        out["ace_targets"] += int(rec.get("acl_targets") or 0)
+        out["ace_ok"] += int(rec.get("ace_ok") or 0)
+        out["ace_errors"] += int(rec.get("ace_errors") or 0)
+        out["state_entries_removed"] += int(rec.get("state_removed") or 0)
+        out["errors"].extend(rec.get("errors") or [])
+    return out
+
+
+def _merge_summaries(*items: Mapping[str, Any]) -> dict[str, Any]:
+    out = _empty_summary()
+    for item in items:
+        for key in _SUMMARY_KEYS:
+            out[key] += int(item.get(key) or 0)
+        out["errors"].extend(item.get("errors") or [])
+    return out
+
+
+def _failed_record(rec: Mapping[str, Any], exc: BaseException) -> dict[str, Any]:
+    return {
+        "name": str(rec.get("name") or ""), "sid": str(rec.get("sid") or ""),
+        "acl_targets": 0, "ace_ok": 0, "ace_errors": 0,
+        "alias_existed": False, "alias_removed": False,
+        "profile_deleted": False, "state_removed": 0,
+        "errors": [f"清理 profile 失败（{rec.get('name')}）：{type(exc).__name__}: {exc}"],
+    }
+
+
+def _as_paths(value: Any) -> list[str]:
+    """把单个路径或可迭代路径统一成字符串列表；空值返回 []。"""
+    if not value:
+        return []
+    if isinstance(value, (str, os.PathLike)):
+        value = [value]
+    out: list[str] = []
+    try:
+        for item in value:
+            if item:
+                out.append(str(item))
+    except TypeError:
+        return []
+    return out
+
+
+def _empty_all_stats(dry_run: bool) -> dict[str, Any]:
+    return {
+        "dry_run": bool(dry_run),
+        "profiles": 0, "sids": 0,
+        "profiles_deleted": 0, "profiles_failed": 0,
+        "junctions": 0, "junctions_removed": 0, "junctions_failed": 0,
+        "ace_targets": 0, "ace_ok": 0, "ace_errors": 0,
+        "state_entries_removed": 0,
+        "alias_root_removed": False,
+        "profile_names": [], "junction_names": [],
+        "remaining_tlh_profiles": None, "remaining_junctions": None,
+        "errors": [],
+    }
+
+
+def cleanup_all(extra_dirs: Any = None, extra_workspaces: Any = None, *,
+                extra_panels: Any = None, extra_state_files: Any = None,
+                dry_run: bool = False) -> dict[str, Any]:
+    """一次性清理本机所有历史 TLH AppContainer 资源（部署/运维用，不自动调用）。
+
+    识别口径：只认注册表 Mappings 里 Moniker 以 tlhsandbox/tlhprobe 开头的
+    profile，以及本安装状态文件里的 TLH 记录。只移除这些 TLH SID 的显式 ACE
+    并删除它们的 profile / ``C:\\TLH-Sandbox`` 下的 junction；不触碰其它
+    AppContainer SID、DSH 的 ``S-1-4-*`` 或 Everyone deny。
+
+    - ``extra_dirs`` / ``extra_workspaces``：额外需要移除 TLH SID ACE 的路径
+      （不递归；路径不存在则跳过），用于覆盖 DSH 工作区链等历史授权点。
+    - ``extra_panels``：其它安装的 panel 目录（自动展开 panel 根、panel/core、
+      panel/*.py）；清理 live 安装时传入 ``D:\\llama.cpp\\panel``。
+    - ``extra_state_files``：其它安装的状态文件（例如 live 的
+      ``panel/data/sandbox-profiles.json``），用于同步删掉其中的记录。
+    - ``dry_run=True``：只读扫描并返回统计，不删任何 ACL/别名/profile/状态记录。
+    """
+    stats = _empty_all_stats(dry_run)
+    errors: list[str] = stats["errors"]
+    try:
+        mappings = _mapping_monikers()
+        records: dict[str, dict[str, str]] = {}
+        all_names: set[str] = set()
+        for sid, moniker in sorted(mappings.items()):
+            if str(moniker).lower().startswith(_TLH_PREFIXES):
+                records[sid] = {"name": moniker, "sid": sid, "workspace": "", "alias": ""}
+                all_names.add(moniker)
+
+        state_paths: list[Path] = [Path(STATE_FILE)]
+        for raw in _as_paths(extra_state_files):
+            candidate = Path(raw)
+            if all(os.path.normcase(os.path.abspath(str(candidate))) !=
+                   os.path.normcase(os.path.abspath(str(existing)))
+                   for existing in state_paths):
+                state_paths.append(candidate)
+        state_records: list[dict[str, Any]] = []
+        for path in state_paths:
+            for key, rec in _read_state_file(path).items():
+                item = dict(rec)
+                item.setdefault("name", key)
+                if not _is_tlh_record(item, mappings):
+                    continue
+                state_records.append(item)
+                rname = str(item.get("name") or key)
+                if rname:
+                    all_names.add(rname)
+                sid = str(item.get("sid") or "")
+                if not sid:
+                    continue
+                current = records.get(sid)
+                if current is None:
+                    records[sid] = {
+                        "name": rname or sid, "sid": sid,
+                        "workspace": str(item.get("workspace") or ""),
+                        "alias": str(item.get("alias") or ""),
+                    }
+                else:
+                    if not current.get("workspace"):
+                        current["workspace"] = str(item.get("workspace") or "")
+                    if not current.get("alias"):
+                        current["alias"] = str(item.get("alias") or "")
+
+        junctions = _list_alias_junctions()
+        common_extra: list[str] = []
+        for _link, target in junctions:
+            if target and os.path.lexists(target):
+                common_extra.append(target)
+        for item in state_records:
+            for key in ("workspace", "alias"):
+                raw = str(item.get(key) or "")
+                if raw and os.path.lexists(raw):
+                    common_extra.append(raw)
+        for panel in _as_paths(extra_panels):
+            common_extra.extend(_panel_acl_targets(Path(panel)))
+        for raw in _as_paths(extra_dirs):
+            if os.path.lexists(raw):
+                common_extra.append(raw)
+        for raw in _as_paths(extra_workspaces):
+            if os.path.lexists(raw):
+                common_extra.append(raw)
+        common_extra = _dedup_paths(common_extra)
+
+        stats["profiles"] = len(records)
+        stats["sids"] = len(records)
+        stats["junctions"] = len(junctions)
+        stats["profile_names"] = sorted({r["name"] for r in records.values() if r.get("name")})
+        stats["junction_names"] = [Path(link).name for link, _target in junctions]
+
+        if dry_run:
+            # 只读：只预算每条记录要处理的 ACE 目标数，不调用 icacls、不删除。
+            stats["ace_targets"] = sum(
+                len(_record_acl_targets(rec, common_extra)) for rec in records.values())
+            stats["remaining_tlh_profiles"] = sum(
+                1 for moniker in _mapping_monikers().values()
+                if str(moniker).lower().startswith(_TLH_PREFIXES))
+            stats["remaining_junctions"] = len(_list_alias_junctions())
+            return stats
+
+        results: list[dict[str, Any]] = []
+        for rec in records.values():
+            try:
+                results.append(_cleanup_record(
+                    rec, extra_targets=common_extra, prune_state=False,
+                    delete_alias=False))
+            except Exception as exc:  # noqa: BLE001
+                failed = _failed_record(rec, exc)
+                results.append(failed)
+                errors.extend(failed["errors"])
+        stats["profiles_deleted"] = sum(1 for r in results if r.get("profile_deleted"))
+        stats["profiles_failed"] = sum(1 for r in results if not r.get("profile_deleted"))
+        stats["ace_targets"] = sum(int(r.get("acl_targets") or 0) for r in results)
+        stats["ace_ok"] = sum(int(r.get("ace_ok") or 0) for r in results)
+        stats["ace_errors"] = sum(int(r.get("ace_errors") or 0) for r in results)
+        for rec_result in results:
+            errors.extend(rec_result.get("errors") or [])
+
+        for link, _target in junctions:
+            try:
+                removed, err = _remove_alias(link)
+            except Exception as exc:  # noqa: BLE001
+                removed = False
+                err = f"删除别名异常（{link}）：{type(exc).__name__}: {exc}"
+            if err:
+                errors.append(err)
+            if removed:
+                stats["junctions_removed"] += 1
+            elif os.path.lexists(link):
+                stats["junctions_failed"] += 1
+
+        root = _alias_root()
+        try:
+            if root.is_dir() and not any(root.iterdir()):
+                os.rmdir(root)
+                stats["alias_root_removed"] = True
+        except OSError as exc:
+            errors.append(f"删除空别名根失败（{root}）：{exc}")
+
+        removed_state = 0
+        for path in state_paths:
+            if path.exists():
+                removed_state += _state_remove_matching(
+                    names=all_names, sids=set(records), path=path)
+        stats["state_entries_removed"] = removed_state
+
+        with _PROFILE_LOCK:
+            _PROFILES.clear()
+
+        stats["remaining_tlh_profiles"] = sum(
+            1 for moniker in _mapping_monikers().values()
+            if str(moniker).lower().startswith(_TLH_PREFIXES))
+        stats["remaining_junctions"] = len(_list_alias_junctions())
+        return stats
+    except Exception as exc:  # noqa: BLE001
+        errors.append(f"cleanup_all 失败：{type(exc).__name__}: {exc}")
+        return stats
 
 
 def _free_sid(psid: ctypes.c_void_p | None) -> None:
@@ -494,6 +1144,72 @@ def _build_sec_cap(sid: str, cap_names: list[str]):
 
 class WindowsBackend:
     name = "windows_appcontainer"
+
+    def cleanup(self) -> dict[str, Any]:
+        """回收本进程 `_PROFILES` 里创建的 profile/SID/别名/ACE。
+
+        幂等、best-effort、不抛异常；清空本进程缓存。若 profile 删除失败（例如
+        仍有 worker 占着），状态记录会保留，供下次 cleanup/启动清理重试；下次
+        run 会按同一 profile/SID 重新授权，不会复用已被撤掉 ACL 的缓存。
+        状态文件里不属于本进程的记录不动。
+        """
+        try:
+            with _PROFILE_LOCK:
+                records = [{"name": prof.name, "sid": prof.sid,
+                            "workspace": prof.workspace, "alias": prof.alias}
+                           for prof in _PROFILES.values()]
+                _PROFILES.clear()
+                results: list[dict[str, Any]] = []
+                for rec in records:
+                    try:
+                        results.append(_cleanup_record(rec, prune_state=True,
+                                                       delete_alias=True))
+                    except Exception as exc:  # noqa: BLE001
+                        results.append(_failed_record(rec, exc))
+                return _summarize(results)
+        except Exception as exc:  # noqa: BLE001
+            out = _empty_summary()
+            out["errors"].append(f"cleanup 失败：{type(exc).__name__}: {exc}")
+            return out
+
+    def cleanup_stale(self) -> dict[str, Any]:
+        """按本安装状态文件回收上次遗留的 profile/SID/别名/ACE（启动清理用）。
+
+        只认状态文件里、名字或注册表 Moniker 属于 TLH 的记录；不扫描注册表里
+        其它安装的 TLH profile，也不碰非 TLH profile。幂等、不抛异常。
+        """
+        try:
+            records = _read_state_file()
+            active_names = {p.name for p in _PROFILES.values()}
+            active_sids = {p.sid for p in _PROFILES.values()}
+            mappings = _mapping_monikers()
+            results: list[dict[str, Any]] = []
+            skipped = 0
+            for name, rec in records.items():
+                sid = str(rec.get("sid") or "")
+                if name in active_names or (sid and sid in active_sids):
+                    skipped += 1
+                    continue
+                if not _is_tlh_record(rec, mappings):
+                    skipped += 1
+                    continue
+                item = dict(rec)
+                item.setdefault("name", name)
+                try:
+                    results.append(_cleanup_record(item, prune_state=True, delete_alias=True))
+                except Exception as exc:  # noqa: BLE001
+                    results.append(_failed_record(item, exc))
+            out = _summarize(results)
+            out["skipped"] = skipped
+            return out
+        except Exception as exc:  # noqa: BLE001
+            out = _empty_summary()
+            out["errors"].append(f"cleanup_stale 失败：{type(exc).__name__}: {exc}")
+            return out
+
+    def cleanup_on_exit(self) -> dict[str, Any]:
+        """退出清理：本进程创建的 + 状态文件里仍记着的本安装资源；不抛异常。"""
+        return _merge_summaries(self.cleanup(), self.cleanup_stale())
 
     def probe(self) -> ProbeResult:
         reasons: dict[str, str] = {}

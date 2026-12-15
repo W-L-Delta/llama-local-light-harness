@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sys
 import threading
 from typing import Any, Callable, Mapping
 
@@ -184,6 +185,52 @@ def accept_downgrade(*, backend: SandboxBackend | None = None) -> dict[str, Any]
 
 def is_host_tool(name: str) -> bool:
     return str(name or "") in HOST_TOOLS
+
+
+def cleanup_on_startup(*, backend: SandboxBackend | None = None) -> dict[str, Any]:
+    """启动时回收上次遗留的沙箱资源（平台适配器可选生命周期钩子）。
+
+    适配器没有该钩子（或当前平台无持久资源）时返回 ``{"supported": False}``；
+    适配器自己负责 best-effort，调用方仍应包 try/except，失败只记日志不阻塞启动。
+    """
+    backend = backend or get_backend()
+    fn = getattr(backend, "cleanup_stale", None)
+    if not callable(fn):
+        return {"supported": False}
+    result = fn()
+    return dict(result) if isinstance(result, Mapping) else {"supported": True}
+
+
+def cleanup_on_exit(*, backend: SandboxBackend | None = None) -> dict[str, Any]:
+    """退出时回收本安装记录的沙箱资源（平台适配器可选生命周期钩子）。"""
+    backend = backend or get_backend()
+    fn = getattr(backend, "cleanup_on_exit", None)
+    if not callable(fn):
+        fn = getattr(backend, "cleanup", None)
+    if not callable(fn):
+        return {"supported": False}
+    result = fn()
+    return dict(result) if isinstance(result, Mapping) else {"supported": True}
+
+
+def cleanup_all(extra_dirs: Any = None, extra_workspaces: Any = None, *,
+                extra_panels: Any = None, extra_state_files: Any = None,
+                dry_run: bool = False,
+                backend: SandboxBackend | None = None) -> dict[str, Any]:
+    """转发到平台 adapter 的一次性历史清理入口（目前仅 Windows 实现）。
+
+    不自动调用；只清理 TLH 自己的 profile/SID/别名/ACE。平台没有实现时返回
+    ``{"supported": False, "error": ...}``，不会做任何修改。
+    """
+    backend = backend or get_backend()
+    module = sys.modules.get(type(backend).__module__)
+    fn = getattr(module, "cleanup_all", None) if module is not None else None
+    if not callable(fn):
+        return {"supported": False, "error": "当前平台没有一次性清理入口"}
+    result = fn(extra_dirs=extra_dirs, extra_workspaces=extra_workspaces,
+                extra_panels=extra_panels, extra_state_files=extra_state_files,
+                dry_run=dry_run)
+    return dict(result) if isinstance(result, Mapping) else {}
 
 
 def _fallback_result(fallback: Callable[[], Mapping[str, Any]] | None) -> Mapping[str, Any]:

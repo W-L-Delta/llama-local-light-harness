@@ -26,6 +26,8 @@ scripts/llama.conf.ini
 panel/data/
 panel/sessions/
 *.tmp
+# 沙箱测试在工作区根建的临时目录（运行产物）
+.tlh-sandbox-*
 # GTK 外壳的单实例锁（运行时产物）
 shell/shell.lock
 # 编译用的 WebView2 托管 DLL（从本机安装目录拷进来，不入库）
