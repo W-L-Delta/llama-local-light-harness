@@ -84,7 +84,7 @@
     const k = String(kind || "").trim().toLowerCase();
     if (shellReady()) {
       const res = await pickViaShell(k, startDir, title);
-      if (res.ok && !/\.gguf$/i.test(res.path)) {
+      if (res.ok && k !== "server" && !/\.gguf$/i.test(res.path)) {
         return { ok: false, canceled: false, path: "", error: t("只能选择 .gguf 文件") };
       }
       return res;
@@ -101,7 +101,7 @@
       try { data = await resp.json(); } catch (e) { data = null; }
       if (resp.ok && data && data.ok) {
         const path = String(data.path || "");
-        if (!/\.gguf$/i.test(path)) {
+        if (k !== "server" && !/\.gguf$/i.test(path)) {
           return { ok: false, canceled: false, path: "",
                    error: t("只能选择 .gguf 文件") };
         }

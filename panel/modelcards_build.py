@@ -65,7 +65,7 @@ RESERVED_SECTIONS = {
     "web", "tools", "extra", "global", "mmproj",
     # 全局段：漏掉它们就能建一张同名卡，删卡时整段被 drop_sections 删掉
     # （"panel" 会清掉访问口令，"pool" 清常驻池，"shell" 清白名单）
-    "panel", "pool", "shell",
+    "panel", "pool", "shell", "llama",
 }
 
 

@@ -84,6 +84,25 @@
       </div>
       <div class="hintx" id="toolHint">—</div>
       <div class="hintx" id="modelPromptHint">—</div>
+      <hr class="dlg-sep">
+      <div class="fld">
+        <label data-i18n="llama.cpp 可执行文件">llama.cpp 可执行文件</label>
+        <div class="rowline">
+          <input id="sLlamaExe" placeholder="留空 = 自动探测" data-i18n-placeholder="留空 = 自动探测">
+          <button id="sPickLlama" type="button" data-i18n="浏览…">浏览…</button>
+          <button id="sScanLlama" type="button" data-i18n="扫描">扫描</button>
+        </div>
+        <div class="rowline" id="sLlamaScanRow" hidden>
+          <select id="sLlamaScan"></select>
+          <button id="sUseLlamaScan" type="button" data-i18n="使用所选">使用所选</button>
+        </div>
+        <div class="rowline">
+          <button id="sSaveLlama" type="button" data-i18n="保存路径">保存路径</button>
+          <button id="sSaveRestartLlama" type="button" data-i18n="保存并重启">保存并重启</button>
+        </div>
+        <div class="hintx" id="sLlamaHint">—</div>
+        <div class="hintx" data-i18n="留空 = 自动探测；非空时严格使用该文件，找不到或不可执行会直接报错，不回退。底部「保存」也会写入此路径；重启 llama-server 后生效。扫描只查安装目录 bin/ 与当前可执行文件所在目录，不执行候选文件。">留空 = 自动探测；非空时严格使用该文件，找不到或不可执行会直接报错，不回退。底部「保存」也会写入此路径；重启 llama-server 后生效。扫描只查安装目录 bin/ 与当前可执行文件所在目录，不执行候选文件。</div>
+      </div>
       <div class="fld" id="sConsoleRow" hidden>
         <label data-i18n="控制台">控制台</label>
         <div class="rowline"><button id="sOpenConsole" type="button" data-i18n="打开控制台">打开控制台</button></div>
@@ -122,6 +141,201 @@
     const p = await pickFolder($("sRootFolder").value.trim());
     if (p) $("sRootFolder").value = p;
   };
+
+  // ---------------- llama.cpp 可执行文件（聊天页设置；[llama] server_exe） ----------------
+  let llamaInfo = null;
+  let llamaDirty = false;
+  let llamaBusy = false;
+  let llamaLoadSeq = 0;
+
+  function llamaDirOf(p) {
+    const s = String(p || "").trim().replace(/^["']|["']$/g, "");
+    const i = Math.max(s.lastIndexOf("\\"), s.lastIndexOf("/"));
+    return i >= 0 ? s.slice(0, i) : "";
+  }
+  function llamaSetBusy(busy) {
+    llamaBusy = !!busy;
+    ["sPickLlama", "sScanLlama", "sUseLlamaScan", "sSaveLlama", "sSaveRestartLlama"]
+      .forEach((id) => { const el = $(id); if (el) el.disabled = !!busy; });
+  }
+  function llamaHintText(info) {
+    const parts = [];
+    if (info.error) parts.push(I18N.t("错误：{msg}", { msg: info.error }));
+    if (info.path) {
+      if (info.source === "config") parts.push(I18N.t("已指定：{path}", { path: info.path }));
+      else parts.push(I18N.t("自动探测：{path}", { path: info.path }));
+    }
+    if (info.version) parts.push(I18N.t("文件版本：{version}", { version: info.version }));
+    else if (info.version_error) parts.push(I18N.t("版本探测失败：{msg}", { msg: info.version_error }));
+    if (info.running) {
+      parts.push(I18N.t("运行中版本：{version}", { version: info.running_version || I18N.t("未知") }));
+    } else {
+      parts.push(I18N.t("llama-server 未运行"));
+    }
+    if (info.matches_running === false) parts.push(I18N.t("与文件版本不一致，重启后生效"));
+    else if (info.matches_running === true) parts.push(I18N.t("与运行版本一致"));
+    return parts.join("；");
+  }
+  function llamaApplyInfo(info, setInput) {
+    llamaInfo = info || {};
+    const hint = $("sLlamaHint");
+    if (hint) {
+      hint.textContent = llamaHintText(llamaInfo);
+      hint.style.color = (llamaInfo.error || llamaInfo.matches_running === false) ? "var(--amber)" : "";
+    }
+    if (setInput) {
+      const input = $("sLlamaExe");
+      if (input) input.value = llamaInfo.configured || "";
+    }
+  }
+  async function loadLlamaInfo() {
+    const seq = ++llamaLoadSeq;
+    const hint = $("sLlamaHint");
+    if (hint) { hint.style.color = ""; hint.textContent = I18N.t("检测中…"); }
+    try {
+      const info = await apiGet("/api/llama");
+      if (seq !== llamaLoadSeq) return;
+      llamaApplyInfo(info, !llamaDirty);
+    } catch (e) {
+      if (seq !== llamaLoadSeq) return;
+      if (hint) {
+        hint.style.color = "var(--amber)";
+        hint.textContent = I18N.t("读取 llama.cpp 设置失败：{msg}",
+          { msg: e && e.message ? e.message : String(e) });
+      }
+    }
+  }
+  async function saveLlamaPath(raw) {
+    const r = await fetch("/api/llama/server-exe", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: raw }),
+    });
+    let j = null;
+    try { j = await r.json(); } catch (e) { j = null; }
+    if (!r.ok) throw new Error((j && j.error) || ("HTTP " + r.status));
+    llamaLoadSeq++;
+    llamaDirty = false;
+    llamaApplyInfo(j, true);
+    return j;
+  }
+  async function waitLlamaRestart() {
+    const deadline = Date.now() + 240000;
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      if (setMask.style.display === "none") return;   // 关掉设置就不在后台刷了
+      let job = null;
+      try { job = await apiGet("/api/job"); } catch (e) { continue; }
+      if (job && job.running) continue;
+      try {
+        const info = await apiGet("/api/llama");
+        llamaApplyInfo(info, !llamaDirty);
+      } catch (e) { /* 保持上次显示 */ }
+      if (llamaInfo && llamaInfo.running) toast(I18N.t("llama-server 已重启，版本已刷新"));
+      else toast(I18N.t("重启任务已结束，但服务未就绪；请查看控制台/日志"));
+      return;
+    }
+    toast(I18N.t("重启超时，未在预期时间内完成；请查看控制台/日志"));
+  }
+  async function doSaveLlama(restart, silent) {
+    if (llamaBusy) return null;
+    llamaSetBusy(true);
+    try {
+      const raw = ($("sLlamaExe").value || "").trim();
+      const saved = await saveLlamaPath(raw);
+      if (!restart && !silent) {
+        toast(I18N.t(saved.changed ? "llama.cpp 路径已保存" : "llama.cpp 路径未变化"));
+      }
+      if (restart) {
+        try {
+          const r = await fetch("/api/restart", {
+            method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+          });
+          let j = null;
+          try { j = await r.json(); } catch (e) { j = null; }
+          if (!r.ok) throw new Error((j && j.error) || ("HTTP " + r.status));
+          toast(I18N.t("正在重启 llama-server…"));
+          await waitLlamaRestart();
+        } catch (e) {
+          toast(I18N.t("重启失败：{msg}", { msg: e && e.message ? e.message : String(e) }));
+        }
+      }
+      return saved;
+    } finally {
+      llamaSetBusy(false);
+    }
+  }
+  $("sPickLlama").onclick = async () => {
+    if (llamaBusy) return;
+    if (typeof window.pickFile !== "function") { toast(I18N.t("文件选择功能未加载")); return; }
+    const start = llamaDirOf(($("sLlamaExe").value || (llamaInfo && llamaInfo.path) || ""));
+    const res = await window.pickFile("server", start, I18N.t("选择 llama-server 可执行文件"));
+    if (!res.ok) { if (res.error) toast(res.error); return; }
+    $("sLlamaExe").value = res.path;
+    llamaDirty = true;
+    const hint = $("sLlamaHint");
+    if (hint) {
+      hint.style.color = "";
+      hint.textContent = I18N.t("已选择：{path}（保存后生效）", { path: res.path });
+    }
+  };
+  $("sScanLlama").onclick = async () => {
+    if (llamaBusy) return;
+    llamaSetBusy(true);
+    try {
+      const j = await apiGet("/api/llama/scan");
+      const cands = (j && j.candidates) || [];
+      const row = $("sLlamaScanRow");
+      const sel = $("sLlamaScan");
+      if (!cands.length) {
+        if (row) row.hidden = true;
+        toast(I18N.t("没有扫描到 llama-server 可执行文件"));
+        return;
+      }
+      sel.innerHTML = "";
+      cands.forEach((c) => {
+        const opt = document.createElement("option");
+        opt.value = c.path || "";
+        opt.textContent = c.label || c.path || "";
+        sel.appendChild(opt);
+      });
+      const cur = ($("sLlamaExe").value || "").trim();
+      if (cands.some((c) => c.path === cur)) sel.value = cur;
+      else if (llamaInfo && cands.some((c) => c.path === llamaInfo.path)) sel.value = llamaInfo.path;
+      if (row) row.hidden = false;
+      toast(I18N.t("扫描到 {n} 个候选；选一个后点「使用所选」", { n: cands.length }));
+    } catch (e) {
+      toast(I18N.t("扫描失败：{msg}", { msg: e && e.message ? e.message : String(e) }));
+    } finally {
+      llamaSetBusy(false);
+    }
+  };
+  $("sUseLlamaScan").onclick = () => {
+    const sel = $("sLlamaScan");
+    if (!sel || !sel.value) return;
+    $("sLlamaExe").value = sel.value;
+    llamaDirty = true;
+    if ($("sLlamaScanRow")) $("sLlamaScanRow").hidden = true;
+    const hint = $("sLlamaHint");
+    if (hint) {
+      hint.style.color = "";
+      hint.textContent = I18N.t("已选择：{path}（保存后生效）", { path: sel.value });
+    }
+  };
+  $("sSaveLlama").onclick = async () => {
+    try { await doSaveLlama(false, false); }
+    catch (e) {
+      toast(I18N.t("保存 llama.cpp 路径失败：{msg}",
+        { msg: e && e.message ? e.message : String(e) }));
+    }
+  };
+  $("sSaveRestartLlama").onclick = async () => {
+    try { await doSaveLlama(true, false); }
+    catch (e) {
+      toast(I18N.t("保存 llama.cpp 路径失败：{msg}",
+        { msg: e && e.message ? e.message : String(e) }));
+    }
+  };
+  $("sLlamaExe").addEventListener("input", () => { llamaDirty = true; });
   $("btnUserAvatar").onclick = () => $("userAvatarFile").click();
   $("userAvatarFile").addEventListener("change", async () => {
     const f = $("userAvatarFile").files && $("userAvatarFile").files[0];
@@ -151,10 +365,12 @@
 
   // 「设置」入口是 div（P2-13）：Tab 可聚焦 + Enter/Space 打开
   bindActivate($("openSettings"), () => {
+    llamaDirty = false;
     fillSettings();
     updateConsoleEntry();
     setMask.style.display = "flex";
     fillSysPreview();
+    loadLlamaInfo();
   });
 
   // 旧路径工作区迁入入口：复用 migrateDialog，正常保存流程不受影响
@@ -236,6 +452,17 @@
     const saveBtn = $("sSave");
     if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = I18N.t("保存中…"); }
     try {
+      // llama.cpp 路径是服务端配置：只有用户改过才在总保存时一起写，
+      // 避免一个已经失效的旧配置挡住其它聊天设置的保存。
+      if (llamaDirty) {
+        try {
+          await doSaveLlama(false, true);
+        } catch (e) {
+          toast(I18N.t("保存 llama.cpp 路径失败：{msg}",
+            { msg: e && e.message ? e.message : String(e) }));
+          return;
+        }
+      }
       // 校验通过后才改内存字段：以前先赋值后校验 root，保存失败时
       // system/skin 等字段已被改掉，会被下一次任意 save() 顺带写盘。
       // 先快照表单：applyRoot 内部会 renderAll/fillSettings，不能让它把用户

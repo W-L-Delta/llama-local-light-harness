@@ -368,8 +368,8 @@ def post_fs_move(h, path, payload, A):
 def post_pick_file(h, path, payload, A):
     """W9：打开服务端原生文件选择框，只返回用户选中的一个路径。
 
-    `kind` 限 model / mtp / engram / mmproj；`start_dir` 只是初始目录，不反回目录列表。
-    取消返回 HTTP 200 + `{ok:false, canceled:true}`，不是错误。
+    `kind` 限 model / mtp / engram / mmproj / server；`start_dir` 只是初始目录，
+    不反回目录列表。取消返回 HTTP 200 + `{ok:false, canceled:true}`，不是错误。
     """
     if not isinstance(payload, dict):
         return h._error("请求体必须是 JSON 对象", 400)
@@ -389,9 +389,40 @@ def post_pick_file(h, path, payload, A):
     chosen = Path(str(result.get("path") or ""))
     if not chosen.is_file():
         return h._error("选择的文件不存在：" + str(chosen), 400)
+    if kind == "server":
+        checked = A.validate_server_exe(str(chosen))
+        if not checked.get("ok"):
+            return h._error(str(checked.get("error") or "可执行文件无效"), 400)
+        return h._json({"ok": True, "path": str(chosen)})
     if chosen.suffix.lower() != ".gguf":
         return h._error("只能选择 .gguf 文件", 400)
     return h._json({"ok": True, "path": str(chosen)})
+
+
+def post_llama_server_exe(h, path, payload, A):
+    """写 [llama] server_exe；空串 = 自动探测。只写配置，不重启服务。"""
+    if not isinstance(payload, dict):
+        return h._error("请求体必须是 JSON 对象", 400)
+    if "path" not in payload:
+        return h._error("缺少 path", 400)
+    raw = str(payload.get("path") or "").strip()
+    store = ""
+    if raw:
+        checked = A.validate_server_exe(raw)
+        if not checked.get("ok"):
+            return h._error(str(checked.get("error") or "可执行文件无效"), 400)
+        store = str(checked.get("raw") or raw)
+    old = str(A.cfg_get(A.parse_conf(), "llama", "server_exe", "") or "").strip()
+    old_clean = old.strip('"').strip("'")
+    changed = old_clean != store
+    if changed:
+        A.backup_conf()
+        try:
+            A.update_conf({"llama": {"server_exe": store}})
+        except ValueError as exc:
+            return h._error(str(exc), 400)
+        A.log(f"llama server_exe changed: {store or '(auto)'}")
+    return h._json({"ok": True, "changed": changed, **A.llama_info()})
 
 
 def post_15_tools_check(h, path, payload, A):
@@ -433,6 +464,7 @@ ROUTES = {
     "/api/sessions": post_1_sessions,
     "/api/reveal": post_2_reveal,
     "/api/pick-file": post_pick_file,
+    "/api/llama/server-exe": post_llama_server_exe,
     "/api/chat/config": post_9_chat_config,
     "/api/web/config": post_10_web_config,
     "/api/debug/log": post_11_debug_log,
