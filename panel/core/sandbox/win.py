@@ -519,8 +519,23 @@ class WindowsBackend:
                 pass
         reasons["privilege_hardening"] = (
             "LPAC 下 Python worker 当前会启动失败（加载阶段 ACCESS_DENIED）；L3 暂不可用")
+        details = {"mechanism": "AppContainer + workspace ACL"}
+        try:
+            build = int(sys.getwindowsversion().build)
+            details["windows_build"] = str(build)
+            if build < 26300:
+                # PowerShell #27253: Windows PowerShell 5.1 在 AppContainer 里
+                # 把 C:\ 根不可读当成盘不存在，跳过模块自动加载；文件/网络隔离
+                # 和 cmd.exe 等外部命令仍正常。Windows 11 26H2 (26300+) 已不再有
+                # 这个 PowerShell 初始化问题。
+                details["shell_note"] = (
+                    "Windows 构建较旧：沙箱内 PowerShell 模块可能无法加载、"
+                    "部分 cmdlet 不可用（文件/网络隔离与 cmd.exe 外部命令仍可用；"
+                    "Windows 11 26H2/build 26300+ 已修复）")
+        except Exception:  # noqa: BLE001
+            pass
         return ProbeResult(backend=self.name, features=features, reasons=reasons,
-                           details={"mechanism": "AppContainer + workspace ACL"})
+                           details=details)
 
     def run(self, spec: RunSpec) -> Mapping[str, Any]:
         if spec.sandbox_level not in ("L1", "L2", "L3"):

@@ -78,11 +78,16 @@
       status.textContent = text;
     }
     if (reasons) {
+      const rows = [];
       if (enabled && st.degraded && (st.missing || []).length) {
-        const rows = (st.missing || []).map((name) => {
+        (st.missing || []).forEach((name) => {
           const why = (st.reasons && st.reasons[name]) || "";
-          return sandboxFeatureText(name) + (why ? "：" + why : "");
+          rows.push(sandboxFeatureText(name) + (why ? "：" + why : ""));
         });
+      }
+      const shellNote = enabled && st.details && st.details.shell_note;
+      if (shellNote) rows.push(T("提示：{note}", { note: shellNote }));
+      if (rows.length) {
         reasons.textContent = rows.join("；");
         reasons.style.display = "";
       } else {

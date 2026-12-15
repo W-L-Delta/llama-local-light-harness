@@ -174,6 +174,9 @@ extra_args = --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU
 - `panel/core/sandbox/win.py`：AppContainer（+ 工作区 ACL / 网络 capability / 可选 LPAC 路径）；
   Job Object 只用于资源上限和收尸，显式不当作隔离。数据盘根在 AppContainer 下不可挂载，
   shell 的 cwd 使用 `C:\TLH-Sandbox` 下的 junction 别名；文件工具仍用真实工作区。
+  另外，老于 Windows 11 26H2（build 26300）的 Windows PowerShell 5.1 在 AppContainer 里会因
+  C:\ 根不可读而跳过模块加载（PowerShell #27253），部分 cmdlet 不可用；控制台/聊天会显示提示，
+  文件/网络隔离与 `cmd.exe` 等外部命令仍可用。
 - `panel/core/sandbox/linux.py`：Landlock（文件）+ seccomp-bpf（网络、L3 危险系统调用）。
 - `panel/core/sandbox/worker.py`：一次工具调用一个受限 worker，stdin/stdout 一行 JSON；在
   Linux 上先导入现有 `panel/tools.py`，套 Landlock/seccomp 后才读取请求；Windows 上隔离在

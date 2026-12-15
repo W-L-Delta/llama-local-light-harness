@@ -221,6 +221,7 @@ I18N.register({
   " · 沙箱降级：请求 {req}，实际 {eff}（缺 {missing}）": " · Sandbox downgraded: requested {req}, effective {eff} (missing {missing})",
   "；在控制台「权限与外观」确认风险前，触宿主机工具会被拦住": "; host-touching tools stay blocked until you accept the risk in the console under Access & look",
   "；已确认当前降级风险": "; current downgrade risk accepted",
+  "；Windows 构建较旧：沙箱内 PowerShell 模块可能不可用，详情见控制台": "; older Windows build: PowerShell modules may be unavailable in the sandbox; see the console for details",
   " · 沙箱状态读取失败": " · Could not read sandbox status",
   " · 单个会话的权限在输入框左边的 🔒 按钮里改": " · Change per-conversation permission with the 🔒 button left of the composer",
   "读取": "Read",

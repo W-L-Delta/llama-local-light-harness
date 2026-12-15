@@ -32,6 +32,7 @@ class SandboxUiTest(unittest.TestCase):
         self.assertIn("/api/sandbox/accept", SANDBOX_JS)
         self.assertIn("TLSelect.sync", SANDBOX_JS)
         self.assertIn("sandboxAccept", SANDBOX_JS)
+        self.assertIn("details.shell_note", SANDBOX_JS)
 
     def test_i18n_has_sandbox_strings(self):
         for key in ("沙箱", "隔离级别", "L1 文件隔离", "L2 文件 + 网络隔离",
@@ -43,6 +44,7 @@ class SandboxUiTest(unittest.TestCase):
         self.assertIn("toolCfg.sandbox", CHAT_EVENTS)
         self.assertIn("沙箱降级：请求", CHAT_EVENTS)
         self.assertIn("在控制台「权限与外观」确认风险前", CHAT_EVENTS)
+        self.assertIn("details.shell_note", CHAT_EVENTS)
         self.assertIn("沙箱降级：请求", CHAT_I18N)
 
 

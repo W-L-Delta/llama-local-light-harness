@@ -467,6 +467,7 @@ window.UI_I18N_EN = {
   "请求 {req}，实际 {eff}；缺少：{missing}": "Requested {req}, effective {eff}; missing: {missing}",
   "；尚未确认风险，触宿主机工具会被拦住": "; risk not accepted, so host-touching tools are blocked",
   "；已确认当前降级风险": "; current downgrade risk accepted",
+  "提示：{note}": "Note: {note}",
   "请求 {req}，实际 {eff}；所有要求的能力可用": "Requested {req}, effective {eff}; all required capabilities are available",
   "允许按 {eff} 继续（承担风险）": "Run at {eff} (accept risk)",
   "沙箱降级到 {eff}：缺少 {missing}；请在「权限与外观」确认风险。": "Sandbox downgraded to {eff}: missing {missing}; confirm the risk in Access & look.",

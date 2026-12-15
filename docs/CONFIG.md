@@ -36,7 +36,10 @@
 - **Windows**：AppContainer + 工作区 ACL。L1 保留网络能力，L2/L3 去掉网络能力；L3 需要 LPAC，
   当前 Python worker 在 LPAC 下启动失败，因此报告为不可用并提示降为 L2。Job Object 只用于资源上限和
   收尸，不作为隔离。数据盘（如 D:）根目录 AppContainer 不可挂载，shell 的 cwd 用 `C:\TLH-Sandbox`
-  下的 junction 别名，文件/工具仍按真实工作区路径执行。
+  下的 junction 别名，文件/工具仍按真实工作区路径执行。Windows 构建低于 26300 时（Windows PowerShell
+  5.1 的 AppContainer/C: 根初始化问题，PowerShell #27253），sandbox 内 PowerShell 模块可能加载不了、
+  部分 cmdlet 不可用；文件/网络隔离与 `cmd.exe` 这类外部命令仍可用，控制台/聊天会显示这条提示；
+  Windows 11 26H2（build 26300+）已修复。
 - **Linux**：Landlock（文件）+ seccomp-bpf（网络；L3 额外拒绝危险系统调用）。需要 Landlock 5.13+
   与 seccomp；能力不足时报告缺失并降级提示。
 - **范围**：`list/read/glob/grep/write/edit/apply_patch/delete/shell` 走沙箱 worker；`web_search` /
