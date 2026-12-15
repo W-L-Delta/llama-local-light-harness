@@ -69,6 +69,11 @@ class SyncScriptTest(unittest.TestCase):
         self.assertIn("if (-not $Apply)", SRC)
         self.assertIn("-Apply", SRC)
 
+    def test_hash_helper_avoids_get_filehash(self):
+        # GitHub Windows runner 上 Get-FileHash 曾不可用（R-14 CI）；用 .NET SHA256 自带实现。
+        self.assertIn("function Get-Sha256", SRC)
+        self.assertNotIn("(Get-FileHash $f.FullName)", SRC)
+
     def test_does_not_delete(self):
         for danger in ("Remove-Item", "/PURGE", "Move-Item"):
             self.assertNotIn(danger, SRC, danger)
