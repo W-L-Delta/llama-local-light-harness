@@ -215,6 +215,20 @@ class ToolsSigCase(W8StoreCase):
         nxt = prompt_mod.permission_signature("read", [])
         self.assertIn("当前没有可用工具", prompt_mod.permission_notice(prev, nxt))
 
+    def test_persist_false_only_reads(self):
+        """CLI 没加 --save 时只读签名/给提醒，不写会话也不清 asked。"""
+        old = prompt_mod.permission_signature(
+            "read", ("read",), trust="standard", ask="kind", limits={})
+        self.write_convs([self._conv(tools_sig=old)])
+        approval._STATE = {"v": 1, "convs": {
+            "w8c1": {"grants": [], "asked": ["read"], "updatedAt": 0}}}
+        view = make_view(perm="write", tools=("read", "write"), tools_sig=old)
+        note = runtime.permission_note_for(view, persist=False)
+        self.assertIn("已提升", note)
+        self.assertEqual(self.stored_sig(), old, "不 --save 不该改会话索引")
+        self.assertEqual(approval.snapshot("w8c1")["asked"], ["read"],
+                         "不 --save 不该改审批状态")
+
 
 class SystemPromptWiringCase(W8StoreCase):
     def test_full_to_read_next_system_message_has_new_tools(self):

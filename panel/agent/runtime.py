@@ -42,16 +42,20 @@ def tools_signature(view: SessionView, *, perm: str = "",
 
 
 def permission_note_for(view: SessionView, *, perm: str = "",
-                        tools: Sequence[str] | None = None) -> str:
+                        tools: Sequence[str] | None = None, persist: bool = True) -> str:
     """权限/工具/信任变化提醒；签名持久化在会话的 `conv.toolsSig` 上。
 
     第一次见到这个会话只记录签名、不提醒（与旧实现一致）；之后签名变化才提醒，
     同时清空本会话「同类已问过」（旧 `trustSig` 清空逻辑的服务端等价物）。
+
+    `persist=False` 只读不写（CLI 没加 `--save` 时保持「不碰会话文件」的承诺）。
     """
     signature = tools_signature(view, perm=perm, tools=tools)
     previous = str(view.tools_sig or "")
     if previous == signature:
         return ""
+    if not persist:
+        return prompt_mod.permission_notice(previous, signature) if previous else ""
     _store_tools_sig(view.conv, signature)
     if not previous:
         return ""
