@@ -53,11 +53,17 @@
             </select>
           </label>
           <label>${esc(T("或手动填路径（相对仓库根，或绝对路径）"))}
-            <input id="nmPath" type="text" placeholder="C:\\Temp\\Qwen4-35B-A3B\\xxx-00001-of-00002.gguf">
+            <div style="display:flex;gap:8px;margin-top:3px">
+              <input id="nmPath" type="text" style="flex:1;min-width:0;margin-top:0" placeholder="C:\\Temp\\Qwen4-35B-A3B\\xxx-00001-of-00002.gguf">
+              <button class="btn ghost" id="nmBrowse" type="button">${esc(T("浏览…"))}</button>
+            </div>
           </label>
           <div class="hint" style="margin:-4px 0 2px">${esc(T("支持绝对路径；文件放在 models 目录之外也可以"))}</div>
           <label>${esc(T("视觉投影（自动匹配；可手动改，不匹配会警告）"))}
-            <select id="nmMmproj">${mmOpts}</select>
+            <div style="display:flex;gap:8px;margin-top:3px">
+              <select id="nmMmproj" style="flex:1;min-width:0;margin-top:0">${mmOpts}</select>
+              <button class="btn ghost" id="nmMmBrowse" type="button">${esc(T("浏览…"))}</button>
+            </div>
           </label>
           <div class="hint" id="nmMmHint" style="margin:-4px 0 2px"></div>
           <div style="display:flex;gap:10px">
@@ -111,6 +117,11 @@
     // 手填路径：允许直接粘贴带引号的绝对路径（资源管理器「复制为路径」会带引号）
     const currentModel = () => String(pathInput.value || "").trim()
       .replace(/^["']|["']$/g, "") || fileSel.value || "";
+    const dirOf = (p) => {
+      const s = String(p || "").trim().replace(/^["']|["']$/g, "");
+      const i = Math.max(s.lastIndexOf("\\"), s.lastIndexOf("/"));
+      return i >= 0 ? s.slice(0, i) : "";
+    };
 
     const syncKeyHint = () => {
       const v = keyInput.value.trim();
@@ -195,6 +206,34 @@
       syncTrust();
     });
     mmSel.addEventListener("change", syncMmHint);
+    // W9：原生文件选择（外壳里走 C# OpenFileDialog，浏览器里走 /api/pick-file）
+    const nmBrowse = mask.querySelector("#nmBrowse");
+    if (nmBrowse) {
+      nmBrowse.onclick = async () => {
+        if (typeof window.pickFile !== "function") return;
+        const res = await window.pickFile("model", dirOf(currentModel()), T("选择模型文件"));
+        if (!res.ok) { if (res.error) toast(res.error, true); return; }
+        pathInput.value = res.path;
+        await scanNearPath();
+        autoPickMm();
+        syncTrust();
+      };
+    }
+    const nmMmBrowse = mask.querySelector("#nmMmBrowse");
+    if (nmMmBrowse) {
+      nmMmBrowse.onclick = async () => {
+        if (typeof window.pickFile !== "function") return;
+        const res = await window.pickFile("mmproj", dirOf(currentModel()), T("选择视觉投影"));
+        if (!res.ok) { if (res.error) toast(res.error, true); return; }
+        const name = res.path.split(/[\\/]/).pop();
+        if (!mmprojs.some((f) => f.rel === res.path)) {
+          mmprojs.push({ rel: res.path, name: name });
+          rebuildMmOptions();
+        }
+        mmSel.value = res.path;
+        syncMmHint();
+      };
+    }
 
     // ---- 信任等级：按模型能力自动填充，改了就警告 ----
     const trustSel = mask.querySelector("#nmTrust");

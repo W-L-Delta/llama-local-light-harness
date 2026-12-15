@@ -115,6 +115,7 @@ from core.panelfs import (
     fs_move,
     _protected_path_reason,
 )
+from core.pickfile import KINDS as PICK_FILE_KINDS, pick_file
 from trust import (
     TRUST_LEVELS,
     TRUST_ASK_MODES,

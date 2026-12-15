@@ -88,6 +88,10 @@ function fillForm() {
     if (emEl && document.activeElement !== emEl) emEl.value = m.engram_mode || "";
     const epEl = $("#engramPath");
     if (epEl && document.activeElement !== epEl) epEl.value = m.engram_path_cfg || "";
+    const modelFileEl = $("#modelFile");
+    if (modelFileEl && document.activeElement !== modelFileEl) modelFileEl.value = m.file || "";
+    const mmprojFileEl = $("#mmprojFile");
+    if (mmprojFileEl && document.activeElement !== mmprojFileEl) mmprojFileEl.value = m.mmproj || "";
     $("#parallel").value = m.parallel || 1;      // 并发槽按卡
     $("#ctk").value = m.ctk;
     $("#ctv").value = m.ctv;

@@ -38,6 +38,34 @@ internal static class MiniJson
         return s == null ? "" : s;
     }
 
+    /// <summary>把字符串编码成 JSON 字符串字面量（给页面回传文件选择结果用）。</summary>
+    public static string Quote(string value)
+    {
+        StringBuilder sb = new StringBuilder("\"");
+        if (value != null)
+        {
+            foreach (char c in value)
+            {
+                switch (c)
+                {
+                    case '"': sb.Append("\\\""); break;
+                    case '\\': sb.Append("\\\\"); break;
+                    case '\b': sb.Append("\\b"); break;
+                    case '\f': sb.Append("\\f"); break;
+                    case '\n': sb.Append("\\n"); break;
+                    case '\r': sb.Append("\\r"); break;
+                    case '\t': sb.Append("\\t"); break;
+                    default:
+                        if (c < ' ') sb.Append("\\u").Append(((int)c).ToString("x4"));
+                        else sb.Append(c);
+                        break;
+                }
+            }
+        }
+        sb.Append('"');
+        return sb.ToString();
+    }
+
     private static object ParseValue(string s, ref int i)
     {
         SkipWs(s, ref i);

@@ -44,6 +44,84 @@
   }
 
   $("#vision").addEventListener("change", () => { $("#visionLbl").textContent = $("#vision").checked ? T("开启") : T("关闭"); });
+
+  // ---- W9：原生文件选择（只回填输入框；保存/生效仍走各自原有路径） ----
+  function pickPathDir(p) {
+    const s = String(p || "").trim().replace(/^["']|["']$/g, "");
+    const i = Math.max(s.lastIndexOf("\\"), s.lastIndexOf("/"));
+    return i >= 0 ? s.slice(0, i) : "";
+  }
+  function currentCardDir() {
+    return pickPathDir((promptModel && (promptModel.path || promptModel.file)) || "");
+  }
+  async function pickIntoInput(kind, title, inputEl, fallbackDir) {
+    if (!inputEl || typeof window.pickFile !== "function") return false;
+    const start = pickPathDir(inputEl.value) || fallbackDir || "";
+    const res = await window.pickFile(kind, start, title);
+    if (!res.ok) { if (res.error) toast(res.error, true); return false; }
+    inputEl.value = res.path;
+    return true;
+  }
+  const btnPickModelFile = $("#btnPickModelFile");
+  if (btnPickModelFile) btnPickModelFile.addEventListener("click", async () => {
+    await pickIntoInput("model", T("选择模型文件"), $("#modelFile"), currentCardDir());
+  });
+  const btnPickMmproj = $("#btnPickMmproj");
+  if (btnPickMmproj) btnPickMmproj.addEventListener("click", async () => {
+    await pickIntoInput("mmproj", T("选择视觉投影"), $("#mmprojFile"), currentCardDir());
+  });
+  const btnPickMtp = $("#btnPickMtp");
+  if (btnPickMtp) btnPickMtp.addEventListener("click", async () => {
+    await pickIntoInput("mtp", T("选择 MTP 草稿文件"), $("#mtpModel"), currentCardDir());
+  });
+  const btnPickEngram = $("#btnPickEngram");
+  if (btnPickEngram) btnPickEngram.addEventListener("click", async () => {
+    await pickIntoInput("engram", T("选择 Engram 外置表"), $("#engramPath"), currentCardDir());
+  });
+
+  const btnSaveModelFile = $("#btnSaveModelFile");
+  if (btnSaveModelFile) btnSaveModelFile.addEventListener("click", async () => {
+    if (!promptModel) return;
+    const file = ($("#modelFile").value || "").trim();
+    btnSaveModelFile.disabled = true;
+    try {
+      const r = await fetch("/api/model/file", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ role: promptModel.role, file: file }),
+      });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
+      toast(T("模型文件已更换；点「应用并重启」生效"));
+      if (typeof refresh === "function") await refresh();
+      if (typeof renderFormTextsFromState === "function") renderFormTextsFromState();
+    } catch (e) {
+      toast(e.message, true);
+    } finally {
+      btnSaveModelFile.disabled = false;
+    }
+  });
+
+  const btnSaveMmproj = $("#btnSaveMmproj");
+  if (btnSaveMmproj) btnSaveMmproj.addEventListener("click", async () => {
+    if (!promptModel) return;
+    const path = ($("#mmprojFile").value || "").trim();
+    btnSaveMmproj.disabled = true;
+    try {
+      const r = await fetch("/api/model-auto-mmproj", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ role: promptModel.role, path: path }),
+      });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
+      toast(T("投影已保存；点「应用并重启」生效"));
+      if (typeof refresh === "function") await refresh();
+      if (typeof renderFormTextsFromState === "function") renderFormTextsFromState();
+    } catch (e) {
+      toast(e.message, true);
+    } finally {
+      btnSaveMmproj.disabled = false;
+    }
+  });
   // Engram（W3-07）：保存位置/外置表；只写 conf，重启交给「应用并重启」
   async function saveEngram(path) {
     const btn = $("#engramSave");

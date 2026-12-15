@@ -265,6 +265,16 @@
     </div>
     <div class="params">
       <div class="field">
+        <label><b data-i18n="模型文件">模型文件</b><span class="k">[model]</span></label>
+        <div class="ctl">
+          <input id="modelFile" type="text" style="flex:1" placeholder="models\model-base.gguf">
+          <button class="btn ghost" id="btnPickModelFile" type="button" data-i18n="浏览…">浏览…</button>
+          <button class="btn ghost" id="btnSaveModelFile" type="button" data-i18n="保存模型文件">保存模型文件</button>
+        </div>
+        <div class="hint" data-i18n="更换后点「应用并重启」生效；保存只写配置">更换后点「应用并重启」生效；保存只写配置</div>
+      </div>
+
+      <div class="field">
         <label><b data-i18n="GPU 层数">GPU 层数</b><span class="k">-ngl / n_gpu_layers</span></label>
         <div class="ctl">
           <input type="range" id="nglRange" min="0" max="128" step="1">
@@ -325,6 +335,7 @@
             <option value="vram" data-i18n="显存">显存</option>
           </select>
           <input type="text" id="engramPath" style="flex:1" placeholder="engram-*.gguf">
+          <button class="btn ghost" id="btnPickEngram" type="button" data-i18n="浏览…">浏览…</button>
           <button class="btn" id="engramClear" type="button" data-i18n="清空外置表">清空外置表</button>
           <button class="btn" id="engramSave" type="button" data-i18n="保存 Engram">保存 Engram</button>
         </div>
@@ -369,6 +380,12 @@
           <span class="hint" id="visionHint">—</span>
           <button class="btn ghost" id="btnAutoMmproj" type="button" data-i18n="自动配对投影">自动配对投影</button>
         </div>
+        <div class="ctl" style="margin-top:8px">
+          <input id="mmprojFile" type="text" style="flex:1" placeholder="mmproj-*.gguf">
+          <button class="btn ghost" id="btnPickMmproj" type="button" data-i18n="浏览…">浏览…</button>
+          <button class="btn ghost" id="btnSaveMmproj" type="button" data-i18n="保存投影">保存投影</button>
+        </div>
+        <div class="hint" data-i18n="改完保存投影，再点「应用并重启」生效">改完保存投影，再点「应用并重启」生效</div>
       </div>
 
       <div class="field">
@@ -383,6 +400,7 @@
         <label><b data-i18n="MTP 草稿文件">MTP 草稿文件</b><span class="k">--spec-draft-model</span></label>
         <div class="ctl">
           <input id="mtpModel" placeholder="C:\Temp\Qwen4-35B-A3B\mtp-xxx.gguf（留空=用模型内置 MTP 头）" data-i18n-placeholder="C:\Temp\Qwen4-35B-A3B\mtp-xxx.gguf（留空=用模型内置 MTP 头）" style="flex:1">
+          <button class="btn ghost" id="btnPickMtp" type="button" data-i18n="浏览…">浏览…</button>
         </div>
         <div class="hint" id="mtpVramHint">—</div>
       </div>
@@ -625,6 +643,7 @@
 <script src="/ui-assets/ui/i18n-advice.js"></script>
 <script src="/ui-assets/ui/i18n.js"></script>
 <script src="/ui-assets/ui/core.js"></script>
+<script src="/ui-assets/ui/pick-file.js"></script>
 <script src="/ui-assets/ui/tooltip.js"></script>
 <script src="/ui-assets/ui/render.js"></script>
 <script src="/ui-assets/ui/render-card.js"></script>

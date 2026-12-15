@@ -64,6 +64,42 @@ def post_4_models_remove(h, path, payload, A):
                        "roles": list(A.all_roles(A.parse_conf()).keys())})
 
 
+def post_model_file(h, path, payload, A):
+    """更换已有模型卡的模型文件（W9-04）。只写配置，不重启服务。"""
+    role = str(payload.get("role") or "").strip().lower()
+    values = A.parse_conf()
+    roles = A.all_roles(values)
+    if role not in roles:
+        return h._error("没有这个槽位：" + role, 400)
+    file_key = str((roles.get(role) or {}).get("file_key") or role)
+    raw = str(payload.get("file") or "").strip().strip('"')
+    if not raw:
+        return h._error("模型文件不能为空", 400)
+    target = A.resolve_path(raw)
+    if not target.is_file() or target.suffix.lower() != ".gguf":
+        return h._error("模型文件不存在或不是 .gguf：" + raw, 400)
+    low = target.name.lower()
+    if "mmproj" in low or "projector" in low:
+        return h._error("这是视觉投影文件，不能当主模型", 400)
+    if "mtp" in low and ("mtp-" in low or low.startswith("mtp")):
+        return h._error("这是 MTP 草稿文件，不能当主模型", 400)
+    sp = A.split_of(target.name)
+    if sp and sp[0] != 1:
+        return h._error(
+            "这是分片文件（第 %d/%d 片），请选第 1 片：*-%05d-of-%05d.gguf"
+            % (sp[0], sp[1], 1, sp[1]), 400)
+    norm = raw.replace("/", A.os.sep).replace("\\", A.os.sep)
+    A.backup_conf()
+    try:
+        A.update_conf({"model": {file_key: norm}})
+    except ValueError as exc:
+        return h._error(str(exc), 400)
+    A.log(f"model file changed: {role} <- {norm}")
+    info = A.build_models(A.parse_conf()).get(role) or {}
+    return h._json({"ok": True, "role": role, "file": norm,
+                    "vision_ok": bool(info.get("vision_ok"))})
+
+
 def _promote_sidecars(src: str, dst: str, log) -> dict:
     """把显示名/提示词/视觉开关/头像/主题色/背景从 src 搬到 dst，并清掉 src 的残留。"""
     moved: dict = {}
@@ -331,10 +367,11 @@ def post_model_background(h, path, payload, A):
 
 
 def post_9_model_auto_mmproj(h, path, payload, A):
-    """给现有模型卡自动配对视觉投影。
+    """给现有模型卡配对视觉投影（自动搜索或用户手动选定的路径）。
 
     搜索顺序：模型所在目录 → ROOT/models。候选必须通过 GGUF 元数据校验
     （clip.vision.projection_dim == 模型 embedding_length）；命名匹配只用来排序。
+    W9 起也接受 `path`：手动选择投影时同样校验存在性、扩展名、名字与维度。
     """
     role = str(payload.get("role") or "").strip().lower()
     values = A.parse_conf()
@@ -345,6 +382,35 @@ def post_9_model_auto_mmproj(h, path, payload, A):
     if not model_path.is_file():
         return h._error("模型文件不存在：" + str(model_path), 400)
     model_meta = A.gguf_meta(str(model_path))
+
+    manual = str(payload.get("path") or "").strip().strip('"')
+    if "path" in payload and not manual:
+        return h._error("请选择投影文件", 400)
+    if manual:
+        mm_target = Path(A.resolve_path(manual))
+        if not mm_target.is_file():
+            return h._error("投影文件不存在：" + manual, 400)
+        if mm_target.suffix.lower() != ".gguf":
+            return h._error("投影文件不存在或不是 .gguf：" + manual, 400)
+        err = _mmproj_dim_error(model_path, mm_target, A)
+        if err:
+            return h._error(err, 400)
+        if not A.mmproj_matches(model_path.name, mm_target.name):
+            return h._error("投影与模型名不匹配：" + mm_target.name, 400)
+        rel = str(mm_target)
+        try:
+            rel = str(mm_target.relative_to(A.ROOT))
+        except ValueError:
+            pass
+        section = "gpu" if role == "base" else role
+        A.backup_conf()
+        try:
+            A.update_conf({section: {"mmproj": rel.replace("/", A.os.sep).replace("\\", A.os.sep)}})
+        except ValueError as exc:
+            return h._error(str(exc), 400)
+        A.log(f"manual mmproj for {role}: {rel}")
+        return h._json({"ok": True, "mmproj": rel, "vision_ok": True,
+                        "source": "manual", "dim_ok": True})
 
     def collect(folder: Path):
         out = []
@@ -514,6 +580,7 @@ ROUTES = {
     "/api/models/remove": post_4_models_remove,
     "/api/models/promote-base": post_6_models_promote_base,
     "/api/models/new": post_7_models_new,
+    "/api/model/file": post_model_file,
     "/api/model-auto-mmproj": post_9_model_auto_mmproj,
     "/api/model-name": post_12_model_name,
     "/api/model-avatar": post_model_avatar,

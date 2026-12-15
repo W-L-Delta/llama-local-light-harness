@@ -1,6 +1,24 @@
 // i18n-en.js —— 控制台英文词表（界面 / 外壳类）
 // 纯数据：只把词条挂到 window.UI_I18N_EN，由 ui/i18n.js 注册（中文源文作 key）。
 window.UI_I18N_EN = {
+  // ---------------- W9 原生文件选择 ----------------
+  "浏览…": "Browse…",
+  "选择模型文件": "Choose a model file",
+  "选择 MTP 草稿文件": "Choose an MTP draft file",
+  "选择 Engram 外置表": "Choose an external Engram table",
+  "选择视觉投影": "Choose a vision projector",
+  "更换模型文件": "Change model file",
+  "保存模型文件": "Save model file",
+  "保存投影": "Save projector",
+  "模型文件已更换；点「应用并重启」生效": "Model file changed; press Apply & restart to take effect",
+  "投影已保存；点「应用并重启」生效": "Projector saved; press Apply & restart to take effect",
+  "文件选择框响应超时，请手填路径": "The file dialog timed out; enter the path manually",
+  "文件选择框没有返回路径，请手填路径": "The file dialog returned no path; enter the path manually",
+  "无法调用文件选择框": "Could not open the file dialog",
+  "只能选择 .gguf 文件": "Only .gguf files can be selected",
+  "无法连接面板": "Cannot reach the panel",
+  "更换后点「应用并重启」生效；保存只写配置": "Press Apply & restart to take effect after changing; saving only writes the config",
+  "改完保存投影，再点「应用并重启」生效": "Save the projector, then press Apply & restart to take effect",
   // ---------------- 顶部 / 外壳 ----------------
   "TL Harness 控制台": "TL Harness Console",
   "启动参数 · 改完要重启": "Startup parameters · restart required",

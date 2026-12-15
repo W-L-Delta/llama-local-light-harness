@@ -51,6 +51,12 @@ internal static class MiniJsonTests
         Eq("null-obj", MiniJson.Str(null, "type"), "");
         Check("top-level-array", MiniJson.ParseObject("[1,2]") == null);
 
+        // W9：文件选择结果要作为 JSON 回传给页面，引号/反斜杠/换行/中文都要能往返
+        Eq("quote", MiniJson.Quote("a\"b\\c\n中"), "\"a\\\"b\\\\c\\n中\"");
+        m = MiniJson.ParseObject("{\"v\":" + MiniJson.Quote("x\"y\n中") + "}");
+        Eq("quote-roundtrip", MiniJson.Str(m, "v"), "x\"y\n中");
+        Eq("quote-null", MiniJson.Quote(null), "\"\"");
+
         if (failed == 0)
         {
             Console.WriteLine("MiniJson: all checks passed");
