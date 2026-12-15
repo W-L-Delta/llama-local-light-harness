@@ -382,6 +382,16 @@ def main():
 
     httpd.daemon_threads = True
     SERVER = httpd
+    # 回收上次异常退出遗留的本安装沙箱资源（profile/SID/别名/ACE）。
+    # 放在单实例/端口检查之后、开始 serve 之前：另一个面板在跑时不会误伤它的资源；
+    # 清理失败只记日志，绝不阻塞启动（SEC-01）。
+    try:
+        _sandbox_cleaned = sandbox.cleanup_on_startup()
+        if _sandbox_cleaned and (_sandbox_cleaned.get("profiles")
+                                 or _sandbox_cleaned.get("errors")):
+            log(f"沙箱启动清理：{_sandbox_cleaned}")
+    except Exception as exc:  # noqa: BLE001
+        log(f"沙箱启动清理失败（已忽略）：{type(exc).__name__}: {exc}")
     # 后台先查一次保活状态：PowerShell 要 2s，别让第一个 /api/state 干等
     _keepalive_refresh_async()
     restore_keepalive_async()
@@ -401,7 +411,18 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
-        httpd.server_close()
+        try:
+            httpd.server_close()
+        finally:
+            # 退出时回收本安装记录的沙箱资源；/api/exit、/api/quit 触发的
+            # shutdown() 也会走到这里。任务可能仍在收尾，失败只记日志。
+            try:
+                _sandbox_cleaned = sandbox.cleanup_on_exit()
+                if _sandbox_cleaned and (_sandbox_cleaned.get("profiles")
+                                         or _sandbox_cleaned.get("errors")):
+                    log(f"沙箱退出清理：{_sandbox_cleaned}")
+            except Exception as exc:  # noqa: BLE001
+                log(f"沙箱退出清理失败（已忽略）：{type(exc).__name__}: {exc}")
     return 0
 
 if __name__ == "__main__":

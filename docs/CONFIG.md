@@ -51,8 +51,10 @@
   5.1 的 AppContainer/C: 根初始化问题，PowerShell #27253），sandbox 内 PowerShell 模块可能加载不了、
   部分 cmdlet 不可用；文件/网络隔离与 `cmd.exe` 这类外部命令仍可用，控制台/聊天会显示这条提示；
   Windows 11 26H2（build 26300+）已修复。
-- **Linux**：Landlock（文件）+ seccomp-bpf（网络；L3 额外拒绝危险系统调用）。需要 Landlock 5.13+
-  与 seccomp；能力不足时报告缺失并降级提示。
+- **Linux**：Landlock（文件）+ seccomp-bpf（网络；L2 还禁 io_uring 与 ptrace/process_vm_*，
+  L3 额外拒绝危险系统调用与 pidfd_*/process_madvise 等）。seccomp 同时拒绝 x32 ABI 系统调用号
+  （`__X32_SYSCALL_BIT`）；L3 不拦 `clone3`（避免破坏 glibc fork/线程的 ENOSYS 回退）。需要
+  Landlock 5.13+ 与 seccomp；能力不足时报告缺失并降级提示。
 - **范围**：`list/read/glob/grep/write/edit/apply_patch/delete/shell` 走沙箱 worker；`web_search` /
   `web_fetch` 仍在面板主进程（联网隔离后置），`todo` 也留在面板。
 - **审计**：`panel/data/sandbox.log`（JSONL，4MB 轮转）记录 `level-set`、`risk-accepted`、`blocked`、
