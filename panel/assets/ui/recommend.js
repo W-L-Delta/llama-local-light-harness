@@ -206,6 +206,16 @@
     const sampling = REC_SAMPLING.map((k) => k + " " + (p[k] || "—")).join(" · ");
     const fitsTxt = b.fits ? '<span style="color:#2fbf8f">' + esc(T("装得下")) + "</span>"
       : '<span style="color:var(--amber)">' + esc(T("装不下（会 OOM 或需要降配）")) + "</span>";
+    const parts = r.parts || {};
+    const modelParts = (parts.engram_mb || parts.mtp_mb || parts.mmproj_mb)
+      ? '<br><span style="color:var(--dim2)">'
+        + esc(T("模型构成：主干 {weights} MiB", { weights: parts.backbone_mb || 0 }))
+        + (parts.engram_mb ? esc(T(" + Engram {mb}", { mb: parts.engram_mb })) : "")
+        + (parts.mtp_mb ? esc(T(" + MTP {mb}", { mb: parts.mtp_mb })) : "")
+        + (parts.mmproj_mb ? esc(T(" + 投影 {mb}", { mb: parts.mmproj_mb })) : "")
+        + esc(T(" = 合计 {mb} MiB", { mb: parts.total_mb || 0 }))
+        + "</span>"
+      : "";
     const budget = '<div class="rec-budget">'
       + T("显存：<b>{total}</b> MiB 总 · 其它实例占 {others} · 其它程序占 {foreign} · 预留 {reserve} → 可用 <b>{avail}</b> MiB", {
         total: b.vram_total_mb, others: b.vram_others_mb,
@@ -226,11 +236,14 @@
       + " = <b>" + b.peak_mb + "</b> MiB → " + fitsTxt
       + (b.gpu_share < 1 ? '<span style="color:var(--dim2)">' + esc(T("（GPU 份额 {pct}%）", { pct: Math.round(b.gpu_share * 100) })) + "</span>" : "")
       + (b.peak_mb > b.available_mb ? '<br><span style="color:var(--amber)">' + esc(T("超出 {mb} MiB", { mb: b.peak_mb - b.available_mb })) + "</span>" : "")
+      + modelParts
       + "<br>" + T("预计速度：<b>{tps}</b>（{src}）· 质量档：<b>{tier}</b>（经验值）", {
         tps: (r.estimate && r.estimate.tps) ? r.estimate.tps + " tok/s" : T("待实测"),
         src: esc(T((r.estimate && r.estimate.tps_src) || "")),
         tier: esc(T((r.estimate && r.estimate.quality_tier) || "未知")),
       })
+      + ((r.estimate && r.estimate.params_b)
+        ? ' · ' + esc(T("参数约 {n}B", { n: r.estimate.params_b })) : "")
       + "<br><span style=\"color:var(--dim2)\">" + esc(T("采样：{list}", { list: sampling })) + "</span>"
       + (r.gguf && r.gguf.ok ? "<br><span style=\"color:var(--dim2)\">" + esc(T("GGUF：{layers} 层 · {heads} 头 / KV {kv} · 训练上下文 {ctx}", {
           layers: r.gguf.layers, heads: r.gguf.heads, kv: r.gguf.heads_kv, ctx: r.gguf.ctx_train,

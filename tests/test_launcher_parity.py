@@ -308,14 +308,15 @@ class LauncherParityTest(unittest.TestCase):
             self.assertIn("per_layer_token_embd=CPU", tokens)
 
     @retry(times=2, delay=2.0)
-    def test_engram_vram_uses_cuda_target_only(self):
+    def test_engram_vram_uses_cuda_target_with_lazy_off(self):
         conf = self._conf_with("engram-vram", card_lines="engram_mode = vram\n")
         sh, ps = self._both(conf)
         self.assertEqual(sh, ps, "Engram vram 参数两端必须一致")
         for tokens in (sh, ps):
             self.assertIn("per_layer_token_embd=CUDA0", tokens)
             self.assertNotIn("--load-mode", tokens)
-            self.assertNotIn("--lazy-mode", tokens)
+            # W3-10 真机：vram 必须关 lazy，否则表还在 CPU_Mapped，显存不涨
+            self.assertEqual(tokens[tokens.index("--lazy-mode") + 1], "off")
 
     @retry(times=2, delay=2.0)
     def test_engram_external_table_adds_ple(self):

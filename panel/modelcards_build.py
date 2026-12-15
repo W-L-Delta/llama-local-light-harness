@@ -377,7 +377,8 @@ def _vision_fields(values: dict, role: str, rel: str, path) -> dict:
         vision_ok = True
         vision_reason = ("视觉可用（" + os.path.basename(mmproj_rel)
                          + ("，维度匹配）" if dim_ok else "）"))
-    return {"vision_ok": vision_ok, "vision_reason": vision_reason, "mmproj": mmproj_rel}
+    return {"vision_ok": vision_ok, "vision_reason": vision_reason, "mmproj": mmproj_rel,
+            "mmproj_size": image_size(mmproj_path) if mmproj_ok else 0}
 
 
 def _mtp_fields(values: dict, section: str) -> dict:
@@ -587,6 +588,11 @@ def build_models(values: dict) -> dict:
         policy = _policy_fields(values, role, section, vision["vision_ok"])
         size = _card_size(path, rel)
         weights_size, engram = _engram_fields(values, section, path, size)
+        # W3-08：卡详情四分量（主干 / Engram / MTP / 投影）与合计。
+        # `size` 仍是主模型文件组总量（含内置表），`bundle_size` 才把附件算进来。
+        bundle_size = (weights_size + int(engram.get("engram_size") or 0)
+                       + int(mtp.get("mtp_size") or 0)
+                       + int(vision.get("mmproj_size") or 0))
         models[role] = {
             "role": role,
             "builtin": bool(info.get("builtin", True)),
@@ -605,6 +611,7 @@ def build_models(values: dict) -> dict:
             # 主干权重（整组总量 - 内置 Engram 表）：tuning/推荐必须用这个，
             # `size` 保留总数只为前端兼容（W3-02；按 mode 分预算是 W3-05）
             "weights_size": weights_size,
+            "bundle_size": bundle_size,
             **_param_fields(values, role, section, rel, info, gpu_defaults),
             **facade.thinking_fields(values, section, path),
             **vision,

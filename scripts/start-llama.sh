@@ -364,7 +364,8 @@ build_args() {
     if [ "$n_cpu_moe" -gt 0 ]; then ARGS+=(--n-cpu-moe "$n_cpu_moe")
     elif conf_bool "$section" cpu_moe; then ARGS+=(--cpu-moe); fi
   fi
-  # Engram：ssd=mmap+lazy on，ram=mmap+lazy off，vram 只指定 -ot 目标；外置表才加 --ple
+  # Engram：ssd=mmap+lazy on，ram=mmap+lazy off，vram 要关 lazy 才能把表真正放显存
+  # （W3-10 真机：只给 -ot CUDA0、lazy 仍为默认 on 时，表会留在 CPU_Mapped，显存不涨）
   engram_mode="$(gv "$section" engram_mode '')"; engram_mode="${engram_mode,,}"
   engram_path="$(gv "$section" engram_path '')"
   case "$engram_mode" in
@@ -375,6 +376,7 @@ build_args() {
       fi
       [ "$handled_ot" = 0 ] && ARGS+=(-ot per_layer_token_embd=CPU) ;;
     vram)
+      [ "$handled_lazy" = 0 ] && ARGS+=(--lazy-mode off)
       [ "$handled_ot" = 0 ] && ARGS+=(-ot per_layer_token_embd=CUDA0) ;;
   esac
   if [ -n "$engram_path" ] && [ "$handled_ple" = 0 ]; then

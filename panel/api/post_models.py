@@ -294,6 +294,38 @@ def post_7_models_new(h, path, payload, A):
             return h._error(err, 400)
         if not A.mmproj_matches(str(rel), mm_rel_in):
             A.log(f"WARN mmproj mismatch for {key}: {mm_rel_in}")
+
+    # W3-13：建卡时自动发现的 MTP 草稿 / 外置 Engram 表也一并落盘
+    mtp_on_raw = payload.get("mtp_on")
+    mtp_on = (None if mtp_on_raw is None
+              else str(mtp_on_raw).strip().lower() in ("true", "1", "yes", "on"))
+    mtp_rel_in = str(payload.get("mtp") or "").strip()
+    if mtp_on and not mtp_rel_in:
+        return h._error("请先选择 MTP 草稿文件", 400)
+    if mtp_rel_in:
+        mt_target = A.resolve_path(mtp_rel_in)
+        if not mt_target.is_file() or mt_target.suffix.lower() != ".gguf":
+            return h._error("MTP 草稿文件不存在或不是 .gguf：" + mtp_rel_in, 400)
+        low = mt_target.name.lower()
+        if "mmproj" in low or "projector" in low or "engram" in low:
+            return h._error(
+                "这看起来是投影/Engram 附件，不能当 MTP 草稿文件：" + mtp_rel_in, 400)
+        updates[key]["mtp_model"] = str(mtp_rel_in).replace("/", A.os.sep).replace("\\", A.os.sep)
+        # 没传开关、但明确给了草稿文件：默认启用；UI 会显式传 true/false
+        updates[key]["mtp"] = "true" if (mtp_on is None or mtp_on) else "false"
+
+    en_rel_in = str(payload.get("engram") or "").strip()
+    en_mode = str(payload.get("engram_mode") or "").strip().lower()
+    if en_mode not in ("", "ssd", "ram", "vram"):
+        return h._error("Engram 位置只能是 ssd / ram / vram（留空 = 不启用）", 400)
+    if en_rel_in:
+        en_target = A.resolve_path(en_rel_in)
+        err = validate_external(str(target), str(en_target))
+        if err:
+            return h._error(err, 400)
+        updates[key]["engram_path"] = str(en_rel_in).replace("/", A.os.sep).replace("\\", A.os.sep)
+    if en_mode:
+        updates[key]["engram_mode"] = en_mode
     A.backup_conf()
     try:
         A.update_conf(updates)

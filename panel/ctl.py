@@ -17,6 +17,7 @@ import tools as local_tools
 from config import (CONF, ROOT, backup_conf, cfg_get, parse_conf, resolve_path,
                     update_conf)
 from core import approval, auditlog, authguard, modellook, sandbox, shellguard
+from core.engram import engram_info
 from core.gguf import gguf_meta
 from core.jobrunner import JOB
 from core.panelhwinfo import gpu_info, memory_info
@@ -221,18 +222,30 @@ def exec_tool(payload: dict) -> dict:
 def trust_suggestion(values: dict, role: str) -> dict:
     info = build_models(values).get(role) or {}
     rel = info.get("file") or ""
-    return trust_judge(gguf_meta(info.get("path") or ""), info.get("size") or 0,
+    # W3-08：参数量按主干权重算，内置 Engram 表不算进模型参数（旧配置缺 weights_size 时回退 size）
+    size_for_params = info.get("weights_size")
+    if size_for_params is None:
+        size_for_params = info.get("size") or 0
+    return trust_judge(gguf_meta(info.get("path") or ""), size_for_params,
                         quant_of(rel), info.get("family") or "", rel)
 
 
 def trust_from_file(rel: str) -> dict:
-    """建卡时还没写配置，直接按文件判。"""
+    """建卡时还没写配置，直接按文件判（W3-08：单文件内嵌表不算进参数量）。"""
+    path = resolve_path(rel)
     try:
-        path = resolve_path(rel)
         size = path.stat().st_size
     except OSError:
         size = 0
-    return trust_judge(gguf_meta(str(resolve_path(rel)) if rel else ""), size,
+    try:
+        table = engram_info(str(path))
+        table_path = Path(str(table.get("path") or ""))
+        if (table.get("present") and table.get("embedded")
+                and table_path.resolve() == path.resolve()):
+            size = max(0, size - int(table.get("size") or 0))
+    except (OSError, ValueError):
+        pass
+    return trust_judge(gguf_meta(str(path) if rel else ""), size,
                         quant_of(rel), family_of(rel), rel)
 
 

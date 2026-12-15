@@ -44,6 +44,14 @@ class EngramLauncherStaticTest(unittest.TestCase):
             self.assertLess(SH.index("per_layer_token_embd=CPU"),
                             SH.index('ARGS+=("${_tmp[@]}")'))
 
+    def test_vram_forces_lazy_off_before_override(self):
+        # W3-10 真机：lazy 默认 on 时，-ot CUDA0 仍会落到 CPU_Mapped；vram 必须关 lazy
+        self.assertIn("$argList.Add('--lazy-mode'); $argList.Add('off')", PS1)
+        if SH:
+            self.assertRegex(
+                SH,
+                r'vram\)\s*\n\s*\[ "\$handled_lazy" = 0 \] && ARGS\+=\(--lazy-mode off\)')
+
 
 if __name__ == "__main__":
     unittest.main()
