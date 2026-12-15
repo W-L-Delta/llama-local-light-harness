@@ -8,7 +8,7 @@
   async function summarizeNow() {
     const convRef = typeof conv === "function" ? conv() : null;
     if (!convRef) return;
-    if (window.busy) { window.toast("等这轮回答结束再摘要"); return; }
+    if (window.busy) { window.toast(I18N.t("等这轮回答结束再摘要")); return; }
     const btn = document.getElementById("btnSum");
     if (btn) {
       btn.classList.add("busy");
@@ -16,15 +16,16 @@
     }
     try {
       const r = await window.apiPost("/api/agent/summarize", { conv: convRef.id });
-      if (!r || !r.ok) throw new Error((r && r.error) || "摘要失败");
+      if (!r || !r.ok) throw new Error((r && r.error) || I18N.t("摘要失败"));
       if (typeof window.loadState === "function") await window.loadState();
       if (typeof window.renderChat === "function") window.renderChat();
       if (typeof window.renderConvs === "function") window.renderConvs();
       if (typeof window.refreshCtx === "function") window.refreshCtx();
-      window.toast("已压缩前 " + Number(r.summary_up_to || 0) + " 条消息（" +
-        Number(r.chars || 0) + " 字）");
+      window.toast(I18N.t("已压缩前 {n} 条消息（{chars} 字）", {
+        n: Number(r.summary_up_to || 0), chars: Number(r.chars || 0),
+      }));
     } catch (e) {
-      window.toast("摘要失败：" + (e && e.message ? e.message : e));
+      window.toast(I18N.t("摘要失败：{msg}", { msg: e && e.message ? e.message : e }));
     } finally {
       if (btn) {
         btn.classList.remove("busy");

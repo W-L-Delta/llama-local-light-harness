@@ -22,7 +22,7 @@
   async function send(opts) {
     if (typeof window.agentSend !== "function") {
       // agent-render.js 与本文件同页加载；缺失说明页面装配坏了，显式报错好过静默无响应
-      throw new Error("控制面未加载：agent-render.js 缺失");
+      throw new Error(I18N.t("控制面未加载：agent-render.js 缺失"));
     }
     return window.agentSend(opts);
   }

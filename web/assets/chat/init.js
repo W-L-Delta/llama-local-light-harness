@@ -42,7 +42,7 @@
       });
       trustSig = (state.settings && state.settings.trustSig) || "";
       const rooted = await ensureRootAndMigrate();
-      if (!rooted) setSync("未设置总工作区（可稍后在设置里补选）", true);
+      if (!rooted) setSync(I18N.t("未设置总工作区（可稍后在设置里补选）"), true);
       await loadPanelDefaults();
       await loadTools();
       await loadApproval();    // v0.2.5：本会话「始终允许」的后端状态，只用于显示
@@ -73,8 +73,8 @@
       $("input").focus();
     } catch (e) {
       console.error(e);
-      try { toast("启动失败：" + (e && e.message ? e.message : e)); } catch (_) {}
-      try { setSync("启动失败，请刷新或检查面板", true); } catch (_) {}
+      try { toast(I18N.t("启动失败：{msg}", { msg: e && e.message ? e.message : e })); } catch (_) {}
+      try { setSync(I18N.t("启动失败，请刷新或检查面板"), true); } catch (_) {}
       // 尽量把已有状态渲染出来，至少让设置/工作区还能操作
       try {
         if (state) { renderAll(); applyDraft(); connect(); }

@@ -107,7 +107,9 @@ class SessionTitleUiTest(unittest.TestCase):
     def test_agent_send_sets_the_title_on_first_message(self):
         self.assertIn("window.autoTitle(convRef", AGENT_RENDER)
         send = (ROOT / "web" / "assets" / "chat" / "send.js").read_text(encoding="utf-8")
-        self.assertIn('if (c.title === "新会话")', send)
+        # 默认标题哨兵由 state.js 统一判断；显示层按当前语言翻译，存储仍保留「新会话」。
+        self.assertIn("if (window.isDefaultConvTitle(c.title))", send)
+        self.assertIn("window.LEGACY_DEFAULTS.convTitle", send)
 
 
 if __name__ == "__main__":

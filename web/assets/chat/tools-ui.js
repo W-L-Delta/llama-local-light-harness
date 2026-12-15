@@ -123,7 +123,7 @@
       return {
         icon: "🔍",
         name: I18N.t("搜索"),
-        text: "「" + (args.query || "") + "」",
+        text: I18N.t("「{name}」", { name: args.query || "" }),
         meta: I18N.t("{n} 条 · {hosts}", { n: items.length, hosts: hosts.slice(0, 3).join(" · ") }) + (hosts.length > 3 ? " …" : ""),
       };
     }

@@ -42,27 +42,27 @@
         if (w.includeListing) {
           try {
             const t = await dirListing(w.folder);
-            if (t) parts.push("目录内容（顶层，最多 80 项；仅供定位文件，不要主动罗列）：\n" + t);
+            if (t) parts.push(I18N.t("目录内容（顶层，最多 80 项；仅供定位文件，不要主动罗列）：") + "\n" + t);
           } catch (e) {}
         }
       } else if (toolCfg.workspace_note) {
-        parts.push("注意：" + toolCfg.workspace_note);
+        parts.push(I18N.t("注意：") + toolCfg.workspace_note);
       }
     }
 
     // 有写权限时，提示长文分章 + 已在磁盘的内容不会留在上下文里
     if (["write", "full"].includes(convPerm())) {
       parts.push([
-        "写长文（小说、报告等）请分章：先用 write 写第一章，之后用 write 的 append=true 追加后续章节，不要一次写完整篇。",
-        "已写入文件的内容不会保留在对话上下文里；需要引用前面章节时，用 read 读回相关部分。",
+        I18N.t("写长文（小说、报告等）请分章：先用 write 写第一章，之后用 write 的 append=true 追加后续章节，不要一次写完整篇。"),
+        I18N.t("已写入文件的内容不会保留在对话上下文里；需要引用前面章节时，用 read 读回相关部分。"),
       ].join("\n"));
     }
     return parts.join("\n\n");
   }
 
   function autoTitle(c, text) {
-    if (c.title === "新会话") {
-      c.title = text.replace(/\s+/g, " ").slice(0, 24) || "新会话";
+    if (window.isDefaultConvTitle(c.title)) {
+      c.title = text.replace(/\s+/g, " ").slice(0, 24) || window.LEGACY_DEFAULTS.convTitle;
       renderConvs(); renderHeader();
     }
   }
@@ -73,7 +73,6 @@
     const sendBtn = $("btnSend");
     if (sendBtn) {
       sendBtn.disabled = false;
-      sendBtn.dataset.i18n = on ? "排队" : "发送";
       sendBtn.textContent = I18N.t(on ? "排队" : "发送");
     }
     // 流式输出期间禁止切换模型：中途改 modelId 会让这一轮后续请求串模型
@@ -109,9 +108,10 @@
   // ---------------- 附件（图片 + 文本） ----------------
 
   function attachLabel(att) {
-    if (att.kind === "image") return att.name + "（图片）";
+    if (att.kind === "image") return I18N.t("{name}（图片）", { name: att.name });
     const n = att.text.length;
-    return att.name + "（" + (n > 2048 ? (n / 1024).toFixed(1) + " KB" : n + " 字") + "）";
+    const size = n > 2048 ? (n / 1024).toFixed(1) + " KB" : I18N.t("{n} 字", { n });
+    return I18N.t("{name}（{size}）", { name: att.name, size });
   }
 
   function renderAttach() {
@@ -123,12 +123,12 @@
       const d = document.createElement("div");
       if (att.kind === "image") {
         d.className = "thumb";
-        d.innerHTML = '<img><span class="x" title="移除">×</span>';
+        d.innerHTML = '<img><span class="x" title="' + I18N.t("移除") + '">×</span>';
         d.querySelector("img").src = att.url;
         d.querySelector("img").addEventListener("click", () => showImage(att.url));
       } else {
         d.className = "chip";
-        d.innerHTML = '<span class="n"></span><span class="x" title="移除">×</span>';
+        d.innerHTML = '<span class="n"></span><span class="x" title="' + I18N.t("移除") + '">×</span>';
         d.querySelector(".n").textContent = "📄 " + attachLabel(att);
       }
       d.querySelector(".x").addEventListener("click", () => { pendingAtts.splice(i, 1); renderAttach(); });
@@ -232,7 +232,7 @@
     // Windows 盘符/UNC 优先：否则 "C:/a/b.png" 会被 POSIX 规则从 "/a/b.png" 处截掉盘符
     // 必须从行首/空白/引号/括号开始，避免把 https:// 里的 "s:/" 误认成盘符
     if (isWinClient()) {
-      let w = /(?:^|[\s"'“”‘’(（\[<])((?:[a-zA-Z]:[\\/]|\\\\\\)[^\r\n"<>|]*?\.(?:png|jpe?g|webp|gif|bmp))/i.exec(text);
+      let w = /(?:^|[\s"'\u201c\u201d\u2018\u2019(\uff08\[<])((?:[a-zA-Z]:[\\/]|\\\\\\)[^\r\n"<>|]*?\.(?:png|jpe?g|webp|gif|bmp))/i.exec(text);
       if (w) {
         const p = normalizeLocalImagePath(w[1]);
         if (p) return { path: p, rawText: w[1] };
@@ -268,7 +268,7 @@
   // 浏览器读不了 file://，交给面板代读成 data URL
   async function attachFromPath(path) {
     const target = normalizeLocalImagePath(path) || String(path || "").trim();
-    if (!target) { toast("无法识别这个图片路径"); return; }
+    if (!target) { toast(I18N.t("无法识别这个图片路径")); return; }
     try {
       const r = await fetch("/api/fs/attach?path=" + encodeURIComponent(target));
       const j = await r.json();
@@ -276,9 +276,9 @@
       const shrunk = await shrinkDataUrl(j.url);
       pendingAtts.push({ kind: "image", url: shrunk, name: j.name });
       renderAttach();
-      toast("已附加图片：" + j.name);
+      toast(I18N.t("已附加图片：{name}", { name: j.name }));
     } catch (err) {
-      toast("读取图片失败：" + err.message);
+      toast(I18N.t("读取图片失败：{msg}", { msg: err.message }));
     }
   }
 
@@ -292,8 +292,8 @@
         continue;
       }
       const isText = (f.type || "").startsWith("text/") || TEXT_EXT.test(f.name || "");
-      if (!isText) { toast("暂不支持这种文件：" + f.name); continue; }
-      if (f.size > 400 * 1024) { toast(f.name + " 太大了（上限 400 KB）"); continue; }
+      if (!isText) { toast(I18N.t("暂不支持这种文件：{name}", { name: f.name })); continue; }
+      if (f.size > 400 * 1024) { toast(I18N.t("{name} 太大了（上限 400 KB）", { name: f.name })); continue; }
       pendingAtts.push({ kind: "text", name: f.name, text: await f.text() });
     }
     renderAttach();

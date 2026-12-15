@@ -12,7 +12,7 @@
   function wsFolderName(name) {
     let s = String(name || "").replace(/[\\/:*?"<>|]/g, "_").replace(/\s+/g, " ").trim();
     s = s.replace(/^[.\s]+|[.\s]+$/g, "");
-    return s || "工作区";
+    return s || I18N.t("工作区");
   }
 
   function isFilesystemRoot(root) {
@@ -83,9 +83,10 @@
       const fellBack = j.fell_back === true || j.exists === false;
       const moved = !!returned && norm(returned) !== norm(requested);
       if (fellBack || moved || j.error) {
+        const fallback = fellBack ? I18N.t("目录不存在") : I18N.t("列目录失败");
         return { entries: [], missing: true,
-                 error: String(j.error || (fellBack ? "目录不存在" : "列目录失败")),
-                 reason: String(j.error || (fellBack ? "目录不存在" : "列目录失败")) };
+                 error: String(j.error || fallback),
+                 reason: String(j.error || fallback) };
       }
       return { entries, missing: false, error: "", reason: "" };
     } catch (e) {
@@ -113,17 +114,20 @@
     const missing = result.missing || [];
     if (failed.length) {
       const first = failed[0];
-      const msg = failed.length + " 个工作区迁移失败（" + first.name + "：" + shortMsg(first.message) + "）";
-      return done ? done + "，但 " + msg : msg;
+      const msg = I18N.t("{n} 个工作区迁移失败（{name}：{msg}）", {
+        n: failed.length, name: first.name, msg: shortMsg(first.message),
+      });
+      return done ? I18N.t("{done}，但 {msg}", { done, msg }) : msg;
     }
     if (missing.length) {
-      const msg = missing.length + " 个工作区目录不存在，已保留旧路径";
-      return done ? done + "，" + msg : msg;
+      const msg = I18N.t("{n} 个工作区目录不存在，已保留旧路径", { n: missing.length });
+      return done ? I18N.t("{done}，{msg}", { done, msg }) : msg;
     }
-    if (result.cancelled) return done ? done + "；旧路径工作区未迁移" : "旧路径工作区未迁移";
+    if (result.cancelled) return done ? I18N.t("{done}；旧路径工作区未迁移", { done })
+                                        : I18N.t("旧路径工作区未迁移");
     if (result.migrated) {
-      const msg = "已迁移 " + result.migrated + " 个旧路径工作区";
-      return done ? done + "；" + msg : msg;
+      const msg = I18N.t("已迁移 {n} 个旧路径工作区", { n: result.migrated });
+      return done ? I18N.t("{done}；{msg}", { done, msg }) : msg;
     }
     return "";
   }
@@ -143,11 +147,11 @@
   async function askRoot(initial) {
     const box = await dialog({
       title: I18N.t("选择总工作区"),
-      body: fieldHTML({ id: "rootPath", label: "总工作区", value: initial || "",
-                        placeholder: "例如 D:\\llama工作区 或 /home/me/llama工作区",
-                        button: { act: "pick", text: "浏览…" } }) +
-            '<div class="dlg-tip">所有工作区都会作为子目录放在这里，会话本身仍存在面板数据里。' +
-            '首次使用必须选择；点“退出”会先不启用工作区，可稍后在设置里补选。</div>',
+      body: fieldHTML({ id: "rootPath", label: I18N.t("总工作区"), value: initial || "",
+                        placeholder: I18N.t("例如 D:\\llama工作区 或 /home/me/llama工作区"),
+                        button: { act: "pick", text: I18N.t("浏览…") } }) +
+            '<div class="dlg-tip">' + I18N.t("所有工作区都会作为子目录放在这里，会话本身仍存在面板数据里。") +
+            I18N.t("首次使用必须选择；点“退出”会先不启用工作区，可稍后在设置里补选。") + '</div>',
       ok: I18N.t("使用这个目录"),
       cancel: I18N.t("退出"),
       onOpen(b, close) {
@@ -157,9 +161,9 @@
         };
         b.querySelector("[data-yes]").onclick = () => {
           const p = b.querySelector("#rootPath").value.trim();
-          if (!p) { toast("请先选择目录"); return; }
-          if (!/^([a-zA-Z]:[\\/]|\\\\|\/)/.test(p)) { toast("需要绝对路径"); return; }
-          if (isFilesystemRoot(p)) { toast("总工作区不能是盘符根/文件系统根，请选一个子目录"); return; }
+          if (!p) { toast(I18N.t("请先选择目录")); return; }
+          if (!/^([a-zA-Z]:[\\/]|\\\\|\/)/.test(p)) { toast(I18N.t("需要绝对路径")); return; }
+          if (isFilesystemRoot(p)) { toast(I18N.t("总工作区不能是盘符根/文件系统根，请选一个子目录")); return; }
           close(p);
         };
       },
@@ -181,19 +185,20 @@
     // 返回给保存/迁移流程：失败提示要在最后一起给出，不能被「设置已保存」覆盖
     const result = {
       total: items.length, checked: 0, migrated: 0, kept: 0, failed: [],
-      missing: items.filter((it) => it.missing).map((it) => ({ name: it.w.name, folder: it.w.folder })),
+      missing: items.filter((it) => it.missing).map((it) => ({ name: wsNameText(it.w), folder: it.w.folder })),
       cancelled: false,
     };
     if (!items.length) return result;
-    const body = '<div class="dlg-tip">这些工作区不在新总工作区下。勾选的会移动目录；不勾选的保留原路径，标记为「旧路径」。</div>' +
+    const body = '<div class="dlg-tip">' +
+      I18N.t("这些工作区不在新总工作区下。勾选的会移动目录；不勾选的保留原路径，标记为「旧路径」。") + '</div>' +
       items.map((it, i) => {
         // 源目录不存在时后端可能回落 home：不能把 entries.length 当真实项数
-        const count = it.missing ? "目录不存在" : it.count + " 项";
+        const count = it.missing ? I18N.t("目录不存在") : I18N.t("{n} 项", { n: it.count });
         const warn = it.missing
-          ? `<span class="hintx" style="margin:0;color:var(--amber)" title="${esc(it.reason || "目录不存在")}">⚠ 目录不存在，默认不迁移</span>`
+          ? `<span class="hintx" style="margin:0;color:var(--amber)" title="${esc(it.reason || I18N.t("目录不存在"))}">⚠ ${esc(I18N.t("目录不存在，默认不迁移"))}</span>`
           : `<span class="hintx" style="margin:0">${esc(it.w.folder)}</span>`;
         return `<label class="dlg-tip" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">` +
-          `<input type="checkbox" data-mv="${i}"${it.missing ? "" : " checked"}> ${esc(it.w.name)} · ${count}` +
+          `<input type="checkbox" data-mv="${i}"${it.missing ? "" : " checked"}> ${esc(wsNameText(it.w))} · ${count}` +
           warn + `</label>`;
       }).join("");
     const box = await dialog({
@@ -223,7 +228,7 @@
         result.migrated += 1;
       } catch (e) {
         it.w.legacy = true;
-        result.failed.push({ name: it.w.name, folder: it.w.folder,
+        result.failed.push({ name: wsNameText(it.w), folder: it.w.folder,
                              message: String((e && e.message) || e) });
       }
     }
@@ -234,8 +239,8 @@
   // 设置里的「迁入旧路径工作区」入口：复用 migrateDialog，不影响正常保存流程
   async function migrateLegacyEntry(root) {
     const r = String(root || rootWorkspace() || "").trim();
-    if (!r) { toast("请先设置总工作区"); return null; }
-    if (!legacyWorkspaces(r).length) { toast("没有需要迁移的旧路径工作区"); return null; }
+    if (!r) { toast(I18N.t("请先设置总工作区")); return null; }
+    if (!legacyWorkspaces(r).length) { toast(I18N.t("没有需要迁移的旧路径工作区")); return null; }
     const res = await migrateDialog(r);
     if (!res) return null;
     save();
@@ -243,23 +248,23 @@
     if (typeof renderWs === "function") renderWs();
     if (typeof renderConvs === "function") renderConvs();
     if (typeof renderHeader === "function") renderHeader();
-    if (!res.total) { toast("没有需要迁移的旧路径工作区"); return res; }
+    if (!res.total) { toast(I18N.t("没有需要迁移的旧路径工作区")); return res; }
     if (res.failed.length) {
       toast(migrationSummary(res, ""));
     } else if (res.migrated && res.cancelled) {
-      toast("已迁移 " + res.migrated + " 个；其余保留旧路径");
+      toast(I18N.t("已迁移 {n} 个；其余保留旧路径", { n: res.migrated }));
     } else if (res.migrated) {
-      toast("已迁移 " + res.migrated + " 个旧路径工作区");
+      toast(I18N.t("已迁移 {n} 个旧路径工作区", { n: res.migrated }));
     } else if (res.cancelled) {
-      toast("未迁移旧路径工作区");
+      toast(I18N.t("未迁移旧路径工作区"));
     } else {
-      toast("未选中任何工作区，已全部保留旧路径");
+      toast(I18N.t("未选中任何工作区，已全部保留旧路径"));
     }
     return res;
   }
 
   async function createDefaultWorkspace(root) {
-    const name = "默认工作区";
+    const name = I18N.t("默认工作区");
     const sub = await uniqueSubdir(root, name);
     const dst = joinPath(root, sub);
     await ensureDir(dst);
@@ -316,7 +321,7 @@
     if (!root) {
       root = await askRoot("");
       if (!root) {
-        toast("未设置总工作区，可稍后在设置里补选");
+        toast(I18N.t("未设置总工作区，可稍后在设置里补选"));
         return false;
       }
       try {
@@ -324,7 +329,7 @@
         const note = migrationSummary(migration, "");
         if (note) toast(note);
       } catch (e) {
-        toast("设置总工作区失败：" + (e && e.message ? e.message : e));
+        toast(I18N.t("设置总工作区失败：{msg}", { msg: e && e.message ? e.message : e }));
         return false;
       }
       return true;
@@ -354,7 +359,7 @@
     let root = rootWorkspace();
     if (!root) {
       root = await askRoot("");
-      if (!root) throw new Error("未设置总工作区");
+      if (!root) throw new Error(I18N.t("未设置总工作区"));
       const migration = await applyRoot(root);
       const note = migrationSummary(migration, "");
       if (note) toast(note);

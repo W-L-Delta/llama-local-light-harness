@@ -116,7 +116,7 @@
     for (const att of atts) {
       if (!att || att.kind !== "image") continue;
       const got = await window.apiPost("/api/agent/upload", { name: att.name, data: att.url });
-      if (!got || !got.id) throw new Error("上传附件失败");
+      if (!got || !got.id) throw new Error(t("上传附件失败"));
       ids.push(got.id);
     }
     return ids;
