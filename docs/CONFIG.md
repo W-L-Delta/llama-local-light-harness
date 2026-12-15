@@ -44,6 +44,8 @@
   与 seccomp；能力不足时报告缺失并降级提示。
 - **范围**：`list/read/glob/grep/write/edit/apply_patch/delete/shell` 走沙箱 worker；`web_search` /
   `web_fetch` 仍在面板主进程（联网隔离后置），`todo` 也留在面板。
+- **审计**：`panel/data/sandbox.log`（JSONL，4MB 轮转）记录 `level-set`、`risk-accepted`、`blocked`、
+  `fallback`、`run`、`error`；现有 shell / 审批审计沿用不变。审计写入失败会走统一审计告警出口，不静默。
 - `ack` 由控制台自动写入，不要手工编辑；删除它或改 `level` 等于撤销风险确认。
 
 ### `[shell]` 白名单的边界（2026-12-14 审计收口）

@@ -1,7 +1,10 @@
 # -*- coding: utf-8 -*-
 """沙箱 core：请求/实际级别、降级、风险确认、回落边界（用 fake adapter）。"""
 import copy
+import json
+import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -10,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "panel"))
 
 from core import sandbox  # noqa: E402
+from core.sandbox import audit as sandbox_audit  # noqa: E402
 from core.sandbox.contract import (  # noqa: E402
     HOST_TOOLS, ProbeResult, RunSpec, SandboxConsentRequired, SandboxError,
 )
@@ -120,6 +124,12 @@ class LevelTest(unittest.TestCase):
 class RunToolTest(unittest.TestCase):
     def setUp(self):
         sandbox.reset_probe_cache()
+        tmp = Path(tempfile.mkdtemp(prefix="sandbox-audit-"))
+        self.addCleanup(lambda: shutil.rmtree(tmp, ignore_errors=True))
+        self.audit_file = tmp / "sandbox.log"
+        p = mock.patch.object(sandbox_audit, "AUDIT_FILE", self.audit_file)
+        p.start()
+        self.addCleanup(p.stop)
 
     def tearDown(self):
         sandbox.reset_probe_cache()
@@ -190,6 +200,30 @@ class RunToolTest(unittest.TestCase):
                              backend=b, values=cfg("L2"))
         self.assertEqual(fallback, [])
 
+    def test_blocked_and_run_are_audited(self):
+        b = FakeBackend(FS_ONLY)
+        with self.assertRaises(SandboxConsentRequired):
+            sandbox.run_tool("read", {}, "/tmp/ws", "read", backend=b, values=cfg("L3"))
+        st = sandbox.status(backend=b, values=cfg("L3"))
+        sandbox.run_tool("read", {}, "/tmp/ws", "read", backend=b,
+                         values=cfg("L3", st["consent_signature"]))
+        events = [json.loads(x) for x in
+                  self.audit_file.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual([e["event"] for e in events], ["blocked", "run"])
+        self.assertEqual(events[0]["effective"], "L1")
+        self.assertEqual(events[0]["requested"], "L3")
+        self.assertEqual(events[1]["tool"], "read")
+
+    def test_fallback_is_audited(self):
+        b = FakeBackend(NONE)
+        st = sandbox.status(backend=b, values=cfg("L1"))
+        sandbox.run_tool("read", {}, "/tmp/ws", "read", fallback=lambda: {"ok": True},
+                         backend=b, values=cfg("L1", st["consent_signature"]))
+        events = [json.loads(x) for x in
+                  self.audit_file.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual([e["event"] for e in events], ["fallback"])
+        self.assertEqual(events[0]["reason"], "no-isolation")
+
     def test_non_host_tool_rejected(self):
         with self.assertRaises(SandboxError):
             sandbox.run_tool("web_search", {}, "/tmp/ws", "read", backend=FakeBackend(ALL),
@@ -200,9 +234,13 @@ class ConfigTest(unittest.TestCase):
     def setUp(self):
         sandbox.reset_probe_cache()
         self.state = cfg("off", "old-ack")
+        tmp = Path(tempfile.mkdtemp(prefix="sandbox-audit-"))
+        self.addCleanup(lambda: shutil.rmtree(tmp, ignore_errors=True))
+        self.audit_file = tmp / "sandbox.log"
         self.patches = [
             mock.patch("config.parse_conf", side_effect=lambda: copy.deepcopy(self.state)),
             mock.patch("config.update_conf", side_effect=self._update),
+            mock.patch.object(sandbox_audit, "AUDIT_FILE", self.audit_file),
         ]
         for p in self.patches:
             p.start()
@@ -244,6 +282,19 @@ class ConfigTest(unittest.TestCase):
             st = sandbox.accept_downgrade()
         self.assertFalse(st["degraded"])
         self.assertEqual(self.state["sandbox"]["ack"], "old-ack")
+
+    def test_audit_records_level_and_risk_accept(self):
+        self.state = cfg("L3", "")
+        b = FakeBackend(FS_ONLY)
+        with mock.patch.object(sandbox.engine, "get_backend", return_value=b):
+            sandbox.set_requested_level("L3")
+            sandbox.accept_downgrade()
+        events = [json.loads(x) for x in
+                  self.audit_file.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual([e["event"] for e in events], ["level-set", "risk-accepted"])
+        self.assertEqual(events[0]["level"], "L3")
+        self.assertEqual(events[1]["effective"], "L1")
+        self.assertEqual(events[1]["missing"], ["net_isolation", "privilege_hardening"])
 
 
 if __name__ == "__main__":
