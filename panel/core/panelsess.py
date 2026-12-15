@@ -45,8 +45,9 @@ LEGACY_KEEP = 3           # 迁移时保留的旧单文件份数
 _ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 # 会话元数据放索引，消息体放单独文件；两边用同一份键定义，避免漂移
+# toolsSig 是服务端自有的权限/工具签名（W8），浏览器不参与计算，合并 UI 状态时保留磁盘值。
 _META_KEYS = ("title", "createdAt", "perm", "autoApprove", "trustAsked",
-              "draft", "model", "userPick", "ctxUsed", "queue")
+              "draft", "model", "userPick", "ctxUsed", "queue", "toolsSig")
 
 _SESS_LOCK = threading.Lock()
 
@@ -130,6 +131,44 @@ def _conv_meta(conv: dict, cid: str) -> dict:
         if key in conv:
             meta[key] = conv[key]
     return meta
+
+
+def _find_conv_meta(index: dict, conv_id: str) -> dict | None:
+    """在索引里按会话 id 找到它的元数据字典；找不到返回 None。"""
+    for workspace in index.get("workspaces") or []:
+        if not isinstance(workspace, dict):
+            continue
+        for conv in workspace.get("convs") or []:
+            if isinstance(conv, dict) and str(conv.get("id") or "") == str(conv_id or ""):
+                return conv
+    return None
+
+
+def set_conv_tools_sig(conv_id: str, signature: str) -> bool:
+    """只改会话元数据里的 `toolsSig`（W8）。
+
+    故意 **不更新** 索引的 `updatedAt`：这是服务端内部签名，不是用户/另一个窗口的
+    编辑，浏览器不该因此收到 409 并重载（否则「改权限后立刻发消息」会把刚改的权限
+    冲回旧值）。浏览器下一次 uiOnly 保存时由 `merge_ui_state` 保留磁盘值。
+    """
+    global _INDEX_FP
+    cid = str(conv_id or "").strip()
+    if not _valid_id(cid):
+        return False
+    with _SESS_LOCK:
+        raw = _read_json(SESS_FILE) if SESS_FILE.exists() else None
+        if not isinstance(raw, dict):
+            return False
+        meta = _find_conv_meta(raw, cid)
+        if meta is None:
+            return False
+        value = str(signature or "")
+        if str(meta.get("toolsSig") or "") == value:
+            return True
+        meta["toolsSig"] = value
+        _atomic_write(SESS_FILE, json.dumps(raw, ensure_ascii=False, indent=1))
+        _INDEX_FP = _index_fingerprint(raw)
+        return True
 
 
 def _conv_body(conv: dict, cid: str, ws_id: str) -> dict:
@@ -406,6 +445,12 @@ def merge_ui_state(payload: dict) -> dict:
             conv["messages"] = old.get("messages") or []
             conv["summary"] = old.get("summary") or ""
             conv["summaryUpTo"] = old.get("summaryUpTo") or 0
+            # toolsSig 是服务端计算的权限/工具签名：浏览器快照可能落后，不能被它覆盖
+            old_sig = str(old.get("toolsSig") or "")
+            if old_sig:
+                conv["toolsSig"] = old_sig
+            else:
+                conv.pop("toolsSig", None)
             old_title = str(old.get("title") or "").strip()
             new_title = str(conv.get("title") or "").strip()
             if old_title and old_title != "新会话" and new_title in ("", "新会话"):

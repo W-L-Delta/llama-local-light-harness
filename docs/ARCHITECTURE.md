@@ -155,7 +155,10 @@ extra_args = --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU
     realpath+normcase 归一化后比对（末尾斜杠、大小写不误伤，真的换目录一定拒绝）
   - 「本会话始终允许」（`confirm/grant` 与 `confirm/revoke`）和「同类已问过」存在服务端
     `panel/data/approval-state.json`，不再混在客户端可整体覆盖的会话快照里
-  - 全程写 `panel/data/approval.log`（asked / decided / consumed / refused / grant / revoke，JSONL + 轮转）
+  - 全程写 `panel/data/approval.log`（asked / decided / consumed / refused / grant / revoke / reset-asked，JSONL + 轮转）
+  - 权限/工具/信任签名变化提醒：`conv.toolsSig` 按会话持久化（含权限、工具名、信任/询问/限额）；
+    变化时把当前工具列表拼进唯一的 system 消息，并重置本会话「同类已问过」；聊天页用
+    提问消息的 `perm_changed` 展示字段画「工具权限已更新」小分隔（不发给模型）
 - 联网：SSRF 校验（解析后逐个 IP 拦截；直连时**连接钉在已校验 IP 上**，Host/SNI 仍用原主机名，
   避免 DNS 重绑定窗口）+ 逐跳重定向校验 + 结果相关性打分；`use_system_proxy` 时地址由代理解析，
   只做前置校验（见 `panel/core/net.py` 顶部说明）

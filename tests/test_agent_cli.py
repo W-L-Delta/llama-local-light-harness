@@ -71,6 +71,8 @@ class FakeSession:
 
 
 def run_cli(argv, transport=None, executor=None, view=None, session=None, **kwargs):
+    # 默认不触发权限提醒的实际落库（需要测提醒时显式传 perm_note）
+    kwargs.setdefault("perm_note", "")
     out, err = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
         code = cli.main(

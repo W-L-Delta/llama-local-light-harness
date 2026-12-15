@@ -12,9 +12,8 @@ CLI（阶段 1）和 HTTP API（阶段 2）需要的东西完全一样：会话�
 from __future__ import annotations
 
 import os
-import threading
 from dataclasses import replace
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
 from agent import prompt as prompt_mod
 from agent import view as view_mod
@@ -25,25 +24,82 @@ from agent.view import SessionView
 
 DEFAULT_BASE = "http://127.0.0.1:8080"
 
-# 上次请求时的权限签名（按会话）。与旧浏览器控制面的 per-conversation Map 同语义：
-# 只在同一进程内记住“上一轮”，重启后第一轮不提醒；这不影响服务端权威，只是文案。
-_PERM_LOCK = threading.Lock()
-_PERM_SIGS: dict[str, str] = {}
+
+def tools_signature(view: SessionView, *, perm: str = "",
+                    tools: Sequence[str] | None = None) -> str:
+    """这次请求的权限/工具/信任签名（W8-01）。
+
+    `perm` / `tools` 可覆盖：CLI 无头运行会把上限夹到 read，签名必须反映**模型真正
+    收到的那套工具**，不能拿会话的原始档位糊弄。
+    """
+    return prompt_mod.permission_signature(
+        str(perm or view.effective_perm or "off"),
+        tuple(tools) if tools is not None else tuple(view.tool_names or ()),
+        trust=view.trust_level,
+        ask=view.trust_ask,
+        limits=view.tool_limits,
+    )
 
 
-def permission_note_for(view: SessionView) -> str:
-    """权限/工具变化提醒；第一轮只记录，不提醒（与旧 JS 一致）。"""
-    signature = prompt_mod.permission_signature(view.effective_perm, view.tool_names)
-    with _PERM_LOCK:
-        previous = _PERM_SIGS.get(view.conv, "")
-        _PERM_SIGS[view.conv] = signature
+def permission_note_for(view: SessionView, *, perm: str = "",
+                        tools: Sequence[str] | None = None) -> str:
+    """权限/工具/信任变化提醒；签名持久化在会话的 `conv.toolsSig` 上。
+
+    第一次见到这个会话只记录签名、不提醒（与旧实现一致）；之后签名变化才提醒，
+    同时清空本会话「同类已问过」（旧 `trustSig` 清空逻辑的服务端等价物）。
+    """
+    signature = tools_signature(view, perm=perm, tools=tools)
+    previous = str(view.tools_sig or "")
+    if previous == signature:
+        return ""
+    _store_tools_sig(view.conv, signature)
+    if not previous:
+        return ""
+    _clear_asked(view.conv)
     return prompt_mod.permission_notice(previous, signature)
 
 
-def reset_permission_notices() -> None:
-    """测试辅助：清空进程内的“上一轮签名”。"""
-    with _PERM_LOCK:
-        _PERM_SIGS.clear()
+def _store_tools_sig(conv: str, signature: str) -> bool:
+    """只写索引里的 `toolsSig`，不碰 `updatedAt`（避免浏览器误判成别的窗口更新）。"""
+    try:
+        from core import panelsess
+
+        return panelsess.set_conv_tools_sig(conv, signature)
+    except Exception as exc:  # noqa: BLE001 - 签名写不进去不能挡住对话
+        _log_quiet(f"保存会话工具签名失败：{exc}")
+        return False
+
+
+def _clear_asked(conv: str) -> None:
+    """签名变化时重置本会话的「已问过」；失败不影响本轮请求。"""
+    try:
+        from core import approval
+
+        approval.clear_asked(conv)
+    except Exception as exc:  # noqa: BLE001
+        _log_quiet(f"重置会话已问过失败：{exc}")
+
+
+def _log_quiet(message: str) -> None:
+    try:
+        from core.panelpaths import log
+
+        log(message)
+    except Exception:  # noqa: BLE001 - 日志本身坏了也不能拖垮请求
+        pass
+
+
+def schema_tool_names(schema: Sequence[Mapping[str, Any]] | None) -> tuple[str, ...]:
+    """从 tools schema 提取工具名（与真正发给模型的列表同一来源）。"""
+    names: list[str] = []
+    for item in schema or ():
+        if not isinstance(item, Mapping):
+            continue
+        function = item.get("function")
+        name = str(function.get("name") or "") if isinstance(function, Mapping) else ""
+        if name:
+            names.append(name)
+    return tuple(names)
 
 
 class RuntimeError_(RuntimeError):

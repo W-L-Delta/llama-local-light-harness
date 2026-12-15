@@ -388,6 +388,13 @@
     const frag = document.createDocumentFragment();
     c.messages.forEach((m, i) => {
       if (m.role === "tool" || m.role === "system") return;
+      // W8-03：这一轮请求前权限/工具变了，模型已经收到新的工具列表（标记随提问落库）
+      if (m.role === "user" && m.perm_changed) {
+        const sep = document.createElement("div");
+        sep.className = "perm-sep";
+        sep.textContent = I18N.t("工具权限已更新，已提醒模型");
+        frag.appendChild(sep);
+      }
       const hasText = !!(m.content && m.content.trim());
       const bub = (m.tool_calls && !hasText && !m.reasoning)
         ? null : addRow(m.role, m.content, m.images, m.files, m.reasoning, m.model || c.model || "",

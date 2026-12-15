@@ -54,7 +54,10 @@ Python `prompt.py` 必须完全复现它（`tests/test_agent_prompt.py`）。
 
 其中 `notices.json` 已**冻结**：它当年由 `tools.js#permissionSignature` 录制，而那个文件在
 阶段 4 被删除。服务端 `runtime.permission_note_for()` 现在用同一份纯函数把提醒接进
-`_prepare()`（第一轮只记录、变化才提醒）。`scripts/dev/record_prompt_fixtures.cjs --check`
+`_prepare()`（第一轮只记录、变化才提醒）。**W8 起签名持久化在 `conv.toolsSig`**（含权限、
+工具名、信任等级、询问模式、每工具限额），不再依赖进程内 Map；签名变化会重置本会话
+「同类已问过」，并把 `perm_changed` 展示标记写到那条提问上（聊天页画分隔，刷新后仍在，
+不会进模型请求）。`scripts/dev/record_prompt_fixtures.cjs --check`
 仍能校验"系统提示词 / 消息形状"三套（`send.js` 的 `buildSystem` 还在，聊天页用它做预览），
 防止预览与服务端 prompt 漂移。
 

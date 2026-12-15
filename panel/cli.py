@@ -106,7 +106,9 @@ def main(argv: list[str] | None = None, *, transport=None, executor=None,
     if summary_up_to is None:
         summary_up_to = 0
     if perm_note is None:
-        perm_note = runtime.permission_note_for(view)
+        perm_note = runtime.permission_note_for(
+            view, perm=getattr(executor, "cap", ""),
+            tools=runtime.schema_tool_names(tools))
 
     user_message = {"role": "user", "content": args.prompt}
     if turn_session is not None:

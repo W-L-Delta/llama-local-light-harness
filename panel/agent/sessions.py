@@ -282,12 +282,8 @@ def delete_turn(conv_id: str, index: int | None = None, *, attempts: int = MAX_A
 
 
 @_serialized
-def mark_last_user_interrupted(conv_id: str, *, attempts: int = MAX_ATTEMPTS) -> bool:
-    """把最后一条 user 消息标成 `interrupted: true`（前端据此允许删除这一轮）。
-
-    旧路径是浏览器在中断时顺手改的；现在写入方在服务端，这一步也得跟过来，
-    否则刷新之后「删除这一轮」的入口会消失。
-    """
+def _mark_last_user_flag(conv_id: str, key: str, *, attempts: int = MAX_ATTEMPTS) -> bool:
+    """给最后一条 user 消息打一个展示用布尔标记（interrupted / perm_changed 等）。"""
     from core import panelsess
 
     conv_key = str(conv_id or "").strip()
@@ -306,9 +302,9 @@ def mark_last_user_interrupted(conv_id: str, *, attempts: int = MAX_ATTEMPTS) ->
             if isinstance(message, dict) and message.get("role") == "user":
                 target = message
                 break
-        if target is None or target.get("interrupted"):
+        if target is None or target.get(key):
             return bool(target)
-        target["interrupted"] = True
+        target[key] = True
         payload = dict(data)
         payload["baseUpdatedAt"] = int(data.get("updatedAt") or 0)
         payload["updatedAt"] = int(time.time() * 1000)
@@ -319,6 +315,20 @@ def mark_last_user_interrupted(conv_id: str, *, attempts: int = MAX_ATTEMPTS) ->
             if attempt < attempts:
                 time.sleep(RETRY_DELAY * attempt)
     return False
+
+
+def mark_last_user_interrupted(conv_id: str, *, attempts: int = MAX_ATTEMPTS) -> bool:
+    """把最后一条 user 消息标成 `interrupted: true`（前端据此允许删除这一轮）。
+
+    旧路径是浏览器在中断时顺手改的；现在写入方在服务端，这一步也得跟过来，
+    否则刷新之后「删除这一轮」的入口会消失。
+    """
+    return _mark_last_user_flag(conv_id, "interrupted", attempts=attempts)
+
+
+def mark_last_user_perm_changed(conv_id: str, *, attempts: int = MAX_ATTEMPTS) -> bool:
+    """给最后一条提问打「本轮工具权限已更新」标记（聊天页画小分隔用，W8-03）。"""
+    return _mark_last_user_flag(conv_id, "perm_changed", attempts=attempts)
 
 
 def find_conv(data: Mapping[str, Any], conv_id: str) -> dict[str, Any] | None:

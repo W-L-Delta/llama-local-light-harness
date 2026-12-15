@@ -189,6 +189,13 @@ class SessionsCase(unittest.TestCase):
         sessions.append("c1", {"role": "assistant", "content": "x"})
         self.assertFalse(sessions.mark_last_user_interrupted("c1"))
 
+    def test_mark_last_user_perm_changed(self):
+        sessions.append("c1", {"role": "user", "content": "问"})
+        self.assertTrue(sessions.mark_last_user_perm_changed("c1"))
+        messages = self._messages()
+        self.assertTrue(messages[0]["perm_changed"], "W8-03 分隔标记要落在提问上")
+        self.assertNotIn("interrupted", messages[0], "权限标记与中断标记互不影响")
+
     def test_concurrent_appends_do_not_lose_messages(self):
         """多线程同时写（服务端控制面的真实形态：每个连接一个线程）。
 

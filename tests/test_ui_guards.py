@@ -209,7 +209,9 @@ class QueueTest(unittest.TestCase):
 
     def test_backend_persists_queue(self):
         sess = (ROOT / "panel/core/panelsess.py").read_text(encoding="utf-8")
-        self.assertIn('"queue")', sess)
+        keys = sess.split("_META_KEYS = (", 1)[1].split(")", 1)[0]
+        self.assertIn('"queue"', keys)
+        self.assertIn('"toolsSig"', keys)
 
     def test_queue_module_conventions(self):
         js = (ROOT / "web/assets/chat/queue.js").read_text(encoding="utf-8")
