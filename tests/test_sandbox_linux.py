@@ -1,8 +1,10 @@
 # -*- coding: utf-8 -*-
-"""Linux 沙箱适配器：Landlock 文件边界、seccomp 网络、子进程继承。
+"""Linux 沙箱适配器：Landlock 文件边界、seccomp 网络/加固、子进程继承。
 
 Windows 上没有 Linux syscall，所以整组在本机跳过；CI 的 ubuntu 会跑。
+`_seccomp_program()` 的纯逻辑解释器测试在 `test_sandbox_seccomp.py`（Windows 也跑）。
 """
+import errno
 import shlex
 import shutil
 import sys
@@ -53,6 +55,73 @@ class LinuxSandboxTest(unittest.TestCase):
     def _py_socket_cmd(self):
         code = "import socket; socket.socket(); print('OPEN')"
         return f"{shlex.quote(sys.executable)} -c {shlex.quote(code)}"
+
+    def _raw_syscall_cmd(self, calls):
+        """ctypes 直接发原始 syscall：每行输出 `<标签> <rc> <errno>`。
+
+        `calls` 为 `[(标签, 号, 参数元组), ...]`；x32 号写 `0x40000000 | nr`。
+        模板不进 shell（经 shlex.quote），避免引号问题。
+        """
+        entries = ", ".join(
+            f"({label!r}, 0x{nr:x}, {tuple(args)!r})"
+            for label, nr, args in calls
+        )
+        code = (
+            "import ctypes\n"
+            "libc = ctypes.CDLL(None, use_errno=True)\n"
+            "libc.syscall.restype = ctypes.c_long\n"
+            f"for label, nr, args in [{entries}]:\n"
+            "    vals = [ctypes.c_long(x) for x in (args + (0, 0, 0, 0, 0, 0))[:6]]\n"
+            "    ctypes.set_errno(0)\n"
+            "    rc = libc.syscall(ctypes.c_long(nr), *vals)\n"
+            "    print(label, rc, ctypes.get_errno())\n"
+        )
+        return f"{shlex.quote(sys.executable)} -c {shlex.quote(code)}"
+
+    def _raw_syscalls(self, level, calls):
+        result = self._shell(level, self._raw_syscall_cmd(calls))
+        out = str(result.get("output") or "")
+        self.assertTrue(out.startswith("exit=0"), out)
+        labels = {label for label, _, _ in calls}
+        got = {}
+        for line in out.splitlines():
+            parts = line.split()
+            if len(parts) == 3 and parts[0] in labels:
+                got[parts[0]] = (int(parts[1]), int(parts[2]))
+        self.assertEqual(set(got), labels, out)
+        return got
+
+    def test_l2_seccomp_blocks_x32_ptrace_io_uring_process_vm(self):
+        if not self.probe.features.get("net_isolation"):
+            self.skipTest("seccomp 不可用，L2 不可用")
+        calls = [
+            ("getpid", 39, ()),
+            ("x32_getpid", 0x40000000 | 39, ()),
+            ("ptrace_traceme", 101, (0, 0, 0)),
+            ("process_vm_readv", 310, (-1, 0, 0, 0, 0)),
+            ("io_uring_setup", 425, (0, 0)),
+            ("x32_socket", 0x40000000 | 41, (2, 1, 0)),
+        ]
+        got = self._raw_syscalls("L2", calls)
+        self.assertGreater(got["getpid"][0], 0, got)  # 普通 syscall 照常
+        for label in ("x32_getpid", "ptrace_traceme", "process_vm_readv",
+                      "io_uring_setup", "x32_socket"):
+            self.assertEqual(got[label], (-1, errno.EPERM), (label, got))
+
+    def test_l3_seccomp_blocks_pidfd_and_process_madvise(self):
+        if not self.probe.features.get("privilege_hardening"):
+            self.skipTest("seccomp 加固不可用")
+        calls = [
+            ("getpid", 39, ()),
+            ("x32_getpid", 0x40000000 | 39, ()),
+            ("pidfd_open", 434, (0, 0)),
+            ("pidfd_getfd", 438, (-1, 0, 0)),
+            ("process_madvise", 440, (-1, 0, 0, 0, 0)),
+        ]
+        got = self._raw_syscalls("L3", calls)
+        self.assertGreater(got["getpid"][0], 0, got)
+        for label in ("x32_getpid", "pidfd_open", "pidfd_getfd", "process_madvise"):
+            self.assertEqual(got[label], (-1, errno.EPERM), (label, got))
 
     def test_probe_reports_landlock(self):
         self.assertTrue(self.probe.features["fs_isolation"])

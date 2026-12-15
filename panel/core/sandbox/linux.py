@@ -3,7 +3,9 @@
 
 实现仍只有“调用内核原生隔离”的薄封装：文件边界由 Landlock 强制、网络与危险
 系统调用由 seccomp 强制。没有自研沙箱引擎，也不引入 Docker/bwrap。
-L3 的“权限硬化”是 L2 + 额外 seccomp 拒绝表；L1 只做 Landlock 文件隔离。
+L1 只做 Landlock 文件隔离（seccomp 只拒绝 setsid/setpgid）；L2 = L1 + seccomp
+网络拒绝 + io_uring/ptrace/process_vm 加固；L3 = L2 + 额外 seccomp 拒绝表。
+已安装的 seccomp 过滤器统一拒绝 x32 ABI 系统调用号（__X32_SYSCALL_BIT）。
 """
 from __future__ import annotations
 
@@ -47,10 +49,11 @@ _SYSCALL_TABLE = {
         "capset": 126, "acct": 163, "swapon": 167, "swapoff": 168,
         "sethostname": 170, "setdomainname": 171, "iopl": 172, "ioperm": 173,
         "personality": 135, "syslog": 103, "vhangup": 153, "uselib": 134,
-        "modify_ldt": 154, "io_uring_setup": 425, "io_uring_enter": 426,
-        "io_uring_register": 427, "open_tree": 428, "move_mount": 429,
-        "fsopen": 430, "fsconfig": 431, "fsmount": 432, "fspick": 433,
-        "process_mrelease": 448,
+        "modify_ldt": 154, "pidfd_send_signal": 424, "io_uring_setup": 425,
+        "io_uring_enter": 426, "io_uring_register": 427, "open_tree": 428,
+        "move_mount": 429, "fsopen": 430, "fsconfig": 431, "fsmount": 432,
+        "fspick": 433, "pidfd_open": 434, "clone3": 435, "pidfd_getfd": 438,
+        "process_madvise": 440, "process_mrelease": 448,
         "accept4": 288, "recvmmsg": 299, "sendmmsg": 307,
     },
 }
@@ -60,6 +63,16 @@ _NET_SYSCALLS = (
     "shutdown", "getsockname", "getpeername", "setsockopt", "getsockopt",
 )
 _GROUP_HARDENING = ("setsid", "setpgid")
+# L2 起额外加固：io_uring 的 SQE 操作码对 seccomp 不可见（可绕过网络拒绝表）；
+# ptrace / process_vm_* 可跨进程读写内存，绕过 Landlock 的路径边界。
+_L2_HARDENING = (
+    "io_uring_setup", "io_uring_enter", "io_uring_register",
+    "ptrace", "process_vm_readv", "process_vm_writev",
+)
+# L3 额外拒绝表。注意：clone3(435) 有意不列入 —— glibc 的 fork/线程只在 clone3
+# 返回 ENOSYS 时回退到 clone；seccomp 返回 EPERM 会直接让创建进程/线程失败。
+# clone3 会继承已安装的 seccomp/Landlock，且 L3 已拦 unshare/setns/mount 等，
+# 故 L3 有意保留 clone3 可用，作为已知残余面（不要在未评估 glibc 回退语义前禁用它）。
 _L3_DANGEROUS = (
     "ptrace", "process_vm_readv", "process_vm_writev", "mount", "umount2",
     "pivot_root", "chroot", "unshare", "setns", "keyctl", "add_key",
@@ -71,7 +84,8 @@ _L3_DANGEROUS = (
     "setdomainname", "iopl", "ioperm", "personality", "syslog", "vhangup",
     "uselib", "modify_ldt", "io_uring_setup", "io_uring_enter",
     "io_uring_register", "open_tree", "move_mount", "fsopen", "fsconfig",
-    "fsmount", "fspick", "process_mrelease",
+    "fsmount", "fspick", "process_mrelease", "pidfd_send_signal",
+    "pidfd_open", "pidfd_getfd", "process_madvise",
 )
 
 # Landlock syscall numbers (generic Linux syscall numbers for the current arches)
@@ -113,10 +127,12 @@ _BPF_W = 0x00
 _BPF_ABS = 0x20
 _BPF_JMP = 0x05
 _BPF_JEQ = 0x10
+_BPF_JSET = 0x40
 _BPF_K = 0x00
 _BPF_RET = 0x06
 _SECCOMP_RET_ALLOW = 0x7FFF0000
 _SECCOMP_RET_ERRNO = 0x00050000
+_X32_SYSCALL_BIT = 0x40000000
 
 
 class _SockFilter(ctypes.Structure):
@@ -273,13 +289,26 @@ def _bpf_insn(code: int, k: int, jt: int = 0, jf: int = 0) -> _SockFilter:
 
 
 def _seccomp_program(blocked: list[int]) -> list[_SockFilter]:
-    """sock_filter 程序：默认允许，命中 blocked syscall 返回 EPERM。"""
+    """sock_filter 程序：校验 arch、拒绝 x32 ABI、命中 blocked 返回 EPERM，其余允许。
+
+    指令布局（下标从 0 起）：
+      0: LD W ABS 4                  ; seccomp_data.arch
+      1: JEQ AUDIT_ARCH jt=1 jf=0    ; 正确 arch 跳到 3，否则落到 2
+      2: RET ERRNO|EPERM             ; 非本架构一律拒绝
+      3: LD W ABS 0                  ; seccomp_data.nr
+      4: JSET __X32_SYSCALL_BIT jt=deny ; x32 ABI 号（bit 30）直接拒绝
+      5..: JEQ nr_i jt=deny jf=0     ; 黑名单比较（补丁回填到 deny）
+      allow_at: RET ALLOW
+      deny_at:  RET ERRNO|EPERM
+    """
     ins = [
         _bpf_insn(_BPF_LD | _BPF_W | _BPF_ABS, 4),
         _bpf_insn(_BPF_JMP | _BPF_JEQ | _BPF_K, _AUDIT_ARCH or 0, jt=1, jf=0),
         _bpf_insn(_BPF_RET | _BPF_K, _SECCOMP_RET_ERRNO | errno.EPERM),
         _bpf_insn(_BPF_LD | _BPF_W | _BPF_ABS, 0),
+        _bpf_insn(_BPF_JMP | _BPF_JSET | _BPF_K, _X32_SYSCALL_BIT, jt=0, jf=0),
     ]
+    x32_at = len(ins) - 1
     compare_at = []
     for nr in sorted(set(blocked)):
         ins.append(_bpf_insn(_BPF_JMP | _BPF_JEQ | _BPF_K, nr, jt=0, jf=0))
@@ -287,16 +316,22 @@ def _seccomp_program(blocked: list[int]) -> list[_SockFilter]:
     ins.append(_bpf_insn(_BPF_RET | _BPF_K, _SECCOMP_RET_ALLOW))
     deny_at = len(ins)
     ins.append(_bpf_insn(_BPF_RET | _BPF_K, _SECCOMP_RET_ERRNO | errno.EPERM))
+    # jt/jf 是 uint8；黑名单增长到 250+ 时共享 deny 目标会溢出，显式报错而不是静默截断。
+    if deny_at - x32_at - 1 > 0xFF:
+        raise ValueError("blocked syscall 过多：经典 BPF 跳转偏移只有 8 位")
+    ins[x32_at].jt = deny_at - x32_at - 1
     for idx in compare_at:
         ins[idx].jt = deny_at - idx - 1
     return ins
 
 
 def _blocked_syscalls(level: str) -> list[int]:
+    """按级别返回原生 x86_64 拒绝号；x32 号由 _seccomp_program 按位统一拒绝。"""
     table = _SYSCALL_TABLE.get(_TABLE_KEY, {})
     names: list[str] = []
     if level in ("L2", "L3"):
         names.extend(_NET_SYSCALLS)
+        names.extend(_L2_HARDENING)
     if level in ("L1", "L2", "L3"):
         names.extend(_GROUP_HARDENING)
     if level == "L3":
