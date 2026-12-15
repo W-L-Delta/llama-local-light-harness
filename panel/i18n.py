@@ -139,7 +139,6 @@ PATTERNS = [
     # 这两条原来是 dict 里的「模板键」，但真实消息是 f-string 插值后的
     # 「上限 12 MB」「（write）」——永远匹配不上，英文界面一直是中文（审计 P2-4）。
     (re.compile(r"^图片太大（上限 (\d+) MB）$"), "Image too large (limit {0} MB)"),
-    (re.compile(r"^超出本机允许的上限（(.+)）$"), "Exceeds the local ceiling ({0})"),
 ]
 
 

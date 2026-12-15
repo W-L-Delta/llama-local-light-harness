@@ -106,10 +106,9 @@ class ExecToolGateTest(unittest.TestCase):
 
         patches = [
             # B-#1：必须打在 ctl 上。exec_tool 定义在 panel/ctl.py，读的是 ctl 的模块名，
-            # patch app 上的同名符号不会生效（干净环境靠默认 ceiling=full 碰巧过，
-            # 装完配置后 5 个用例必红）。
+            # patch app 上的同名符号不会生效。
             mock.patch.object(ctl, "tools_state",
-                              return_value={"level": "full", "ceiling": "full",
+                              return_value={"level": "full",
                                             "workspace": str(self.tmp)}),
             mock.patch.object(ctl, "parse_conf", return_value={}),
             mock.patch.object(ctl, "web_cfg", return_value={}),
@@ -135,7 +134,7 @@ class ExecToolGateTest(unittest.TestCase):
         self.addCleanup(self._reset_approval)
         self.addCleanup(auditlog._STATUS.clear)
         # patch 生效性自检：打错模块时这里会读到真实配置，测试立刻红而不是碰巧过
-        self.assertEqual(ctl.tools_state()["ceiling"], "full")
+        self.assertEqual(ctl.tools_state()["level"], "full")
 
     @staticmethod
     def _reset_approval():

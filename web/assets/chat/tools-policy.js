@@ -164,14 +164,12 @@
   }
   function cardCeiling() {
     const c = cardOf(modelId);
-    // 卡上没写 tools_level 时，用本机上限兜底（不是默认权限 level）
-    return (c && c.tools_level) || toolCfg.ceiling || toolCfg.level || "off";
+    // 卡上没写 tools_level 时用默认工具权限兜底（全局上限已删除，不再有第二道上限）
+    return (c && c.tools_level) || toolCfg.level || "off";
   }
-  // 会话里选得再高，也不能越过「这张卡的上限」和「本机上限」中更小的那个
+  // 会话里选得再高，也不能越过这张卡的上限
   function effectivePermCeiling() {
-    const card = cardCeiling();
-    const global = toolCfg.ceiling || "full";
-    return (PERM_RANK[card] <= PERM_RANK[global]) ? card : global;
+    return cardCeiling();
   }
   function effectivePerm() {
     const mine = convPerm();
@@ -217,9 +215,7 @@
     const auto = approvalGrants();
     const pol = trustPolicy();
     const clamp = PERM_RANK[raw] > PERM_RANK[perm]
-      ? I18N.t("（已按上限收着：本机 {global} / 这张卡 {card}）", {
-          global: permText(toolCfg.ceiling || "full"), card: permText(cardCeiling()),
-        }) : "";
+      ? I18N.t("（这张卡上限 {perm}，已按上限收着）", { perm: permText(cardCeiling()) }) : "";
     btn.title = I18N.t("本会话的工具权限：{perm}", { perm: permText(perm) }) + clamp +
       I18N.t(" · 信任等级：{trust}（{ask}）",
              { trust: I18N.t(TRUST_LABEL[pol.level] || pol.level),
@@ -300,14 +296,9 @@
       tip.style.cursor = "default";
       tip.setAttribute("tabindex", "-1");
       tip.setAttribute("aria-disabled", "true");
-      // 到底是被「本机上限」还是「这张卡上限」挡住？以前一律怪卡，用户改卡也没用
-      const cardCap = cardCeiling();
-      const globalCap = toolCfg.ceiling || "full";
-      const cardRank = PERM_RANK[cardCap] === undefined ? 3 : PERM_RANK[cardCap];
-      const globalRank = PERM_RANK[globalCap] === undefined ? 3 : PERM_RANK[globalCap];
-      tip.textContent = cardRank <= globalRank
-        ? I18N.t("这张卡上限：{perm}（在控制台「模型权限」里改）", { perm: permText(cardCap) })
-        : I18N.t("本机上限：{perm}（在控制台「模型权限」→「本机上限（全局）」里改）", { perm: permText(globalCap) });
+      // 被这张卡上限挡住的档位：明确告诉用户去控制台哪一项改
+      tip.textContent = I18N.t("这张卡上限：{perm}（在控制台「模型权限」里改）",
+        { perm: permText(cardCeiling()) });
       menu.appendChild(tip);
     }
     const auto = approvalGrants();

@@ -392,10 +392,6 @@ window.UI_I18N_EN = {
   "模型权限": "Model permissions",
   "模型信任等级": "Model trust level",
   "工具权限上限": "Tool permission ceiling",
-  "本机上限（全局）": "Machine ceiling (global)",
-  "本机上限：{perm}（对所有卡生效；会话权限取它和上面的卡上限中更小的）":
-    "Machine ceiling: {perm} (applies to every card; a chat uses the smaller of this and the card's limit)",
-  "本机工具上限已改：{perm}": "Machine tool ceiling changed: {perm}",
   "工具权限已改：{label}": "Tool permission changed: {label}",
   "只对这张卡生效：只读 = 只能读文件，可写 = 能改文件，可执行 = 能跑命令":
     "Applies to this card only: read = read files, write = modify files, full = run commands",

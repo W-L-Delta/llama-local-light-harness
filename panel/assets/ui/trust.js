@@ -79,7 +79,6 @@
 
   // 「自定义」正在编辑时，轮询重绘不能被服务端旧值顶掉（用户反馈：点自定义几秒后跳回去）
   let trustDraft = null;
-  let globalCeiling = "";
 
   // 切模型卡时立刻作废草稿（控制台 P2-4）：
   // 以前只靠 2.5s 轮询里 renderTrust 的 role 检查，切卡后这段时间里点「保存」
@@ -95,24 +94,10 @@
 
   function trustSyncSelects() {
     if (!window.TLSelect) return;
-    ["#trustTools", "#trustAsk", "#trustGlobalCeiling"].forEach((id) => {
+    ["#trustTools", "#trustAsk"].forEach((id) => {
       const el = $(id);
       if (el) TLSelect.sync(el);
     });
-  }
-
-  async function loadToolsConfig() {
-    try {
-      const j = await fetch("/api/tools", { cache: "no-store" }).then((r) => r.json());
-      globalCeiling = j.ceiling || j.level || "full";
-      const sel = $("#trustGlobalCeiling");
-      if (sel) { sel.value = globalCeiling; TLSelect && TLSelect.sync(sel); }
-      const hint = $("#trustCeilingHint");
-      if (hint) {
-        hint.textContent = T("本机上限：{perm}（对所有卡生效；会话权限取它和上面的卡上限中更小的）",
-          { perm: T(TRUST_TOOLS_TEXT[globalCeiling] || globalCeiling) });
-      }
-    } catch (e) { /* 面板刚起时读不到，下一轮再试 */ }
   }
 
   function renderTrust() {
@@ -268,22 +253,6 @@
       }
     });
   }
-  const trustCeilingSel = $("#trustGlobalCeiling");
-  if (trustCeilingSel) {
-    trustCeilingSel.addEventListener("change", async () => {
-      try {
-        await api("/api/tools/config", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ceiling: trustCeilingSel.value }),
-        });
-        globalCeiling = trustCeilingSel.value;
-        toast(T("本机工具上限已改：{perm}", {
-          perm: T(TRUST_TOOLS_TEXT[trustCeilingSel.value] || trustCeilingSel.value),
-        }));
-        await loadToolsConfig();
-      } catch (e) { toast(e.message, true); await loadToolsConfig(); }
-    });
-  }
   $("#trustSave").addEventListener("click", async () => {
     const ask = $("#trustAsk").value;
     const ok = await setTrust("custom", ask, collectLimits());
@@ -295,9 +264,8 @@
 
   // 自绘下拉：原生 select 的弹出层在 Linux 深色主题下会变纯黑
   if (window.TLSelect) {
-    ["#trustTools", "#trustAsk", "#trustGlobalCeiling"].forEach((id) => {
+    ["#trustTools", "#trustAsk"].forEach((id) => {
       const el = $(id);
       if (el) TLSelect.enhance(el);
     });
   }
-  loadToolsConfig();

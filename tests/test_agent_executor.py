@@ -8,7 +8,7 @@
 2. **无头 fail-closed**：默认只到 read；`--allow-write` / `--allow-full` 只降不升；
    需要人工审批的调用一律拒绝并写审计，绝不自动同意（设计文档 §5.5）。
 
-顺带覆盖 view 的推导规则（卡上限、本机上限、联网工具、信任步数）与前端逐条对齐。
+顺带覆盖 view 的推导规则（卡上限、默认权限、联网工具、信任步数）与前端逐条对齐。
 """
 
 import inspect
@@ -38,7 +38,6 @@ INDEX = {
 
 TOOLS = {
     "level": "read",
-    "ceiling": "full",
     "workspace": "D:/fallback",
     "workspace_note": "",
     "max_rounds": 8,
@@ -92,9 +91,17 @@ class ResolveCase(unittest.TestCase):
         self.assertEqual(v.perm, "full")
         self.assertEqual(v.effective_perm, "read")
 
-    def test_global_ceiling_also_applies(self):
-        tools = dict(TOOLS, ceiling="read")
-        models = {"base": {"alias": "qwen", "tools_level": "full", "web": True}}
+    def test_missing_card_level_falls_back_to_global_level(self):
+        """卡上没写 tools_level 时，按默认工具权限兜底（本机上限已删除）。"""
+        models = {"base": {"alias": "qwen", "web": True}}
+        v = self._resolve("c2", models=models)     # 会话 full，默认权限 read
+        self.assertEqual(v.perm, "full")
+        self.assertEqual(v.effective_perm, "read")
+
+    def test_legacy_ceiling_is_ignored(self):
+        """旧配置里残留的 [tools] ceiling 不再参与权限夹取。"""
+        tools = dict(TOOLS, ceiling="full")
+        models = {"base": {"alias": "qwen", "web": True}}
         v = self._resolve("c2", tools=tools, models=models)
         self.assertEqual(v.effective_perm, "read")
 

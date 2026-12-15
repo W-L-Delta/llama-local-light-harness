@@ -250,7 +250,7 @@ class SaveFailureRollbackTest(unittest.TestCase):
 
     def test_trust_tools_rollback(self):
         trust = read(TRUST)
-        block = between(trust, "trustToolsSel.addEventListener", "const trustCeilingSel")
+        block = between(trust, "trustToolsSel.addEventListener", '$("#trustSave").addEventListener')
         self.assertIn("renderTrust();", block, "工具权限保存失败要把下拉回填成服务端值")
 
 

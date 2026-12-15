@@ -35,8 +35,10 @@ BROWSERS = [
 
 CONF = """[tools]
 level = read
-ceiling = full
 workspace = {ws}
+
+[gpu]
+tools_level = full
 
 [server]
 alias = qwen

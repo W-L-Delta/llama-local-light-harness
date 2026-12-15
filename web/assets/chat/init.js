@@ -65,8 +65,7 @@
       applyDraft();          // 恢复上次没发出的草稿（按会话存）
       connect();
       setInterval(() => { if (!busy) connect(); }, 8000);
-      // 信任等级/卡设置/本机工具上限改了要尽快生效：20s 轮询 + 切回标签页时立刻刷新
-      // （本机上限以前只在启动时读一次，控制台改完聊天页要刷新才生效）。
+      // 信任等级/卡设置改了要尽快生效：20s 轮询 + 切回标签页时立刻刷新。
       // 隐藏时不再空转（审计 P3-19）。
       setInterval(() => { if (document.visibilityState !== "hidden") refreshPeripheral(); }, 20000);
       // 配置色在 WebView2 里不一定触发 focus：保留一条很轻的 5 秒兜底

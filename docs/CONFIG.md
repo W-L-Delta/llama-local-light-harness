@@ -15,12 +15,15 @@
 | `[vision]` | `enabled` 是否加载 mmproj |
 | `[extra]` | 追加到命令行的通用参数（如 `--reasoning-budget 512`） |
 | `[sampling]` | 采样参数兜底值（模型段没写时用） |
-| `[tools]` | 工具权限：`level` 默认级别、`ceiling` 上限、`workspace` 沙箱根、`max_rounds` |
+| `[tools]` | 工具权限：`level` 默认级别、`workspace` 沙箱根、`max_rounds`；单卡上限在卡段 `tools_level`（未写回落 `level`） |
 | `[web]` | 联网：`enabled`、搜索链（`searxng` / `custom_api` / `custom_api_headers` / `engine` / `fallback`）、`max_results` / `scan_pages` / `fetch_pages` / `max_chars`、`timeout` 与按引擎的 `timeout_<引擎>`、`engine_fail_limit` / `engine_cooldown`、渲染（`render` / `render_timeout` / `render_max_kb`）、`site_api` / `jina` / `jina_base` / `search_fallback` / `use_system_proxy`、`block_private` |
 | `[chat]` | 对话程序：`summarize`、`sum_threshold`、`sum_keep` |
 | `[pool]` | **多模型就靠这个**：常驻集合里每张卡各跑一个 llama-server（各自端口），切模型不用重启；`enabled` / `models` / `max_instances` |
 | `[panel]` | 控制台自身：`token`（可选访问口令，留空 = 不启用） |
 | `[shell]` | shell 工具的可选白名单（默认留空 = 不限制，**不是沙箱**）：`allow_commands`（只限程序名） / `allow_cwd`（只限命令工作目录；旧名 `allow_dirs` 兼容） |
+
+> `[tools] ceiling`（本机上限）已于 2026-12-15 删除：旧配置里残留该键会被忽略；
+> 单卡上限写卡段 `tools_level`，未写时回落 `[tools] level`。
 
 ### `[shell]` 白名单的边界（2026-12-14 审计收口）
 

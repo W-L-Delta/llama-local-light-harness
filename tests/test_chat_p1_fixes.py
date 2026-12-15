@@ -21,9 +21,11 @@ class ChatP1Test(unittest.TestCase):
         self.assertIn("_aborted(t.signal)", loop)
         self.assertNotIn("cancelPendingTools", TOOLS)
 
-    def test_effective_perm_includes_machine_ceiling(self):
+    def test_effective_perm_uses_card_ceiling_only(self):
         self.assertIn("function effectivePermCeiling", POLICY)
-        self.assertIn("toolCfg.ceiling", POLICY)
+        self.assertIn("cardCeiling", POLICY)
+        self.assertIn("toolCfg.level", POLICY)
+        self.assertNotIn("toolCfg.ceiling", POLICY)
         self.assertIn("effectivePermCeiling()", POLICY)
 
     def test_delete_history_is_server_side(self):

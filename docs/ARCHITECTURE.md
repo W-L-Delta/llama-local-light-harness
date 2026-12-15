@@ -143,7 +143,8 @@ extra_args = --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU
 
 工具执行**不经过模型**，全部在面板进程里：
 
-- 权限：会话级 `off / read / write / full`，服务端也有一道上限（`[tools] ceiling`）
+- 权限：会话级 `off / read / write / full`，外面只夹「这张卡的上限」（卡段 `tools_level`，
+  未写时回落 `[tools] level`）；本机全局上限 `[tools] ceiling` 已于 2026-12-15 删除
 - 路径：`resolve()` 后必须落在 `[tools] workspace` 内
 - 审批：**判定在后端**（[approval.py](../panel/core/approval.py)），前端只负责画弹窗：
   - `POST /api/tools/check` 按工具种类 + 权限级别 + 这张卡的信任策略算出「要不要问人」

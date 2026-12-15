@@ -15,8 +15,6 @@
       hint += "（⚠ " + toolCfg.workspace_note + "）";
     }
     hint += I18N.t(" · 单个会话的权限在输入框左边的 🔒 按钮里改");
-    hint += I18N.t(" · 本机上限 {perm}（控制台「模型权限」里改）",
-      { perm: permText(toolCfg.ceiling || "full") });
     $("toolHint").textContent = hint;
   }
   // 设置弹窗是后来注入的，用事件委托避免绑定时机问题
