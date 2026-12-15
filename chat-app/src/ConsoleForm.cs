@@ -57,6 +57,8 @@ namespace LlamaChat
                     "--disable-backgrounding-occluded-windows");
                 CoreWebView2Environment env = await CoreWebView2Environment.CreateAsync(null, dataDir, options);
                 await view.EnsureCoreWebView2Async(env);
+                // W9：浮出控制台也要能走外壳的原生文件选择框
+                try { await view.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync("window.__tlhPickFileShell = true;"); } catch { }
 
                 view.CoreWebView2.Settings.IsStatusBarEnabled = false;
                 view.CoreWebView2.NewWindowRequested += delegate (object s, CoreWebView2NewWindowRequestedEventArgs e)
@@ -71,6 +73,7 @@ namespace LlamaChat
                     string raw = null;
                     try { raw = e.TryGetWebMessageAsString(); } catch { }
                     if (string.IsNullOrEmpty(raw)) return;
+                    if (PickFile.Handle(raw, this, view.CoreWebView2)) return;
                     string kind = Program.MsgType(raw);
                     if (kind == "open-chat") Program.ShowChat();
                     if (kind == "theme")

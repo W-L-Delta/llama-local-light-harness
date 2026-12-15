@@ -1,6 +1,11 @@
 // i18n.js —— 聊天页英文词表
 // 键是中文源文；没收录的会原样显示，方便逐步补全。
 I18N.register({
+  "文件选择框响应超时，请手填路径": "The file dialog timed out; enter the path manually",
+  "文件选择框没有返回路径，请手填路径": "The file dialog returned no path; enter the path manually",
+  "无法调用文件选择框": "Could not open the file dialog",
+  "只能选择 .gguf 文件": "Only .gguf files can be selected",
+  "无法连接面板": "Cannot reach the panel",
   "TL Harness": "TL Harness",
   "本地对话": "Local chat",
   "工作区": "Workspaces",

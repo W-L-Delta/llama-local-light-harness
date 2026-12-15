@@ -100,6 +100,10 @@ namespace LlamaChat
 
                 WireCommon(chatView);
                 WireCommon(consoleView);
+                // W9：告诉页面「这个外壳支持原生文件选择框」，页面据此走 postMessage 桥；
+                // 旧外壳/纯浏览器没有这个标记，会自动回退到 panel 的 /api/pick-file。
+                try { await chatView.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync("window.__tlhPickFileShell = true;"); } catch { }
+                try { await consoleView.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync("window.__tlhPickFileShell = true;"); } catch { }
 
                 // 聊天页：open-console = 切到内嵌控制台（浮出状态下改为聚焦那个窗口）
                 chatView.CoreWebView2.WebMessageReceived += delegate (object s, CoreWebView2WebMessageReceivedEventArgs e)
@@ -107,6 +111,7 @@ namespace LlamaChat
                     string raw = null;
                     try { raw = e.TryGetWebMessageAsString(); } catch { }
                     if (string.IsNullOrEmpty(raw)) return;
+                    if (PickFile.Handle(raw, this, chatView.CoreWebView2)) return;
                     if (raw.IndexOf("\"open-console\"", StringComparison.Ordinal) >= 0)
                     {
                         ShowConsoleTab();
@@ -131,6 +136,7 @@ namespace LlamaChat
                     string raw = null;
                     try { raw = e.TryGetWebMessageAsString(); } catch { }
                     if (string.IsNullOrEmpty(raw)) return;
+                    if (PickFile.Handle(raw, this, consoleView.CoreWebView2)) return;
                     string kind = Program.MsgType(raw);
                     if (kind == "open-chat") ShowChatTab();
                     if (kind == "theme")

@@ -1,6 +1,8 @@
 """系统/工程类接口：启动、会话、池外配置、工具、信任、保活、退出、文件。"""
 from __future__ import annotations
 
+from pathlib import Path
+
 def post_0_open_app(h, path, payload, A):
     if not A.IS_WIN:
         url = f"http://127.0.0.1:{A.PANEL_PORT}/chat"
@@ -363,6 +365,35 @@ def post_fs_move(h, path, payload, A):
         return h._error(str(exc), 400)
 
 
+def post_pick_file(h, path, payload, A):
+    """W9：打开服务端原生文件选择框，只返回用户选中的一个路径。
+
+    `kind` 限 model / mtp / engram / mmproj；`start_dir` 只是初始目录，不反回目录列表。
+    取消返回 HTTP 200 + `{ok:false, canceled:true}`，不是错误。
+    """
+    if not isinstance(payload, dict):
+        return h._error("请求体必须是 JSON 对象", 400)
+    kind = str(payload.get("kind") or "").strip().lower()
+    if kind not in A.PICK_FILE_KINDS:
+        return h._error("未知文件类型：" + (kind or "（空）"), 400)
+    start_dir = str(payload.get("start_dir") or "").strip()
+    title = str(payload.get("title") or "").strip()[:80]
+    try:
+        result = A.pick_file(kind, start_dir=start_dir, title=title)
+    except Exception as exc:  # noqa: BLE001 - 对话框异常不能变成 500 堆栈
+        return h._error("文件选择框启动失败：" + str(exc), 500)
+    if result.get("canceled"):
+        return h._json({"ok": False, "canceled": True})
+    if not result.get("ok"):
+        return h._error(str(result.get("error") or "无法打开文件选择框，请手填路径"), 400)
+    chosen = Path(str(result.get("path") or ""))
+    if not chosen.is_file():
+        return h._error("选择的文件不存在：" + str(chosen), 400)
+    if chosen.suffix.lower() != ".gguf":
+        return h._error("只能选择 .gguf 文件", 400)
+    return h._json({"ok": True, "path": str(chosen)})
+
+
 def post_15_tools_check(h, path, payload, A):
     return h._json(A.approval.check(
         str(payload.get("conv") or ""), str(payload.get("name") or ""),
@@ -401,6 +432,7 @@ ROUTES = {
     "/api/open-app": post_0_open_app,
     "/api/sessions": post_1_sessions,
     "/api/reveal": post_2_reveal,
+    "/api/pick-file": post_pick_file,
     "/api/chat/config": post_9_chat_config,
     "/api/web/config": post_10_web_config,
     "/api/debug/log": post_11_debug_log,
