@@ -18,8 +18,8 @@
   「始终允许」才会写入），`asked` 只记录 `kind` 模式下已经问过的同类操作；
   `risk` / `always` 模式每次都重新判定，不写 `asked`。状态存在
   `panel/data/approval-state.json`，不再混在客户端可整体覆盖的会话快照里。
-- **审计**：asked / decided / consumed / refused / grant / revoke 写 `panel/data/approval.log`
-  （JSONL，4MB 轮转），和 shell 审计是同一套写法。
+- **审计**：asked / decided / consumed / refused / grant / revoke / reset-asked 写
+  `panel/data/approval.log`（JSONL，4MB 轮转），和 shell 审计是同一套写法。
 
 注意：这张票防的是「页面被注入后绕过弹窗直接调 exec」，不是多用户隔离——面板本来就只绑回环。
 """
@@ -181,6 +181,27 @@ def revoke(conv: str, name: str = "") -> dict:
             rec["updatedAt"] = round(time.time(), 3)
             _save_state()
     _audit({"event": "revoke", "conv": cid, "tool": name or "*"})
+    return {"ok": True, **snapshot(cid)}
+
+
+def clear_asked(conv: str) -> dict:
+    """清空本会话 kind 模式「同类已问过」的记录（W8：权限/工具/信任签名变化时调用）。
+
+    只是忘记「以前问过」，不撤销显式的「始终允许」（grants）——那是用户点名授予的；
+    权限档位变化时前端仍按既有逻辑调 `revoke` 清 grants。
+    """
+    cid = str(conv or "").strip()
+    if not _valid_id(cid):
+        return {"ok": False, "error": "会话 id 无效", "grants": [], "asked": []}
+    with _STATE_LOCK:
+        rec = _conv_rec(cid)
+        before = list(rec.get("asked") or [])
+        if before:
+            rec["asked"] = []
+            rec["updatedAt"] = round(time.time(), 3)
+            _save_state()
+    if before:
+        _audit({"event": "reset-asked", "conv": cid, "count": len(before)})
     return {"ok": True, **snapshot(cid)}
 
 

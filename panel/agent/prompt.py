@@ -327,17 +327,29 @@ def attach_files(content: str, files: Sequence[Mapping[str, Any]]) -> str:
     return out
 
 
-def permission_signature(perm: str, tool_names: Sequence[str]) -> str:
+def permission_signature(perm: str, tool_names: Sequence[str], *,
+                         trust: str = "", ask: str = "", limits: Mapping[str, Any] | None = None) -> str:
     """「权限 + 工具名单」的会话签名（工具名排序，键序固定）。
 
-    与 `tools.js:22` 等价；前端把它存在**进程内 Map**里按会话比较，不落盘。
-    因此刷新页面后首次变更不会提醒模型——这是现状，不是这里要修的 bug。
+    只传 `perm` / `tool_names` 时输出与迁移前（`tools.js:22`）逐字一致，`notices.json`
+    的冻结基线因此不变。服务端运行时额外传入信任等级 / 询问模式 / 每工具限额——
+    它们不影响「要不要提醒模型」（`permission_notice` 仍只比 perm 与 tools），但会让
+    `conv.toolsSig` 在信任策略变化时也失效，从而重置「已问过」。
     """
-    return json.dumps(
-        {"perm": str(perm or ""), "tools": sorted(tool_names or ())},
-        ensure_ascii=False,
-        separators=(",", ":"),
-    )
+    payload: dict[str, Any] = {"perm": str(perm or ""), "tools": sorted(tool_names or ())}
+    if trust:
+        payload["trust"] = str(trust)
+    if ask:
+        payload["ask"] = str(ask)
+    if limits:
+        normalized: dict[str, Any] = {}
+        for key in sorted(limits, key=str):
+            try:
+                normalized[str(key)] = int(limits[key])
+            except (TypeError, ValueError):
+                normalized[str(key)] = str(limits[key])
+        payload["limits"] = normalized
+    return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
 
 
 def permission_notice(prev_sig: str, next_sig: str) -> str:

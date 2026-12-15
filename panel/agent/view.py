@@ -53,12 +53,14 @@ class SessionView:
     tool_names: tuple[str, ...]      # 该档位下**可用**的工具
     all_tools: tuple[str, ...] = ()  # 目录里的全部工具（区分"未知工具"与"权限不足"）
     trust_level: str = "standard"    # 卡上的信任等级，只用于给模型的提醒文案
+    trust_ask: str = "kind"          # 卡上的询问模式（W8 签名的一部分）
     workspace_folder: str = ""       # 工作区本级目录（build_system 判断"有没有工作区"用它）
     include_listing: bool = False    # 工作区是否注入目录清单
     tool_levels: Mapping[str, str] = field(default_factory=dict)  # 工具名 → 它需要的档位
     # 每工具每轮调用上限（0=每次都问，-1=不限）；缺项按 0 处理（fail-closed）
     tool_limits: Mapping[str, int] = field(default_factory=dict)
     max_rounds: int = 50
+    tools_sig: str = ""              # 会话上次请求的权限/工具签名（conv.toolsSig；W8）
 
 
 def _rank(perm: str) -> int:
@@ -158,9 +160,11 @@ def resolve(
         tool_names=names,
         all_tools=all_names,
         trust_level=str(card.get("trust") or "standard"),
+        trust_ask=str(card.get("trust_ask") or "kind").strip().lower(),
         tool_levels={str(t.get("name")): str(t.get("level") or "off") for t in catalog if isinstance(t, dict) and t.get("name")},
         workspace_folder=str(workspace_folder or ""),
         include_listing=bool(include_listing),
+        tools_sig=str(conv_meta.get("toolsSig") or ""),
     )
 
 

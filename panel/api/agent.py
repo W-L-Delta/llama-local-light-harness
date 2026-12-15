@@ -309,6 +309,27 @@ def _prepare(payload, *, interactive: bool = True, persist_user: bool = True) ->
         if kept_images and "images" not in user_message:
             user_message["images"] = list(kept_images)
 
+    executor = runtime.make_executor(view, headless=False, interactive=interactive)
+    tools_schema = runtime.tools_schema(
+        view, lang, level=getattr(executor, "cap", view.effective_perm))
+    # W8：签名按**模型真正收到的工具**算（CLI 无头上限可能更低）；首次只记录，
+    # 之后变化才提醒；同时重置本会话「已问过」。放在附件/参数校验之后、写提问之前——
+    # 校验失败（如附件过大）不能把这次权限变化「吃掉」。
+    perm_note = runtime.permission_note_for(
+        view, perm=getattr(executor, "cap", view.effective_perm),
+        tools=runtime.schema_tool_names(tools_schema))
+
+    if perm_note:
+        if regen:
+            # 重新生成不新增提问：标记打到会话里那条被复用的提问上（刷新后仍能画分隔）
+            try:
+                sessions.mark_last_user_perm_changed(view.conv)
+            except Exception:  # noqa: BLE001 - 展示标记失败不影响请求
+                pass
+        else:
+            # 纯展示字段：to_api_message 只取 role/content/images，不会发给模型
+            user_message["perm_changed"] = True
+
     # 用户这条消息也要落库：loop 只写它自己产出的消息，提问由调用方先写。
     # 流式端点会先把长连接额度拿到手（persist_user=False），成功后才写，
     # 避免 503 留下“只有提问、没有回答”的孤儿轮。
@@ -316,7 +337,6 @@ def _prepare(payload, *, interactive: bool = True, persist_user: bool = True) ->
     if persist_user and not regen and sink is not None:
         sink.append(user_message)
 
-    executor = runtime.make_executor(view, headless=False, interactive=interactive)
     from agent import attachments
 
     return {
@@ -325,14 +345,14 @@ def _prepare(payload, *, interactive: bool = True, persist_user: bool = True) ->
         "history": history,
         "summary": summary,
         "prompt_input": runtime.prompt_input_for(view),
-        "tools": runtime.tools_schema(view, lang, level=getattr(executor, "cap", view.effective_perm)),
+        "tools": tools_schema,
         "chat_template_kwargs": runtime.thinking_kwargs(view),
         "transport": runtime.make_transport(),
         "image_resolver": attachments.data_url,
         # 交互式：档位用会话的；需要人工审批的调用会先发 tool.approval 事件，
         # 等前端调 /api/tools/confirm/decide 再继续（loop 负责等，见 agent/loop.py）。
         "executor": executor,
-        "perm_note": runtime.permission_note_for(view),
+        "perm_note": perm_note,
         "summary_up_to": max(0, summary_up_to),
         "session": sink,
     }

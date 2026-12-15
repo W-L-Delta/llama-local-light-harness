@@ -49,6 +49,8 @@
       // 信任等级变了（可能改了卡）→ 本会话「已问过」记录作废，免得上一条的批准沿用到新等级。
       // 签名要持久化：只在内存里比较的话，每次刷新首次拉状态都会误判成“变了”，
       // 把本会话已批准的记录清空（表现为“同类只问一次”刷新后就失效）。
+      // W8 后服务端用 conv.toolsSig（含信任/询问/限额）变化时清审批状态 asked；
+      // 这里只负责清历史遗留的 conv.trustAsked，兼容旧会话快照。
       const sig = cat.map((c) => c.id + ":" + c.trust + ":" + c.trust_ask + ":" +
         JSON.stringify(c.trust_limits || {})).join("|");
       if (sig !== trustSig) {

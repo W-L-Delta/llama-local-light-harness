@@ -321,6 +321,9 @@
   .tok-sel{color:#d7ba7d}
   .empty{margin:auto;text-align:center;color:var(--dim2);font-size:13px;padding:40px 20px}
   .empty b{display:block;color:var(--dim);font-size:15px;margin-bottom:8px}
+  /* W8-03：模型收到工具权限更新提醒时，在对应的提问上方画一条小分隔 */
+  .perm-sep{margin:14px 0 2px;text-align:center;color:var(--dim2);font-size:11.5px;letter-spacing:.02em}
+  .perm-sep::before,.perm-sep::after{content:"";display:inline-block;width:40px;height:1px;background:var(--line2);vertical-align:middle;margin:0 8px}
 
   .composer{border-top:1px solid var(--line);background:var(--panel2);padding:10px 16px 12px}
   .composer .inner{max-width:860px;margin:0 auto}

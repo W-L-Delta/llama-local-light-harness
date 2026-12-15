@@ -106,6 +106,23 @@ class SessionStoreTest(unittest.TestCase):
         index = panelsess.load_index()
         self.assertNotIn("messages", index["workspaces"][0]["convs"][0])
 
+    def test_tools_sig_is_server_owned_and_survives_ui_save(self):
+        """W8：服务端写 toolsSig 不进 CAS，也不被浏览器的 uiOnly 整包保存抹掉。"""
+        panelsess.save_sessions(make_payload([make_conv("c1")], updated_at=7))
+        sig = '{"perm":"read","tools":["read"]}'
+        self.assertTrue(panelsess.set_conv_tools_sig("c1", sig))
+        index = json.loads(panelsess.SESS_FILE.read_text(encoding="utf-8"))
+        self.assertEqual(index["updatedAt"], 7, "服务端内部签名不该触发浏览器 409 重载")
+        self.assertEqual(index["workspaces"][0]["convs"][0]["toolsSig"], sig)
+
+        # 浏览器快照里没有 toolsSig（旧缓存/其它窗口）：合并时必须保留磁盘值
+        merged = panelsess.merge_ui_state(make_payload([make_conv("c1")], updated_at=8))
+        self.assertEqual(merged["workspaces"][0]["convs"][0]["toolsSig"], sig)
+        panelsess.save_sessions(merged)
+        self.assertEqual(
+            panelsess.load_sessions()["workspaces"][0]["convs"][0]["toolsSig"], sig)
+        self.assertFalse(panelsess.set_conv_tools_sig("no-such-conv", sig))
+
     def test_summary_roundtrip(self):
         conv = make_conv("c1", summary="要点", summaryUpTo=2)
         panelsess.save_sessions(make_payload([conv]))
