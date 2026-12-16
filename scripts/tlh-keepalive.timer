@@ -1,0 +1,11 @@
+[Unit]
+Description=TL Harness keepalive timer (every 3 minutes)
+
+[Timer]
+OnActiveSec=15s
+OnUnitInactiveSec=180s
+AccuracySec=30s
+Unit=tlh-keepalive.service
+
+[Install]
+WantedBy=timers.target

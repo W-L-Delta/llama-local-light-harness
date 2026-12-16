@@ -110,7 +110,8 @@ class SetupRenderingTest(unittest.TestCase):
 
         scripts = self.root / "scripts"
         scripts.mkdir(parents=True)
-        for name in ("setup-linux.sh", "tlh-server.service", "tlh.desktop",
+        for name in ("setup-linux.sh", "tlh-server.service", "tlh-keepalive.service",
+                     "tlh-keepalive.timer", "tlh.desktop",
                      "llama.conf.example.ini", "open-tlh.sh"):
             shutil.copyfile(ROOT / "scripts" / name, scripts / name)
         # bin/<backend>/llama-server 存在 → setup 不会进下载分支；可执行与否都行
@@ -167,6 +168,12 @@ class SetupRenderingTest(unittest.TestCase):
     def _unit_file(self):
         return self.config_home / "systemd" / "user" / "tlh-server.service"
 
+    def _keepalive_service_file(self):
+        return self.config_home / "systemd" / "user" / "tlh-keepalive.service"
+
+    def _timer_file(self):
+        return self.config_home / "systemd" / "user" / "tlh-keepalive.timer"
+
     def _desktop_file(self):
         return self.home / ".local" / "share" / "applications" / "tlh.desktop"
 
@@ -202,6 +209,19 @@ class SetupRenderingTest(unittest.TestCase):
             self.root_alias, "unit 的 ExecStart 路径/引号被写坏")
         self.assertNotIn("%h/llama-local", utext, "占位符没被替换")
         self.assertNotIn("%BACKEND%", utext)
+
+        kunit = self._keepalive_service_file()
+        self.assertTrue(kunit.exists(), "保活 service 没写进 unit 目录")
+        ktext = kunit.read_text(encoding="utf-8")
+        self._assert_any_alias(
+            ktext, 'ExecStart=/usr/bin/env bash "{p}/scripts/start-llama.sh" --ensure',
+            self.root_alias, "保活 service 的 ExecStart 路径/引号被写坏")
+        self.assertNotIn("%h/llama-local", ktext)
+        timer = self._timer_file()
+        self.assertTrue(timer.exists(), "保活 timer 没写进 unit 目录")
+        ttext = timer.read_text(encoding="utf-8")
+        self.assertIn("Unit=tlh-keepalive.service", ttext)
+        self.assertIn("OnUnitInactiveSec=180s", ttext)
 
         desktop = self._desktop_file()
         self.assertTrue(desktop.exists())
@@ -265,8 +285,11 @@ class SetupRenderingTest(unittest.TestCase):
                          "按 --no-desktop 不该装桌面入口")
         self.assertIn("按 --no-desktop 跳过桌面入口（systemd 单元照装）", out)
         log = self.tmp / "systemctl.log"
-        self.assertTrue(log.exists() and "enable tlh-server" in log.read_text(encoding="utf-8"),
-                        "服务照装时应执行 systemctl --user enable tlh-server")
+        calls = log.read_text(encoding="utf-8") if log.exists() else ""
+        self.assertIn("enable --now tlh-keepalive.timer", calls,
+                      "服务照装时应执行 systemctl --user enable --now tlh-keepalive.timer")
+        self.assertNotIn("enable tlh-server", calls,
+                         "旧版登录自启服务不再 enable；自启与保活统一交给 timer")
 
     def test_32_help_lists_both_flags(self):
         env = _bash_env(self.bash)

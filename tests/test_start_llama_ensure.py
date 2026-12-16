@@ -50,7 +50,7 @@ printf '%s\n' "$*" >> "$FAKE_SYSTEMCTL_LOG"
 case "$*" in
   *" is-active "*) printf '%s\n' "${FAKE_IS_ACTIVE:-inactive}" ;;
   *" show "*)      printf '%s\n' "${FAKE_UNIT_FILE_STATE-enabled}" ;;  # 空串=systemd 不认识
-  *" start "*)
+  *" start "*|*" restart "*)
     if [ "${FAKE_START_RC:-0}" = "0" ] && [ "${FAKE_START_HEALTH:-1}" = "1" ]; then
       : > "$FAKE_HEALTH_FILE"
     fi
@@ -218,6 +218,16 @@ class EnsureDelegatesToSystemdTest(unittest.TestCase):
                 self.assertFalse(self._manual_server_spawned(),
                                  "不能再手动 nohup 一份 llama-server：服务会逃出 systemd 托管")
                 self.assertIn("systemctl --user start tlh-server", proc.stdout)
+
+    def test_active_but_unhealthy_is_restarted_after_grace(self):
+        """保活 timer 的健康检查：active 但 /health 持续不通，宽限期满后 restart 单元。"""
+        stamp = self.root / "logs" / ".unit-activating"
+        stamp.parent.mkdir(parents=True, exist_ok=True)
+        stamp.write_text("1", encoding="utf-8")
+        proc = self._run(is_active="active", start_health=True)
+        self.assertEqual(proc.returncode, 0, self._out(proc))
+        self.assertIn("--user restart tlh-server", self._systemctl_calls())
+        self.assertFalse(self._manual_server_spawned())
 
     def test_start_failure_errors_without_manual_spawn(self):
         """systemctl --user start 失败：报错退出，不偷偷手动拉第二份。"""

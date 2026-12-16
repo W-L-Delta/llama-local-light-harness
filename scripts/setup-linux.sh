@@ -6,7 +6,7 @@
 #    1. 检查依赖（python3 / curl）
 #    2. 按显卡下载 llama.cpp 预编译包到 bin/<backend>/
 #    3. 生成 scripts/llama.conf.ini（路径改成 Linux 风格）
-#    4. 安装 systemd --user 服务 + 桌面入口
+#    4. 安装 systemd user 服务 + 保活 timer + 桌面入口
 #
 #  用法：
 #     ./scripts/setup-linux.sh               自动判断显卡
@@ -395,12 +395,20 @@ if [ "$DRY" = "0" ] && { [ "$INSTALL_SERVICE" = "1" ] || [ "$INSTALL_DESKTOP" = 
     fi
     render_template "$ROOT/scripts/tlh-server.service" "$UNIT_DIR/tlh-server.service" \
       "%h/llama-local" "$ROOT" "%BACKEND%" "$BACKEND"
-    ok "已写入 $UNIT_DIR/tlh-server.service"
+    render_template "$ROOT/scripts/tlh-keepalive.service" "$UNIT_DIR/tlh-keepalive.service" \
+      "%h/llama-local" "$ROOT"
+    render_template "$ROOT/scripts/tlh-keepalive.timer" "$UNIT_DIR/tlh-keepalive.timer"
+    ok "已写入 $UNIT_DIR/tlh-server.service、tlh-keepalive.service、tlh-keepalive.timer"
 
     if command -v systemctl >/dev/null 2>&1; then
       systemctl --user daemon-reload 2>/dev/null || warn "daemon-reload 失败（可能不是 systemd 会话）"
-      say "    启用服务（开机自启）…"
-      systemctl --user enable tlh-server 2>/dev/null && ok "已 enable" || warn "enable 失败"
+      say "    启用保活 timer（开机/登录后每 3 分钟检查）…"
+      # 旧版把 tlh-server 本身 enable 成登录自启；现在自启与保活统一交给 timer，
+      # 关掉 timer 后服务仍可手动运行，不再被 systemd 自己拉起。
+      systemctl --user disable tlh-server 2>/dev/null || true
+      rm -f "$UNIT_DIR/default.target.wants/tlh-server.service"
+      systemctl --user enable --now tlh-keepalive.timer 2>/dev/null \
+        && ok "已 enable 并启动保活 timer" || warn "保活 timer enable 失败"
       say "    提示：若想不登录也运行，执行  sudo loginctl enable-linger $USER"
     else
       warn "没有 systemctl，跳过服务安装"

@@ -56,7 +56,7 @@ class StartLlamaTest(unittest.TestCase):
         self.assertNotRegex(self.text, re.compile(r'exec "\$server" "\$\{ARGS\[@\]\}"'))
 
     def test_stop_delegates_to_systemd(self):
-        """L-06：单元 active 时先 kill 会被 Restart=on-failure 拉回来。"""
+        """L-06：单元 active 时先 kill 会被 systemd 重新拉起/留成残留。"""
         start = self.text.index("do_stop()")
         body = self.text[start:self.text.index("\ndo_status()", start)]
         self.assertIn("user_unit_running", body)

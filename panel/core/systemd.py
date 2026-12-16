@@ -26,6 +26,8 @@ import time
 from pathlib import Path
 
 UNIT = "tlh-server"
+KEEPALIVE_TIMER = "tlh-keepalive.timer"
+KEEPALIVE_SERVICE = "tlh-keepalive.service"
 SHOW_PROPS = "LoadState,UnitFileState,ActiveState,MainPID,ActiveEnterTimestampMonotonic"
 _CACHE = {"scope": "", "at": 0.0}
 _TTL = 60.0
@@ -108,12 +110,12 @@ def _is_windows() -> bool:
     return os.name == "nt"
 
 
-def show(scope: str | None = None, props: str = SHOW_PROPS) -> dict:
+def show(scope: str | None = None, props: str = SHOW_PROPS, unit: str = UNIT) -> dict:
     """读单元属性；读不到返回空 dict。"""
     scope = scope or systemd_scope()
     if scope == "none":
         return {}
-    done = _systemctl(scope, "show", "-p", props, UNIT)
+    done = _systemctl(scope, "show", "-p", props, unit)
     if done is None or done.returncode != 0:
         return {}
     out = {}
@@ -124,7 +126,7 @@ def show(scope: str | None = None, props: str = SHOW_PROPS) -> dict:
     return out
 
 
-def unit_state() -> dict:
+def unit_state(unit: str = UNIT) -> dict:
     """汇总成上层好判断的形状。
 
     usable=False 时调用方应回退启动脚本：
@@ -133,7 +135,7 @@ def unit_state() -> dict:
     - 作用域是 none（没有 user bus 也没有 sudo）
     """
     scope = systemd_scope()
-    info = show(scope) if scope != "none" else {}
+    info = show(scope, unit=unit) if scope != "none" else {}
     load = info.get("LoadState", "")
     fstate = info.get("UnitFileState", "")
     active = info.get("ActiveState", "")
@@ -154,17 +156,17 @@ def unit_state() -> dict:
         "main_pid": main_pid,
         "since_monotonic": since,
         "usable": usable,
-        "reason": "" if usable else _reason(scope, load, fstate),
+        "reason": "" if usable else _reason(scope, load, fstate, unit),
     }
 
 
-def _reason(scope: str, load: str, fstate: str) -> str:
+def _reason(scope: str, load: str, fstate: str, unit: str = UNIT) -> str:
     if scope == "none":
         return "没有可用的 systemd 会话（无 user bus，且 sudo 没有免密授权）"
     if fstate.startswith("masked"):
-        return f"单元 {UNIT} 被 mask（{fstate}）"
+        return f"单元 {unit} 被 mask（{fstate}）"
     if load == "not-found":
-        return f"系统里没有 {UNIT} 单元"
+        return f"系统里没有 {unit} 单元"
     return "systemd 单元不可用"
 
 

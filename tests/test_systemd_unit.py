@@ -87,6 +87,15 @@ class UnitStateTest(unittest.TestCase):
         self.assertFalse(st["usable"])
         self.assertIn("systemd", st["reason"])
 
+    def test_custom_unit_is_passed_to_show(self):
+        with mock.patch.object(sd, "systemd_scope", return_value="user"), \
+             mock.patch.object(sd, "show",
+                               return_value={"LoadState": "loaded", "UnitFileState": "enabled",
+                                             "ActiveState": "active"}) as show:
+            st = sd.unit_state(unit=sd.KEEPALIVE_TIMER)
+        show.assert_called_once_with("user", unit=sd.KEEPALIVE_TIMER)
+        self.assertTrue(st["usable"])
+
 
 class ControlFallbackTest(unittest.TestCase):
     def _cmd(self, action, state, has_launcher=True, scope="user"):
@@ -152,6 +161,17 @@ class UnitTemplateTest(unittest.TestCase):
     def test_environment_and_execstart_keep_quotes(self):
         self.assertIn('Environment="LD_LIBRARY_PATH=', self.text)
         self.assertIn('ExecStart=/usr/bin/env bash "%h/llama-local', self.text)
+
+    def test_keepalive_is_a_separate_timer(self):
+        self.assertNotIn("Restart=on-failure", self.text)
+        self.assertNotIn("WantedBy=", self.text)
+        timer = (ROOT / "scripts" / "tlh-keepalive.timer").read_text(encoding="utf-8")
+        service = (ROOT / "scripts" / "tlh-keepalive.service").read_text(encoding="utf-8")
+        self.assertIn("Unit=tlh-keepalive.service", timer)
+        self.assertIn("OnUnitInactiveSec=180s", timer)
+        self.assertIn("WantedBy=timers.target", timer)
+        self.assertIn("start-llama.sh\" --ensure", service)
+        self.assertIn("Type=oneshot", service)
 
 
 if __name__ == "__main__":

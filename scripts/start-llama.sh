@@ -33,8 +33,9 @@ LOCK_FILE="$LOGS/.start.lock"
 # （XDG_CONFIG_HOME 优先，没设才用 ~/.config），否则装了单元也认不出来。
 CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
 UNIT_NAME="tlh-server"
-UNIT_STAMP="$LOGS/.unit-activating"     # activating 的首次观测时间，用来判「卡住」
-UNIT_START_TIMEOUT=90                   # 秒；超过还没就绪就当异常，不再静默跳过
+UNIT_STAMP="$LOGS/.unit-activating"     # 首次观测到 activating / active 但未就绪的时间
+UNIT_START_TIMEOUT=90                   # 秒；activating 超过即异常，不再静默跳过
+UNIT_HEALTH_TIMEOUT=240                 # 秒；active 但 /health 持续不通，超时后重启单元
 # /health 轮询上限（秒）。默认 240 与旧版一致；测试/排障可用 LLAMA_WAIT_READY_TIMEOUT 缩短
 WAIT_READY_TIMEOUT="${LLAMA_WAIT_READY_TIMEOUT:-240}"
 case "$WAIT_READY_TIMEOUT" in ''|*[!0-9]*) WAIT_READY_TIMEOUT=240 ;; esac
@@ -827,6 +828,35 @@ case "$ACTION" in
           warn "  查原因：systemctl --user status $UNIT_NAME --no-pager"
           warn "          journalctl --user -u $UNIT_NAME -n 50 --no-pager"
           warn "  要跳过判断强行拉起：$0 --ensure --force"
+          exit 1 ;;
+        active)
+          # 保活 timer 的健康检查：单元 active 但 /health 持续不通（模型加载慢 / 卡死）
+          # 时不能永久跳过；记录首次观测时间，超过宽限就重启单元。
+          now="$(date +%s)"
+          since="$(cat "$UNIT_STAMP" 2>/dev/null || true)"
+          if ! printf '%s' "$since" | grep -qE '^[0-9]+$'; then
+            printf '%s\n' "$now" > "$UNIT_STAMP"
+            say "systemd 管理（active），/health 尚未通过；最多再等 ${UNIT_HEALTH_TIMEOUT}s"
+            exit 0
+          fi
+          waited=$((now - since))
+          if [ "$waited" -lt "$UNIT_HEALTH_TIMEOUT" ]; then
+            say "systemd 管理（active），已等 ${waited}s（上限 ${UNIT_HEALTH_TIMEOUT}s），先不重启"
+            exit 0
+          fi
+          rm -f "$UNIT_STAMP"
+          warn "单元 active 超过 ${UNIT_HEALTH_TIMEOUT}s 但 /health 仍不通——重启 $UNIT_NAME"
+          if ! systemctl --user restart "$UNIT_NAME" >/dev/null 2>&1; then
+            warn "systemctl --user restart $UNIT_NAME 失败；查：systemctl --user status $UNIT_NAME --no-pager"
+            warn "  journalctl --user -u $UNIT_NAME -n 50 --no-pager"
+            exit 1
+          fi
+          if wait_ready; then
+            ok "已由 systemd 重启：http://127.0.0.1:$(gv server port 8080)"
+            exit 0
+          fi
+          warn "systemctl --user restart 已发出，但 ${WAIT_READY_TIMEOUT} 秒内 /health 仍不通；看日志：$ERR_LOG"
+          warn "  journalctl --user -u $UNIT_NAME -n 50 --no-pager"
           exit 1 ;;
         *)
           rm -f "$UNIT_STAMP"

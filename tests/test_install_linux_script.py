@@ -69,6 +69,8 @@ class SetupLinuxP2StaticTest(unittest.TestCase):
         """路径替换必须用 python3 字面替换：sed 替换串里 & # \\ 会被当元字符。"""
         self.assertIn("render_template()", SETUP)
         self.assertIn('render_template "$ROOT/scripts/tlh-server.service"', SETUP)
+        self.assertIn('render_template "$ROOT/scripts/tlh-keepalive.service"', SETUP)
+        self.assertIn('render_template "$ROOT/scripts/tlh-keepalive.timer"', SETUP)
         self.assertIn('render_template "$ROOT/scripts/tlh.desktop"', SETUP)
         self.assertIn('"@ROOT@" "$ROOT"', SETUP)
         # 旧 sed 直接把 ROOT/HOME 代进替换串的三处全部清掉

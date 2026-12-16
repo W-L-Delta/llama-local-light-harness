@@ -52,7 +52,7 @@
 | 1 | 依赖/环境检查：Windows 打印 PowerShell 版本、查 `pythonw`/`python` 是否存在（**不校验 ≥3.10**）、查 `csc.exe`、WebView2 运行时与后端；Linux 查 `python3` / `curl` / `tar` 与 GPU/Vulkan（**不校验 Python 最低版本**） |
 | 2 | 按 `llama-assets.json` 选版本与资产 → 下载 → **校验** → 解包到 `bin/<backend>/`；CUDA 的 `cudart` 运行库包按同 CUDA 版本配对并同样校验 |
 | 3 | 写配置（`scripts/llama.conf.ini`；已存在则保留用户改动；新配置从示例复制，所以 `[sandbox] level` 为示例里的 `L2`） |
-| 4 | 平台专属装配：Linux 写 systemd 用户单元 `tlh-server` + 桌面入口（`~/.local/share/applications/tlh.desktop` 与桌面副本）；**Windows `setup.ps1` 不注册计划任务**（只编译 `bin\windowless-runner.exe` 并提示运行 `scripts\register-keepalive.ps1`） |
+| 4 | 平台专属装配：Linux 写 systemd user 单元 `tlh-server`、保活单元 `tlh-keepalive.service` + `tlh-keepalive.timer` + 桌面入口（`~/.local/share/applications/tlh.desktop` 与桌面副本），并 `enable --now` 保活 timer（旧版对 `tlh-server` 的 enable 会被取消）；**Windows `setup.ps1` 不注册计划任务**（只编译 `bin\windowless-runner.exe` 并提示运行 `scripts\register-keepalive.ps1`） |
 | 5 | 自检：Windows 有独立的 Step 6（二进制/配置/外壳/WebView2/保活启动器逐项检查）；Linux 没有独立自检步（步骤 2 会跑一次 `llama-server --version`，另可用 `scripts/linux/06-check-server.sh` / `start-llama.sh --status`） |
 
 **S-03 校验口径（与安装器的边界）**：安装器只按资产清单下载/解包并校验 SHA-256；自检时会执行一次
@@ -93,7 +93,7 @@ Linux 常用开关：`--backend cuda|vulkan|rocm|cpu`、`--no-service`、`--no-d
 环境变量：`LLAMA_CPP_ROOT`、`LLAMA_API`、`LLAMA_MIRROR`、`LLAMA_MIRROR_FIRST`、`LLAMA_SKIP_DOWNLOAD`。
 一键入口 `scripts/install-linux.sh` 另用 `LLAMA_DIR`（安装目录，默认 `~/llama-local`）、`LLAMA_REF`
 （固定 tag/commit，默认等于分支）、`LLAMA_BRANCH`（默认 `linux`）、`LLAMA_REPO`（仓库地址）。
-Linux 会迁移旧单元 `llama-server` → `tlh-server`，并清理旧桌面入口 `llama-local.desktop`。
+Linux 会迁移旧单元 `llama-server` → `tlh-server`，清理旧桌面入口 `llama-local.desktop`；保活已从 `tlh-server` 的 `Restart=on-failure` 拆成独立的 `tlh-keepalive.timer`（每 3 分钟 `start-llama.sh --ensure`），面板开关只控制 timer，关闭时正在运行的服务保持运行。
 
 ### Windows `setup.ps1` 常用开关与当前行为
 
