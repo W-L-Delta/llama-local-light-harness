@@ -11,7 +11,7 @@
 沿用它原来的值会让浏览器的 `syncedAt` 继续匹配，冲突检测形同虚设。
 
 为什么最多重试几次就放弃：另一个窗口在持续写的时候，无脑重试只会把两个窗口都拖慢；
-三次之后明确失败，由调用方决定是提示用户还是丢弃本轮。
+三次之后明确失败，由调用方决定是提示操作者还是丢弃本轮。
 """
 
 from __future__ import annotations
@@ -42,7 +42,7 @@ def _serialized(fn):
 
 
 class SessionWriteError(RuntimeError):
-    """会话写不进去（不存在 / 反复冲突）。调用方应当提示用户，而不是假装成功。"""
+    """会话写不进去（不存在 / 反复冲突）。调用方应当提示操作者，而不是假装成功。"""
 
 
 def append(conv_id: str, message: Mapping[str, Any], *,
@@ -83,7 +83,7 @@ def append_many(conv_id: str, messages: Sequence[Mapping[str, Any]], *,
             conv["messages"] = bucket
         bucket.extend(pending)          # 已经复制过，不会污染调用方
         # 标题只在还是默认值时才写：迁移前 `autoTitle()` 是 `if (c.title === "新会话")`。
-        # 无条件写会让「用户改过的标题」被下一条消息冲掉（2026-12-13 回归）。
+        # 无条件写会让「改过的标题」被下一条消息冲掉（2026-12-13 回归）。
         if title and str(conv.get("title") or "").strip() in ("", "新会话"):
             conv["title"] = str(title)[:120]
         # 上下文占用：旧路径每轮把真实 usage 写回 `conv.ctxUsed`（tools.js:406），

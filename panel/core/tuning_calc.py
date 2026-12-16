@@ -64,7 +64,7 @@ def foreign_vram_mb(procs: dict, exclude_pids=(), names: dict | None = None) -> 
 
 def _rec_engram(info: dict, hw: dict, experts: int, notes: list) -> tuple[dict, str, dict]:
     """自动决定 Engram 表位置（内存 / SSD），并把结论追加到 ``notes``。"""
-    # Engram 表位置（2026-12-13 用户规则）：内存能同时装下「专家 + 整张表」就全放内存，
+    # Engram 表位置（2026-12-13 既定规则）：内存能同时装下「专家 + 整张表」就全放内存，
     # 装不下就整张表走 SSD 分页（不把表塞进显存——那是 W3-05 的 vram_warning 场景）。
     engram_mb = float(info.get("engram_size") or 0) / (1024.0 * 1024.0)
     auto_engram = ""
@@ -130,7 +130,7 @@ def _rec_moe(experts: int, experts_used: int, layers: int, nmoe: int, ngl: int,
     """把 nmoe 落成 cpu_moe / n_cpu_moe 字段、算 GPU 份额，口径写进 ``notes``。"""
     # MoE 的卸载口径落到一等字段（cpu_moe / n_cpu_moe，W7-07）：
     # 以前写成 extra_args 里的 `--n-cpu-moe N`，界面「专家放内存」永远是 false/0，
-    # 而启动器又按「手写优先」忽略字段——用户看到的和实际跑的不是一回事。
+    # 而启动器又按「手写优先」忽略字段——看到的和实际跑的不是一回事。
     is_moe = bool(experts > 1)
     cpu_moe = bool(is_moe and nmoe >= layers)
     n_cpu_moe = int(nmoe) if (is_moe and not cpu_moe and nmoe > 0) else 0

@@ -25,7 +25,7 @@ SANDBOX_JS = (UI / "sandbox.js").read_text(encoding="utf-8")
 APPROVAL_PY = (ROOT / "panel" / "core" / "approval.py").read_text(encoding="utf-8")
 SHELLGUARD_PY = (ROOT / "panel" / "core" / "shellguard.py").read_text(encoding="utf-8")
 
-L1_WARNING = "L1 仅做文件隔离、不隔离网络；Linux 下 L1 的 shell 可访问本机面板 API（默认无 token 时等于控制面）。"
+L1_WARNING = "文件隔离仅限制文件访问、不隔离网络；Linux 下 shell 可访问本机面板 API（默认无 token 时等于控制面）。"
 
 
 class NeverCopyTest(unittest.TestCase):
@@ -97,9 +97,9 @@ class SandboxRiskCopyTest(unittest.TestCase):
 
     def test_l1_semantics_unchanged_in_level_table(self):
         # L1 仍是「文件隔离」级别，不改成 L2/网络隔离（S-04 只改提示，不改语义）
-        self.assertIn('L1: "L1 文件隔离"', SANDBOX_JS)
-        self.assertIn('"L1 文件隔离": "L1 file isolation"', I18N_EN)
-        self.assertIn('data-i18n="L1 文件隔离"', UI_HTML)
+        self.assertIn('L1: "文件隔离"', SANDBOX_JS)
+        self.assertIn('"文件隔离": "File isolation"', I18N_EN)
+        self.assertIn('data-i18n="文件隔离"', UI_HTML)
         self.assertIn('<option value="L1"', UI_HTML)
 
 

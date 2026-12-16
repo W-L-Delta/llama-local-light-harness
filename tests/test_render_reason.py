@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""浏览器渲染失败原因（审计 Q2）：用户要能分清「没装 Edge / 超时 / SSRF / 空 DOM」。"""
+"""浏览器渲染失败原因（审计 Q2）：要能分清「没装 Edge / 超时 / SSRF / 空 DOM」。"""
 import subprocess
 import sys
 import unittest

@@ -7,7 +7,7 @@
   ::-webkit-scrollbar-button{display:none;width:0;height:0}
 
   :root {
-    /* 首屏兜底配色 = 新用户默认外观（白 + 蓝）。theme-boot.js 会先用上次的调色板
+    /* 首屏兜底配色 = 新账户默认外观（白 + 蓝）。theme-boot.js 会先用上次的调色板
        覆盖这里，正常刷新不会闪黑；没有缓存时也不会是深色。 */
     --bg: #ffffff;
     --panel: rgba(255, 255, 255, .90);
@@ -232,10 +232,10 @@
   input:not([type])::placeholder, textarea::placeholder {
     color: var(--dim); opacity: 1;
   }
-  /* 数字字段的默认值（1.75 / 2 / 64 …）也用正文色：灰字会让同一列数字看起来两种颜色（用户反馈） */
+  /* 数字字段的默认值（1.75 / 2 / 64 …）也用正文色：灰字会让同一列数字看起来两种颜色（实测反馈） */
   input[type="number"].ph-num::placeholder { color: var(--text); opacity: 1; }
   /* 数字框统一走灰度抗锯齿：Windows ClearType 的亚像素彩边会让数字看起来发红/发蓝，
-     同一屏里有的黑有的红（用户反馈）。独立图层会关闭 LCD 文字，颜色就一致了。 */
+     同一屏里有的黑有的红（实测反馈）。独立图层会关闭 LCD 文字，颜色就一致了。 */
   input[type="number"] { width: 92px; font-family: var(--mono); transform: translateZ(0); -webkit-font-smoothing: antialiased; }
   input[type="number"]:focus, select:focus, textarea:focus { border-color: var(--accent-border); }
   select { min-width: 92px; }
@@ -349,7 +349,7 @@
 .tlsel-item.disabled:hover { background: transparent; }
 .tlsel-item.sel { color: var(--accent); background: var(--accent-soft); }
 /* 键盘高亮（roving tabindex）：鼠标 hover 和键盘 active 用同一套底色，
-   :focus-visible 再补一圈描边，键盘用户能看清当前项 */
+   :focus-visible 再补一圈描边，键盘能看清当前项 */
 .tlsel-item.active { background: var(--hover); }
 .tlsel-item.active.sel { color: var(--accent); background: var(--accent-soft); }
 .tlsel-item:focus { outline: none; }

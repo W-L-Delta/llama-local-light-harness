@@ -2,7 +2,7 @@
 #
 # 为什么单独一个脚本：手工 robocopy 容易把 panel\data、models、bin 甚至 conf 覆盖掉。
 # 这里显式排除运行时数据，只同步代码/文档/测试；不删除目标里多出来的文件；
-# 默认先跑 -DryRun 看清单，确认后再落地（用户要求：开发更新要同步到本地实机）。
+# 默认先跑 -DryRun 看清单，确认后再落地（约定：开发更新要同步到本地实机）。
 # 绝不覆盖：models/bin/logs/panel/data/panel/backups/scripts/llama.conf*.ini、
 #           chat-app/lib/（第三方 WebView2 库）、chat-app 根 WebView2 DLL、*.log 与轮转日志、
 #           scripts/sync-linux-from-win.sh（本机未跟踪脚本，不入库也不同步）。

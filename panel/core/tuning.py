@@ -565,7 +565,7 @@ def apply_recommend(payload: dict) -> dict:
             raise ValueError(f"采样参数 {key} 不是数字：{raw}") from None
         updates[section][key] = str(raw).strip()
 
-    # 额外启动参数优先：与 /api/apply 同一口径，有冲突先让用户确认（确认后带 force 重发）
+    # 额外启动参数优先：与 /api/apply 同一口径，有冲突先让确认（确认后带 force 重发）
     sampling_eff = dict(info.get("sampling") or {})
     sampling_eff.update({k: updates[section][k] for k in SAMPLING_KEYS if k in updates[section]})
     effective = {

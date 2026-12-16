@@ -7,9 +7,9 @@
 - Windows：无外壳时调用 PowerShell + ``System.Windows.Forms.OpenFileDialog``
   （WebView2 外壳内的对话框走 C# 侧的 ``OpenFileDialog``，见 ``chat-app/src/PickFile.cs``）；
 - Linux：``DISPLAY`` / ``WAYLAND_DISPLAY`` 存在时依次尝试 ``zenity`` / ``kdialog``；
-- 都没有：返回**可读错误**，由前端保留文本输入让用户手填，不静默失败。
+- 都没有：返回**可读错误**，由前端保留文本输入让操作者手填，不静默失败。
 
-安全边界（W9-05）：这里只负责打开对话框并返回用户主动选中的一个路径；不提供目录
+安全边界（W9-05）：这里只负责打开对话框并返回主动选中的一个路径；不提供目录
 列举接口，``start_dir`` 只作为初始目录，不把任何目录内容回传给前端。
 
 ``kind=server`` 是聊天设置选 llama-server 用的（Windows 过滤 .exe，Linux 选可执行文件）。
@@ -31,7 +31,7 @@ TITLES = {
     "mmproj": "选择视觉投影",
     "server": "选择 llama-server 可执行文件",
 }
-DIALOG_TIMEOUT = 1800.0          # 用户挑文件可能要几分钟；超时后子进程会被杀掉
+DIALOG_TIMEOUT = 1800.0          # 挑文件可能要几分钟；超时后子进程会被杀掉
 GGUF_FILTER_WIN = "GGUF 文件 (*.gguf)|*.gguf|所有文件 (*.*)|*.*"
 EXE_FILTER_WIN = "可执行文件 (*.exe)|*.exe|所有文件 (*.*)|*.*"
 

@@ -19,7 +19,7 @@
     python -m panel.cli --prompt "..." --conv c_01 --allow-write
     python -m panel.cli --prompt "..." --base http://127.0.0.1:8080
 
-退出码：0 正常收尾（stop/length/tool_calls）、2 失败（error）、130 用户中断（abort）。
+退出码：0 正常收尾（stop/length/tool_calls）、2 失败（error）、130 中断（abort）。
 """
 
 from __future__ import annotations

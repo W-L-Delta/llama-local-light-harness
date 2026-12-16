@@ -2,7 +2,7 @@
 """聊天代码块语法高亮（web/assets/chat/syntax.js）的接线与配色守卫。
 
 高亮器本身的 12 条断言在 `tests/js/syntax.test.cjs`（node + vm，不碰 DOM）；
-这里负责把它接进 unittest，并锁住「代码块底色不跟随主题色」这条用户要求。
+这里负责把它接进 unittest，并锁住「代码块底色不跟随主题色」这条约定。
 """
 import shutil
 import subprocess
@@ -46,7 +46,7 @@ class ChatSyntaxJsTest(unittest.TestCase):
 
     def test_code_block_background_is_fixed(self):
         css = CSS.read_text(encoding="utf-8")
-        # 用户要求：代码块底色不能由主题色改，否则关键词颜色会被背景吃掉
+        # 约定：代码块底色不能由主题色改，否则关键词颜色会被背景吃掉
         self.assertIn(".bub pre{background:#1e1e1e", css)
         self.assertNotIn(".bub pre{background:var(--sunken)", css)
         self.assertIn(".bub pre code{background:none;padding:0;color:#d4d4d4}", css)
@@ -61,7 +61,7 @@ class ChatSyntaxJsTest(unittest.TestCase):
 
     def test_copy_button_follows_the_theme(self):
         """按钮已经移到代码块**外面**（自己的 `.code-head` 一行），所以要走主题变量，
-        不再用「深色底 + 浅灰字」去凑 #1e1e1e 的代码块（2026-12-13 用户反馈）。"""
+        不再用「深色底 + 浅灰字」去凑 #1e1e1e 的代码块（2026-12-13 实测反馈）。"""
         css = CSS.read_text(encoding="utf-8")
         self.assertIn(".code-head{display:flex;justify-content:flex-end", css)
         self.assertIn("color:var(--dim);background:var(--field)", css)

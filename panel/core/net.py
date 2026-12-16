@@ -11,7 +11,7 @@ SSRF 策略（2026-12-14 审计收口）：
   解析域名 —— DNS 重绑定没有再把请求发给内网 IP 的机会；重定向逐跳重新解析、校验并钉 IP。
 * 开启 [web] use_system_proxy 时请求交给代理，目标地址由代理解析，本端只能做解析
   前置校验（代理解析到什么地址不受本端控制）——这是已知残余，README/CONFIG 写明。
-* trusted_local=True（用户显式配置的本机端点）与 block_private=False 走普通 urllib 路径。
+* trusted_local=True（显式配置的本机端点）与 block_private=False 走普通 urllib 路径。
 """
 from __future__ import annotations
 
@@ -123,8 +123,8 @@ def _split_checked_url(url: str, *, trusted_local: bool = False):
 def safe_url(url: str, *, trusted_local: bool = False) -> str:
     """校验 URL：只允许 http/https，禁止内网/回环地址（防 SSRF）。
 
-    trusted_local=True 只给「用户自己显式配置的本机端点」用（例如 127.0.0.1 上的
-    SearXNG）——这是用户主动选择的可信地址，不是任意输入的网址。
+    trusted_local=True 只给「自己显式配置的本机端点」用（例如 127.0.0.1 上的
+    SearXNG）——这是主动选择的可信地址，不是任意输入的网址。
     """
     return _split_checked_url(url, trusted_local=trusted_local)[0]
 
@@ -268,7 +268,7 @@ def _http_get(url: str, timeout: float | None = None, headers: dict | None = Non
     """带逐跳校验的 GET（手动跟随重定向）。返回 (final_url, content_type, body_text)。
 
     headers：额外请求头（自定义搜索 API 的鉴权头）。
-    trusted_local：用户显式配置的本机端点，跳过内网拦截。
+    trusted_local：显式配置的本机端点，跳过内网拦截。
     直连（block_private 开、未开系统代理）时连接钉在已校验 IP 上；走系统代理时
     交给代理解析，只做前置校验（见模块 docstring）。
     """

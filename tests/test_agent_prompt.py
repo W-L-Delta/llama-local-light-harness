@@ -10,7 +10,7 @@ golden 来自 `scripts/dev/record_prompt_fixtures.cjs`：它用 node + vm 直接
 不是"我觉得应该这样"。要改行为，先改 fixture（重录）并说明为什么。
 
 覆盖：
-- `build_system`：模型/用户提示词组合 × 权限四档、目录清单六种形态、显式接管三种形态（52 例）
+- `build_system`：模型/提问提示词组合 × 权限四档、目录清单六种形态、显式接管三种形态（52 例）
 - `assemble`：system/摘要/权限提醒/裁剪点/中断/失败/工具轮次/图片/本轮提醒（14 例）
 - `permission_signature` + `permission_notice`：权限升降、工具增删、首次为空（12 例）
 """

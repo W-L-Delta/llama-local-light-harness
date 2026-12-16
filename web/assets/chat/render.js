@@ -37,7 +37,7 @@
       const keep = sel.value;
       const sig = modelListSignature(list);
       // 菜单打开中：即使列表变了也推迟重建，等下一轮（8s 后）菜单关了再重建；
-      // 列表没变：直接跳过，不重置用户正在浏览的高亮/键盘焦点（F-09）。
+      // 列表没变：直接跳过，不重置正在浏览的高亮/键盘焦点（F-09）。
       if (sel.dataset.sig !== sig && !modelMenuOpen(sel)) {
         sel.innerHTML = "";
         const seen = new Set();
@@ -75,7 +75,7 @@
       const adopted = !!(!poolCfg.enabled && c0 && c0.model && cur.id && cur.id !== c0.model);
       modelId = (poolCfg.enabled && want) ? want : (cur.id || "");
       if (adopted) {
-        // 服务端已经不忍这个模型（重启换了），静默跟随，不当成用户切换
+        // 服务端已经不忍这个模型（重启换了），静默跟随，不当成切换
         c0.model = modelId;
         c0.userPick = false;
         save();

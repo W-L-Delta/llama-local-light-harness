@@ -136,7 +136,7 @@
   }
 
   function recFieldRow(key, label, kind, val, proposed) {
-    // 「当前」列显示现在值；控件用建议值初始化（用户还能改）
+    // 「当前」列显示现在值；控件用建议值初始化（还能改）
     const init = (proposed === undefined || proposed === null || proposed === "") ? val : proposed;
     let ctl;
     if (kind === "number") {
@@ -376,7 +376,7 @@
       $("#recNext").addEventListener("click", recAsk);
       $("#recTitle").textContent = (recCard().label || state.selected)
         + T("（{section}）", { section: recCard().section || state.selected });
-    } catch (e) { /* 弹窗结构变了就保持原样，不打断用户 */ }
+    } catch (e) { /* 弹窗结构变了就保持原样，不打断操作者 */ }
   }
 
   $("#btnRecommend").addEventListener("click", openRecommend);

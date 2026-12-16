@@ -191,7 +191,7 @@ def web_search(query: str, count: int = 5) -> str:
     for item in results:
         # 把引擎这次失败的原因一起交给健康度：控制台「最后错误」才有内容可看。
         # 以前只传 bool(rows)，失败原因（网络/反爬/401…）到 engine_status 就丢了，
-        # 用户只能看到「失败 1 次」却不知道原因（审计 P2-25）。
+        # 只能看到「失败 1 次」却不知道原因（审计 P2-25）。
         err = str(item.get("error") or "")
         if not item["rows"] and not err:
             err = "有响应但没有结果"

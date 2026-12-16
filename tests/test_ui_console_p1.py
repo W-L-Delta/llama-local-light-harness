@@ -46,7 +46,7 @@ def block_between(text: str, start_marker: str, end_marker: str) -> str:
 
 
 class DropdownNativeEventsTest(unittest.TestCase):
-    """UI-01：自绘下拉要模拟原生 <select> 的用户选择（input + change 都冒泡）。"""
+    """UI-01：自绘下拉要模拟原生 <select> 的选择（input + change 都冒泡）。"""
 
     def setUp(self):
         self.js = read(DROPDOWN)

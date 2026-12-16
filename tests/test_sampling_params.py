@@ -72,16 +72,16 @@ class SamplingUiTest(unittest.TestCase):
     def test_advanced_is_collapsed_by_default(self):
         self.assertIn('<details class="advanced"', UI)
         self.assertIn("高级采样", UI)
-        # 和「采样参数」一样用粗体标题（用户要求）
+        # 和「采样参数」一样用粗体标题（约定）
         self.assertIn('<b data-i18n="高级采样">高级采样</b>', UI)
         self.assertIn('"高级采样": "Advanced sampling"', I18N_EN)
 
     def test_number_values_are_uniformly_black(self):
-        # 用户反馈：ClearType 彩边让部分数字发红；独立图层关掉 LCD 文字后统一黑色
+        # 实测反馈：ClearType 彩边让部分数字发红；独立图层关掉 LCD 文字后统一黑色
         self.assertIn("input[type=\"number\"] { width: 92px; font-family: var(--mono); transform: translateZ(0);", CSS)
 
     def test_numeric_defaults_use_the_same_color_as_values(self):
-        # 同一列里 1.75/64 是 placeholder（灰）、0.0 是值（白/黑），用户要求数字统一颜色
+        # 同一列里 1.75/64 是 placeholder（灰）、0.0 是值（白/黑），约定数字统一颜色
         for el in ("sDryBase", "sDryAllowed", "sDryLastN", "sTypical",
                    "sXtcP", "sXtcT", "sMirostatTau", "sMirostatEta"):
             self.assertIn('class="ph-num" id="%s"' % el, UI, el)

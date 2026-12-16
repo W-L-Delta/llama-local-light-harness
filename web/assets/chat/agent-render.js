@@ -143,7 +143,7 @@
         attachmentIds = await uploadPendingImages(atts);
       } catch (err) {
         if (typeof window.toast === "function") window.toast(t("附件上传失败：") + (err.message || err));
-        return false;                            // 不动输入框与待发附件，让用户重试
+        return false;                            // 不动输入框与待发附件，让操作者重试
       }
     }
 
@@ -154,7 +154,7 @@
     window.setBusy(true);
 
     if (!fromQueue && !regen) {
-      // 等待期间（上传附件等 await）用户可能已经开始打下一句：
+      // 等待期间（上传附件等 await）可能已经开始打下一句：
       // 只有输入框还是刚才那句时才清空，否则会吞掉他新打的字。
       const input = el("input");
       const untouched = input && input.value.trim() === text;

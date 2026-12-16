@@ -2,7 +2,7 @@
 """卡片 think_max_tok 必须压过 extra args 里的旧 --reasoning-budget。
 
 现实事故：conf 的 [extra] args 里留着 `--reasoning-budget 512`（v0.2.5 写法），
-它在命令行末尾，会静默覆盖卡片设置 → 用户改上限完全没反应、思考被卡在 512。
+它在命令行末尾，会静默覆盖卡片设置 → 改上限完全没反应、思考被卡在 512。
 """
 import os
 import shutil

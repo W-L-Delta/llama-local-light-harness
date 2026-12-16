@@ -89,7 +89,7 @@ def normalize_accent(accent) -> str:
 def _read_migrated() -> dict:
     """读一次并把旧数据里的 accent 迁成 theme（语义从「强调色」改成「主题色」）。
 
-    迁移前那一个颜色被当成整套配色的种子，也就是现在的 theme；搬过去最接近用户意图。
+    迁移前那一个颜色被当成整套配色的种子，也就是现在的 theme；搬过去最接近意图。
     """
     data = _read()
     changed = False

@@ -2,7 +2,7 @@
 """tools.run() 分发拆分 + shell 启动参数（2026-12-14 审计收口）。
 
 * run() 不再是长 if/elif：每个工具一个 handler，HANDLERS 与 BY_NAME 一一对应；
-* Linux shell 不再用登录 shell（bash -lc）：不加载用户 profile，避免改 PATH/cwd 或
+* Linux shell 不再用登录 shell（bash -lc）：不加载账户 profile，避免改 PATH/cwd 或
   用同名 shell 函数绕过 allow_commands；Windows 侧保持 -NoProfile。
 """
 import sys

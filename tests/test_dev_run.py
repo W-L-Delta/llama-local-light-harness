@@ -18,7 +18,7 @@ class DevRunTest(unittest.TestCase):
         self.assertIn("panel\\app.py", DEV)
 
     def test_missing_conf_hint_is_actionable(self):
-        # 用户就是被这句「找不到配置文件」卡住的：必须告诉他怎么办
+        # 就是被这句「找不到配置文件」卡住的：必须告诉他怎么办
         self.assertIn("dev-run.ps1", START)
         self.assertIn("不要把仓库当日常运行目录", START)
 

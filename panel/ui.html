@@ -175,16 +175,16 @@
       <label><b data-i18n="隔离级别">隔离级别</b><span class="k" data-i18n="按隔离强度分级；每次工具调用都走平台原生实现">按隔离强度分级；每次工具调用都走平台原生实现</span></label>
       <div class="ctl">
         <select id="sandboxLevel">
-          <option value="off" data-i18n="未启用">未启用</option>
-          <option value="L1" data-i18n="L1 文件隔离">L1 文件隔离</option>
-          <option value="L2" data-i18n="L2 文件 + 网络隔离">L2 文件 + 网络隔离</option>
-          <option value="L3" data-i18n="L3 严格隔离">L3 严格隔离</option>
+          <option value="off" data-i18n="不启用">不启用</option>
+          <option value="L1" data-i18n="文件隔离">文件隔离</option>
+          <option value="L2" data-i18n="文件 + 网络隔离">文件 + 网络隔离</option>
+          <option value="L3" data-i18n="严格隔离">严格隔离</option>
         </select>
         <span class="hint" id="sandboxLevelHint"></span>
       </div>
     </div>
     <!-- S-04：L1 只做文件隔离、不隔离网络；Linux L1 的 shell 能访问本机面板 API -->
-    <div class="trust-note" data-i18n="L1 仅做文件隔离、不隔离网络；Linux 下 L1 的 shell 可访问本机面板 API（默认无 token 时等于控制面）。">L1 仅做文件隔离、不隔离网络；Linux 下 L1 的 shell 可访问本机面板 API（默认无 token 时等于控制面）。</div>
+    <div class="trust-note" data-i18n="文件隔离仅限制文件访问、不隔离网络；Linux 下 shell 可访问本机面板 API（默认无 token 时等于控制面）。">文件隔离仅限制文件访问、不隔离网络；Linux 下 shell 可访问本机面板 API（默认无 token 时等于控制面）。</div>
     <div class="trust-line" id="sandboxStatus">—</div>
     <div class="trust-line" id="sandboxReasons" style="display:none"></div>
     <div class="trust-tools" id="sandboxAcceptRow" style="display:none">

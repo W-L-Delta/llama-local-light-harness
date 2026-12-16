@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""W4-22 / F-05：聊天前端（JS + chat.html 初值）不能再新增「没包 I18N.t() 的用户可见中文」。
+"""W4-22 / F-05：聊天前端（JS + chat.html 初值）不能再新增「没包 I18N.t() 的界面可见中文」。
 
 扫描 web/assets/chat/*.js（i18n.js 是词表本身，跳过）与 web/chat.html：
 - 注释里的中文不算；

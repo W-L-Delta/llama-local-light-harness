@@ -48,8 +48,8 @@ TOOL_LEVELS = ("off", "read", "write", "full")
 
 
 ROLES = [
-    # 显示名不再写死（以前 base 固定叫 "Qwen3.5 9B"，用户换模型后名字还不变）；
-    # 实际名字由 build_models 从配置的文件名推导，用户自定义名走 sidecar 的 display_name
+    # 显示名不再写死（以前 base 固定叫 "Qwen3.5 9B"，操作者换模型后名字还不变）；
+    # 实际名字由 build_models 从配置的文件名推导，自定义名走 sidecar 的 display_name
     ("base", "", "-Base"),
 ]
 ROLE_FILE_KEY = {
@@ -111,7 +111,7 @@ def _conf_delete_locked(section_keys: dict, drop_sections=()) -> None:
 
 
 def all_roles(values: dict) -> dict:
-    """全部模型槽位：内置三个 + 配置里额外的 [model] 键（用户自建的模型卡）。
+    """全部模型槽位：内置三个 + 配置里额外的 [model] 键（自建的模型卡）。
 
     返回 {role: {label, switch, file_key, alias_key, builtin}}
     """
@@ -139,7 +139,7 @@ def all_roles(values: dict) -> dict:
         stem = Path(str(rel).replace("\\", "/").split("/")[-1]).stem
         nice = strip_quant(stem) or k
         # alias 通常是模型 id（全小写带横线），不是给人看的名字；
-        # 只有用户手动改过（含空格/大写）才当作显示名
+        # 只有手工改过（含空格/大写）才当作显示名
         label = alias if (alias and ((" " in alias) or alias != alias.lower())) else nice
         roles[k] = {"label": label, "switch": k, "file_key": k,
                     "alias_key": "alias_" + k, "builtin": False}
@@ -347,7 +347,7 @@ def _vision_fields(values: dict, role: str, rel: str, path) -> dict:
     """视觉投影（mmproj）校验：存在 + 名字匹配 + 维度匹配，返回 vision_* 与 mmproj。
 
     不再按「家族」一刀切：只要该槽位配了 mmproj 且文件存在，就允许开启。
-    （用户可能给非 Qwen 模型强行配投影；能不能真的看图由模型本身决定，
+    （可能给非 Qwen 模型强行配投影；能不能真的看图由模型本身决定，
       这里只负责不挡路，并在提示里说明风险）
     """
     mmproj_rel = effective_mmproj(values, role)

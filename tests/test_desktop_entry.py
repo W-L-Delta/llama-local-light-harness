@@ -2,7 +2,7 @@
 """桌面入口：优先原生壳、失败退回浏览器，并且要真的装到桌面（2026-12-05）。
 
 旧版 `Exec` 直接指向 `open-panel.sh`（永远只有浏览器），`setup-linux.sh` 也只写
-`~/.local/share/applications`——GNOME 不把那里显示到桌面，用户删掉图标后就没了。
+`~/.local/share/applications`——GNOME 不把那里显示到桌面，删掉图标后就没了。
 """
 import unittest
 from pathlib import Path
@@ -40,7 +40,7 @@ class DesktopEntryTest(unittest.TestCase):
         self.assertIn(
             'render_template "$ROOT/scripts/tlh.desktop" "$DESK_DIR/tlh.desktop" "@ROOT@" "$ROOT"',
             SETUP, "桌面条目必须用字面替换渲染（@ROOT@ → 真实路径），确认替换后 Exec 仍带引号")
-        # desktop 的 % 是字段码：路径含 % 时仍要转义（固定规则，不涉及用户路径）
+        # desktop 的 % 是字段码：路径含 % 时仍要转义（固定规则，不涉及具体路径）
         self.assertIn("sed -i 's/%/\\\\%/g' \"$DESK_DIR/tlh.desktop\"", SETUP)
         exec_lines = [ln for ln in self.desktop.splitlines() if ln.startswith("Exec=")]
         self.assertEqual(len(exec_lines), 1, "桌面条目应只有一条 Exec")
@@ -58,7 +58,7 @@ class DesktopEntryTest(unittest.TestCase):
         self.assertIn("pgrep -f", self.wrapper)
 
     def test_wrapper_starts_panel_before_shell(self):
-        # 用户反馈：双击图标先弹壳、报“无法连接到网址”，必须开终端才连上。
+        # 实测反馈：双击图标先弹壳、报“无法连接到网址”，必须开终端才连上。
         # 入口要先起面板（--no-open），再开壳；面板起不来才走浏览器。
         self.assertIn('open-panel.sh" --no-open', self.wrapper)
         self.assertIn("panel_up", self.wrapper)
@@ -79,7 +79,7 @@ class DesktopEntryTest(unittest.TestCase):
         self.assertIn('chmod +x "$ROOT/scripts/open-tlh.sh"', SETUP)
 
     def test_icon_is_the_app_icon_not_terminal(self):
-        # 用户反馈：桌面图标显示成终端界面。入口必须用仓库里的 app.png（由 app.ico 转出）
+        # 实测反馈：桌面图标显示成终端界面。入口必须用仓库里的 app.png（由 app.ico 转出）
         self.assertIn("Icon=@ROOT@/web/assets/app.png", self.desktop)
         self.assertNotIn("Icon=utilities-terminal", self.desktop)
         self.assertTrue((ROOT / "web" / "assets" / "app.png").exists(),

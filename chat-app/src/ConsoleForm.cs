@@ -36,7 +36,7 @@ namespace LlamaChat
             StartPosition = FormStartPosition.CenterScreen;
             Size = new Size(1024, 720);                         // 首次是小窗
             MinimumSize = new Size(900, 600);
-            WindowMemory.Restore(this, "console");             // 不再首次铺满；用户放大后会记住
+            WindowMemory.Restore(this, "console");             // 不再首次铺满；放大后会记住
             WindowMemory.Track(this, "console");
             BackColor = startBg;
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }

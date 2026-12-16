@@ -306,7 +306,7 @@ namespace LlamaChat
         }
 
         /// <summary>
-        /// 找可用的 Python 启动方式（B-16）：PATH / Store（WindowsApps 别名）/ 用户级 /
+        /// 找可用的 Python 启动方式（B-16）：PATH / Store（WindowsApps 别名）/ 个人级 /
         /// 系统级 / pyw、py 启动器（py -3）。候选顺序与可注入逻辑在 PythonFinder 里，
         /// MiniJsonTests 用假文件系统直接测。
         /// </summary>
@@ -336,7 +336,7 @@ namespace LlamaChat
         }
 
         // 外壳自己的诊断日志（B-16）：面板拉不起来/看门狗重试/控制台重试都记一笔，
-        // 用户报障时能直接看到原因（不依赖面板日志，因为面板本身可能就没起来）。
+        // 报障时能直接看到原因（不依赖面板日志，因为面板本身可能就没起来）。
         internal static string LastPanelError = "";
 
         internal static string ShellLogPath
@@ -357,7 +357,7 @@ namespace LlamaChat
 
         // 面板没起来就拉起它（隐藏控制台）。
         // 等就绪必须异步：旧实现 UI 线程 60×Sleep(250) 最多冻 15 秒（审计 P1-8）。
-        // B-16：失败时把原因写进 LastPanelError + shell.log，调用方据此给用户可见提示。
+        // B-16：失败时把原因写进 LastPanelError + shell.log，调用方据此给界面可见提示。
         internal static async System.Threading.Tasks.Task<bool> EnsurePanelAsync()
         {
             LastPanelError = "";

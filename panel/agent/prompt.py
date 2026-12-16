@@ -293,7 +293,7 @@ def fence(text: str, lang: str = "") -> str:
 
 
 def attach_files(content: str, files: Sequence[Mapping[str, Any]]) -> str:
-    """把文本附件拼进用户消息，格式与旧路径逐字一致：
+    """把文本附件拼进提问消息，格式与旧路径逐字一致：
 
         {内容}\\n\\n【附件：名字】\\n```lang\\n正文\\n```
 

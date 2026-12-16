@@ -35,8 +35,8 @@ class SandboxUiTest(unittest.TestCase):
         self.assertIn("details.shell_note", SANDBOX_JS)
 
     def test_i18n_has_sandbox_strings(self):
-        for key in ("沙箱", "隔离级别", "L1 文件隔离", "L2 文件 + 网络隔离",
-                    "L3 严格隔离", "允许按实际级别继续（承担风险）",
+        for key in ("沙箱", "隔离级别", "不启用", "文件隔离", "文件 + 网络隔离",
+                    "严格隔离", "允许按实际级别继续（承担风险）",
                     "信任、沙箱、工具上限与对话页显示"):
             self.assertIn('"%s"' % key, I18N_EN, key)
 

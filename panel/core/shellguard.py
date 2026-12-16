@@ -106,7 +106,7 @@ _SEGMENT = re.compile(r"(?:;|&|\||\n|\r)")
 _EXTS = (".exe", ".cmd", ".bat", ".com", ".ps1", ".sh")
 
 # 这些程序本身就能执行任意代码（解释器 / 带 hooks、alias、-c 的启动器 / 下载器），
-# 把它们放进 allow_commands 只是限制了入口名字。仅用于文档与提示警告，不阻止用户配置。
+# 把它们放进 allow_commands 只是限制了入口名字。仅用于文档与提示警告，不阻止配置。
 UNSAFE_ALLOW_PROGRAMS = frozenset({
     "python", "python2", "python3", "py", "node", "nodejs", "perl", "ruby", "php",
     "bash", "sh", "zsh", "dash", "fish", "cmd", "powershell", "pwsh",
@@ -173,7 +173,7 @@ def check_policy(command: str, workspace: str,
     """
     if allow_commands:
         # 命令替换（$(...) 和反引号）里的内容无法静态判断是哪个程序 —— 白名单模式下直接拒绝，
-        # 而不是"看着像 git 就放行"。宁可让用户临时清空白名单，也不假装拦住了。
+        # 而不是"看着像 git 就放行"。宁可让操作者临时清空白名单，也不假装拦住了。
         unsafe = unsafe_allowed(allow_commands)
         caveat = ("；注意：" + ALLOW_CAVEAT) if unsafe else ""
         if re.search(r"\$\(", command or "") or "`" in (command or ""):

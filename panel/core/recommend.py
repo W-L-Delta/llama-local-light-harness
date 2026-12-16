@@ -102,7 +102,7 @@ def pick_offload(weights_mb: float, kv_total_mb: float, layers: int, experts: in
     1. 整模型装得下显存 → 全上卡（最快，专家不动）；
     2. 装不下且是 MoE → **默认把专家整块放内存**（`cpu_moe`），注意力层仍全留 GPU。
        新手不需要理解 MoE/显存换算，也不该看到「ngl=8」这种把注意力层赶下卡的结果；
-    3. 只有用户明确允许溢出、且全放内存也装不下时，才逐层找 ``--n-cpu-moe N``；
+    3. 只有明确允许溢出、且全放内存也装不下时，才逐层找 ``--n-cpu-moe N``；
     4. 普通模型维持原来的「从满层往下降」。
 
     返回 {"ngl": int, "nmoe": int}；装不下返回 None（调用方决定缩 ctx 还是放弃）。
@@ -120,7 +120,7 @@ def pick_offload(weights_mb: float, kv_total_mb: float, layers: int, experts: in
     if experts:
         if fits(layers, layers):
             return {"ngl": layers, "nmoe": layers}
-        # 3. 用户明确允许溢出时的折中：专家部分留 GPU，逐层试
+        # 3. 明确允许溢出时的折中：专家部分留 GPU，逐层试
         if allow_offload:
             for nmoe_try in range(layers - 1, 0, -1):
                 if fits(layers, nmoe_try):
@@ -157,7 +157,7 @@ GPU_BW_GBS: tuple[tuple[str, float], ...] = (
 
 
 def gpu_bandwidth(gpu_name: str) -> tuple[float, str]:
-    """返回 (GB/s, 来源)。来源进 `tps_src`，让用户知道是查表还是默认值。"""
+    """返回 (GB/s, 来源)。来源进 `tps_src`，让操作者知道是查表还是默认值。"""
     name = str(gpu_name or "").strip().lower()
     for key, bw in GPU_BW_GBS:
         if key in name:
@@ -172,7 +172,7 @@ def estimate_tps(weights_mb: float, gpu_name: str, ngl: int, layers: int,
 
     MoE 每个 token 只读「激活权重」，但**没上卡的那部分层（以及 nmoe 下 CPU 的专家）
     要从内存读**——以前只要给了 active_mb 就按全 GPU 带宽算，ngl=7/41、nmoe=0 的
-    方案也能算出 170 tok/s（用户实测同一张卡只有 19–21）。现在按上卡份额拆成
+    方案也能算出 170 tok/s（实测同一张卡只有 19–21）。现在按上卡份额拆成
     显存/内存两段串行相加。
     """
     bw, bw_src = gpu_bandwidth(gpu_name)

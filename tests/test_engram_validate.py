@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """外置 Engram 表校验（W3-04）：存在/扩展名/路径字符/主模型与分片冲突/A+B 互斥。
 
-`validate_external` 返回空串表示通过；所有失败都要求是**可读的中文句子**，因为会直接回给用户。
+`validate_external` 返回空串表示通过；所有失败都要求是**可读的中文句子**，因为会直接回给操作者。
 """
 import shutil
 import sys

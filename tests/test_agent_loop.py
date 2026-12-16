@@ -5,7 +5,7 @@
 每个场景最后都跑一次 `events.validate()`——这样"事件顺序对不对"由协议本身断言，
 而不是靠测试里再写一遍顺序规则。
 
-覆盖：单轮问答、工具轮、步数用尽、强制收尾轮、用户中断（有/无内容）、工具执行被取消、
+覆盖：单轮问答、工具轮、步数用尽、强制收尾轮、中断（有/无内容）、工具执行被取消、
 上游失败、length 截断、usage 只发一次、web 配额、历史消息形状。
 """
 
@@ -168,7 +168,7 @@ class TimingCase(unittest.TestCase):
     def test_tool_execution_time_is_not_in_the_round_timing(self):
         """工具执行发生在"上一轮"里，最后一轮计时从新一轮开始算。
 
-        合成测试：让工具睡 1 秒，最终 meta.ms 必须仍是毫秒级——否则用户会看到
+        合成测试：让工具睡 1 秒，最终 meta.ms 必须仍是毫秒级——否则会看到
         "用了工具速度就掉到个位数"（这正是之前的误判来源）。
         """
         class SlowExecutor(FakeExecutor):

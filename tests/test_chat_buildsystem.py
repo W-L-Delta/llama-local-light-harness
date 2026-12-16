@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """buildSystem 显式可调（高级接管）+ 控制台「高级采样」粗体。
 
-用户要求：
-- buildSystem 可以显式调整（设置里完全接管），但用户**一改就要弹警告**；
+约定：
+- buildSystem 可以显式调整（设置里完全接管），但操作者**一改就要弹警告**；
 - 控制台「高级采样」要和「采样参数」一样是粗体。
 """
 import unittest
@@ -35,7 +35,7 @@ class BuildSystemOverrideTest(unittest.TestCase):
     def test_settings_dialog_fields(self):
         for el in ("sSysAdv", "sSysOverride", "sSysOverrideText", "sSysFill"):
             self.assertIn('id="%s"' % el, SETTINGS, el)
-        # 默认折叠；展开时文本框里给当前 buildSystem 预览（用户要求）
+        # 默认折叠；展开时文本框里给当前 buildSystem 预览（约定）
         self.assertNotIn('id="sSysAdv" open', SETTINGS)
         self.assertIn('id="sSysAdv">', SETTINGS)
         self.assertIn("buildSystem（高级）", SETTINGS)
@@ -55,7 +55,7 @@ class BuildSystemOverrideTest(unittest.TestCase):
         self.assertIn("s.sysOverrideText = draft.sysOverrideText;", SETTINGS)
 
     def test_section_prefills_current_build_system(self):
-        # 展开 / 打开设置时异步填入当前 buildSystem，便于少量修改；用户改过就不覆盖
+        # 展开 / 打开设置时异步填入当前 buildSystem，便于少量修改；改过就不覆盖
         self.assertIn("async function fillSysPreview()", SETTINGS)
         self.assertIn("if (!el || !state.settings || state.settings.sysOverride) return;", SETTINGS)
         self.assertIn('if (el.dataset.dirty === "1") return;', SETTINGS)
@@ -74,7 +74,7 @@ class BuildSystemOverrideTest(unittest.TestCase):
         self.assertIn('$("sSysOverrideText").value = s.sysOverrideText || "";', FILL)
 
     def test_section_has_breathing_room(self):
-        # 用户反馈：按钮和下面「显示行首缩进」贴太紧；默认展开后要和上下字段分开
+        # 实测反馈：按钮和下面「显示行首缩进」贴太紧；默认展开后要和上下字段分开
         self.assertIn("#sSysAdv{margin:8px 0 18px}", CSS)
         self.assertIn("#sSysAdv .rowline{margin-top:10px}", CSS)
 

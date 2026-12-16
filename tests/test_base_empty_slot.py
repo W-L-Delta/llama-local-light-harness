@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""base 空槽化（2026-12-13 用户要求）：base 清空后只是一个占位槽，不参与任何选择。
+"""base 空槽化（2026-12-13 约定）：base 清空后只是一个占位槽，不参与任何选择。
 
 覆盖：
 - `modelcards.card_available / available_roles / first_available_role`

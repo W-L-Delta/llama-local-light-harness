@@ -169,7 +169,7 @@
       $("#ramProc").textContent = [procTxt, cacheTxt].filter(Boolean).join(" · ");
     }
 
-    // Linux 版：面板由 systemd 守护，不要让用户从页面里关掉
+    // Linux 版：面板由 systemd 守护，不要让操作者从页面里关掉
     if (d.platform === "linux") {
       const q = $("#btnQuit");
       if (q) q.style.display = "none";
@@ -183,7 +183,7 @@
     const nextVal = $("#fNextRun");
     const nextRow = nextVal && nextVal.closest ? nextVal.closest(".fact") : null;
     if (isLinux) {
-      // Linux 没有「计划任务 / 下次检查」：保活 = systemd 用户单元 enable + 登录自启
+      // Linux 没有「计划任务 / 下次检查」：保活 = systemd 个人单元 enable + 登录自启
       if (nextRow) nextRow.style.display = "none";
       $("#fKeepalive").textContent = !kaKnown ? T("无法查询")
         : ka.exists === false ? (ka.state === "not-installed" ? T("未安装") : T("不可用"))

@@ -106,7 +106,7 @@ function fillForm() {
     const mtpEl = $("#mtp");
     if (mtpEl) {
       mtpEl.checked = !!m.mtp;
-      // 用户正在输入时不覆盖（这些值只在「应用并重启」时提交）
+      // 正在输入时不覆盖（这些值只在「应用并重启」时提交）
       if (document.activeElement !== $("#mtpModel")) $("#mtpModel").value = m.mtp_model || "";
       if (document.activeElement !== $("#extraArgs")) $("#extraArgs").value = m.extra_args || "";
       const dtEl = $("#draftThreads");
@@ -165,7 +165,7 @@ function fillForm() {
     const av = $("#sModelAvatar"); if (av) av.src = currentAvatarUrl(m);
   }
 
-  // 只写文案/提示/动态选项，不改任何用户可编辑的值。
+  // 只写文案/提示/动态选项，不改任何可编辑的值。
   // 语言切换（i18n.js 的 storage 事件）调用的就是这里。
   function renderFormTexts(d, m) {
     if (!d || !m) return;

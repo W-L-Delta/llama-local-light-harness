@@ -4,7 +4,7 @@
 启动器把 `extra_args` 拼在最后，llama.cpp 对同名参数取最后一次；Engram/MoE 这类
 由卡片生成的参数在检测到手写同名 flag 时干脆跳过生成——两条路径都是「额外启动参数
 优先」。这里只负责在保存前把「卡片会传、extra_args 也传了且值不同」的参数列出来，
-让用户确认；不改变任何传参逻辑。
+让确认；不改变任何传参逻辑。
 """
 from __future__ import annotations
 
@@ -201,7 +201,7 @@ def conflicts(effective: dict, extra_text: str) -> list[dict]:
 
 
 def apply_guard(effective: dict, extra_text: str, force: bool) -> dict | None:
-    """有冲突且用户还没确认时，返回给前端的 409 响应体；可以继续则返回 None。
+    """有冲突且还没确认时，返回给前端的 409 响应体；可以继续则返回 None。
 
     `ops._apply` 和 `tuning.apply_recommend` 共用同一口径：确认后带 force 重发。
     """

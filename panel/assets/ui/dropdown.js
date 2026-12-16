@@ -4,7 +4,7 @@
 // panel/assets/ui.css 与对话页 web/assets/chat.css 各有一份（都走主题变量）。
 //
 // 原生 <select> 的弹出层由浏览器/GTK 绘制，Linux 深色系统主题下会出现
-// 「浅色页面 + 纯黑下拉框」的割裂（用户反馈；控制台与对话页都有）。这里把所有
+// 「浅色页面 + 纯黑下拉框」的割裂（实测反馈；控制台与对话页都有）。这里把所有
 // select 包一层自绘菜单，颜色全部走主题变量；原生 select 仍保留（值/change 都照旧）。
 // 动态插入的弹窗（一键推荐、新建模型卡、设置、移动会话）由 MutationObserver 自动接管。
 //
@@ -152,7 +152,7 @@
         if (sel.disabled || opt.disabled) return;
         if (sel.selectedIndex !== i) {
           sel.selectedIndex = i;
-          // 模拟原生 <select> 的用户选择：先 input 后 change，两个都冒泡。
+          // 模拟原生 <select> 的选择：先 input 后 change，两个都冒泡。
           // 以前只派发 change，监听 input 的模块收不到更新——「自定义」信任里选完
           // 「只问高危」后 trustDraft 不更新，2.5s 轮询又用服务端旧值把下拉弹回去。
           sel.dispatchEvent(new Event("input", { bubbles: true }));
@@ -272,7 +272,7 @@
     }
     if (key === "Tab") {
       // 关闭菜单、焦点先回到按钮，再让浏览器按默认行为从按钮往后 Tab。
-      // 不 preventDefault：否则 Tab 会被吞掉，用户得按两次。
+      // 不 preventDefault：否则 Tab 会被吞掉，得按两次。
       close(openSel, true);
     }
   }

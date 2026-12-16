@@ -1,5 +1,5 @@
   :root{
-    /* 首屏兜底配色 = 新用户默认外观（白 + 蓝，v0.2.4 起）。
+    /* 首屏兜底配色 = 新账户默认外观（白 + 蓝，v0.2.4 起）。
        刷新时 theme-boot.js 会先用 localStorage 里的上一套调色板覆盖这里，
        所以正常情况下这里只在「第一次打开 / 缓存被清」时被看到。 */
     --bg:#ffffff; --panel:rgba(255,255,255,.88); --panel2:rgba(255,255,255,.80);
@@ -63,7 +63,7 @@
   @keyframes conv-marquee{from{transform:translateX(0)}to{transform:translateX(calc(-1 * var(--shift,0px)))}}
   .ws .del,.ws .ren,.conv .del,.conv .ren{visibility:hidden;color:var(--dim2)}
   .ws:hover .del,.ws:hover .ren,.conv:hover .del,.conv:hover .ren{visibility:visible}
-  /* 键盘 Tab 进到行内按钮时也要显示（P2-13）：只在 hover 显示的话键盘用户看不见目标 */
+  /* 键盘 Tab 进到行内按钮时也要显示（P2-13）：只在 hover 显示的话键盘看不见目标 */
   .ws:focus-within .del,.ws:focus-within .ren,.conv:focus-within .del,.conv:focus-within .ren{visibility:visible}
   /* 伪按钮（div/span）的键盘焦点环：键盘操作时清楚知道当前在哪（P2-13） */
   button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible,
@@ -229,7 +229,7 @@
   code{font-family:ui-monospace,Consolas,monospace;font-size:12.5px}
   .bub code{background:var(--sunken);padding:1px 4px;border-radius:4px}
   .bub pre code{background:none;padding:0;color:#d4d4d4}
-  /* 工具审批弹窗里的参数/命令：浅色主题下原来是写死的深色背景，黑底黑字（用户反馈） */
+  /* 工具审批弹窗里的参数/命令：浅色主题下原来是写死的深色背景，黑底黑字（实测反馈） */
   .approve-args{white-space:pre-wrap;word-break:break-all;background:var(--sunken);color:var(--text);
     border:1px solid var(--line);border-radius:8px;padding:10px;margin:8px 0 0;
     font:12px/1.55 ui-monospace,Consolas,"Cascadia Code",monospace;max-height:200px;overflow:auto}
@@ -263,7 +263,7 @@
   .amsg-meta .act{display:inline-flex;align-items:center;gap:4px;border:1px solid transparent;
     border-radius:6px;background:none;color:var(--dim2);font:inherit;padding:2px 6px;cursor:pointer}
   .amsg-meta .act:hover{color:var(--accent);border-color:var(--line2);background:var(--field)}
-  /* 用户消息底栏：发出时间 + 复制；被中断的那一轮才出现「删除这条提问」 */
+  /* 提问消息底栏：发出时间 + 复制；被中断的那一轮才出现「删除这条提问」 */
   .umsg-meta{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap;
     margin-top:8px;padding-top:6px;border-top:1px solid var(--line);font-size:11px;color:var(--dim2);
     font-family:ui-monospace,Consolas,"Cascadia Code",monospace;user-select:none}
@@ -276,7 +276,7 @@
     border-radius:6px;background:none;color:var(--dim2);font:inherit;padding:2px 6px;cursor:pointer}
   .umsg-meta .act:hover{color:var(--red);border-color:var(--line2);background:var(--field)}
   /* 被中断的回答：气泡里补一句说明 */
-  /* 请求失败（非用户中止）落库后的失败说明（P2-9） */
+  /* 请求失败（非操作者中止）落库后的失败说明（P2-9） */
   .failure-mark{margin-top:8px;padding-top:6px;border-top:1px dashed var(--line2);color:var(--red);
     font-size:12px;line-height:1.6;overflow-wrap:anywhere}
   .failure-hint{margin-top:6px;color:var(--amber);font-size:11.5px;line-height:1.6}
@@ -291,7 +291,7 @@
   .tip[hidden]{display:none}
   .interrupted-mark{margin-top:8px;padding-top:6px;border-top:1px dashed var(--line2);
     color:var(--amber);font-size:11.5px;font-family:ui-monospace,Consolas,"Cascadia Code",monospace}
-  /* 代码块「复制」按钮：放在代码块上方单独一行，不再绝对定位压住第一行文字（用户反馈 2026-12-13） */
+  /* 代码块「复制」按钮：放在代码块上方单独一行，不再绝对定位压住第一行文字（2026-12-13 实测反馈） */
   .code-wrap{margin:8px 0}
   .code-head{display:flex;justify-content:flex-end;align-items:center;gap:6px;margin-bottom:4px}
   .code-wrap pre{margin:0}
@@ -431,7 +431,7 @@
   .fld .rowline input{flex:1}
   .hintx{font-size:11px;color:var(--dim2);margin-top:5px;line-height:1.5}
 #sLlamaHint{word-break:break-all}
-  /* buildSystem 高级区（设置弹窗）：默认展开后与上下字段拉开距离（用户反馈太挤） */
+  /* buildSystem 高级区（设置弹窗）：默认展开后与上下字段拉开距离（实测反馈太挤） */
   #sSysAdv{margin:8px 0 18px}
   #sSysAdv>summary{margin-bottom:8px}
   #sSysAdv .hintx{margin:0 0 10px}

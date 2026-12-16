@@ -62,7 +62,7 @@
     return c ? "hsla(" + c.h.toFixed(0) + "," + c.s.toFixed(0) + "%," + c.l.toFixed(0) + "%," + a + ")" : hex;
   };
 
-  // 新用户 / 未设置时的默认外观：白色主题 + 蓝色强调色（和聊天页 core.js 的常量对应）
+  // 新账户 / 未设置时的默认外观：白色主题 + 蓝色强调色（和聊天页 core.js 的常量对应）
   const DEFAULT_THEME = "#ffffff";
   const DEFAULT_ACCENT = "#4d6aff";
 
@@ -158,7 +158,7 @@
     apply(settings.accent, settings.accentColor);
   }
 
-  // 先按默认白/蓝渲染一帧：既避免深色闪一下，也让全新用户（还没有会话文件）
+  // 先按默认白/蓝渲染一帧：既避免深色闪一下，也让全新账户（还没有会话文件）
   // 打开控制台时就是默认外观
   apply(DEFAULT_THEME, DEFAULT_ACCENT);
 

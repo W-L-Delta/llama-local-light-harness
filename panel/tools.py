@@ -6,7 +6,7 @@
     write 工作区写入：+ write / edit / delete（路径必须在工作区内）
     full  完全访问：+ shell 命令，且允许访问工作区外的路径
 
-所有写操作与命令执行在对话程序里都会先弹审批框，用户点了才真正执行。
+所有写操作与命令执行在对话程序里都会先弹审批框，点了才真正执行。
 
 网络能力已按职责拆到 panel/core/，本文件不再直接实现：
     core/search*.py   搜索：引擎池/熔断（search_engines）、解析与摘要（search_parse）、
@@ -341,8 +341,8 @@ def _shell_argv(cmd: str) -> list[str]:
 
     Windows：`powershell.exe -NoProfile -NonInteractive`（不加载 profile）。
     Linux：`bash --noprofile --norc -c`——不再用 `-lc` 登录 shell：避免每条命令都加载
-    用户 profile（改 PATH/cwd、打印横幅、定义同名 shell 函数覆盖白名单里的程序）。
-    PATH 用面板进程自己的环境（与 Windows 侧一致）；桌面入口启动若缺用户 bin，
+    账户 profile（改 PATH/cwd、打印横幅、定义同名 shell 函数覆盖白名单里的程序）。
+    PATH 用面板进程自己的环境（与 Windows 侧一致）；桌面入口启动若缺个人 bin，
     把目录写进 PATH 或用绝对路径。
     """
     if IS_WIN:

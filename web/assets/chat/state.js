@@ -56,7 +56,7 @@
   trustAsked: Array.isArray(c.trustAsked) ? c.trustAsked : [],
   draft: typeof c.draft === "string" ? c.draft : "",
   model: c.model || "",
-  userPick: !!c.userPick,     // 用户是否在右上角下拉框里主动选过模型
+  userPick: !!c.userPick,     // 是否在右上角下拉框里主动选过模型
   ctxUsed: Number(c.ctxUsed) || 0,
   summary: c.summary || "",
   summaryUpTo: Number(c.summaryUpTo) || 0,
@@ -76,7 +76,7 @@
     // 旧值是个高亮色（例如 #4dfcff），直接拿来推导底色会把界面变成浅色主题，所以一次性清掉。
     //
     // v0.2.6：迁移标记改存服务端 settings.accentMigrated（以前只打 localStorage）。
-    // 只打 localStorage 时换浏览器/清 profile 会再命中一次，把用户后来手动选的 accent 清空；
+    // 只打 localStorage 时换浏览器/清 profile 会再命中一次，把后来手动选的 accent 清空；
     // 现在以服务端标记为准 —— 任何浏览器写过一次，其它浏览器/设备都认这个标记。
     // localStorage 的旧标记只当兼容提示：已经迁移过的老 profile 不再重复清 accent。
     {
@@ -255,7 +255,7 @@
 
   // 中断回合落库有延迟：浏览器 abort() 立即断流，服务端要等探活/下一次写帧才发现断线，
   // 才写 interrupted 占位并给提问打标记。紧接着的 loadState 常只看到提问（旧状态重绘后
-  // 连中断气泡和「删除本轮」都没了，2026-12-14 用户反馈）。这里等一拍后轮询到
+  // 连中断气泡和「删除本轮」都没了，2026-12-14 实测反馈）。这里等一拍后轮询到
   // 服务端会话末尾不再是 user（assistant 的中断/失败占位已落库，或提问已被回滚）。
   async function reloadAfterAbort(convId) {
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

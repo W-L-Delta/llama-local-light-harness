@@ -147,7 +147,7 @@
     return relLum(lifted) > 0.86 ? "#dbe6f5" : lifted;
   }
 
-  // 主题色 = 用户选的那个颜色**本身**（不再调制成一套暗色）。
+  // 主题色 = 选的那个颜色**本身**（不再调制成一套暗色）。
   // 只按它的亮度决定文字深浅；面板/输入框是它的同色变体，保证还是同一个颜色。
   function derivePalette(hex) {
     const base = normHex(hex);
@@ -258,7 +258,7 @@
     try { localStorage.setItem("llama-palette", JSON.stringify(vars)); } catch (e) {}
     crossfade(imageUrl || "");
     const tint = $("tint");
-    // 有自定义背景图时不再压暗：用户要的是图片本来的色彩
+    // 有自定义背景图时不再压暗：要的是图片本来的色彩
     if (tint) tint.style.opacity = imageUrl ? "0" : "1";
     const logo = $("brandLogo");
     if (logo && skin.logo) logo.src = LOGO_DIR + skin.logo;
@@ -289,7 +289,7 @@
   }
   function themeFor(model) {
     const map = window.__themeCfg;
-    // 注意：空对象也要覆盖缓存 —— 用户把最后一个模型外观清掉时，接口会返回 {}
+    // 注意：空对象也要覆盖缓存 —— 操作者把最后一个模型外观清掉时，接口会返回 {}
     if (map && typeof map === "object") lookCache = map;
     const hit = model && lookCache[roleOf(model)];
     return hit && typeof hit === "object" ? { ...hit, __role: roleOf(model) } : {};
@@ -304,9 +304,9 @@
     // 多模型常驻：全局主题色/强调色一律用设置里的默认值，模型卡只保留聊天背景。
     // 否则同时常驻多个模型时，界面会跟着「当前模型」变色，和「全局外观」的语义冲突。
     const poolOn = !!(window.poolCfg && window.poolCfg.enabled);
-    // 主题色：模型卡（非常驻时）> 设置里的默认主题色 > 新用户默认（白）
+    // 主题色：模型卡（非常驻时）> 设置里的默认主题色 > 新账户默认（白）
     const themeColor = (poolOn ? "" : custom.theme) || cfg.accent || window.DEFAULT_THEME || "#ffffff";
-    // 强调色：模型卡（非常驻时）> 设置里的默认强调色 > 新用户默认（蓝）
+    // 强调色：模型卡（非常驻时）> 设置里的默认强调色 > 新账户默认（蓝）
     const accentColor = (poolOn ? "" : custom.accent) || cfg.accentColor || window.DEFAULT_ACCENT || "#4d6aff";
     // 背景图单独走 URL（带内容 rev，浏览器可长期缓存）；custom.bg 是 rev，不是图本身
     const imageUrl = custom.bg

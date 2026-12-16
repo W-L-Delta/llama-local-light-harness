@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
-"""同步脚本守卫（用户要求：开发更新必须能同步到本地实机）。
+"""同步脚本守卫（约定：开发更新必须能同步到本地实机）。
 
 两层：
 * 静态断言：排除项、默认不写入、不删除、目标校验、复制失败退出码（R-14）。
 * 行为测试（真 PowerShell，仅 Windows）：在临时源/目标树上跑 `-Apply` / 默认 dry-run，
   验证 chat-app/lib、chat-app 根 WebView2 DLL、轮转日志、sync-linux-from-win.sh 真的
-  没被同步；复制失败时进程退出码为 1。不会碰用户安装目录。
+  没被同步；复制失败时进程退出码为 1。不会碰安装目录。
 """
 import os
 import shutil
@@ -205,7 +205,7 @@ class SyncBehaviorTest(unittest.TestCase):
         self.assertEqual(proc.returncode, 1, out)
         self.assertIn("失败: 1", out)
         self.assertIn("同步未完成", out)
-        # 其他文件仍然复制了，失败只影响被挡住的那个（便于用户修复后重跑）
+        # 其他文件仍然复制了，失败只影响被挡住的那个（便于操作者修复后重跑）
         self.assertEqual((self.target / "panel" / "app.py").read_text(encoding="utf-8"), "# app\n")
         self.assertFalse((self.target / "panel" / "sub" / "blocked.txt").exists())
 

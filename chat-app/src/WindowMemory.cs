@@ -95,7 +95,7 @@ namespace LlamaChat
                 if (r != DialogResult.Yes) return;
                 confirmed = true;
                 // 面板可能已经退出、或者配了 token（旧版面板还没重启）——失败就自己禁用保活任务，
-                // 否则用户以为停了，3 分钟后保活又把 llama-server 拉起来。
+                // 否则以为停了，3 分钟后保活又把 llama-server 拉起来。
                 bool ok = PostJson(Program.ConsoleUrl + "/api/exit", "{\"restore_keepalive\":true}", 3000);
                 if (!ok)
                 {

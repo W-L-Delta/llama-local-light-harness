@@ -3,8 +3,8 @@
 // 入口位于 HTML 的「权限与外观」(#permsGroup) 内。
 
   const SANDBOX_LEVEL_TEXT = {
-    off: "未启用", L0: "未隔离", L1: "L1 文件隔离",
-    L2: "L2 文件 + 网络隔离", L3: "L3 严格隔离",
+    off: "不启用", L0: "未隔离", L1: "文件隔离",
+    L2: "文件 + 网络隔离", L3: "严格隔离",
   };
   const SANDBOX_FEATURE_TEXT = {
     fs_isolation: "文件隔离", net_isolation: "网络隔离",
@@ -12,7 +12,7 @@
   };
   // S-04：L1 只做文件隔离、不隔离网络；Linux L1 的 shell 可访问本机面板 API（默认无 token 时等于控制面）。
   // 不改 L1 语义/后端，只把风险显式写在级别状态与降级确认里。
-  const L1_WARNING = "L1 仅做文件隔离、不隔离网络；Linux 下 L1 的 shell 可访问本机面板 API（默认无 token 时等于控制面）。";
+  const L1_WARNING = "文件隔离仅限制文件访问、不隔离网络；Linux 下 shell 可访问本机面板 API（默认无 token 时等于控制面）。";
 
   let sandboxLast = null;
   let sandboxReq = 0;

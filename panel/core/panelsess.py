@@ -147,7 +147,7 @@ def _find_conv_meta(index: dict, conv_id: str) -> dict | None:
 def set_conv_tools_sig(conv_id: str, signature: str) -> bool:
     """只改会话元数据里的 `toolsSig`（W8）。
 
-    故意 **不更新** 索引的 `updatedAt`：这是服务端内部签名，不是用户/另一个窗口的
+    故意 **不更新** 索引的 `updatedAt`：这是服务端内部签名，不是界面/另一个窗口的
     编辑，浏览器不该因此收到 409 并重载（否则「改权限后立刻发消息」会把刚改的权限
     冲回旧值）。浏览器下一次 uiOnly 保存时由 `merge_ui_state` 保留磁盘值。
     """
@@ -242,7 +242,7 @@ def _backup_index() -> None:
 
 
 def _archive_deleted(path: Path, cid: str) -> None:
-    """删会话前先留档，用户误删还能捞回来。"""
+    """删会话前先留档，误删还能捞回来。"""
     try:
         DELETED_DIR.mkdir(parents=True, exist_ok=True)
         target = DELETED_DIR / f"{time.strftime('%Y%m%d-%H%M%S')}-{cid}.json"
@@ -409,7 +409,7 @@ def merge_ui_state(payload: dict) -> dict:
     标题也以服务端为准：浏览器手里可能还是旧值（例如新建会话后一直没刷新，
     `conv.title` 仍是「新会话」），整包保存会把服务端已经按第一轮提问写好的标题
     覆盖回「新会话」，下一轮服务端又会拿最新提问命名 → 标题变成最后一次提问
-    （2026-12-13 用户反馈）。只有浏览器 **明确改名**（非默认值）时才采用。
+    （2026-12-13 实测反馈）。只有浏览器 **明确改名**（非默认值）时才采用。
     """
     data = load_sessions()
     if not isinstance(data, dict):

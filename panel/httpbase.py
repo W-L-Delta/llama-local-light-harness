@@ -223,7 +223,7 @@ class PanelHTTPBase(BaseHTTPRequestHandler):
         """对端是否已经关闭连接（FIN 到达）。
 
         只看写失败是不够的：SSE 的帧很小，浏览器关掉标签页之后，接下来几次
-        `wfile.write` 仍会成功（进内核缓冲），服务端会以为用户还在看，
+        `wfile.write` 仍会成功（进内核缓冲），服务端会以为还在看，
         把整轮跑完——"点停止"于是变成了"界面断开但模型继续生成"。
         这里对请求 socket 做一次非阻塞探活：可读且读到 EOF 就是关了。
         """
@@ -265,7 +265,7 @@ class PanelHTTPBase(BaseHTTPRequestHandler):
             self.headers.get("X-Llama-Lang") or self.headers.get("Accept-Language"))
 
     def _localize_payload(self, value, depth: int = 0):
-        """只翻译错误/提示类字段，避免碰用户内容和日志正文。"""
+        """只翻译错误/提示类字段，避免碰对话内容和日志正文。"""
         if self._lang() != "en" or depth > 6:
             return value
         if isinstance(value, dict):
@@ -329,7 +329,7 @@ class PanelHTTPBase(BaseHTTPRequestHandler):
         不支持 LAN 访问：--host 给非回环地址会在启动时被拒绝（见 main），
         否则浏览器 Host 白名单就得放开到网卡 IP，DNS rebinding 防护会失效。
         远程访问请用 SSH 端口转发：
-            ssh -L 8090:127.0.0.1:8090 用户名@这台机器
+            ssh -L 8090:127.0.0.1:8090 账号@这台机器
         """
         port = self.panel_port
         bind = str(self.bind_host or "").strip().lower()
@@ -356,7 +356,7 @@ class PanelHTTPBase(BaseHTTPRequestHandler):
             self._error("origin not allowed", 403)
             return False
         # 可选鉴权：没配 [panel] token 时下面这段等于不存在（默认行为不变）。
-        # 防的是「同一台机器上的其它用户/进程」，不是公网访问。
+        # 防的是「同一台机器上的其它账户/进程」，不是公网访问。
         #
         # AUTH-01：/api/ping 例外。启动脚本 / 桌面入口靠它判断「面板有没有在跑」，
         # 探测请求不带 token；配了口令后如果 ping 也 401，就会被误判成没起来、

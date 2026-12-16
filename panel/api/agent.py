@@ -29,7 +29,7 @@ MAX_PROMPT = 20000
 def post_0_agent_run(h, path, payload, A):  # noqa: N802 - 路由函数命名跟随其它 handler
     """非流式：跑完整个回合，一次性返回收尾消息与事件类型序列。
 
-    注意这里 **不开交互式审批**：非流式请求没法把 `tool.approval` 送到用户面前，
+    注意这里 **不开交互式审批**：非流式请求没法把 `tool.approval` 送到面前，
     等 300 秒票据只会把请求挂死。需要写操作请用 `/api/agent/stream`。
     """
     try:
@@ -55,7 +55,7 @@ def post_1_agent_stream(h, path, payload, A):  # noqa: N802
     落库所有权在服务端：`session` 注入的是 `_SessionSink`，loop 每产出一条消息
     就写进会话文件（浏览器不再整包写会话）。客户端中途断开时不是简单放弃：
     先把取消信号打上，再把生成器**排空**——loop 会在下一个检查点收尾并把
-    "中断"占位写进会话，用户下次打开还能看到半截回答。
+    "中断"占位写进会话，下次打开还能看到半截回答。
     """
     from agent.cancel import CancelSignal
 
@@ -284,7 +284,7 @@ def _prepare(payload, *, interactive: bool = True, persist_user: bool = True) ->
         raise runtime.RuntimeError_(str(exc)) from exc
 
     # `at` = 实际发出去/被模型收到的时间（迁移前是浏览器 `Date.now()`，tools.js:294）；
-    # 少了它，用户气泡底栏的「发出时间」会整条消失。
+    # 少了它，气泡底栏的「发出时间」会整条消失。
     user_message: dict = {"role": "user", "content": content,
                           "at": int(time.time() * 1000)}
     files_meta = _files_meta(payload.get("files"))
@@ -330,7 +330,7 @@ def _prepare(payload, *, interactive: bool = True, persist_user: bool = True) ->
             # 纯展示字段：to_api_message 只取 role/content/images，不会发给模型
             user_message["perm_changed"] = True
 
-    # 用户这条消息也要落库：loop 只写它自己产出的消息，提问由调用方先写。
+    # 这条消息也要落库：loop 只写它自己产出的消息，提问由调用方先写。
     # 流式端点会先把长连接额度拿到手（persist_user=False），成功后才写，
     # 避免 503 留下“只有提问、没有回答”的孤儿轮。
     sink = _make_session(view.conv, _title_for(prompt) if not regen else "")
@@ -408,7 +408,7 @@ class _SessionSink:
     def append(self, message: dict) -> None:
         from agent import sessions
 
-        # 标题只跟着第一条消息写一次，之后留空（否则每轮都会覆盖用户改过的标题）
+        # 标题只跟着第一条消息写一次，之后留空（否则每轮都会覆盖改过的标题）
         title = self.title if self.written == 0 else None
         sessions.append(self.conv, message, title=title)
         self.written += 1

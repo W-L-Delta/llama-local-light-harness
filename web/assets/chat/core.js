@@ -4,7 +4,7 @@
 
   const $ = (id) => document.getElementById(id);
   const CACHE_KEY = "llama-chat-cache-v3";
-  // 新用户 / 「恢复默认」的默认外观：白色主题 + 蓝色强调色。
+  // 新账户 / 「恢复默认」的默认外观：白色主题 + 蓝色强调色。
 // 空串是「未设置」的哨兵值，真正渲染时由 skins.js / 设置弹窗回落到这两个常量。
 const DEFAULT_THEME = "#ffffff";
 const DEFAULT_ACCENT = "#4d6aff";
@@ -68,7 +68,7 @@ async function loadModelLook() {
       .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
   // ---- 键盘可访问性（P2-13）----
-  // 会话/工作区/权限菜单这些「伪按钮」是 div/span：只有 click 的话键盘用户根本到不了。
+  // 会话/工作区/权限菜单这些「伪按钮」是 div/span：只有 click 的话键盘操作者根本到不了。
   // 统一用这个绑定：Tab 能聚焦（调用方加 tabindex/role），Enter/Space 等同点击。
   function isActivateKey(e) {
     return e.key === "Enter" || e.key === " " || e.key === "Spacebar"
@@ -419,7 +419,7 @@ async function loadModelLook() {
     return box && box.path ? box.path : null;
   }
 
-// 把用户选的图片压成 128×128 JPEG data URL（头像用）
+// 把选的图片压成 128×128 JPEG data URL（头像用）
 function resizeImageToDataUrl(file, size) {
   size = size || 128;
   return new Promise((resolve, reject) => {

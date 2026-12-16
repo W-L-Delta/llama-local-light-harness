@@ -45,7 +45,7 @@ function check(name, fn) {
     .catch((e) => { failures.push(`${name}: ${e.message}`); });
 }
 
-// 模拟 dialog：把 body 记到 captured，再按「用户点了允许」触发 onOpen/onclick。
+// 模拟 dialog：把 body 记到 captured，再按「点了允许」触发 onOpen/onclick。
 let captured = null;
 function clickAllow({ hasRemember, rememberChecked }) {
   captured = null;
@@ -62,7 +62,7 @@ function clickAllow({ hasRemember, rememberChecked }) {
         },
       };
       opts.onOpen(box, (v) => resolve(v));
-      yes.onclick();     // 用户点「允许」
+      yes.onclick();     // 点「允许」
     });
   };
 }

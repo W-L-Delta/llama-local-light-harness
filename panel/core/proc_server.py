@@ -271,7 +271,7 @@ def keepalive_cached() -> dict:
 
 
 def keepalive_state_linux() -> dict:
-    """Linux 下「保活」= systemd **用户**单元是否 enable（以及当前是否 active）。
+    """Linux 下「保活」= systemd **个人**单元是否 enable（以及当前是否 active）。
 
     和 Windows 的计划任务不是一回事：这里没有「每 3 分钟检查一次」，也没有
     「下次检查」——开机由 systemd 拉起、挂了由 Restart=on-failure 拉起。
@@ -307,7 +307,7 @@ def keepalive_state_linux() -> dict:
 
 def set_keepalive(enabled: bool) -> dict:
     if not IS_WIN:
-        # 服务由 systemd **用户**单元管理：面板不替用户改 enable 状态，
+        # 服务由 systemd **个人**单元管理：面板不替改 enable 状态，
         # 只回报真实状态，界面上把开关置灰（命令写进 note 方便复制）。
         st = keepalive_state_linux()
         return {
@@ -334,7 +334,7 @@ def set_keepalive(enabled: bool) -> dict:
 
     # 不要在请求线程里同步等第二次 PowerShell（审计 P2-7）：先按操作结果更新缓存，
     # 再让已有的后台刷新去确认真实状态；前端下一次轮询（2.5s）就会看到最终值。
-    # 如果 schtasks 实际没生效，缓存会在几百毫秒内被后台刷新纠正，用户看到开关弹回。
+    # 如果 schtasks 实际没生效，缓存会在几百毫秒内被后台刷新纠正，看到开关弹回。
     state = dict(_KA_CACHE["data"] or {})
     state.update({"exists": True, "enabled": bool(enabled),
                   "state": "enabled" if enabled else "disabled"})

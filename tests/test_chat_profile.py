@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""守卫：用户名字/头像只用于显示，不能进入模型上下文。
+"""守卫：昵称/头像只用于显示，不能进入模型上下文。
 
-- buildSystem 只拼模型提示词、用户系统提示词、工作区
+- buildSystem 只拼模型提示词、自定义系统提示词、工作区
 - 发送/工具模块不引用 userName/userAvatar
 - toApiMessage 只取 content/images/tool_calls
 """
@@ -43,7 +43,7 @@ class ProfileDisplayOnlyTest(unittest.TestCase):
         self.assertIn("m.content", body)
 
     def test_workspace_path_is_not_embedded(self):
-        # 用户要求：系统提示里不再写工作区绝对路径。文件工具只用相对路径，
+        # 约定：系统提示里不再写工作区绝对路径。文件工具只用相对路径，
         # shell 的 cwd 就是工作区（需要绝对路径时模型可以 Get-Location）。
         body = between(read("send.js"), "async function buildSystem(", "function autoTitle")
         self.assertNotIn("沙箱根", body)

@@ -7,12 +7,12 @@ Windows 不走这里：调用方在 ``IS_WIN`` 时直接返回启动脚本命令
 面板至少还能用启动脚本把服务拉起来，而不是整条链路一起死。
 
 作用域判定顺序（v0.2.6）：
-1. 用户级单元文件存在（``${XDG_CONFIG_HOME:-~/.config}/systemd/user/tlh-server.service``）→ user；
-2. 用户级 ``is-enabled`` 有正常输出 → user；
+1. 个人级单元文件存在（``${XDG_CONFIG_HOME:-~/.config}/systemd/user/tlh-server.service``）→ user；
+2. 个人级 ``is-enabled`` 有正常输出 → user；
 3. ``sudo -n true`` 可用 → system；
 4. 都不行 → none（纯脚本模式）。
 
-用户配置目录规则与 ``scripts/setup-linux.sh`` / ``scripts/start-llama.sh`` 一致：
+配置目录规则与 ``scripts/setup-linux.sh`` / ``scripts/start-llama.sh`` 一致：
 ``XDG_CONFIG_HOME`` 优先（非空即用），没设才退回 ``~/.config``——三处不一致时
 会出现「安装脚本写进 XDG 目录、面板却只认 ~/.config」的假「未安装」。
 
@@ -34,7 +34,7 @@ SCOPE_ENV = "TLH_SYSTEMD_SCOPE"
 
 
 def config_home() -> Path:
-    """用户配置目录基准，等价于 shell 里的 ``${XDG_CONFIG_HOME:-$HOME/.config}``。"""
+    """配置目录基准，等价于 shell 里的 ``${XDG_CONFIG_HOME:-$HOME/.config}``。"""
     raw = (os.environ.get("XDG_CONFIG_HOME") or "").strip()
     if raw:
         return Path(raw)
@@ -42,7 +42,7 @@ def config_home() -> Path:
 
 
 def user_unit_path(unit: str = UNIT) -> Path:
-    """用户级单元文件位置（测试里会被替换）。"""
+    """个人级单元文件位置（测试里会被替换）。"""
     return config_home() / "systemd" / "user" / f"{unit}.service"
 
 
