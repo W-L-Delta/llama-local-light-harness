@@ -295,9 +295,9 @@ class BrowserSseSmokeCase(unittest.TestCase):
         sc = payload.get("scrollCheck") or {}
         self.assertTrue(sc.get("during", {}).get("busy"), "滚动检查时回答应仍在进行")
         self.assertLessEqual(sc.get("during", {}).get("top", 999), 2,
-                             f"用户翻到顶部后回答继续时滚动条不能被抢回：{sc}")
+                             f"翻到顶部后回答继续时滚动条不能被抢回：{sc}")
         self.assertLessEqual(sc.get("after", {}).get("top", 999), 2,
-                             f"回答结束也不能把正在读旧内容的用户拉走：{sc}")
+                             f"回答结束也不能把正在读旧内容的操作者拉走：{sc}")
 
 
 if __name__ == "__main__":
