@@ -370,7 +370,7 @@
         await window.reloadAfterTurn(convRef.id, finishReason === "abort");
         const activeNow = !!(window.conv && window.conv() && String(window.conv().id) === String(convRef.id));
         if (activeNow) {
-          // 重建当前会话时不要默认强制滚底：用户可能在回答中翻到了前面。
+          // 重建当前会话时不要默认强制滚底：操作者可能在回答中翻到了前面。
           if (typeof window.renderChat === "function") window.renderChat({ noScroll: true });
           if (typeof window.renderConvs === "function") window.renderConvs();
           if (typeof window.refreshCtx === "function") window.refreshCtx();

@@ -363,7 +363,7 @@
     return withTag({ role: m.role, content: parts });
   }
   // 会话级线程缓存：切走一个还在流式回答的会话时，把它的 DOM（含实时气泡和
-  // 用户新发的气泡）整体摘下；切回来时原样挂上。气泡节点引用不变，事件继续
+  // 新发的提问气泡）整体摘下；切回来时原样挂上。气泡节点引用不变，事件继续
   // 往同一个节点写，不需要重建服务端历史。后台流结束时丢弃缓存。
   let renderedConv = "";
   const threadCache = new Map();
@@ -465,8 +465,8 @@
     if (!(opts && opts.noScroll) && !isConvBusy(activeId)) scrollBottom();
   }
   function scrollBottom() { const c = $("chatScroll"); if (c) c.scrollTop = c.scrollHeight; }
-  // 流式跟随：只有用户没有往上翻（stream.follow 未被滚动监听器关掉）且看的
-  // 正是这个会话时才滚；后台会话或用户正在读旧回答时绝不抢滚动条。
+  // 流式跟随：只有操作者没有往上翻（stream.follow 未被滚动监听器关掉）且看的
+  // 正是这个会话时才滚；后台会话或正在读旧回答时绝不抢滚动条。
   function scrollStream(convId) {
     const id = String(convId || "");
     const s = (typeof window.streamForConv === "function") ? window.streamForConv(id) : null;
