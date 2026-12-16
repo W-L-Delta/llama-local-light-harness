@@ -8,7 +8,9 @@
   async function summarizeNow() {
     const convRef = typeof conv === "function" ? conv() : null;
     if (!convRef) return;
-    if (window.busy) { window.toast(I18N.t("等这轮回答结束再摘要")); return; }
+    if (typeof window.activeConvBusy === "function" ? window.activeConvBusy() : window.busy) {
+      window.toast(I18N.t("等这轮回答结束再摘要")); return;
+    }
     const btn = document.getElementById("btnSum");
     if (btn) {
       btn.classList.add("busy");

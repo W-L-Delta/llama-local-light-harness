@@ -30,7 +30,7 @@
         if (ev.target && ev.target.closest && ev.target.closest(".ren,.del")) return;
         if (w.id === state.activeWs) return;
         saveDraft();
-        stopStream();
+        // 切工作区不中止模型回答；答完的会话仍在后台运行，回来可继续看实时内容。
         clearAttachments();   // 切工作区：A 的待发附件不能带到 B（P2-17）
         state.activeWs = w.id;
         state.activeConv = w.convs[0].id;
@@ -45,6 +45,9 @@
         ev.stopPropagation();
         const ok = await confirmDlg(I18N.t("删除工作区"), I18N.t("删除「{name}」及其 {n} 个会话？此操作不可撤销。", { name: wsNameText(w), n: w.convs.length }));
         if (!ok) return;
+        w.convs.forEach((cc) => {
+          if (typeof window.convBusy === "function" && window.convBusy(cc.id)) stopStream(cc.id);
+        });
         state.workspaces = state.workspaces.filter((x) => x.id !== w.id);
         if (!state.workspaces.length) {
           try { await createWorkspace(window.LEGACY_DEFAULTS.wsDefault); } catch (e) { toast(I18N.t("创建默认工作区失败：{msg}", { msg: e.message })); }
@@ -118,7 +121,6 @@
     }
 
     if (target.convs.some((x) => x.id === c.id)) { toast(I18N.t("目标工作区已有同一会话，已取消")); return; }
-    if (streamingConv === c.id) stopStream();
     src.convs = src.convs.filter((x) => x.id !== c.id);
     if (!src.convs.length) src.convs.push(newConv());
     target.convs.unshift(c);
@@ -200,8 +202,11 @@
     ws().convs.forEach((c) => {
       const el = document.createElement("div");
       el.className = "conv" + (c.id === state.activeConv ? " active" : "");
-      // 标题默认居中；名字长到放不下时改成左对齐（露出开头），悬停时来回滚动
-      el.innerHTML = '<span class="t"><span class="tt"></span></span>' +
+      const running = typeof window.convBusy === "function" && window.convBusy(c.id);
+      // 正在执行任务的会话在标题左侧显示转圈，单独占一格，不和标题/按钮重叠。
+      el.innerHTML = (running
+        ? '<span class="conv-busy" role="status" aria-label="' + I18N.t("正在执行任务") + '"></span>'
+        : '') + '<span class="t"><span class="tt"></span></span>' +
         '<span class="ren" role="button" tabindex="0" title="' + I18N.t("会话操作（重命名 / 复制 / 移动）")
         + '" aria-label="' + I18N.t("会话操作（重命名 / 复制 / 移动）") + '">✎</span>'
         + '<span class="del" role="button" tabindex="0" title="' + I18N.t("删除会话")
@@ -214,7 +219,7 @@
         if (ev.target && ev.target.closest && ev.target.closest(".ren,.del")) return;
         if (c.id === state.activeConv) return;
         saveDraft();
-        stopStream();
+        // 切会话不中止模型回答；发送准入由 canStartTurn 按模型/加载状态拦截。
         clearAttachments();   // 切会话：A 的待发附件不能带到 B（P2-17）
         state.activeConv = c.id;
         save(); renderAll(); applyDraft();
@@ -230,7 +235,7 @@
           const ok = await confirmDlg(I18N.t("删除会话"), I18N.t("删除「{name}」？此操作不可撤销。", { name: convTitleText(c) }));
           if (!ok) return;
         }
-        if (streamingConv === c.id) stopStream();
+        if (typeof window.convBusy === "function" && window.convBusy(c.id)) stopStream(c.id);
         const w = ws();
         w.convs = w.convs.filter((x) => x.id !== c.id);
         if (!w.convs.length) w.convs.push(newConv());
@@ -302,7 +307,7 @@
     const bound = c.model || "";
     if (sel && bound) {
       const has = Array.prototype.some.call(sel.options, (o) => o.value === bound);
-      if (has && !busy) {
+      if (has && !(typeof window.convBusy === "function" && window.convBusy(c.id))) {
         sel.value = bound;
         // 常驻多模型：会话绑定的才是真正要用的模型；否则 modelId 会停在上一张卡，
         // 导致请求发到 Y、权限/工具上限却按 X 算（8 秒轮询窗口内可越权）。

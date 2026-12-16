@@ -83,8 +83,9 @@
 
 
   async function trySend() {
-    if (busy) {
-      // 正在回答：不发新请求，先排到队列里，本轮结束后自动按顺序发送
+    const active = typeof window.activeConvBusy === "function" && window.activeConvBusy();
+    if (active) {
+      // 当前会话正在回答：不发新请求，先排到队列里，本轮结束后自动按顺序发送
       const text = $("input").value.trim();
       if (pendingAtts.length) {
         toast(I18N.t("排队暂不支持附件：请等这一轮结束再发"));
@@ -97,6 +98,13 @@
       if (c) c.draft = "";
       save();
       toast(I18N.t("已加入队列：本轮结束后自动发送"));
+      return;
+    }
+    const gate = typeof window.canStartTurn === "function"
+      ? window.canStartTurn(conv() && conv().id) : { ok: true };
+    if (!gate.ok) {
+      // 其它会话在回答、且模型/加载状态不允许并发：只拦截发送，保留输入框里的字。
+      toast(gate.message || I18N.t("等这轮回答结束再发送"));
       return;
     }
     const text = $("input").value.trim();
@@ -128,8 +136,7 @@
         },
       });
       if (!box) return;
-      // 生成中还切工作区：新工作区的输入框会被全局 busy 锁死，先把这一轮停掉
-      stopStream();
+      // 生成中也可以新建工作区；旧会话的流继续在后台跑，切回去能看实时内容。
       try {
         await createWorkspace(box.name);
       } catch (e) {
@@ -144,8 +151,7 @@
 
   $("convNew").addEventListener("click", () => {
     saveDraft();
-    // 流式期间新建会话：不中止的话新会话的输入框/发送会被 busy 锁住
-    stopStream();
+    // 流式期间也可以新建会话；旧会话的流继续在后台跑，切回去能看实时内容。
     clearAttachments();   // 新会话是空上下文：旧会话的待发附件不能带过来（P2-17）
     const c = newConv();
     ws().convs.unshift(c);
@@ -197,7 +203,7 @@
   // ---- 发送 / 停止 / 输入框草稿 / 模型下拉 ----
   // 这几个监听在加载时就要求 trySend 已定义，所以当初留在本文件，不能跟着输入助手走。
   $("btnSend").addEventListener("click", trySend);
-  $("btnStop").addEventListener("click", stopStream);
+  $("btnStop").addEventListener("click", () => stopStream());
   $("input").addEventListener("input", () => {
     autoGrow();
     // 草稿跟着会话走：实时记到当前会话上，切走/刷新都不会串

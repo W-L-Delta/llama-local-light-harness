@@ -65,7 +65,17 @@
       renderAll();
       applyDraft();          // 恢复上次没发出的草稿（按会话存）
       connect();
-      setInterval(() => { if (!busy) connect(); }, 8000);
+      // 只有当前会话在回答时跳过轮询；别的会话后台回答不影响当前模型列表刷新。
+      setInterval(() => { if (!window.activeConvBusy || !window.activeConvBusy()) connect(); }, 8000);
+      const scrollBox = $("chatScroll");
+      if (scrollBox) {
+        scrollBox.addEventListener("scroll", () => {
+          const s = (typeof window.activeStream === "function") ? window.activeStream() : null;
+          if (!s) return;
+          const near = scrollBox.scrollHeight - scrollBox.scrollTop - scrollBox.clientHeight <= 80;
+          s.follow = near;
+        });
+      }
       // 信任等级/卡设置改了要尽快生效：20s 轮询 + 切回标签页时立刻刷新。
       // 隐藏时不再空转（审计 P3-19）。
       setInterval(() => { if (document.visibilityState !== "hidden") refreshPeripheral(); }, 20000);

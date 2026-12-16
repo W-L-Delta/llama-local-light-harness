@@ -194,7 +194,7 @@ def post_3_agent_summarize(h, path, payload, A):  # noqa: N802
     if not body:
         return h._json({"ok": False, "error": "没有可摘要的新内容"}, 400)
     try:
-        text = runtime.make_transport().complete(
+        text = runtime.make_transport(base=runtime.server_base_for(view)).complete(
             summarize.request_payload(view.alias, body))
     except Exception as exc:  # noqa: BLE001 - 摘要失败是 502，不是 500
         return h._error("摘要请求失败：" + str(exc), 502)
@@ -347,7 +347,7 @@ def _prepare(payload, *, interactive: bool = True, persist_user: bool = True) ->
         "prompt_input": runtime.prompt_input_for(view),
         "tools": tools_schema,
         "chat_template_kwargs": runtime.thinking_kwargs(view),
-        "transport": runtime.make_transport(),
+        "transport": runtime.make_transport(base=runtime.server_base_for(view)),
         "image_resolver": attachments.data_url,
         # 交互式：档位用会话的；需要人工审批的调用会先发 tool.approval 事件，
         # 等前端调 /api/tools/confirm/decide 再继续（loop 负责等，见 agent/loop.py）。
@@ -386,7 +386,7 @@ def _maybe_summarize(view, history) -> tuple[str, int]:
                                     prev_summary=summary)
         if not body:
             return summary, up_to
-        text = runtime.make_transport().complete(
+        text = runtime.make_transport(base=runtime.server_base_for(view)).complete(
             summarize.request_payload(view.alias, body))
         if not text:
             return summary, up_to

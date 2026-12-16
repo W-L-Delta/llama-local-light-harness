@@ -18,10 +18,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "web"
 
-# 2026-12-12 实测（阶段 3 完成时）：web 源码 362,252 字节，聊天页 317,139 字节。
-# 上限 = 实测 + 约 3% 余量：留给小改动，但容不下"顺手加一个 30KB 的库"。
-TOTAL_BUDGET = 373_000
-CHAT_BUDGET = 327_000
+# 2026-12-16 实测：会话级并发/线程缓存/运行标记 + Markdown 行内解析/表格竖线修复后，
+# web 源码 388,843 字节，聊天页 338,409 字节。上限 = 实测 + 约 3% 余量。
+# 2026-12-12 基线：web 源码 362,252 字节，聊天页 317,139 字节。
+TOTAL_BUDGET = 401_000
+CHAT_BUDGET = 350_000
 MAX_SINGLE_FILE = 40_000        # 单个文件上限（现在最大是 chat.css 34KB）
 
 SOURCE_SUFFIXES = {".js", ".css", ".html"}
@@ -67,13 +68,14 @@ class BundleBudgetCase(unittest.TestCase):
         以及流结束后的整段重绘（公式/代码增强/截断提示，和旧路径收尾一致）。
         2026-12-13 再上调到 18KB：按迁移前的「一轮一个气泡」恢复渲染
         （startRound / finalizeRound 两个小工具），工具轨迹才能落在两轮之间。
-        这些都还是"消费事件 + 调既有渲染件"，没有长出循环或 prompt 组装。
+        2026-12-16 上调到 20KB：会话级流注册、切换会话不中止、回答中不强制滚底、
+        模型选择保存冲突处理。仍是消费事件 + 调既有渲染件，没有循环/prompt 组装。
         再往上就要警惕了：那说明有控制面逻辑被搬回了浏览器。
         """
         files = sources()
         for name in ("assets/chat/agent-client.js", "assets/chat/agent-render.js"):
             self.assertIn(name, files, f"{name} 不见了")
-            self.assertLess(files[name], 18_000, f"{name} 变胖了，检查是不是又长出了控制面逻辑")
+            self.assertLess(files[name], 20_000, f"{name} 变胖了，检查是不是又长出了控制面逻辑")
 
     def test_no_build_step_added(self):
         """零构建步骤是硬约束：web/ 下不允许出现打包产物或 package.json。"""

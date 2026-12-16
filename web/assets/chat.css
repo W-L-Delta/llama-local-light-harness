@@ -40,6 +40,9 @@
             color:var(--dim);font-size:13px}
   /* 会话行：重命名/删除按钮绝对定位在右侧，名字才能在整行里真正居中 */
   .conv{position:relative;padding-left:14px;padding-right:14px}
+  .conv .conv-busy{flex:0 0 11px;width:11px;height:11px;border:2px solid var(--line2);
+                   border-top-color:var(--accent);border-radius:50%;animation:conv-spin .8s linear infinite}
+  @keyframes conv-spin{to{transform:rotate(360deg)}}
   .conv .ren,.conv .del{position:absolute;top:50%;transform:translateY(-50%)}
   .conv .ren{right:26px}
   .conv .del{right:8px}
@@ -229,6 +232,9 @@
   .bub pre{background:#1e1e1e;border:1px solid #3c3c3c;color:#d4d4d4;border-radius:6px;padding:9px;overflow-x:auto;margin:8px 0}
   code{font-family:ui-monospace,Consolas,monospace;font-size:12.5px}
   .bub code{background:var(--sunken);padding:1px 4px;border-radius:4px}
+  /* 行内代码保持完整标识符：长名字整体换行，不在中间断开；真超宽时在自身里横滚。 */
+  .bub :not(pre) > code{display:inline-block;max-width:100%;overflow-x:auto;vertical-align:bottom;
+                        white-space:nowrap;overflow-wrap:normal;word-break:normal}
   .bub pre code{background:none;padding:0;color:#d4d4d4}
   /* 工具审批弹窗里的参数/命令：浅色主题下原来是写死的深色背景，黑底黑字（实测反馈） */
   .approve-args{white-space:pre-wrap;word-break:break-all;background:var(--sunken);color:var(--text);

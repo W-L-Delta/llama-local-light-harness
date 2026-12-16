@@ -179,7 +179,7 @@
     e.stopPropagation();
   }, true);
   $("model").addEventListener("change", async (e) => {
-    if (busy) {                             // 流式输出期间不允许切模型（下拉框同时也被禁用）
+    if (typeof window.activeConvBusy === "function" && window.activeConvBusy()) {
       e.target.value = conv().model || modelId;
       return;
     }

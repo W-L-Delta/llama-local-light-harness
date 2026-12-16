@@ -94,6 +94,54 @@
              updatedAt: Number(raw.updatedAt) || 0 };
   }
 
+  // 服务端快照可能还没有本地刚建的工作区/会话（保存撞 409 或后台流刷新期间）；
+  // 把本地新增项合并回服务端快照，避免切到新会话后被旧 active 抢回去或丢失。
+  function mergeMissingLocalState(target, source) {
+    if (!target || !source || !Array.isArray(target.workspaces)
+        || !Array.isArray(source.workspaces)) return false;
+    let added = false;
+    for (const lw of source.workspaces) {
+      if (!lw || !lw.id) continue;
+      let sw = target.workspaces.find((x) => x && x.id === lw.id);
+      if (!sw) {
+        sw = JSON.parse(JSON.stringify(lw));
+        target.workspaces.push(sw);
+        added = true;
+      }
+      const have = new Set((sw.convs || []).map((c) => c && c.id));
+      for (const lc of (lw.convs || [])) {
+        if (!lc || !lc.id || have.has(lc.id)) continue;
+        sw.convs = sw.convs || [];
+        sw.convs.push(JSON.parse(JSON.stringify(lc)));
+        added = true;
+      }
+    }
+    return added;
+  }
+
+  // 把当前选择（以及当前会话的模型）保留到目标状态；返回是否需要补存模型。
+  function keepActiveSelection(target) {
+    if (!state || !target || !Array.isArray(target.workspaces)) return false;
+    const w = target.workspaces.find((x) => x && x.id === state.activeWs);
+    if (!w) return false;
+    const c = (w.convs || []).find((x) => x && x.id === state.activeConv);
+    if (!c) return false;
+    target.activeWs = w.id;
+    target.activeConv = c.id;
+    let local = null;
+    for (const sw of state.workspaces || []) {
+      for (const sc of (sw && sw.convs) || []) {
+        if (sc && sc.id === state.activeConv) { local = sc; break; }
+      }
+      if (local) break;
+    }
+    if (!local || !local.model) return false;
+    const changed = String(c.model || "") !== String(local.model);
+    c.model = local.model;
+    c.userPick = !!local.userPick;
+    return changed;
+  }
+
   // loadState 的所有出口都走这里：先把 state 落到内存，再把 pending 的迁移标记写回服务端。
   // 不写回的话，下一次换浏览器又会被当成「没迁移过」再清一次。
   function finishLoad(st) {
@@ -105,7 +153,7 @@
     }
     return st;
   }
-  async function loadState() {
+  async function loadState(opts) {
     let remote = null, err = null;
     try {
       const j = await apiGet("/api/sessions");
@@ -128,8 +176,15 @@
 
     if (remote) {
       const r = normalize(remote);
+      let addedLocal = false, modelRetry = false;
+      // 后台回答结束时的重载不能把操作者刚切到的会话抢回服务端索引里的旧 active；
+      // 本地新建的会话也可能还没写进服务端，先补进快照再保留当前选择。
+      if (opts && opts.preserveActive) {
+        addedLocal = mergeMissingLocalState(r, state);
+        modelRetry = keepActiveSelection(r);
+      }
       const l = local ? normalize(local) : null;
-      if (l && (l.updatedAt || 0) > (r.updatedAt || 0)) {
+      if (!(opts && opts.preserveActive) && l && (l.updatedAt || 0) > (r.updatedAt || 0)) {
         syncedAt = Number(r.updatedAt) || 0;
         dirty = true;
         accentMigrationPending = false;   // 下面的 flush(true) 会把迁移标记一起写回
@@ -139,8 +194,13 @@
         return out;
       }
       syncedAt = Number(r.updatedAt) || 0;
+      const out = finishLoad(r);
+      if (opts && opts.preserveActive && (addedLocal || modelRetry)) {
+        dirty = true;
+        save();
+      }
       setSync(I18N.t("已从服务端加载"));
-      return finishLoad(r);
+      return out;
     }
 
     syncedAt = 0;
@@ -186,11 +246,65 @@
         let j = null;
         try { j = await r.json(); } catch (e) {}
         if (j && j.data) {
+          const localState = state;
+          const keepActive = state ? { ws: state.activeWs, conv: state.activeConv } : null;
+          const keepModel = (() => {
+            if (!state || !state.workspaces) return null;
+            for (const w of state.workspaces) {
+              for (const c of (w && w.convs) || []) {
+                if (c && String(c.id) === String(state.activeConv)) {
+                  return { id: c.id, model: c.model || "", userPick: !!c.userPick };
+                }
+              }
+            }
+            return null;
+          })();
           state = normalize(j.data);
+          // 本地刚新建、还没被服务端保存的工作区/会话，在 409 时也要合并回来：
+          // 它们不在服务端快照里，否则切到新会话会被旧 active 抢走，新会话也会丢。
+          let addedLocal = false;
+          if (localState && Array.isArray(localState.workspaces) && Array.isArray(state.workspaces)) {
+            for (const lw of localState.workspaces) {
+              if (!lw || !lw.id) continue;
+              let sw = state.workspaces.find((x) => x && x.id === lw.id);
+              if (!sw) {
+                sw = JSON.parse(JSON.stringify(lw));
+                state.workspaces.push(sw);
+                addedLocal = true;
+              }
+              const have = new Set((sw.convs || []).map((c) => c && c.id));
+              for (const lc of (lw.convs || [])) {
+                if (!lc || !lc.id || have.has(lc.id)) continue;
+                sw.convs = sw.convs || [];
+                sw.convs.push(JSON.parse(JSON.stringify(lc)));
+                addedLocal = true;
+              }
+            }
+          }
+          // 后台流写入会更新服务端 updatedAt；此时操作者切会话/改模型的保存会撞
+          // 409。不能因为一次保存冲突就把当前会话（以及刚选的模型）抢回旧值。
+          let modelRetry = false;
+          if (keepActive && Array.isArray(state.workspaces)) {
+            const w = state.workspaces.find((x) => x && x.id === keepActive.ws);
+            const c = w && (w.convs || []).find((x) => x && x.id === keepActive.conv);
+            if (w && c) {
+              state.activeWs = w.id;
+              state.activeConv = c.id;
+              if (keepModel && keepModel.id === c.id && keepModel.model) {
+                if (String(c.model || "") !== keepModel.model) modelRetry = true;
+                c.model = keepModel.model;
+                c.userPick = keepModel.userPick;
+              }
+            }
+          }
           syncedAt = Number(state.updatedAt) || 0;
           dirty = false;
           if (accentMigrationPending) {   // 服务端快照还没带迁移标记：下一拍补写
             accentMigrationPending = false;
+            save();
+          }
+          if (addedLocal || modelRetry) { // 本地新建的会话/工作区/模型选择要在下一拍补存到服务端
+            dirty = true;
             save();
           }
           if (typeof renderAll === "function") renderAll();
@@ -276,16 +390,16 @@
       return !(last && last.role === "user");
     };
     await sleep(250);
-    await loadState();
+    await loadState({ preserveActive: true });
     for (let i = 0; i < 20 && !settled(); i += 1) {
       await sleep(200);
-      await loadState();
+      await loadState({ preserveActive: true });
     }
   }
 
   async function reloadAfterTurn(convId, aborted) {
     if (aborted) return reloadAfterAbort(convId);
-    return loadState();
+    return loadState({ preserveActive: true });
   }
 
   // ---- 显式导出：classic script 之间只通过这份清单通信 ----

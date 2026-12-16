@@ -125,10 +125,14 @@
         return false;
       }
     }
-    if (window.busy) return false;
-
     const convRef = window.conv();
     if (!convRef) return false;
+    const gate = (typeof window.canStartTurn === "function")
+      ? window.canStartTurn(convRef.id)
+      : { ok: !window.busy, model: convRef.model || window.modelId || "" };
+    if (!gate.ok) return false;
+    const turnModel = String(gate.model || convRef.model || window.modelId || "");
+    if (!convRef.model && turnModel) convRef.model = turnModel;
     const fromQueue = !!o.fromQueue;
     const text = regen ? "" : String((fromQueue ? o.text : (el("input") && el("input").value.trim())) || "");
     const atts = regen ? [] : (fromQueue ? [] : ((window.pendingAtts || []).slice()));
@@ -147,11 +151,12 @@
       }
     }
 
-    // 上锁（与 send() 相同的顺序：先占住再 await）
+    // 上锁：会话级流表；同一会话内仍只允许一轮，其它会话按模型/加载状态准入。
     const myCtrl = new AbortController();
-    window.streamingConv = convRef.id;
-    window.ctrl = myCtrl;
-    window.setBusy(true);
+    const stream = typeof window.registerStream === "function"
+      ? window.registerStream(convRef.id, { convId: convRef.id, model: turnModel, ctrl: myCtrl, follow: true })
+      : null;
+    if (!stream) return false;
 
     if (!fromQueue && !regen) {
       // 等待期间（上传附件等 await）可能已经开始打下一句：
@@ -185,7 +190,7 @@
     }
     if (typeof window.scrollBottom === "function") window.scrollBottom();
     // 一轮一个气泡：轨迹在 #thread，下一轮新气泡排在后面
-    let bubble = window.addRow("assistant", "", null, null, null, window.modelId);
+    let bubble = window.addRow("assistant", "", null, null, null, turnModel);
     let roundAnswer = "", roundReasoning = "";
 
     const st = { answer: "", reasoning: "", tools: {} };
@@ -216,7 +221,7 @@
           if (thinkBody) thinkBody.textContent = roundReasoning;
         }
       }
-      if (typeof window.scrollBottom === "function") window.scrollBottom();
+      if (typeof window.scrollStream === "function") window.scrollStream(convRef.id);
     };
     const schedule = () => {
       dirty = true;
@@ -242,12 +247,13 @@
         finalizeRound();
       }
       if (paintTimer) { clearTimeout(paintTimer); paintTimer = 0; dirty = false; }
-      bubble = window.addRow("assistant", "", null, null, null, window.modelId);
+      bubble = window.addRow("assistant", "", null, null, null, turnModel);
       roundAnswer = ""; roundReasoning = "";
       roundDone = false; think = null; thinkBody = null; painted = false;
     };
 
     let usage = null, failure = "", finishReason = "stop";
+    let wasFollowing = true;
     try {
       await window.streamAgentTurn({
         conv: convRef.id,
@@ -274,12 +280,13 @@
               const made = typeof window.createdPath === "function"
                 ? window.createdPath(tc, action.output) : "";
               if (made && typeof window.renderFilePill === "function") {
-                window.renderFilePill(document.getElementById("thread"), {
+                const row = bubble.closest ? bubble.closest(".row") : null;
+                window.renderFilePill(row && row.parentNode ? row.parentNode : document.getElementById("thread"), {
                   path: made, name: made.replace(/\\/g, "/").split("/").pop(),
                 });
               }
               roundDone = true;
-              if (typeof window.scrollBottom === "function") window.scrollBottom();
+              if (typeof window.scrollStream === "function") window.scrollStream(convRef.id);
             } else if (action.kind === "approval") {
               // 不 await：服务端在等这张票，事件流此时本来就不会再往下走；
               // 弹窗是模态的，等它回来再 decide 即可。
@@ -305,7 +312,12 @@
     } finally {
       if (paintTimer) { clearTimeout(paintTimer); paintTimer = 0; }
       paint();
-      if (window.ctrl === myCtrl) { window.ctrl = null; window.streamingConv = null; window.setBusy(false); }
+      const cur = typeof window.streamForConv === "function"
+        ? window.streamForConv(convRef.id) : null;
+      wasFollowing = !cur || cur.follow !== false;
+      if (cur && cur.ctrl === myCtrl && typeof window.unregisterStream === "function") {
+        window.unregisterStream(convRef.id, myCtrl);
+      }
     }
 
     // 提问被回滚：输入框/附件还回去
@@ -338,7 +350,7 @@
       const warn = document.createElement("div");
       warn.style.cssText = "color:var(--amber);font-size:11.5px;margin-top:8px";
       warn.textContent = t("⚠ 达到 max_tokens 上限被截断（当前 {n}），可在控制台这张卡上改大")
-        .replace("{n}", String(typeof window.maxtokFor === "function" ? window.maxtokFor(window.modelId) : ""));
+        .replace("{n}", String(typeof window.maxtokFor === "function" ? window.maxtokFor(turnModel) : ""));
       bubble.appendChild(warn);
     }
 
@@ -351,15 +363,28 @@
     }
     // 从服务端重新取一次：消息与标题都是后端写的，这里只负责显示。
     // 中断落库有延迟，state.js 的 reloadAfterTurn 会等落库再返回（2026-12-14）。
+    const scrollBox = $("chatScroll");
+    const prevTop = scrollBox ? scrollBox.scrollTop : 0;
     try {
       if (typeof window.loadState === "function") {
         await window.reloadAfterTurn(convRef.id, finishReason === "abort");
-        if (typeof window.renderChat === "function") window.renderChat();
-        if (typeof window.renderConvs === "function") window.renderConvs();
-        if (typeof window.refreshCtx === "function") window.refreshCtx();
+        const activeNow = !!(window.conv && window.conv() && String(window.conv().id) === String(convRef.id));
+        if (activeNow) {
+          // 重建当前会话时不要默认强制滚底：用户可能在回答中翻到了前面。
+          if (typeof window.renderChat === "function") window.renderChat({ noScroll: true });
+          if (typeof window.renderConvs === "function") window.renderConvs();
+          if (typeof window.refreshCtx === "function") window.refreshCtx();
+          if (wasFollowing) {
+            if (typeof window.scrollAfterReply === "function") window.scrollAfterReply(convRef.id, true);
+          } else if (scrollBox) {
+            scrollBox.scrollTop = prevTop;
+          }
+        } else if (typeof window.renderConvs === "function") {
+          // 后台会话结束：当前会话的线程和滚动位置都不碰，只刷新列表上的运行标记。
+          window.renderConvs();
+        }
       }
     } catch (e) { /* 重载失败不影响本轮已经显示的内容 */ }
-    if (typeof window.scrollAfterReply === "function") window.scrollAfterReply();
     // 队列（P2-16）：本轮结束后由队列模块决定是否自动发下一条。
     // 停止/失败要暂停，且必须带「这一轮所属会话 id」，不能拿当前会话顶替。
     if (typeof window.queueAfterTurn === "function") {
