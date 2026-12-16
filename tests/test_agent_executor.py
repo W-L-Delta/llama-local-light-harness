@@ -250,7 +250,7 @@ class HeadlessCapCase(unittest.TestCase):
 
 class ApprovalCase(unittest.TestCase):
     def test_tool_above_level_is_refused_before_approval(self):
-        """档位不够时不该去问审批：用户批了也执行不了，只会让人困惑。"""
+        """档位不够时不该去问审批：批了也执行不了，只会让人困惑。"""
         consulted = []
         called = []
 

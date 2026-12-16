@@ -43,7 +43,7 @@ class NormalizeWorkspaceTest(unittest.TestCase):
         self.assertNotIn("Linux", note)
 
     def test_unknown_user_home_falls_back(self):
-        # POSIX 下 `~不存在的用户` 会让 Path.expanduser() 抛 RuntimeError；
+        # POSIX 下 `~不存在的账户` 会让 Path.expanduser() 抛 RuntimeError；
         # 这里用 mock 稳定复现（Windows 上也能跑），要求回退默认工作区并提示。
         with mock.patch.object(Path, "expanduser", side_effect=RuntimeError("no such user")):
             path, note = normalize_workspace("~no_such_user/ws", self.root, is_win=False)

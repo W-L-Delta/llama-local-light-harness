@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """工具权限：自定义草稿 + 主题化下拉；本机上限（[tools] ceiling）已删除。
 
-2026-12-15 用户要求删除「本机上限（全局）」：现在会话只受所在模型卡的 tools_level 约束，
+2026-12-15 约定删除「本机上限（全局）」：现在会话只受所在模型卡的 tools_level 约束，
 卡没写 tools_level 时回落默认工具权限 [tools] level。
 """
 import sys

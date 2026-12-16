@@ -23,13 +23,13 @@
   （上限 0 = 每次都问；-1 = 不限）。审批由执行面发票据、前端弹窗决定。
 - **收尾轮**：回合数（`max_rounds`，默认 50）用尽仍在调工具时，强制再发一轮**不带 tools**
   的请求，保证一定有回答。
-- **中断**：用户取消 / 断流且已有内容 → 保留半截回答与思考，落一条 `interrupted: true` 的助手
+- **中断**：取消 / 断流且已有内容 → 保留半截回答与思考，落一条 `interrupted: true` 的助手
   消息，`turn.finished(finish_reason="abort")`；已发出但没执行的工具调用要补 `tool.result` 占位，
   否则历史里会留下没有回执的 tool_calls。
 - **失败**：上游 HTTP 错误 / 一个字都没收到就断了 → 先发 `error`（只给编号），再发
   `turn.finished(finish_reason="error")`，落一条 `failed: true` 的助手消息。
 - **工具超限**：某个工具本轮调用次数超过上限（或上限为 0）时，不是拒绝，而是强制一次审批；
-  用户允许后照常执行，下次再调再问。审批不写 `asked`，避免一次批准绕过限额。
+  允许后照常执行，下次再调再问。审批不写 `asked`，避免一次批准绕过限额。
 """
 
 from __future__ import annotations
@@ -47,7 +47,7 @@ from agent.prompt import PromptInput, assemble, build_system, cap_reasoning, san
 from agent.transport import StreamAborted, StreamEnd, StreamInterrupted, TransportError
 from agent.view import SessionView
 
-# 达到每工具上限后不熔断，改为"每一次调用都要问"（用户定稿）。
+# 达到每工具上限后不熔断，改为"每一次调用都要问"（既定）。
 LIMIT_ASK = "本轮 {tool} 已调用 {n} 次（上限 {limit}），继续执行需要你确认"
 LIMIT_ASK_ZERO = "本轮 {tool} 每调用一次都需要确认（上限 0）"
 CANCEL_NOTE = "（已取消：用户停止）"
@@ -550,7 +550,7 @@ class _Timing:
         self.upstream: dict[str, Any] | None = None
 
     def mark_first(self) -> None:
-        """第一个 delta 到达（思考通道也算：用户已经看到东西了）。"""
+        """第一个 delta 到达（思考通道也算：已经看到东西了）。"""
         if not self.first:
             self.first = time.monotonic()
 

@@ -1,5 +1,5 @@
 ﻿# -*- coding: utf-8 -*-
-"""越界确认要显示真实目标（resolve 后），而不是用户/模型写的相对路径。"""
+"""越界确认要显示真实目标（resolve 后），而不是提问方/模型写的相对路径。"""
 import sys
 import tempfile
 import unittest

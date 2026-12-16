@@ -223,7 +223,7 @@
     llamaLoadSeq++;
     llamaDirty = false;
     llamaApplyInfo(j, true);
-    // 保存接口只校验+写配置（不执行）；保存后显式探测一次版本，用户仍能看到「文件版本/不一致」。
+    // 保存接口只校验+写配置（不执行）；保存后显式探测一次版本，仍能看到「文件版本/不一致」。
     try {
       const info = await apiPost("/api/llama/probe", {});
       llamaLoadSeq++;
@@ -413,18 +413,18 @@
   };
 
   // 折叠区展开 / 设置打开时，把当前 buildSystem 填进文本框作为预览：
-  // 用户要求「给出当前内容，便于做少量修改」，而不是面对一个空框。
+  // 约定「给出当前内容，便于做少量修改」，而不是面对一个空框。
   let sysPreviewSeq = 0;
   async function fillSysPreview() {
     const el = $("sSysOverrideText");
-    if (!el || !state.settings || state.settings.sysOverride) return;  // 已接管：显示用户自己的文本
-    if (el.dataset.dirty === "1") return;                              // 用户改过，不要覆盖
+    if (!el || !state.settings || state.settings.sysOverride) return;  // 已接管：显示自己的文本
+    if (el.dataset.dirty === "1") return;                              // 改过，不要覆盖
     const seq = ++sysPreviewSeq;
     try {
       const text = await buildSystem(true);
       if (seq !== sysPreviewSeq || el.dataset.dirty === "1") return;
       el.value = text || "";
-    } catch (e) { /* 预览失败就留空，用户可手动点「填入当前输出」 */ }
+    } catch (e) { /* 预览失败就留空，可手动点「填入当前输出」 */ }
   }
   const sysTextEl = $("sSysOverrideText");
   if (sysTextEl) sysTextEl.addEventListener("input", () => { sysTextEl.dataset.dirty = "1"; });
@@ -471,7 +471,7 @@
     const saveBtn = $("sSave");
     if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = I18N.t("保存中…"); }
     try {
-      // llama.cpp 路径是服务端配置：只有用户改过才在总保存时一起写，
+      // llama.cpp 路径是服务端配置：只有改过才在总保存时一起写，
       // 避免一个已经失效的旧配置挡住其它聊天设置的保存。
       if (llamaDirty) {
         try {
@@ -484,7 +484,7 @@
       }
       // 校验通过后才改内存字段：以前先赋值后校验 root，保存失败时
       // system/skin 等字段已被改掉，会被下一次任意 save() 顺带写盘。
-      // 先快照表单：applyRoot 内部会 renderAll/fillSettings，不能让它把用户
+      // 先快照表单：applyRoot 内部会 renderAll/fillSettings，不能让它把操作者
       // 尚未保存的 system/skin/头像等编辑覆盖掉。
       const draft = {
         system: $("sSystem").value,
@@ -537,7 +537,7 @@
   $("sReset").onclick = () => {
     const keepRoot = state.settings.rootWorkspace || "";
     // accentMigrated 是「已经做过旧 accent 语义迁移」的服务端标记，恢复默认时也要保留：
-    // 否则下次在别的浏览器打开会再清一次（那次清的是用户刚设置的新值）。
+    // 否则下次在别的浏览器打开会再清一次（那次清的是刚设置的新值）。
     state.settings = Object.assign({}, DEF_SETTINGS, { rootWorkspace: keepRoot, accentMigrated: true });
     accentCustom = false;
     userAvatarDraft = "";

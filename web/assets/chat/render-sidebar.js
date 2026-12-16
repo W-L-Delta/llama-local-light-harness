@@ -148,7 +148,7 @@
       },
     });
     if (!box) return;
-    // 空名或用户直接接受翻译后的默认标题「新会话」时，存储仍写中文哨兵（F-03）
+    // 空名或直接接受翻译后的默认标题「新会话」时，存储仍写中文哨兵（F-03）
     c.title = (!box.name || box.name === I18N.t("新会话"))
       ? window.LEGACY_DEFAULTS.convTitle : box.name;
     save(); renderConvs(); renderHeader();

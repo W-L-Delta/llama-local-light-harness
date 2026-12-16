@@ -7,7 +7,7 @@
 #     ./scripts/start-llama.sh --stop          停止
 #     ./scripts/start-llama.sh --restart       重启（停止后重新拉起）
 #     ./scripts/start-llama.sh --status        查看状态
-#     ./scripts/start-llama.sh --ensure        只在没跑时拉起（装了 systemd 用户单元就交给 systemctl start）
+#     ./scripts/start-llama.sh --ensure        只在没跑时拉起（装了 systemd 个人单元就交给 systemctl start）
 #     ./scripts/start-llama.sh --ensure --force  排障用：跳过 systemd 状态判断，强制拉起
 #     ./scripts/start-llama.sh --foreground    前台运行（给 systemd Type=simple 用）
 #     ./scripts/start-llama.sh --print-server  只打印实际使用的 llama-server 后退出
@@ -29,7 +29,7 @@ OUT_LOG="$LOGS/llama-server.log"
 ERR_LOG="$LOGS/llama-server.err.log"
 GUARD_LOG="$LOGS/guard.log"
 LOCK_FILE="$LOGS/.start.lock"
-# 用户级单元目录基准：与 setup-linux.sh、panel/core/systemd.py 用同一规则
+# 个人级单元目录基准：与 setup-linux.sh、panel/core/systemd.py 用同一规则
 # （XDG_CONFIG_HOME 优先，没设才用 ~/.config），否则装了单元也认不出来。
 CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
 UNIT_NAME="tlh-server"
@@ -131,13 +131,13 @@ health_ok() {
   curl -fsS --max-time 3 "http://127.0.0.1:$port/health" >/dev/null 2>&1
 }
 
-# 是否由 systemd 单元管理（先看系统级、再看用户级）。
+# 是否由 systemd 单元管理（先看系统级、再看个人级）。
 # activating / reloading / deactivating 也算「正在处理」：此时健康检查还没通过，
 # 绝不能再用 --ensure 手动拉一份去抢端口，否则会空等 240 秒并和 systemd 打架。
 systemd_unit_state() {
   command -v systemctl >/dev/null 2>&1 || return 1
   local st
-  # 先用户级：安装脚本装的就是用户级单元。早期排障脚本可能留下同名系统级单元，
+  # 先个人级：安装脚本装的就是个人级单元。早期排障脚本可能留下同名系统级单元，
   # 那个放在后面兜底——否则一个外来的 enabled 单元能把「该不该手动拉起」判死。
   st="$(systemctl --user is-active "$UNIT_NAME" 2>/dev/null || true)"
   case "$st" in active|activating|reloading|deactivating) printf '%s' "$st"; return 0 ;; esac
@@ -146,7 +146,7 @@ systemd_unit_state() {
   return 1
 }
 
-# 用户级单元是否「装着且由 systemd 管着」：只有这种时候启停才该走 systemctl。
+# 个人级单元是否「装着且由 systemd 管着」：只有这种时候启停才该走 systemctl。
 # 先看单元文件（安装脚本装的是 $XDG_CONFIG_HOME/systemd/user 或 ~/.config/systemd/user），
 # 再看状态——没装 / 被 mask / 连不上 user bus 时返回 1，回退到脚本自己的 PID 路径。
 user_unit_running() {
@@ -163,9 +163,9 @@ user_unit_running() {
   return 0
 }
 
-# 用户级单元「装好了、可以交给 systemd 管」：单元文件在、没被 mask、user bus 可用。
+# 个人级单元「装好了、可以交给 systemd 管」：单元文件在、没被 mask、user bus 可用。
 # 与 user_unit_running 的区别是**不看 is-active**——inactive / failed 正是要接手的状态
-# （安装脚本只 enable 不 start、或用户 systemctl --user stop 过），不交给 systemd 就会
+# （安装脚本只 enable 不 start、或操作者 systemctl --user stop 过），不交给 systemd 就会
 # 手动拉起第二份、让服务逃出托管。没装单元 / 被 mask / 连不上 user bus 时返回 1。
 user_unit_installed() {
   local unit_file="$CONFIG_HOME/systemd/user/$UNIT_NAME.service"
@@ -801,7 +801,7 @@ case "$ACTION" in
     fi
     # 已经由 systemd 单元管理时不要抢：单元正在加载模型时 /health 还没通过，
     # 手动再拉一份会抢 8080，然后空等 240 秒。但「等」必须有时限——
-    # 单元卡在 activating 时旧版会永远静默跳过，用户只看到「未运行」。
+    # 单元卡在 activating 时旧版会永远静默跳过，只看到「未运行」。
     if st="$(systemd_unit_state)"; then
       if health_ok; then
         rm -f "$UNIT_STAMP"
@@ -837,7 +837,7 @@ case "$ACTION" in
     acquire_lock || { say "另一个启动操作正在进行中，跳过本次 ensure"; exit 0; }
     if health_ok; then ok "服务正常"; exit 0; fi
     # SYS-01：单元文件装着、没被 mask，只是 is-active=inactive/failed——最常见是安装后
-    # 只 enable 没 start（setup-linux.sh），或用户 systemctl --user stop 过。
+    # 只 enable 没 start（setup-linux.sh），或操作者 systemctl --user stop 过。
     # 旧版把这种状态当「没人管」，手动 nohup 一份 llama-server：服务从此逃出 systemd
     # 托管，面板「停止」空转、restart 起第二个实例抢 8080、手动实例继续跑旧配置。
     # 这里交给 systemctl --user start 并等 /health；start 失败/超时直接报错，绝不偷偷拉第二份。

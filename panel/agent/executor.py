@@ -42,7 +42,7 @@ PERM_RANK = {"off": 0, "read": 1, "write": 2, "full": 3}
 
 
 class ExecutionCancelled(Exception):
-    """用户取消 / 连接断开：上层按"中断"语义收尾（补工具占位、保留半截回答）。"""
+    """取消 / 连接断开：上层按"中断"语义收尾（补工具占位、保留半截回答）。"""
 
 
 @dataclass(frozen=True)
@@ -53,7 +53,7 @@ class ToolOutcome:
     output: str
     truncated: bool = False
     # 非空表示「需要人工审批」：调用方（loop）把它变成 tool.approval 事件，
-    # 再用 resume(pending) 等用户决定。此时 output 是空串，工具还没执行。
+    # 再用 resume(pending) 等操作者决定。此时 output 是空串，工具还没执行。
     pending: dict[str, Any] | None = None
 
 
@@ -161,7 +161,7 @@ class Executor:
         return self._execute(tool, args)
 
     def resume(self, pending: Mapping[str, Any], *, signal: CancelSignal | None = None) -> ToolOutcome:
-        """等用户对一张票据的决定，再决定执行还是拒绝。
+        """等操作者对一张票据的决定，再决定执行还是拒绝。
 
         `pending` 就是 `run()` 返回里那个 `pending` 字典。判定权威仍然是执行面的
         `consume()`：这里等到 `allow` 只说明"可以去试"，票据不匹配照样会被拒。
@@ -260,7 +260,7 @@ class Executor:
             return "gone"
 
     def _level_block(self, name: str) -> ToolOutcome | None:
-        """档位闸门：比当前上限高的工具先去问审批是错的（用户批了也执行不了）。
+        """档位闸门：比当前上限高的工具先去问审批是错的（批了也执行不了）。
 
         文案与 `tools.run` 的等级拒绝逐字一致（`panel/tools.py:385-387`），
         这样无头与浏览器两条路径对同一个调用给出同样的解释。

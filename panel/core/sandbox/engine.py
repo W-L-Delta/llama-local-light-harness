@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """沙箱平台适配层的 core 逻辑（平台无关）。
 
-这里负责：请求级别 -> 实际可用级别、缺失能力、降级、用户风险确认、平台调用路由。
+这里负责：请求级别 -> 实际可用级别、缺失能力、降级、操作者风险确认、平台调用路由。
 平台差异只通过 registry 选的 adapter 实现；这里不写 if win/linux。
 """
 from __future__ import annotations
@@ -89,7 +89,7 @@ def _effective_for(requested: str, supported: str) -> str:
         return OFF
     if supported == L0:
         return L0
-    # 用户选了较低级别时不自动套更高级别；只处理请求高于可用的情况。
+    # 选了较低级别时不自动套更高级别；只处理请求高于可用的情况。
     return requested if LEVELS.index(requested) <= LEVELS.index(supported) else supported
 
 
@@ -166,7 +166,7 @@ def set_requested_level(level: Any, *, backend: SandboxBackend | None = None) ->
 
 
 def accept_downgrade(*, backend: SandboxBackend | None = None) -> dict[str, Any]:
-    """用户显式承担当前降级的风险（只绑定当前请求/能力组合）。"""
+    """显式承担当前降级的风险（只绑定当前请求/能力组合）。"""
     backend, probe = _probe(backend, refresh=True)
     requested = requested_from_values()
     st = _status_dict(probe, requested, _ack_from_values())
@@ -244,7 +244,7 @@ def run_tool(name: str, args: Mapping[str, Any], workspace: str, permission: str
              values: Mapping[str, Any] | None = None) -> Mapping[str, Any]:
     """执行一个触宿主机工具。
 
-    只有显式请求沙箱且用户已确认降级风险时，L0 才允许回落 fallback；
+    只有显式请求沙箱且已确认降级风险时，L0 才允许回落 fallback；
     沙箱启动/执行失败绝不静默回落。
     """
     if name not in HOST_TOOLS:

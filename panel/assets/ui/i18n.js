@@ -26,7 +26,7 @@
     if (testText && testText.classList.contains("empty")) testText.textContent = I18N.t("结果会显示在这里");
     var testPrompt = document.getElementById("testPrompt");
     if (testPrompt) {
-      // 只在还是默认提示语时跟着语言走，不覆盖用户自己改过的内容
+      // 只在还是默认提示语时跟着语言走，不覆盖自己改过的内容
       var cur = String(testPrompt.value || "").trim();
       if (!cur || TEST_PROMPT_DEFAULTS.indexOf(cur) >= 0) testPrompt.value = I18N.t("用一句话介绍你自己。");
     }
@@ -39,7 +39,7 @@
       if (box) box.dataset.sig = "";        // 模型卡按文案缓存了签名，语言变了要强制重建
       if (typeof window.renderModels === "function") window.renderModels();
       // 只重绘文案（控制台 P2-5）：绝不能调 fillForm()——它会按服务端状态重写
-      // 全部输入框，把用户还没保存的参数（ngl / 采样 / 提示词…）整份冲掉。
+      // 全部输入框，把操作者还没保存的参数（ngl / 采样 / 提示词…）整份冲掉。
       // renderFormTextsFromState 只更新 label / hint / 动态提示，不碰控件值。
       if (typeof window.renderFormTextsFromState === "function") window.renderFormTextsFromState();
       // 自绘下拉的按钮文案是 <option> textContent 的快照，data-i18n 改了原生 option

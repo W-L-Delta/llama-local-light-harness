@@ -1,7 +1,7 @@
 // console_form.test.cjs —— 控制台表单（render-form.js / i18n.js）运行时测试。
 //
 // 背景（审计 2026-12-06 控制台 P2-5 / P2-6）：
-//   5. 语言切换以前会调 fillForm()，按服务端状态重写全部输入，把用户还没保存的
+//   5. 语言切换以前会调 fillForm()，按服务端状态重写全部输入，把操作者还没保存的
 //      参数（ngl / ctx / 采样 / 提示词…）整份冲掉。现在只调 renderFormTextsFromState。
 //   6. 保存失败（webRender / SearXNG / 自定义 API / 摘要…）以前只 alert，控件还停在
 //      没写进去的新值上。现在统一从 state.data 回填该控件。
@@ -104,7 +104,7 @@ function run(sandbox, code) {
   // ---- P2-5：语言切换只重绘文案，控件里的「未保存编辑」不能被冲掉 ----
   {
     const { sandbox, el, state } = makeFormSandbox();
-    // 先按服务端状态灌一遍，再模拟用户改了参数还没点应用
+    // 先按服务端状态灌一遍，再模拟改了参数还没点应用
     run(sandbox, "fillForm();");
     el("ngl").value = "99";
     el("ctx").value = "32768";
@@ -175,8 +175,8 @@ function run(sandbox, code) {
   {
     const { sandbox, el, alerts, state } = makeFormSandbox();
     run(sandbox, "fillForm();");
-    el("sumOn").checked = false;              // 用户刚点成关闭
-    el("sumThreshold").value = "90";          // 用户刚改成 90
+    el("sumOn").checked = false;              // 刚点成关闭
+    el("sumThreshold").value = "90";          // 刚改成 90
     sandbox.fetch = async () => ({ ok: false, json: async () => ({ error: "boom" }) });
     await run(sandbox, 'saveChatCfg({ summarize: false, sum_threshold: 0.9 });');
     check(el("sumOn").checked === true, "摘要开关保存失败后没回填");
@@ -216,7 +216,7 @@ function run(sandbox, code) {
   {
     const { sandbox, el } = makeFormSandbox();
     run(sandbox, "fillForm();");
-    el("webEnabled").checked = false;         // 用户点了关闭但保存失败
+    el("webEnabled").checked = false;         // 点了关闭但保存失败
     run(sandbox, "revertWebFromState();");    // 失败分支调用的就是它
     check(el("webEnabled").checked === true, "revertWebFromState 应把联网开关回填成服务端值");
     check(el("webLbl").textContent === "开启", "回填后联网文案应按服务端值刷新");

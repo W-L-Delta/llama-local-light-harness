@@ -2,7 +2,7 @@
 """会话待办清单（todo 工具）：每个会话一个 JSON，按 conv 隔离。
 
 为什么放在面板数据目录而不是工作区：清单是"给模型自己看的进度锚点"，
-不该污染用户仓库；也不该跨会话串味。
+不该污染代码仓库；也不该跨会话串味。
 """
 from __future__ import annotations
 
@@ -40,7 +40,7 @@ def _read(conv: str) -> tuple[list[dict], int]:
     try:
         raw = json.loads(p.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
-        # 不静默当空：先留一份 .bad 再报错，避免下次 set 直接覆盖掉用户清单
+        # 不静默当空：先留一份 .bad 再报错，避免下次 set 直接覆盖掉待办清单
         bad = p.with_suffix(".json.bad-%d" % int(time.time()))
         try:
             p.replace(bad)

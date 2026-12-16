@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """内存通道探测 + 专家下 CPU 的 roofline 估算。
 
-背景：用户的机器只插了一条内存（实测 Win32_PhysicalMemory 1 条 / 5600 MT/s /
+背景：本机只插了一条内存（实测 Win32_PhysicalMemory 1 条 / 5600 MT/s /
 44.8 GB/s），专家走内存时单通道就是瓶颈。双通道同参数应快接近一倍。
 """
 import json

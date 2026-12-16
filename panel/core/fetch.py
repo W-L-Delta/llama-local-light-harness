@@ -145,7 +145,7 @@ def render_html(url: str) -> tuple[str, str]:
     """用 Edge 无头模式渲染页面，返回 (DOM, reason)。
 
     reason 用于把「为什么没渲染出来」写进 web_fetch 的 tried（审计 Q2）：以前统一
-    返回空串，用户只看到「失败或未找到 Edge」，分不清是没装浏览器、超时、
+    返回空串，只看到「失败或未找到 Edge」，分不清是没装浏览器、超时、
     被 SSRF 拦了还是页面真的空。
     """
     try:

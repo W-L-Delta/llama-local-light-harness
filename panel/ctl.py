@@ -68,7 +68,7 @@ def apply_tool_config(payload: dict) -> dict:
         if reason:
             raise ValueError(reason)
         if not target.is_dir():
-            # 工作区本来就是「用来放文件的目录」，不存在就建出来，别为难用户；
+            # 工作区本来就是「用来放文件的目录」，不存在就建出来，别为难操作者；
             # 但和 fs_mkdir 用同一套安全边界，别让接口变成任意建目录。
             try:
                 target.mkdir(parents=True, exist_ok=True)
@@ -203,7 +203,7 @@ def exec_tool(payload: dict) -> dict:
                   "hint": "沙箱未能启动或执行失败；不会绕过沙箱继续运行。"}
     except (PermissionError, ValueError, OSError) as exc:
         # paths.resolve_path 会因越界/符号链接逃逸抛错；未捕获就会变成 HTTP 500。
-        # 这里转成结构化工具错误，模型能看懂并换路径，用户也能看到原因。
+        # 这里转成结构化工具错误，模型能看懂并换路径，也能看到原因。
         result = {"ok": False, "tool": name, "error": str(exc),
                   "hint": "路径必须在工作区内；需要越界请用 full 权限并按提示确认"}
     result = local_i18n.localize_tool_result(

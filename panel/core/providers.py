@@ -12,7 +12,7 @@
 ---------------
 ``searxng``  自建 SearXNG（零 key，本地优先）。需要 settings.yml 里
              ``search.formats`` 含 ``json``，否则 ``format=json`` 会 403。
-``custom``   用户自填的 JSON 搜索接口：URL 模板里 ``{q}`` / ``{n}`` 会被替换，
+``custom``   自填的 JSON 搜索接口：URL 模板里 ``{q}`` / ``{n}`` 会被替换，
              可选 ``custom_api_headers`` 传鉴权头（``Name: value; Name2: value2``）。
 ``wiki``     Wikipedia 搜索 API（意图命中「百科/是什么/定义」时）。
 ``github``   GitHub 仓库搜索（意图命中「仓库/代码/开源」时）。
@@ -107,7 +107,7 @@ def engine_timeout(engine: str) -> float:
 
 
 def is_loopback(url: str) -> bool:
-    """用户自己填的本机端点（127.0.0.1 / localhost）要放行 SSRF 拦截。"""
+    """自己填的本机端点（127.0.0.1 / localhost）要放行 SSRF 拦截。"""
     try:
         host = (urllib.parse.urlsplit(url).hostname or "").strip().lower()
     except ValueError:
@@ -329,7 +329,7 @@ def fetch(name: str, query: str, n: int) -> list[Row]:
 
 
 def configured() -> list[str]:
-    """用户显式配置过的 provider（按优先级）。"""
+    """显式配置过的 provider（按优先级）。"""
     out = []
     if searxng_base():
         out.append("searxng")

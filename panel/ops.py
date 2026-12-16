@@ -256,7 +256,7 @@ class OpsMixin:
             updates[section]["engram_path"] = engram_rel.replace("/", os.sep).replace("\\", os.sep)
             engram_mode_eff, engram_path_eff = engram_mode, engram_rel
 
-        # ---- extra_args 冲突检测（用户要求：额外启动参数优先，保存前确认）----
+        # ---- extra_args 冲突检测（约定：额外启动参数优先，保存前确认）----
         # 只列「卡片会传、extra_args 也传且值不同」的参数；确认后仍按 extra 传。
         sampling_eff = dict(_info.get("sampling") or {})
         sampling_eff.update(sampling)

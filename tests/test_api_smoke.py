@@ -540,7 +540,7 @@ class PanelMutationSmokeTest(unittest.TestCase):
     def test_model_card_remove_cleans_pool_and_sidecars(self):
         conf_original = self.conf.read_text(encoding="utf-8")
         try:
-            # 造一张自建卡，并让 [pool] 引用它（等价于用户在 UI 里建卡 + 加常驻）
+            # 造一张自建卡，并让 [pool] 引用它（等价于操作者在 UI 里建卡 + 加常驻）
             extra = ("\n[model]\ncardx = models/none.gguf\n\n"
                      "[server]\nalias_cardx = My Card\n\n"
                      "[cardx]\nctx_size = 2048\n\n"

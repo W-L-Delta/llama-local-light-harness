@@ -1,6 +1,6 @@
 """面板后端的最小 i18n。
 
-只翻译“给用户看的错误/提示”字段，不碰模型内容、日志正文、路径和配置值。
+只翻译“给操作者看的错误/提示”字段，不碰模型内容、日志正文、路径和配置值。
 语言来自请求头 X-Llama-Lang（前端 i18n.js 自动附带）；缺省中文。
 """
 from __future__ import annotations
@@ -195,7 +195,7 @@ def normalize_lang(value: str | None) -> str:
 
 
 def translate(text, lang: str = "zh"):
-    """翻译一条用户可见错误；未知文案原样返回，保证不吞信息。"""
+    """翻译一条界面可见错误；未知文案原样返回，保证不吞信息。"""
     if not isinstance(text, str) or not text or lang != "en":
         return text
     if text in EN:

@@ -2,7 +2,7 @@
 """P2-29：wait_ready 必须每轮检查子进程是否还活着。
 
 旧版只轮询 /health，llama-server 因模型路径错 / 参数不认识 / 缺 .so 秒退时，
-脚本照样空等满 LLAMA_WAIT_READY_TIMEOUT（默认 240s）才报错，用户完全不知道
+脚本照样空等满 LLAMA_WAIT_READY_TIMEOUT（默认 240s）才报错，完全不知道
 进程早退了。这里用真 bash + 假 llama-server/curl/systemctl 跑行为：
 
 * 子进程秒退 → 立即非零退出、打印「已退出」+ 日志尾部，并且耗时远小于超时；

@@ -223,7 +223,7 @@ def internal_error(handler, exc: BaseException):
     """500 只回「内部错误 + 错误号」：异常类型、绝对路径、堆栈只写 panel.log。
 
     以前直接把 `f"{type(exc).__name__}: {exc}"` 回给客户端，等于把本机路径和内部
-    结构送出去（审计 Q4 / P3-9）。错误号用于把用户截图和日志对上。
+    结构送出去（审计 Q4 / P3-9）。错误号用于把界面截图和日志对上。
 
     B-19：客户端提前断开（WinError 10053/10054、ConnectionReset/Aborted 等）不是
     内部错误——只留一行简洁记录、不写 Traceback，也不再往已断的连接回 500。

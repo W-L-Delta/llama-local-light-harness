@@ -27,11 +27,11 @@ FEATURE_LABELS: dict[str, str] = {
 }
 
 LEVEL_LABELS: dict[str, str] = {
-    OFF: "未启用",
+    OFF: "不启用",
     L0: "未隔离",
-    "L1": "L1 文件隔离",
-    "L2": "L2 文件 + 网络隔离",
-    "L3": "L3 严格隔离",
+    "L1": "文件隔离",
+    "L2": "文件 + 网络隔离",
+    "L3": "严格隔离",
 }
 
 HOST_TOOLS: frozenset[str] = frozenset({
@@ -42,7 +42,7 @@ HOST_TOOLS: frozenset[str] = frozenset({
 class SandboxError(RuntimeError):
     """沙箱不能安全执行 / 平台实现失败。
 
-    一经抛出就**不得**回落到无沙箱执行；调用方只应把错误交给用户。
+    一经抛出就**不得**回落到无沙箱执行；调用方只应把错误交给操作者。
     """
 
     code = "sandbox_error"
@@ -53,7 +53,7 @@ class SandboxError(RuntimeError):
 
 
 class SandboxConsentRequired(SandboxError):
-    """请求级别高于实际可用级别，用户还没显式承担风险。"""
+    """请求级别高于实际可用级别，还没显式承担风险。"""
 
     code = "sandbox_consent_required"
 

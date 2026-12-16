@@ -86,7 +86,7 @@ def pid_is_llama_server(pid: int) -> bool:
     """PID 文件可能是上次运行的残留：只认「活着、且确实是 llama-server」的 PID。
 
     PID 会被复用：旧文件里的号被别的进程接走后，拿那个进程的显存/启动时间当实例的
-    数据，用户据此再塞一个模型就会 OOM（Linux 实测出现过 PID=10979 而真服务是 6581）。
+    数据，据此再塞一个模型就会 OOM（Linux 实测出现过 PID=10979 而真服务是 6581）。
     Windows 侧拿不到可靠的进程名映射，只做存活检查（docstring 已声明这是平台限制）。
     """
     try:

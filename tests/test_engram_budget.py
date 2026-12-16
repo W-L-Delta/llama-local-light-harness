@@ -187,7 +187,7 @@ class TuningReferenceEngramTest(unittest.TestCase):
 
 
 class RecommendCardEngramTest(unittest.TestCase):
-    """推荐自动决定 Engram 位置（2026-12-13 用户规则）：
+    """推荐自动决定 Engram 位置（2026-12-13 既定规则）：
     内存装得下「专家 + 整张表」→ ram；装不下 → 整张表 ssd。"""
 
     # 显存给足（96 GiB）、内存也给足（128 GiB）：自动选 ram

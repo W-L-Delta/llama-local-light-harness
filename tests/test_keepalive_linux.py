@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-"""Linux 的「保活」= systemd 用户单元，不是 Windows 计划任务。
+"""Linux 的「保活」= systemd 个人单元，不是 Windows 计划任务。
 
 旧文案在 Linux 上照搬了「计划任务 tlh-keepalive 未注册」「下次检查」，
-单元没装时还显示「systemd 未启用」，用户看不出到底缺什么。
+单元没装时还显示「systemd 未启用」，看不出到底缺什么。
 """
 import sys
 import unittest

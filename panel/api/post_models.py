@@ -170,7 +170,7 @@ def _promote_sidecars(src: str, dst: str, log) -> dict:
 def post_6_models_promote_base(h, path, payload, A):
     """把 base 卡上的模型/参数/别名搬成一张普通卡，然后把 base 清空成纯占位槽。
 
-    为什么需要它（2026-12-13 用户要求）：base 是内置卡，不能删也不能换模型文件；
+    为什么需要它（2026-12-13 约定）：base 是内置卡，不能删也不能换模型文件；
     降级成空槽后，所有实际模型都是可编辑/可删除的普通卡。alias 保持原值，
     旧会话里记录的 `model` 不变，聊天页不用重新选模型。
     """
@@ -439,7 +439,7 @@ def post_model_background(h, path, payload, A):
 
 
 def post_9_model_auto_mmproj(h, path, payload, A):
-    """给现有模型卡配对视觉投影（自动搜索或用户手动选定的路径）。
+    """给现有模型卡配对视觉投影（自动搜索或手工选定的路径）。
 
     搜索顺序：模型所在目录 → ROOT/models。候选必须通过 GGUF 元数据校验
     （clip.vision.projection_dim == 模型 embedding_length）；命名匹配只用来排序。

@@ -6,7 +6,7 @@
 
 另外守住 P2 批的几条安装脚本约定（2026-12-06 审计）：
 * 27：unit/desktop/conf 的路径替换必须走 python3 字面替换，不能再让 sed 吃 & # \\；
-* 28：用户级单元目录统一 `${XDG_CONFIG_HOME:-$HOME/.config}`；
+* 28：个人级单元目录统一 `${XDG_CONFIG_HOME:-$HOME/.config}`；
 * 31：Vulkan 探测不能只认 Debian 的 /usr/lib/x86_64-linux-gnu；
 * 32：--no-service 只跳 systemd，桌面入口照装；另有 --no-desktop；
 * 33：语法检查覆盖 open-tlh.sh；CI 静态检查纳入 shell/。

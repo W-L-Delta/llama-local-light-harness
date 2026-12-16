@@ -49,7 +49,7 @@ namespace LlamaChat
                 }
                 catch
                 {
-                    return true;   // 连命名 Mutex 都建不了，别把用户挡在外面
+                    return true;   // 连命名 Mutex 都建不了，别把操作者挡在外面
                 }
             }
             catch

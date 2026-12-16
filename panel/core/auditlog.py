@@ -2,7 +2,7 @@
 """审计日志统一写入：失败必须可见，并能被调用方用来 fail closed（v0.3 / 审计 S4）。
 
 以前 `approval._audit` 和 `shellguard.audit` 各自 `try/except/pass`：审计写不进去时
-没有任何出口，「审计已经失效」这件事用户看不到、测试也看不到。现在统一到这里：
+没有任何出口，「审计已经失效」这件事看不到、测试也看不到。现在统一到这里：
 
 - `write()` **绝不抛**，返回 `{ok, error, path}`；失败时写 stderr + `panel.log`，
   并记进 `_STATUS`；

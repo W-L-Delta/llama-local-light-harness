@@ -215,7 +215,7 @@ def _default_card(models: Mapping[str, Any],
     """会话没记模型时用哪张卡：配置里的激活卡 → base → 第一张**有模型**的卡。
 
     空槽（例如被清空的 base）不参与选择；一张有模型的卡都没有时才退回旧行为，
-    让调用方拿到一张卡去报错（2026-12-13 用户要求：base 只做空占位槽）。
+    让调用方拿到一张卡去报错（2026-12-13 约定：base 只做空占位槽）。
     """
     if not isinstance(models, Mapping) or not models:
         return "", {}

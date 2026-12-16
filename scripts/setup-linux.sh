@@ -6,7 +6,7 @@
 #    1. 检查依赖（python3 / curl）
 #    2. 按显卡下载 llama.cpp 预编译包到 bin/<backend>/
 #    3. 生成 scripts/llama.conf.ini（路径改成 Linux 风格）
-#    4. 安装 systemd 用户服务 + 桌面入口
+#    4. 安装 systemd --user 服务 + 桌面入口
 #
 #  用法：
 #     ./scripts/setup-linux.sh               自动判断显卡
@@ -140,7 +140,7 @@ if [ "$BACKEND" = "vulkan" ] && [ "$HAS_VK" = "0" ]; then
   warn "  Arch: sudo pacman -S vulkan-icd-loader mesa，AMD 再加 vulkan-radeon，Intel 再加 vulkan-intel"
 fi
 # auto 落到 CPU、但机器上明明有 AMD/Intel 显卡：把「为什么没走 Vulkan」和装什么包说清楚，
-# 否则用户只会看到一句「计算后端：cpu」。
+# 否则只会看到一句「计算后端：cpu」。
 if [ "$BACKEND" = "cpu" ] && [ -n "$GPU_HINT" ] && [ "$HAS_VK" = "0" ]; then
   warn "检测到 $GPU_HINT 显卡，但没有 Vulkan 运行时，已落 CPU 后端。"
   warn "  装好 Vulkan 后重跑：./scripts/setup-linux.sh --backend vulkan"
@@ -161,7 +161,7 @@ elif [ "$SKIP_DOWNLOAD" = "1" ]; then
   BIN_READY=0
 else
   # 下载这一段放进子 shell：里面的 die 只会结束子 shell，后面的「配置 / 单元 / 桌面入口」
-  # 照常执行。旧版直接 die，网络不通时用户装完连桌面图标都没有（2026-12 实测）。
+  # 照常执行。旧版直接 die，网络不通时操作者装完连桌面图标都没有（2026-12 实测）。
   # 唯一例外（R-12）：verify 发现 SHA-256 不匹配时用 die_integrity → exit 3，
   # 外层 `) || { ... }` 看到 3 就整脚本中止，不写配置/服务/入口。
   (
@@ -380,7 +380,7 @@ if [ "$DRY" = "0" ] && { [ "$INSTALL_SERVICE" = "1" ] || [ "$INSTALL_DESKTOP" = 
   step 4 "安装 systemd 用户服务与桌面入口"
 
   if [ "$INSTALL_SERVICE" = "1" ]; then
-    # 用户级单元目录与 start-llama.sh、panel/core/systemd.py 用同一规则：XDG_CONFIG_HOME 优先
+    # 个人级单元目录与 start-llama.sh、panel/core/systemd.py 用同一规则：XDG_CONFIG_HOME 优先
     UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
     mkdir -p "$UNIT_DIR"
     # 旧名字迁移（2026-12 改名）：单元 llama-server → tlh-server。
@@ -416,7 +416,7 @@ if [ "$DRY" = "0" ] && { [ "$INSTALL_SERVICE" = "1" ] || [ "$INSTALL_DESKTOP" = 
     chmod +x "$ROOT/scripts/open-tlh.sh" 2>/dev/null || true
     render_template "$ROOT/scripts/tlh.desktop" "$DESK_DIR/tlh.desktop" "@ROOT@" "$ROOT"
     # desktop 规范里 Exec 的 % 是字段码（%f/%u…）：路径真带 % 时要转义成 \%。
-    # 这是固定字符串替换、不掺用户路径，sed 在这里是安全的。
+    # 这是固定字符串替换、不掺具体路径，sed 在这里是安全的。
     sed -i 's/%/\\%/g' "$DESK_DIR/tlh.desktop"
     chmod +x "$DESK_DIR/tlh.desktop" 2>/dev/null || true
     ok "已写入 $DESK_DIR/tlh.desktop"
@@ -425,7 +425,7 @@ if [ "$DRY" = "0" ] && { [ "$INSTALL_SERVICE" = "1" ] || [ "$INSTALL_DESKTOP" = 
     # 入口脚本自己判断原生壳能不能跑，跑不了会退回浏览器（见 scripts/open-tlh.sh）。
     DESKTOP_DIR="$(xdg-user-dir DESKTOP 2>/dev/null || true)"
     [ -n "$DESKTOP_DIR" ] || DESKTOP_DIR="$HOME/Desktop"
-    # 有些桌面默认没有 ~/Desktop；不创建的话图标会被静默跳过（用户反馈“没有图标”）
+    # 有些桌面默认没有 ~/Desktop；不创建的话图标会被静默跳过（实测反馈“没有图标”）
     if [ -n "$DESKTOP_DIR" ]; then
       mkdir -p "$DESKTOP_DIR"
       rm -f "$DESKTOP_DIR/llama-local.desktop"

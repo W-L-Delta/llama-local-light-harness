@@ -23,7 +23,7 @@ CAPTURE_MIME = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"
 def fs_attach(path_value: str) -> dict:
     """把磁盘上的图片读成 data URL。
 
-    浏览器出于安全不允许 JS 读 file://，而独立窗口里用户常直接粘贴一个本地路径，
+    浏览器出于安全不允许 JS 读 file://，而独立窗口里常直接粘贴一个本地路径，
     所以由面板代读（只允许图片，且限制在家目录/工作区内）。
     """
     raw = str(path_value or "").strip()
@@ -137,7 +137,7 @@ def fs_list(path_value: str) -> dict:
     elif not p.is_absolute():
         raise ValueError("必须是绝对路径")
     elif not p.exists() or not p.is_dir():
-        # 常见情况：配置里还留着已被删除的路径；回到 home 让用户自己点进去选
+        # 常见情况：配置里还留着已被删除的路径；回到 home 让自己点进去选
         fell_back = True
         p = Path.home()
 
@@ -166,7 +166,7 @@ def fs_list(path_value: str) -> dict:
         "parent": parent,
         "roots": [],
         "entries": entries,
-        # 请求的路径不可用时回落到 home，前端可以据此提示用户
+        # 请求的路径不可用时回落到 home，前端可以据此提示操作者
         "fell_back": fell_back,
         "requested": _json_safe_text(raw),
     }
@@ -176,7 +176,7 @@ def fs_list(path_value: str) -> dict:
 
 
 # 系统目录（禁止当工作区/新建目录）。Linux 只挡真正系统级的位置，
-# /home、/mnt、/media、/opt 这些用户放数据的地方不挡。
+# /home、/mnt、/media、/opt 这些放数据的地方不挡。
 _WIN_SYSTEM_ENV_NAMES = ("SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramData")
 _WIN_SYSTEM_DIR_NAMES = ("Windows", "Program Files", "Program Files (x86)", "ProgramData")
 _POSIX_SYSTEM_DIRS = ("/etc", "/usr", "/bin", "/sbin", "/boot", "/dev", "/proc", "/sys",
@@ -189,7 +189,7 @@ def _protected_path_reason(target: Path, home: Path | None = None) -> str:
     安全边界只挡明显危险的系统位置：
     * 文件系统根 / 盘符根；
     * 系统目录（Windows 的 Windows/Program Files/ProgramData，Linux 的 /etc /usr ...）；
-    * 用户家目录本身及其上级目录。
+    * 家目录本身及其上级目录。
     普通目录、家目录下的子目录都放行，
     D:\\llama-workspaces、/home/me/llama-workspaces 这类 UI 选根不受影响。
     """
@@ -236,7 +236,7 @@ def _protected_path_reason(target: Path, home: Path | None = None) -> str:
 
 
 def fs_mkdir(path_value: str) -> dict:
-    """在用户选的位置建目录（UI 的「新建总工作区 / 工作区子目录」）。
+    """在选的位置建目录（UI 的「新建总工作区 / 工作区子目录」）。
 
     只允许普通目录；文件系统根、系统目录、家目录本身及其上级一律拒绝。
     """

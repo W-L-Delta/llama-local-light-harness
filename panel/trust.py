@@ -9,7 +9,7 @@ from core.recommend import quant_bpp
 
 TRUST_LEVELS = ("conservative", "standard", "lenient", "custom")
 TRUST_ASK_MODES = ("always", "kind", "risk", "never")
-# 每轮每个工具各自的调用上限（用户定稿）。
+# 每轮每个工具各自的调用上限（既定）。
 # 0 = 每次都问；-1 = 不限。达上限后不熔断，改为"每次调用都询问"。
 TOOL_LIMITS = {
     "conservative": {
@@ -80,7 +80,7 @@ def trust_policy(values: dict, role: str) -> dict:
 def trust_judge(meta: dict, size_bytes: int, quant: str, family: str, rel: str) -> dict:
     """按模型能力给「自动判定」：模板支持工具 + 参数量 + 家族。
 
-    自动判定最多给到「标准」；宽松只能用户自己选（lenient_ok 只用来提示）。
+    自动判定最多给到「标准」；宽松只能自己选（lenient_ok 只用来提示）。
     """
     has_tools = bool(meta.get("has_tools"))
     bpp = quant_bpp(quant)

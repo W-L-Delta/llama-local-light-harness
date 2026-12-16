@@ -36,7 +36,7 @@
   }
 
   // /api/state.warning：配置文件为空/损坏时后端只给一句提示（照常出页面），
-  // 以前前端从不读它，#confBanner 是死元素——用户会把它当成「全新安装」继续写坏配置。
+  // 以前前端从不读它，#confBanner 是死元素——会把它当成「全新安装」继续写坏配置。
   function confWarningText(warning) {
     const w = String(warning || "");
     if (!w) return "";
@@ -68,10 +68,10 @@
     if (!d) return;
     const box = $("#modelList");
     // 空卡槽（没有模型文件的卡，比如清空后的 base）不显示：没有模型卡时直接给空状态，
-    // 不再留一张「空卡槽」占位（用户要求 2026-12-13）
+    // 不再留一张「空卡槽」占位（2026-12-13 约定）
     const list = Object.values(d.models).filter((m) => !m.empty);
-    // 卡片超过 6 张时默认折叠第 7 张起（用户要求 2026-12-13）；
-    // state.modelsExpanded 为 null 表示「按默认走」，点过按钮后按用户的选择来
+    // 卡片超过 6 张时默认折叠第 7 张起（2026-12-13 约定）；
+    // state.modelsExpanded 为 null 表示「按默认走」，点过按钮后按操作者的选择来
     const FOLD_AFTER = 6;
     const folded = list.length > FOLD_AFTER;
     const selIdx = list.findIndex((m) => m.role === state.selected);
@@ -111,7 +111,7 @@
     box.innerHTML = list.map((m, i) => {
       const running = (d.loaded && d.loaded.id === m.alias);
       // 空槽已被过滤掉；这里只可能是「配了卡但模型文件不在磁盘上」的坏卡，照样显示，
-      // 让用户能删掉它或改路径，不至于凭空消失
+      // 让操作者能删掉它或改路径，不至于凭空消失
       const missing = !m.exists;
       const name = m.label;
       const totalBytes = (m.bundle_size != null) ? m.bundle_size : m.size;
@@ -170,7 +170,7 @@
     syncModelsFoldButton();
   }
 
-  // 折叠按钮：模型卡超过 6 张才出现；文案跟展开状态走（用户要求 2026-12-13）
+  // 折叠按钮：模型卡超过 6 张才出现；文案跟展开状态走（2026-12-13 约定）
   function syncModelsFoldButton() {
     const more = $("#btnMoreModels");
     const d = state.data;

@@ -81,7 +81,7 @@
   const KIND_RISK = { read: "low", write: "mid", delete: "high", exec: "high", web: "mid", other: "mid" };
   const RISK_LABEL = { high: "高危", mid: "中等风险", low: "低风险" };
   const TRUST_LABEL = { conservative: "保守", standard: "标准", lenient: "宽松", custom: "自定义" };
-  // never = C 方案（用户定稿）：工作区内写/删/shell 都不弹窗；只有越界路径与超限仍会问。
+  // never = C 方案（既定）：工作区内写/删/shell 都不弹窗；只有越界路径与超限仍会问。
   const ASK_LABEL = { always: "每次都问", kind: "同类问一次", risk: "只问高危",
                       never: "从不询问（越界/超限仍问）" };
 
@@ -233,7 +233,7 @@
     if (hadFocus) { const btn = $("btnPerm"); if (btn) btn.focus(); }   // 焦点还给触发按钮
   }
 
-  // 菜单项是 div：键盘用户需要 Tab 到、Enter/Space 触发（P2-13）。
+  // 菜单项是 div：键盘需要 Tab 到、Enter/Space 触发（P2-13）。
   // bindActivate 在 core.js 里；单测沙箱只加载本文件时回退成纯点击绑定。
   function itemActivate(el, fn) {
     if (typeof bindActivate === "function") bindActivate(el, fn);
@@ -251,7 +251,7 @@
     const ceilingRank = effRank === undefined ? 3 : effRank;
     let blockedAny = false;
     ["off", "read", "write", "full"].forEach((id) => {
-      // 被模型卡上限挡掉的档位也要显示（灰掉），否则用户以为菜单少了东西
+      // 被模型卡上限挡掉的档位也要显示（灰掉），否则以为菜单少了东西
       const blocked = PERM_RANK[id] > ceilingRank;
       if (blocked) blockedAny = true;
       const it = document.createElement("div");
@@ -298,7 +298,7 @@
       tip.style.cursor = "default";
       tip.setAttribute("tabindex", "-1");
       tip.setAttribute("aria-disabled", "true");
-      // 被这张卡上限挡住的档位：明确告诉用户去控制台哪一项改
+      // 被这张卡上限挡住的档位：明确告知操作者去控制台哪一项改
       tip.textContent = I18N.t("这张卡上限：{perm}（在控制台「模型权限」里改）",
         { perm: permText(cardCeiling()) });
       menu.appendChild(tip);
@@ -331,7 +331,7 @@
     const mw = menu.offsetWidth, mh = menu.offsetHeight;
     menu.style.left = Math.max(8, Math.min(r.left, window.innerWidth - mw - 8)) + "px";
     menu.style.top = Math.max(8, r.top - mh - 8) + "px";
-    // 打开后焦点交给第一个可用档位：键盘用户不用再 Tab 一圈才能进菜单
+    // 打开后焦点交给第一个可用档位：键盘不用再 Tab 一圈才能进菜单
     const first = menu.querySelector('.it[tabindex="0"]');
     if (first) first.focus();
   }

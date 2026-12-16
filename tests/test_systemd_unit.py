@@ -18,7 +18,7 @@ from core import proc_server  # noqa: E402
 
 
 class ConfigHomeTest(unittest.TestCase):
-    """P2-28：用户级单元目录统一 ``${XDG_CONFIG_HOME:-$HOME/.config}``。
+    """P2-28：个人级单元目录统一 ``${XDG_CONFIG_HOME:-$HOME/.config}``。
 
     安装脚本写进 XDG 目录、面板却只认 ~/.config 时，控制台会一直显示「单元未安装」，
     启停全部回退启动脚本（systemd 托管失效）。

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""UI 回归守卫：四个「用户看得见」的坑，各留一条静态断言，避免改回去。
+"""UI 回归守卫：四个「看得见」的坑，各留一条静态断言，避免改回去。
 
 1. 清单胶囊白字白底：--accent-text 必须按**主题**深浅算，不能按强调色亮度 +55
    （浅色强调色 +55 会被裁成纯白，浅色主题上就看不见了）。
@@ -77,7 +77,7 @@ class ConsoleTitleBarTest(unittest.TestCase):
 
 
 class DefaultAppearanceTest(unittest.TestCase):
-    """新用户未设置时的默认外观：白色主题 + 蓝色强调色（v0.2.4 起）。"""
+    """新账户未设置时的默认外观：白色主题 + 蓝色强调色（v0.2.4 起）。"""
 
     def test_chat_defaults_are_white_and_blue(self):
         core = (ROOT / "web" / "assets" / "chat" / "core.js").read_text(encoding="utf-8")
@@ -502,7 +502,7 @@ class ConsoleNavRetryTest(unittest.TestCase):
 
 
 class PanelStartupGuardTest(unittest.TestCase):
-    """B-16：面板起不来要有用户可见提示；FindPython 覆盖 Store/py -3；Ping 校验 JSON 特征。"""
+    """B-16：面板起不来要有界面可见提示；FindPython 覆盖 Store/py -3；Ping 校验 JSON 特征。"""
 
     def test_ensure_panel_failure_is_surfaced(self):
         main = (SHELL_SRC / "MainForm.cs").read_text(encoding="utf-8-sig")

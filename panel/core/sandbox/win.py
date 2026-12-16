@@ -53,7 +53,7 @@ JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
 JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
 ACTIVE_PROCESS_LIMIT = 64
 # 目录 junction（mount point reparse point）：直接用 Win32 API 建/删，不经过 cmd.exe。
-# 工作区路径是用户可控变量；把它拼进 `cmd /c mklink` 时，无空格路径里的 `&` 会被
+# 工作区路径是外部可控变量；把它拼进 `cmd /c mklink` 时，无空格路径里的 `&` 会被
 # cmd 当成命令分隔符（S-06）。Win32 API 按字节写 reparse data，元字符不参与解析。
 GENERIC_WRITE = 0x40000000
 OPEN_EXISTING = 3

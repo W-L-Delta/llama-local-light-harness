@@ -103,7 +103,7 @@ class PolicyTest(ApprovalCase):
         """C 方案：never 是真的不弹窗，连 shell / delete 也不问（越界除外）。
 
         下面两条原本断言"仍要强制确认一次"，是审计 P0-1 的补丁；
-        用户明确选择 C 之后反转——代价由控制台的二次确认告知。
+        明确选择 C 之后反转——代价由控制台的二次确认告知。
         """
         self.ask = "never"
         self.assertFalse(self.check("write", level="write")["needs_confirm"])
@@ -439,7 +439,7 @@ class ForceTicketTest(ApprovalCase):
         self.assertTrue(approval.decide(tickets[0], True, False)["ok"], "旧票不能因容量拒绝被丢")
 
     def test_force_remember_grants_but_never_writes_asked(self):
-        """force 票勾「始终允许」= 用户明示 grant；仍不写 asked。"""
+        """force 票勾「始终允许」= 明示 grant；仍不写 asked。"""
         self.ask = "always"
         req = self._req("write", {"path": "a.txt", "content": "x"}, "write")
         self.assertTrue(approval.decide(req["ticket"], True, True)["ok"])
@@ -482,7 +482,7 @@ class TicketCapacityTest(ApprovalCase):
         self.assertTrue(full.get("capacity"))
         self.assertFalse(full.get("ticket"))
         self.assertTrue(full.get("error"))
-        # 旧票仍然有效：旧实现「超量丢最旧」会让用户手上的票突然失效
+        # 旧票仍然有效：旧实现「超量丢最旧」会让操作者手上的票突然失效
         self.assertTrue(approval.decide(tickets[0], True)["ok"])
         # 审计记了容量拒绝
         self.assertIn("capacity", [e["event"] for e in self.audit_events()])

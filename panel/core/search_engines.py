@@ -69,7 +69,7 @@ def provider_chain(query: str = "") -> list[str]:
     """按优先级排出一条搜索链：
 
     自建 SearXNG → 自定义 JSON API → 垂类定向（百科/GitHub/arXiv/HN）→ 网页引擎主/兜底。
-    用户没配前两级时，行为与旧版完全一致（只有 bing / 360）。
+    没配前两级时，行为与旧版完全一致（只有 bing / 360）。
     """
     chain: list[str] = []
     chain += providers.configured()
@@ -127,7 +127,7 @@ def engine_status() -> dict:
         left = float(st.get("until", 0)) - now
         entry = {"ok": int(st.get("ok", 0)), "fails": int(st.get("fails", 0)),
                  "cooling": left > 0, "left": int(left) if left > 0 else 0,
-                 # searxng 需要用户填地址，其它引擎是内置的
+                 # searxng 需要填地址，其它引擎是内置的
                  "configured": (name != "searxng") or (name in chain)}
         if st.get("lastError"):
             entry["lastError"] = st["lastError"]

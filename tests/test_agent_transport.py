@@ -272,7 +272,7 @@ class HttpTransportCase(unittest.TestCase):
             list(transport.HttpTransport(base).stream({"model": "m"}, signal))
 
     def test_abort_mid_stream_keeps_what_was_yielded(self):
-        """用户点停止：已经产出的增量要保留（上层按中断落库），异常要能区分出"用户取消"。"""
+        """点停止：已经产出的增量要保留（上层按中断落库），异常要能区分出"取消"。"""
         parts = [delta_line(content="第一段"), delta_line(content="第二段")]
         base = serve(self, parts, delay=0.4)
         signal = CancelSignal()

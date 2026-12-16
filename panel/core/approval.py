@@ -7,22 +7,22 @@
   前端只负责把弹窗画出来。以前是前端 `shouldAsk()` 决定、后端只认一个 `confirm: true`，
   等于页面自己给自己发许可。
 - **一次性票据**：要问人时 `request()` 签发一张票（绑定会话 + 工具名 + 参数哈希 +
-  级别 + 模型卡 + 工作区），用户点允许后 `decide()`，执行时 `consume()` 核销。
+  级别 + 模型卡 + 工作区），点允许后 `decide()`，执行时 `consume()` 核销。
   票据只能成功核销一次、五分钟过期；参数/工作区/级别/模型卡任何一项被改过都拒绝
   （防「批准 A 执行 B」，包括「批准在 A 目录写、实际在 B 目录写」）。
 - **fail closed**：没票、票过期、票被拒、参数不符 —— 一律不执行，返回明确原因。
-- **C 方案（用户定稿）**：`never`/「从不询问」真的不弹窗——工作区内的写 / 删 / 执行命令
+- **C 方案（既定）**：`never`/「从不询问」真的不弹窗——工作区内的写 / 删 / 执行命令
   都不问，连高危也不问；只剩两道底线：**越界路径每次都要确认**（不受「始终允许」豁免：
   grant 按工具名记，无法表达「只允许工作区内」，而越界的目标文件是这次上下文决定的），
   以及每个工具超过本轮限额时由 `executor.force_confirm` 强制确认（与 ask 无关）。
-- **授权状态也在后端**：`grant()` 记录「本会话始终允许这个工具」（只有用户显式勾选
+- **授权状态也在后端**：`grant()` 记录「本会话始终允许这个工具」（只有显式勾选
   「始终允许」才会写入），`asked` 只记录 `kind` 模式下已经问过的同类操作；
   `risk` / `always` 模式每次都重新判定，不写 `asked`。状态存在
   `panel/data/approval-state.json`，不再混在客户端可整体覆盖的会话快照里。
 - **审计**：asked / decided / consumed / refused / grant / revoke / reset-asked 写
   `panel/data/approval.log`（JSONL，4MB 轮转），和 shell 审计是同一套写法。
 
-注意：这张票防的是「页面被注入后绕过弹窗直接调 exec」，不是多用户隔离——面板本来就只绑回环。
+注意：这张票防的是「页面被注入后绕过弹窗直接调 exec」，不是多账户隔离——面板本来就只绑回环。
 """
 from __future__ import annotations
 
@@ -45,7 +45,7 @@ STATE_FILE = DATA_DIR / "approval-state.json"
 AUDIT_FILE = DATA_DIR / "approval.log"
 AUDIT_MAX_BYTES = 4 << 20
 
-TICKET_TTL = 300.0          # 一张票 5 分钟内有效（用户看参数的时间也要留够）
+TICKET_TTL = 300.0          # 一张票 5 分钟内有效（看参数的时间也要留够）
 MAX_TICKETS = 64            # 内存里最多同时挂这么多待审批
 MAX_CONVS = 200             # 授权状态最多保留这么多个会话（按最近使用淘汰）
 
@@ -188,7 +188,7 @@ def revoke(conv: str, name: str = "") -> dict:
 def clear_asked(conv: str) -> dict:
     """清空本会话 kind 模式「同类已问过」的记录（W8：权限/工具/信任签名变化时调用）。
 
-    只是忘记「以前问过」，不撤销显式的「始终允许」（grants）——那是用户点名授予的；
+    只是忘记「以前问过」，不撤销显式的「始终允许」（grants）——那是明确授予的；
     权限档位变化时前端仍按既有逻辑调 `revoke` 清 grants。
     """
     cid = str(conv or "").strip()
@@ -344,7 +344,7 @@ def check(conv: str, name: str, args: dict, level: str, role: str,
         info["reason"] = "本会话已选择始终允许这个工具"
         return info
 
-    # C 方案（用户定稿）：`never` 是真的不弹窗，连 shell / delete 也不例外。
+    # C 方案（既定）：`never` 是真的不弹窗，连 shell / delete 也不例外。
     # 仍有两道底线不在这里：
     #   1) 越界路径在更上面就被拦下，每条都要确认；
     #   2) 每工具限额超限时的强制审批（executor.force_confirm）。
@@ -418,7 +418,7 @@ def _prune_tickets() -> None:
         if rec and rec.get("allow") is None:
             _audit({"event": "expired", "ticket": tid, "tool": rec.get("name"),
                     "conv": rec.get("conv")})
-    # 不再「超量就丢最旧」：用户手上那张票突然失效比「这次申请不到票」更难理解
+    # 不再「超量就丢最旧」：手上那张票突然失效比「这次申请不到票」更难理解
     # （审计 S2）。容量由 request() 显式拒绝，旧票保持可用。
 
 
@@ -468,7 +468,7 @@ def request(conv: str, name: str, args: dict, level: str, role: str,
                 "allow": None, "ask_key": verdict["ask_key"], "used": False,
             }
     if full:
-        # 满了就明确拒绝，并且**不丢旧票**（审计 S2）：丢最旧会让用户手上的票突然失效
+        # 满了就明确拒绝，并且**不丢旧票**（审计 S2）：丢最旧会让操作者手上的票突然失效
         _audit({"event": "capacity", "conv": conv, "tool": name})
         return {**verdict, "ticket": "", "capacity": True,
                 "error": "待审批过多，请稍后重试"}
@@ -480,14 +480,14 @@ def request(conv: str, name: str, args: dict, level: str, role: str,
 
 def wait_decided(ticket: str, timeout: float = TICKET_TTL, step: float = 0.1,
                  should_stop=None) -> str:
-    """等一张票据被决定（服务端控制面要在事件流里等用户点按钮）。
+    """等一张票据被决定（服务端控制面要在事件流里等点按钮）。
 
     返回：
-    - ``"allow"``   用户点了允许；
-    - ``"deny"``    用户点了拒绝；
+    - ``"allow"``   点了允许；
+    - ``"deny"``    点了拒绝；
     - ``"timeout"`` 过期或超过 ``timeout``；
     - ``"gone"``    票据早就不在了（已被核销/清理）；
-    - ``"aborted"`` ``should_stop()`` 返回真（用户取消/连接断开）。
+    - ``"aborted"`` ``should_stop()`` 返回真（取消/连接断开）。
 
     这里只**等**，不做判定：真正的放行仍然在 `consume()`——票据是「在 A 目录、按 write
     级别、用这张卡执行」的一次性授权，等到了也不等于可以执行。
@@ -520,7 +520,7 @@ def wait_decided(ticket: str, timeout: float = TICKET_TTL, step: float = 0.1,
 
 
 def decide(ticket: str, allow: bool, remember: bool = False) -> dict:
-    """回填用户决定；允许时顺手记录「始终允许」或「同类已问过」。"""
+    """回填决定；允许时顺手记录「始终允许」或「同类已问过」。"""
     tid = str(ticket or "")
     with _TICKET_LOCK:
         _prune_tickets()
@@ -534,7 +534,7 @@ def decide(ticket: str, allow: bool, remember: bool = False) -> dict:
         ask = str(rec.get("ask") or "").strip().lower()
         forced = bool(rec.get("forced"))
     if allow and remember:
-        # 只有前端显式勾了「始终允许」才会走到这里：grant 是用户明示的本会话永久放行
+        # 只有前端显式勾了「始终允许」才会走到这里：grant 是明示的本会话永久放行
         grant(conv, name)
     elif allow and key and ask == "kind" and not forced:
         # 「同类只问一次」只属于 kind（标准）模式；risk/always/force 不记 asked，

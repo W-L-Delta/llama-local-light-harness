@@ -107,7 +107,7 @@ internal static class MiniJsonTests
         Check("py.store-alias",
               py != null && py.Exe == @"C:\Users\u\AppData\Local\Microsoft\WindowsApps\python.exe");
 
-        // 3) 用户级安装目录按版本号倒序（Python312 优先于 Python39）
+        // 3) 当前账户安装目录按版本号倒序（Python312 优先于 Python39）
         files = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
             @"C:\Users\u\AppData\Local\Programs\Python\Python39\pythonw.exe",
             @"C:\Users\u\AppData\Local\Programs\Python\Python312\pythonw.exe" };
@@ -125,7 +125,7 @@ internal static class MiniJsonTests
         Check("py.local-version-order",
               askedLocal && py != null && py.Exe == @"C:\Users\u\AppData\Local\Programs\Python\Python312\pythonw.exe");
 
-        // 4) 既有用户级安装优先于 Store 别名（保持老机器上的选择不变）
+        // 4) 既有当前账户安装优先于 Store 别名（保持老机器上的选择不变）
         files = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
             @"C:\Users\u\AppData\Local\Programs\Python\Python312\pythonw.exe",
             @"C:\Users\u\AppData\Local\Microsoft\WindowsApps\pythonw.exe" };

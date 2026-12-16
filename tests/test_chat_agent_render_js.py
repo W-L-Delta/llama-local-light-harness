@@ -147,7 +147,7 @@ class AgentRenderJsTest(unittest.TestCase):
         self.assertIn("（空回复，可能是 max_tokens 太小被思考吃光）", render)
 
     def test_message_rows_show_who_is_speaking(self):
-        """气泡上方要有名字行（QQ 群聊样式）：模型用卡上的显示名，用户用设置里的名字。
+        """气泡上方要有名字行（QQ 群聊样式）：模型用卡上的显示名，提问方用设置里的名字。
 
         旧实现把 label 算出来又从没插进 DOM，名字只能靠头像 title 悬停看到。
         """

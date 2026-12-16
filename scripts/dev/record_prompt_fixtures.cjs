@@ -247,7 +247,7 @@ function buildSystemSuites() {
     for (const perm of PERMS) {
       override.push({
         name: "override/" + v.name + "/" + perm,
-        // 同时给上模型/用户提示词与工作区：验证"接管时整体替换、其余全部丢弃"
+        // 同时给上模型/提问提示词与工作区：验证"接管时整体替换、其余全部丢弃"
         input: mk(Object.assign({
           model_prompt: "你是助手。",
           user_system: "回答尽量简短。",

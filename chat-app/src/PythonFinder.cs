@@ -2,7 +2,7 @@
 //
 // 旧实现只查 PATH 里的 pythonw.exe 与 %LOCALAPPDATA%\Programs\Python、Program Files；
 // Microsoft Store 版 Python（WindowsApps 下的 App Execution Alias）、PATH 里只有
-// python.exe 的安装、以及 py/pyw 启动器都会漏掉，用户点 tlh.exe 只看到空白/错误页。
+// python.exe 的安装、以及 py/pyw 启动器都会漏掉，点 tlh.exe 只看到空白/错误页。
 // 纯逻辑（文件系统可注入），MiniJsonTests 里能直接模拟各候选顺序。
 using System;
 using System.IO;
@@ -51,7 +51,7 @@ namespace LlamaChat
         }
 
         /// <summary>
-        /// 固定顺序：PATH 的 pythonw → 用户级安装 → 系统级安装 → WindowsApps 别名（Store）→
+        /// 固定顺序：PATH 的 pythonw → 当前账户安装 → 系统级安装 → WindowsApps 别名（Store）→
         /// pyw/py 启动器（带 -3）→ PATH 的 python/python3 兜底。fileExists/listDirs 可注入，便于模拟测试。
         /// </summary>
         public static PythonCommand Find(string pathEnv, string localAppData, string programFiles,
@@ -64,7 +64,7 @@ namespace LlamaChat
             PythonCommand found = FindInDirs(pathDirs, PythonwOnly, fileExists, null);
             if (found != null) return found;
 
-            // 2) 用户级安装：%LOCALAPPDATA%\Programs\Python\Python3xx\pythonw.exe（版本号大的优先）
+            // 2) 当前账户安装：%LOCALAPPDATA%\Programs\Python\Python3xx\pythonw.exe（版本号大的优先）
             if (!string.IsNullOrEmpty(localAppData))
             {
                 found = FindInVersionDirs(Path.Combine(localAppData, "Programs", "Python"),

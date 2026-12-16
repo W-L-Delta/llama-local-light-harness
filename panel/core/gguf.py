@@ -20,7 +20,7 @@ _SPLIT_RE = re.compile(r"[-_.](\d{5})-of-(\d{5})$", re.I)
 
 
 def _metadata_source(path: Path) -> Path:
-    """分片模型的 KV 段在 llama.cpp 约定的第一片里；用户/Linux 卡路径给到后几片时回退。
+    """分片模型的 KV 段在 llama.cpp 约定的第一片里；外部/Linux 卡路径给到后几片时回退。
 
     第一片不存在就保持原样，让调用方按坏文件处理（不要悄悄读错文件）。
     """

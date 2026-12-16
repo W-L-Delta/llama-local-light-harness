@@ -159,7 +159,7 @@ class ThreadsBatchApplyTest(unittest.TestCase):
 
 class ThreadsBatchDefaultsTest(unittest.TestCase):
     def test_example_conf_does_not_hardcode_a_value(self):
-        """初始模板不写 threads_batch：空 = 跟随 threads，别替用户钉死一个数。"""
+        """初始模板不写 threads_batch：空 = 跟随 threads，别替操作者钉死一个数。"""
         text = (ROOT / "scripts" / "llama.conf.example.ini").read_text(encoding="utf-8")
         matches = re.findall(r"(?m)^\s*threads_batch\s*=", text)
         self.assertEqual(matches, [])

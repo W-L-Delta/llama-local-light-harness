@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""对话页下拉框主题化守卫（2026-12-14 用户反馈：Linux 原生弹出层是黑色）。
+"""对话页下拉框主题化守卫（2026-12-14 实测反馈：Linux 原生弹出层是黑色）。
 
 对话页复用控制台的自绘下拉 `/ui-assets/ui/dropdown.js`（TLSelect），样式在
 `web/assets/chat.css` 用主题变量重写一份；原生 select 只留作值/change 的载体。

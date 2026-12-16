@@ -395,11 +395,11 @@ class PersistenceContractCase(AgentApiContractCase):
         self.assertEqual([m["role"] for m in stored["messages"]], ["user", "assistant"])
         self.assertEqual(stored["messages"][0]["content"], "第一句   问题")   # 原文保留
         self.assertEqual(stored["messages"][-1]["content"], "写进会话")
-        # 用户提问要带发出时间（旧路径 `at: Date.now()`），否则气泡底栏没有时间
+        # 提问要带发出时间（旧路径 `at: Date.now()`），否则气泡底栏没有时间
         self.assertIsInstance(stored["messages"][0].get("at"), int)
         self.assertGreater(stored["messages"][0]["at"], 0)
 
-        # 第二条消息不能把标题改掉：用户可能已经手动改过名字
+        # 第二条消息不能把标题改掉：可能已经手动改过名字
         status2, _ = self._post_json("/api/agent/run", {"prompt": "第二句"})
         self.assertEqual(status2, 200)
         index = json.loads((self.data / "chat-sessions.json").read_text(encoding="utf-8"))

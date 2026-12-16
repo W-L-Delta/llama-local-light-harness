@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""守卫：README 的「装完」块必须走 systemd 用户单元（L-13）。
+"""守卫：README 的「装完」块必须走 systemd 个人单元（L-13）。
 
-背景：安装器装的是 `tlh-server` 用户单元，README 却让用户手动
+背景：安装器装的是 `tlh-server` 个人单元，README 却让手工
 `./scripts/start-llama.sh` 起服务 —— 照做就是「systemd 管着 + 手动又拉一份」，
 正是 L-02 的 activating / 抢端口现场。中英两份都要守住。
 """

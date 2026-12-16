@@ -2,7 +2,7 @@
 """阶段 3：事件流里的审批交互（后端）。
 
 三块：
-1. `approval.wait_decided()` —— 服务端在事件流里等用户点按钮；
+1. `approval.wait_decided()` —— 服务端在事件流里等点按钮；
 2. `Executor` 的 pending / resume 两阶段（`run()` 只签票不执行，`resume()` 等决定再执行）；
 3. `loop.run_turn()` 把 pending 变成 `tool.approval` 事件，之后仍然有 `tool.result`。
 
@@ -402,7 +402,7 @@ class ForcedApprovalCase(_ForcedApprovalBase):
 
 class ForcedApprovalLoopCase(_ForcedApprovalBase):
     """loop 端到端：超限 force 必须产出 `tool.approval` 事件（前端据此弹窗），
-    用户允许后带票执行并产出 `tool.result`。"""
+    允许后带票执行并产出 `tool.result`。"""
 
     class _Transport:
         def __init__(self, name="write", args='{"path":"a.md","content":"x"}'):

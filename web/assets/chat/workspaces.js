@@ -244,7 +244,7 @@
     const res = await migrateDialog(r);
     if (!res) return null;
     save();
-    // 只刷新列表/标题，不重填设置表单（避免盖掉用户正在编辑、还没保存的内容）
+    // 只刷新列表/标题，不重填设置表单（避免盖掉正在编辑、还没保存的内容）
     if (typeof renderWs === "function") renderWs();
     if (typeof renderConvs === "function") renderConvs();
     if (typeof renderHeader === "function") renderHeader();
@@ -311,7 +311,7 @@
     let root = rootWorkspace();
     if (!root) {
       // 老配置 / 设置被清过：已经有工作区目录时从它的父目录恢复总工作区，
-      // 不再每次进入页面都弹「选择总工作区」（2026-12-13 用户反馈）
+      // 不再每次进入页面都弹「选择总工作区」（2026-12-13 实测反馈）
       const inferred = rootFromWorkspaces();
       if (inferred) {
         state.settings.rootWorkspace = inferred;

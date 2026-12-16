@@ -45,7 +45,7 @@ class InternalErrorTest(unittest.TestCase):
         self.assertIn("ValueError", joined)
         self.assertIn("C:\\secret\\path", joined)
 
-        # 错误号是把用户截图和日志对上的钥匙
+        # 错误号是把界面截图和日志对上的钥匙
         err_id = message.split("错误号 ")[1].rstrip("）")
         self.assertIn(err_id, joined)
         self.assertGreaterEqual(len(err_id), 8)

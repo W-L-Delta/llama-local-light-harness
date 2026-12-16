@@ -90,7 +90,7 @@ def is_server_executable(path, is_win=None) -> bool:
 
 
 def validate_server_exe(raw, root=None, is_win=None) -> dict:
-    """校验用户填写/选中的路径；返回 {ok, raw, path} 或 {ok:False, error}。
+    """校验填写/选中的路径；返回 {ok, raw, path} 或 {ok:False, error}。
 
     规则（S-03，与启动器目录语义对齐）：
     - 常规文件，目录/特殊文件拒绝；

@@ -196,7 +196,7 @@ namespace LlamaChat
                 StartPanelWatchdog();
                 if (!panelReady)
                 {
-                    // B-16：不再忽略失败——告诉用户是没装 Python、端口被占还是面板没就绪
+                    // B-16：不再忽略失败——告知操作者是没装 Python、端口被占还是面板没就绪
                     ShowPanelProblem(Program.LastPanelError);
                 }
                 chatView.CoreWebView2.Navigate(Program.ChatUrl);
@@ -376,7 +376,7 @@ namespace LlamaChat
             menu.Invalidate();
         }
 
-        // B-16：面板起不来时给用户看得懂的提示（不只是一片空白/WebView2 错误页）。
+        // B-16：面板起不来时给操作者看得懂的提示（不只是一片空白/WebView2 错误页）。
         // 详细原因（没 Python / 端口被占 / 启动超时）由 Program.EnsurePanelAsync 写进 LastPanelError。
         private void ShowPanelProblem(string reason)
         {

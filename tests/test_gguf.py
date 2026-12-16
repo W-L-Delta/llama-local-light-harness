@@ -94,7 +94,7 @@ class GgufMetaTest(unittest.TestCase):
         self.assertEqual(meta["layers"], 24)
 
     def test_split_shard_reads_first_shard_metadata(self):
-        # 用户/Linux 卡路径有时指到后几片；KV 段只在第一片，能力字段仍要从第一片读。
+        # 外部/Linux 卡路径有时指到后几片；KV 段只在第一片，能力字段仍要从第一片读。
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             p1 = root / "Qwen4-35B-A3B-00001-of-00002.gguf"

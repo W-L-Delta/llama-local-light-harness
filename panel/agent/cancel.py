@@ -10,7 +10,7 @@
     ...
     if signal.aborted:  # 每个可能长时间阻塞的点都查一次
         raise ...
-    signal.abort()      # 由"用户点停止"/"连接断开"的线程调用
+    signal.abort()      # 由"点停止"/"连接断开"的线程调用
 
 线程语义：`aborted` 是**单向**的布尔量（只能从 False 变 True），`threading.Event` 保证
 跨线程可见性；这里不提供"重置"，一个回合一个信号。

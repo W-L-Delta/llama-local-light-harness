@@ -433,7 +433,7 @@ def post_fs_move(h, path, payload, A):
 
 
 def post_pick_file(h, path, payload, A):
-    """W9：打开服务端原生文件选择框，只返回用户选中的一个路径。
+    """W9：打开服务端原生文件选择框，只返回选中的一个路径。
 
     `kind` 限 model / mtp / engram / mmproj / server；`start_dir` 只是初始目录，
     不反回目录列表。取消返回 HTTP 200 + `{ok:false, canceled:true}`，不是错误。

@@ -21,8 +21,8 @@
     const detail = outside
       ? I18N.t("模型想用 <b>{name}</b> 动<b>工作区之外</b>的内容", { name: esc(name) })
       : I18N.t("模型想执行一次{risk}的 <b>{name}</b>（{kind}）", { risk: riskText, name: esc(name), kind: kindText });
-    // 询问策略说明：不同 ask 模式的「问法」完全不同，写错会让用户以为程序坏了。
-    // C 方案（用户定稿）：never 下工作区内写 / 删 / shell 都不弹窗，只有越界路径与
+    // 询问策略说明：不同 ask 模式的「问法」完全不同，写错会让操作者以为程序坏了。
+    // C 方案（既定）：never 下工作区内写 / 删 / shell 都不弹窗，只有越界路径与
     // 超限强制审批仍会问；弹窗只在真的需要确认时出现（越界 / 超限 / 其它 ask 模式）。
     let askHint;
     if (pol.ask === "always") {

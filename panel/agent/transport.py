@@ -18,7 +18,7 @@
    - `StreamEnd` 不是协议事件：工具调用只有等增量拼完才知道完整形状，所以它作为
      "流结束标记"单独存在，由 `loop.py` 翻译成 `tool.call` / `usage` / `turn.finished`。
      **这是对设计文档 §4.1「transport.stream → Iterator[Event]」的一处澄清。**
-   - 取消：`signal.aborted` 在每个 chunk 边界检查一次；用户点停止 → 抛 `StreamAborted`，
+   - 取消：`signal.aborted` 在每个 chunk 边界检查一次；点停止 → 抛 `StreamAborted`，
      已产出的增量保留（上层按"中断"落库，与前端 `tools.js:120-125` 一致）。
    - 断流：有内容时抛 `StreamInterrupted`（上层同样按中断处理并记 `failure`）；
      一个字都没收到时抛 `TransportError`（走上层"失败"路径）。
@@ -57,7 +57,7 @@ class TransportError(RuntimeError):
 
 
 class StreamAborted(TransportError):
-    """用户取消：已产出的增量要保留。"""
+    """取消：已产出的增量要保留。"""
 
 
 class StreamInterrupted(TransportError):
@@ -227,7 +227,7 @@ class HttpTransport:
     ) -> Iterator[Event | StreamEnd]:
         """发请求并逐块产出 `MessageDelta`，最后产出 `StreamEnd`。
 
-        异常：`StreamAborted`（用户取消）、`StreamInterrupted`（中途断流但已有内容）、
+        异常：`StreamAborted`（取消）、`StreamInterrupted`（中途断流但已有内容）、
         `TransportError`（压根没起来 / 没有内容就断了）。
         """
         if signal is not None and signal.aborted:

@@ -2,7 +2,7 @@
 """SYS-01：``--ensure`` 遇到「单元已安装、未被 mask、但没 active」时不许再手动拉一份。
 
 旧版只把 ``is-active`` 的 active/activating/reloading/deactivating 当「有人管」；
-``enabled + inactive``（安装脚本只 enable 不 start、或用户 ``systemctl --user stop`` 过）
+``enabled + inactive``（安装脚本只 enable 不 start、或操作者 ``systemctl --user stop`` 过）
 被当成「没人管」，``--ensure`` 直接手动 nohup 一个 llama-server——服务从此逃出
 systemd 托管：面板「停止」空转、``restart`` 起第二个实例抢 8080、手动实例继续跑旧配置。
 
@@ -143,7 +143,7 @@ class EnsureDelegatesToSystemdTest(unittest.TestCase):
             CONF.format(model=(self.root / "models" / "fake.gguf").as_posix()),
             encoding="utf-8")
 
-        # 用户级单元文件的落点（脚本用 $XDG_CONFIG_HOME/systemd/user）
+        # 个人级单元文件的落点（脚本用 $XDG_CONFIG_HOME/systemd/user）
         self.config_home = self.tmp / "config"
         self.unit_file = self.config_home / "systemd" / "user" / "tlh-server.service"
         self.unit_file.parent.mkdir(parents=True)

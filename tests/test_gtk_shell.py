@@ -10,7 +10,7 @@ S-10：主框架导航与 ``window.open`` 的新窗口都只允许面板自身 U
 127.0.0.1/localhost/::1 + 端口 8090）与 about:blank；外站 http(s) 交系统浏览器，
 file:/data:/javascript:/blob: 等其它 scheme 一律拒绝，不加载进 WebView。白名单逻辑
 抽成模块级纯函数（is_panel_url / uri_action），GTK 不可用时也能在 Windows 单测；
-GTK 真机行为由 CI/用户后续验证。
+GTK 真机行为由 CI/后续验证。
 """
 import importlib.util
 import os

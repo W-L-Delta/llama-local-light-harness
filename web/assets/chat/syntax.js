@@ -216,7 +216,7 @@
     "num", "kw", "type", "fn"];
 
   // 载入时就编译所有语言：老 V8 对「重复命名组」直接抛错，必须在这里暴露，
-  // 而不是等用户粘一段代码才静默不上色（Node 20 与 Node 22+ 行为不同）。
+  // 而不是等操作者粘一段代码才静默不上色（Node 20 与 Node 22+ 行为不同）。
   Object.keys(SYN_LANGS).forEach((key) => {
     try {
       SYN_LANGS[key].re = synBuild(SYN_LANGS[key]);

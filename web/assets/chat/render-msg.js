@@ -51,7 +51,7 @@
     // 名字行用完整显示名（太长由 CSS 省略号截断）；模型优先用卡上的自定义显示名。
     const label = isUser ? userName : (nameFor(model) || "AI");
     const av = isUser ? userAvatar() : modelAvatar(model);
-    // 气泡上方显示"谁在说话"（QQ 群聊的样式）：模型用卡上的显示名，用户用设置里的名字。
+    // 气泡上方显示"谁在说话"（QQ 群聊的样式）：模型用卡上的显示名，提问方用设置里的名字。
     // 以前 label 只算不渲染，名字只能靠头像的 title 悬停看到。
     row.innerHTML = '<div class="av' + (isUser ? "" : " model") + '" title="'
       + esc(isUser ? userName : (nameFor(model) || "AI") + (model && nameFor(model) !== model ? I18N.t("（{model}）", { model }) : ""))
@@ -111,7 +111,7 @@
       return !!ok;
     } catch (e) { return false; }
   }
-  // 一轮被中断（用户点停止 / 模型半路断开）：气泡里补一句，历史里也留了 assistant 占位
+  // 一轮被中断（点停止 / 模型半路断开）：气泡里补一句，历史里也留了 assistant 占位
   function interruptedNote(msg) {
     if (msg && msg.failure) return I18N.t("（生成中断，回答不完整）");
     return I18N.t("（用户中断了这一轮）");
@@ -124,7 +124,7 @@
     bub.appendChild(d);
   }
 
-  // 请求失败（非用户中止）：气泡里显示落库的失败原因；刷新后按消息里的 failure 重画。
+  // 请求失败（非操作者中止）：气泡里显示落库的失败原因；刷新后按消息里的 failure 重画。
   // 输出被截断（工具调用参数不完整）时补一句「怎么办」——迁移前在 catch 里按同一组关键词判断。
   const FAILURE_TRUNCATED_RE = /parse tool call|parse_error|missing closing quote|truncat/i;
   function failureNote(msg) {
@@ -152,7 +152,7 @@
     }
   }
 
-  // 用户消息底栏：发出时间 + 复制；只有被中断的那一轮才多一个「删除这条提问」
+  // 提问消息底栏：发出时间 + 复制；只有被中断的那一轮才多一个「删除这条提问」
   // `interruptedRound` 由 renderChat 推导（下一条 assistant 是否 interrupted/failed），
   // 不再只依赖服务端给提问打的标记——断线时那个标记可能来不及写。
   function appendUserMeta(bub, msg, interruptedRound) {
@@ -207,7 +207,7 @@
   }
 
   // canDelete 默认跟 isLast 一致；中断的最后一轮要能删但不能重新生成，
-  // 所以单独给一个开关（用户反馈：中途停止后没有删除入口了）。
+  // 所以单独给一个开关（实测反馈：中途停止后没有删除入口了）。
   function appendMsgMeta(bub, meta, text, isLast, canDelete) {
     if (canDelete === undefined) canDelete = isLast;
     if (!bub || !meta) return;
