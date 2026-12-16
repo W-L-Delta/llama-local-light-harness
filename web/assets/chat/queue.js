@@ -97,7 +97,7 @@
     const convId = (opts && opts.convId) ? String(opts.convId)
       : ((conv() && conv().id) || "");
     if (queueSending) return false;
-    if (busy) return false;
+    if (typeof window.convBusy === "function" && window.convBusy(convId)) return false;
     if (!convId || !convById(convId)) return false;
     // 不在当前会话的队列不自动发：否则回答会跑到另一个会话里（串会话）
     if (!conv() || conv().id !== convId) return false;
@@ -145,7 +145,8 @@
     // 已经切到别的会话：队列保留，但不自动发（回答会落在看不见的会话里）
     if (!conv() || conv().id !== cid) return;
     setTimeout(() => {
-      if (!busy && queueCount(cid) && !queuePaused(cid) && conv() && conv().id === cid) {
+      const busyHere = typeof window.convBusy === "function" && window.convBusy(cid);
+      if (!busyHere && queueCount(cid) && !queuePaused(cid) && conv() && conv().id === cid) {
         queueStartNext({ convId: cid }).catch(() => {});
       }
     }, 200);
@@ -162,12 +163,13 @@
     }
     dock.hidden = false;
     const paused = queuePaused();
+    const busyHere = typeof window.activeConvBusy === "function" && window.activeConvBusy();
     const head = '<div class="qhead">' +
       '<span class="qcount">' + esc(I18N.t("队列 {n} 条", { n: list.length })) + '</span>' +
       (paused ? '<span class="qpaused">' + esc(I18N.t("已暂停")) + '</span>' : '') +
       '<span class="spacer"></span>' +
       '<button type="button" class="qgo" title="' + esc(I18N.t("立即发送下一条")) + '"' +
-      (busy ? " disabled" : "") + '>' + (busy ? "…" : "▶") + "</button></div>";
+      (busyHere ? " disabled" : "") + '>' + (busyHere ? "…" : "▶") + "</button></div>";
     const rows = list.map((it) =>
       '<div class="qrow" data-qid="' + esc(it.id) + '">' +
       '<span class="qtext" title="' + esc(it.text) + '">' + esc(it.text) + "</span>" +

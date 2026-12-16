@@ -302,6 +302,24 @@ def server_base() -> str:
         return DEFAULT_BASE
 
 
+def server_base_for(view: SessionView) -> str:
+    """按会话模型选推理实例；常驻池里每个模型各有端口，不能都打 8080。"""
+    try:
+        from config import parse_conf
+        from core.panelproc import health, pool_cfg, pool_port_map
+
+        values = parse_conf()
+        cfg = pool_cfg(values)
+        if cfg.get("enabled"):
+            role = str(getattr(view, "role", "") or "")
+            port = pool_port_map(values).get(role)
+            if port and health(port):
+                return f"http://127.0.0.1:{port}"
+    except Exception:  # noqa: BLE001 - 池信息读不到就退回单实例地址
+        pass
+    return server_base()
+
+
 def make_transport(base: str = "", timeout: float = 300.0) -> HttpTransport:
     return HttpTransport(base or server_base(), timeout=timeout)
 

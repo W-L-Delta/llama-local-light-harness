@@ -189,9 +189,13 @@ async function main() {
     const waitForSelector = (selector, ms = 45000) =>
       waitFor(`!!document.querySelector(${JSON.stringify(selector)})`, ms);
 
+    let switchGate = null;
+    let scrollCheck = null;
     if (String(args.mode || "module") === "chat" ||
         String(args.mode || "").startsWith("approval") ||
-        String(args.mode || "") === "abort") {
+        String(args.mode || "") === "abort" ||
+        String(args.mode || "") === "switch" ||
+        String(args.mode || "") === "scroll") {
       // 真聊天页：开开关 → 往输入框发一句 → 等服务端把消息写回来
       if (!(await waitFor("!!(window.state && window.conv && window.conv())", 30000))) {
         throw new Error("聊天页没就绪（state/conv 拿不到）");
@@ -246,6 +250,71 @@ async function main() {
         // 不手动 loadState：页面自己要在断线后等落库再重绘（2026-12-14 修复），
         // 这里只等 agent-render/state 的轮询把中断占位和删除入口带回来。
       }
+      if (mode === "switch") {
+        // 回答中切到新会话：旧流必须继续，且新会话发送要按单模型规则被拦截。
+        const c1 = await evaluate("(() => { window.__c1 = window.conv().id; return window.__c1; })()");
+        await evaluate("document.getElementById('convNew').click(); true");
+        const switched = await waitFor(
+          `window.conv().id !== ${JSON.stringify(c1)} && !!(document.querySelector('.conv-busy'))`, 10000);
+        if (!switched) throw new Error("切会话后没出现运行标记，或旧会话流被中止");
+        await evaluate(`(() => {
+          const input = document.getElementById("input");
+          input.value = "另一个会话里的草稿";
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+          document.getElementById("btnSend").click();
+          return true;
+        })()`);
+        await sleep(350);
+        switchGate = JSON.parse(await evaluate(`JSON.stringify({
+          busy: !!window.busy,
+          active: window.conv().id,
+          queue: window.conv().queue.length,
+          messages: window.conv().messages.length,
+          input: document.getElementById("input").value,
+          spinners: document.querySelectorAll(".conv-busy").length,
+        })`));
+        // 等过保存防抖：后台流更新服务端 updatedAt 时，切会话的保存会撞 409；
+        // 当前选择不能被服务端旧 active 抢回去。
+        await sleep(800);
+        switchGate.stayed = JSON.parse(await evaluate(`JSON.stringify({
+          active: window.conv().id, busy: !!window.busy,
+        })`));
+        // 在旧流还没结束前切回去，检验会话线程缓存/实时气泡没有丢。
+        await evaluate(`(() => {
+          const rows = Array.from(document.querySelectorAll("#convList .conv"));
+          const old = rows.find((r) => r.textContent.includes("浏览器冒烟")) || rows[1];
+          if (old) old.click();
+          else { window.state.activeConv = window.__c1; window.save(); window.renderAll(); }
+          return true;
+        })()`);
+        await waitFor(`window.conv().id === ${JSON.stringify(c1)}`, 10000);
+      }
+      if (mode === "scroll") {
+        // 等答案已经撑出滚动空间后把滚动条拉到顶部：回答继续增长时不能把它抢回底部。
+        const obs = [];
+        let hadScroll = false;
+        for (let i = 0; i < 100; i += 1) {
+          const x = JSON.parse(await evaluate(`(() => {
+            const b = document.getElementById("chatScroll");
+            const t = document.getElementById("thread");
+            return JSON.stringify({ busy: !!window.busy, h: b ? b.scrollHeight : 0,
+              c: b ? b.clientHeight : 0, text: (t || {}).textContent ? t.textContent.length : 0,
+              rows: document.querySelectorAll("#thread .row").length,
+              stream: !!(window.streamForConv && window.conv() && window.streamForConv(window.conv().id)),
+              msg: (window.conv() ? window.conv().messages.length : -1) });
+          })()`));
+          if (i % 4 === 0) obs.push(x);
+          if (x.busy && x.h > x.c + 200) { hadScroll = true; break; }
+          await sleep(250);
+        }
+        if (!hadScroll) throw new Error("滚动测试时回答没有持续输出或没有撑出页面高度：" + JSON.stringify(obs.slice(-6)));
+        await evaluate("document.getElementById('chatScroll').scrollTop = 0; true");
+        await sleep(1200);
+        scrollCheck = { during: JSON.parse(await evaluate(`(() => {
+          const b = document.getElementById("chatScroll");
+          return JSON.stringify({ top: b.scrollTop, height: b.scrollHeight, client: b.clientHeight, busy: !!window.busy });
+        })()`)) };
+      }
 
       const ok = await waitFor(
         `window.conv().messages.some((m) => m.role === "assistant") && !window.busy`, 60000);
@@ -270,13 +339,22 @@ async function main() {
         question: document.querySelectorAll("#thread .delq").length,
         round: document.querySelectorAll("#thread .del").length,
       })`));
-      console.log(JSON.stringify({
+      if (scrollCheck) {
+        scrollCheck.after = JSON.parse(await evaluate(`(() => {
+          const b = document.getElementById("chatScroll");
+          return JSON.stringify({ top: b.scrollTop, height: b.scrollHeight, client: b.clientHeight, busy: !!window.busy });
+        })()`));
+      }
+      const out = {
         ok: true, mode: mode, user: user.content, content: assistant.content,
         interrupted: !!assistant.interrupted, failed: !!assistant.failed,
         roles: messages.map((m) => m.role),
         tools: messages.filter((m) => m.role === "tool").map((m) => m.content),
         deleteButtons: deleteButtons,
-      }));
+      };
+      if (switchGate) out.switchGate = switchGate;
+      if (scrollCheck) out.scrollCheck = scrollCheck;
+      console.log(JSON.stringify(out));
       return 0;
     }
 

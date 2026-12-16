@@ -89,6 +89,15 @@ class BuildSystemOverrideTest(unittest.TestCase):
         # X-06：Linux 合成粗体/栅格化下中文字形局部叠画；关掉浏览器合成粗体，用几何精度排字。
         self.assertIn("font-synthesis:none;text-rendering:geometricPrecision", CSS)
 
+    def test_inline_code_does_not_break_identifiers(self):
+        # 渲染测试 1.4：超长行内标识符整体换行，不在中间断开。
+        self.assertIn(".bub :not(pre) > code", CSS)
+        self.assertIn("white-space:nowrap", CSS)
+
+    def test_conversation_busy_spinner_style(self):
+        self.assertIn(".conv .conv-busy", CSS)
+        self.assertIn("@keyframes conv-spin", CSS)
+
     def test_workspace_settings_no_delete_button(self):
         self.assertNotIn('id="sDelete"', SETTINGS)
         self.assertNotIn('id="sDelete"', I18N)

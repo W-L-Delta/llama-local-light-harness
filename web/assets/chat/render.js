@@ -3,7 +3,12 @@
 // 说明：分块已拆到 render-sidebar.js / render-ctx.js / render-msg.js；
 //       这里只剩 renderAll() 与 /v1/models 连接逻辑。共享全局作用域，加载顺序见 HTML。
 
-  function renderAll() { renderWs(); renderConvs(); renderHeader(); renderChat(); fillSettings(); updatePermChip(); refreshCtx(); if (window.I18N) I18N.apply(document); }
+  function renderAll() {
+    renderWs(); renderConvs(); renderHeader(); renderChat(); fillSettings(); updatePermChip(); refreshCtx();
+    if (typeof window.syncStreamMirror === "function") window.syncStreamMirror();
+    if (typeof window.refreshBusyUI === "function") window.refreshBusyUI();
+    if (window.I18N) I18N.apply(document);
+  }
 
   // 下拉选项的签名：内容不变时 connect() 不重建 <option>（F-09）。
   // 8 秒轮询重建会触发共享下拉的 MutationObserver 刷新，把正在浏览的高亮/焦点拉回选中项。

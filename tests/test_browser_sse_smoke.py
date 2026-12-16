@@ -270,6 +270,35 @@ class BrowserSseSmokeCase(unittest.TestCase):
         self.assertGreaterEqual(payload["deleteButtons"]["round"], 1,
                                 f"中断轮要有「删除本轮」入口：{payload}")
 
+    def test_6_switch_keeps_answer_running_and_blocks_other_send(self):
+        slow = [{"choices": [{"delta": {"content": f"第{i}段"}}]} for i in range(10)]
+        slow.append({"choices": [{"delta": {}, "finish_reason": "stop"}]})
+        self._reset(scripts=[slow], delay=0.25)
+        payload = self._run_smoke("switch", "/chat")
+        gate = payload.get("switchGate") or {}
+        self.assertTrue(gate.get("busy"), "切换会话后旧流必须还在跑")
+        self.assertGreaterEqual(gate.get("spinners", 0), 1, "旧会话应在列表显示运行标记")
+        self.assertEqual(gate.get("queue"), 0, "单模型下另一个会话发送应被拦截，不能偷偷进队列")
+        self.assertEqual(gate.get("messages"), 0, "被拦截的发送不应写入新会话")
+        self.assertEqual(gate.get("input"), "另一个会话里的草稿", "打字内容要保留")
+        self.assertEqual((gate.get("stayed") or {}).get("active"), gate.get("active"),
+                         "后台流保存冲突（409）不能把操作者抢回旧会话")
+        self.assertFalse(payload.get("interrupted"), f"切换会话不应中断回答：{payload}")
+        self.assertEqual(payload.get("roles"), ["user", "assistant"])
+
+    def test_7_scroll_is_not_forced_while_answering(self):
+        long = [{"choices": [{"delta": {"content": "这是一段用于撑高页面并观察滚动的回答。" * 4}}]}
+                for _ in range(20)]
+        long.append({"choices": [{"delta": {}, "finish_reason": "stop"}]})
+        self._reset(scripts=[long], delay=1.0)
+        payload = self._run_smoke("scroll", "/chat")
+        sc = payload.get("scrollCheck") or {}
+        self.assertTrue(sc.get("during", {}).get("busy"), "滚动检查时回答应仍在进行")
+        self.assertLessEqual(sc.get("during", {}).get("top", 999), 2,
+                             f"用户翻到顶部后回答继续时滚动条不能被抢回：{sc}")
+        self.assertLessEqual(sc.get("after", {}).get("top", 999), 2,
+                             f"回答结束也不能把正在读旧内容的用户拉走：{sc}")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,4 +1,4 @@
-﻿// i18n.js —— 聊天页英文词表
+// i18n.js —— 聊天页英文词表
 // 键是中文源文；没收录的会原样显示，方便逐步补全。
 I18N.register({
   "文件选择框响应超时，请手填路径": "The file dialog timed out; enter the path manually",
@@ -389,6 +389,17 @@ I18N.register({
   "目录内容（顶层，最多 80 项；仅供定位文件，不要主动罗列）：":
     "Directory contents (top level, up to 80 entries; for locating files only, do not list them proactively):",
   "目标工作区已有同一会话，已取消": "The target workspace already has this conversation; cancelled",
+  "正在执行任务": "Working on a task",
+  "找不到这个会话": "Conversation not found",
+  "模型还没选": "No model selected",
+  "这个会话正在回答": "This conversation is still answering",
+  "等这轮回答结束再发送": "Wait for this turn to finish before sending",
+  "当前只有一个模型在加载：可以先打字，但不能在另一个会话同时发送；请等它回答完，或在控制台再加载一个模型。":
+    "Only one model is loaded: you can type, but cannot send in another conversation while it is answering; wait or load another model in the console.",
+  "所选模型还没加载：可以先打字，但另一个会话还在回答时不能发送。":
+    "The selected model is not loaded: you can type, but cannot send while another conversation is still answering.",
+  "这个模型正在另一个会话回答：请等它结束或换一个已加载的模型再发；打字不受影响。":
+    "This model is answering in another conversation: wait, or switch to another loaded model before sending; typing is unaffected.",
   "等这轮回答结束再摘要": "Wait for this turn to finish before summarizing",
   "请先设置总工作区": "Set a total workspace first",
   "读取图片失败：{msg}": "Failed to read the image: {msg}",

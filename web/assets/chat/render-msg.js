@@ -187,7 +187,7 @@
 
   // 删除「半路停止」的那一轮：消息由服务端拥有，浏览器只发下标，落库后重载。
   async function deleteInterruptedTurn(userMsg) {
-    if (busy || !userMsg) return;
+    if ((typeof window.activeConvBusy === "function" ? window.activeConvBusy() : busy) || !userMsg) return;
     const c = conv();
     const idx = c.messages.indexOf(userMsg);
     if (idx < 0) return;
@@ -298,7 +298,7 @@
     return -1;
   }
   async function regenerateAnswer() {
-    if (busy) return;
+    if (typeof window.activeConvBusy === "function" ? window.activeConvBusy() : busy) return;
     const c = conv();
     const ui = lastUserIndex(c);
     if (ui < 0) return;
@@ -311,7 +311,7 @@
     await send({ regen: true });
   }
   async function deleteRound() {
-    if (busy) return;
+    if (typeof window.activeConvBusy === "function" ? window.activeConvBusy() : busy) return;
     const c = conv();
     const ui = lastUserIndex(c);
     if (ui < 0) return;
@@ -362,14 +362,63 @@
     m.images.forEach((u) => parts.push({ type: "image_url", image_url: { url: u } }));
     return withTag({ role: m.role, content: parts });
   }
-  function renderChat() {
-    // 流式输出期间不要重建线程，否则实时气泡会被销毁
-    if (streamingConv && conv().id === streamingConv) return;
+  // 会话级线程缓存：切走一个还在流式回答的会话时，把它的 DOM（含实时气泡和
+  // 用户新发的气泡）整体摘下；切回来时原样挂上。气泡节点引用不变，事件继续
+  // 往同一个节点写，不需要重建服务端历史。后台流结束时丢弃缓存。
+  let renderedConv = "";
+  const threadCache = new Map();
+  const threadScroll = new Map();
+  const isConvBusy = (id) => (typeof window.convBusy === "function" ? window.convBusy(id) : false);
+  function stashThread(convId) {
     const box = $("thread");
+    if (!box || !convId || !isConvBusy(convId)) return;
+    const frag = document.createDocumentFragment();
+    while (box.firstChild) frag.appendChild(box.firstChild);
+    threadCache.set(convId, frag);
+    const sc = $("chatScroll");
+    if (sc) threadScroll.set(convId, sc.scrollTop);
+  }
+  function discardThreadCache(convId) {
+    const id = String(convId || "");
+    threadCache.delete(id);
+    threadScroll.delete(id);
+  }
+  function restoreThread(convId, box) {
+    const frag = threadCache.get(convId);
+    if (!frag) return false;
+    box.innerHTML = "";
+    box.appendChild(frag);
+    threadCache.delete(convId);
+    const sc = $("chatScroll");
+    const s = (typeof window.streamForConv === "function") ? window.streamForConv(convId) : null;
+    const saved = threadScroll.get(convId);
+    threadScroll.delete(convId);
+    if (sc) sc.scrollTop = (s && s.follow === false && typeof saved === "number")
+      ? saved : sc.scrollHeight;
+    return true;
+  }
+
+  function renderChat(opts) {
+    const activeId = (state && conv()) ? String(conv().id) : "";
+    // 当前会话自身在流式输出：保留实时气泡，不要重建线程。
+    // renderedConv 为空时也可能刚由 agentSend 建好行、init 的首次 renderAll 才到
+    // （浏览器冒烟/快速点击会撞到），此时同样不能拿空会话把实时泡泡擦掉。
+    if (isConvBusy(activeId) && (!renderedConv || String(renderedConv) === activeId)) return;
+    // 从另一个还在输出的会话切走：先把那个线程整体摘下（不重建实时气泡）。
+    if (renderedConv && String(renderedConv) !== activeId && isConvBusy(renderedConv)) {
+      stashThread(renderedConv);
+    }
+    const box = $("thread");
+    if (isConvBusy(activeId) && threadCache.has(activeId)) {
+      restoreThread(activeId, box);
+      renderedConv = activeId;
+      return;
+    }
     box.innerHTML = "";
     const c = conv();
     if (!c.messages.length) {
       box.innerHTML = '<div class="empty"><b>' + esc(I18N.t("开始新的对话")) + '</b></div>';
+      renderedConv = activeId;
       return;
     }
     // 批量插入（P2-12）：行先进 DocumentFragment，末尾一次 append + 一次滚到底，
@@ -412,9 +461,21 @@
       }
     });
     box.appendChild(frag);
-    scrollBottom();
+    renderedConv = activeId;
+    if (!(opts && opts.noScroll) && !isConvBusy(activeId)) scrollBottom();
   }
   function scrollBottom() { const c = $("chatScroll"); if (c) c.scrollTop = c.scrollHeight; }
+  // 流式跟随：只有用户没有往上翻（stream.follow 未被滚动监听器关掉）且看的
+  // 正是这个会话时才滚；后台会话或用户正在读旧回答时绝不抢滚动条。
+  function scrollStream(convId) {
+    const id = String(convId || "");
+    const s = (typeof window.streamForConv === "function") ? window.streamForConv(id) : null;
+    if (!s || s.follow === false) return;
+    const c = (window.conv && window.conv()) || null;
+    if (!c || String(c.id) !== id) return;
+    const box = $("chatScroll");
+    if (box) box.scrollTop = box.scrollHeight;
+  }
 
   // ---- 显式导出：classic script 之间只通过这份清单通信 ----
   window.modelAvatar = modelAvatar;
@@ -435,7 +496,9 @@
   window.toApiMessage = toApiMessage;
   window.renderChat = renderChat;
   // 回答结束后滚到哪：设置里可选「回答最底部」（默认）或「回答开头」。
-  function scrollAfterReply() {
+  function scrollAfterReply(convId, allowScroll) {
+    if (convId && window.conv && window.conv() && String(window.conv().id) !== String(convId)) return;
+    if (allowScroll === false) return;
     const mode = (window.state && window.state.settings
       && window.state.settings.scrollAfterReply) || "bottom";
     if (mode === "top") {
@@ -450,5 +513,7 @@
   }
 
   window.scrollBottom = scrollBottom;
+  window.scrollStream = scrollStream;
   window.scrollAfterReply = scrollAfterReply;
+  window.discardThreadCache = discardThreadCache;
 })();

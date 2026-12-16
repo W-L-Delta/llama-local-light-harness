@@ -2,9 +2,22 @@
 // events-model.js —— 切换模型后的处理与「这个会话用过哪些模型」的判定
 // 说明：与同目录模块共享全局作用域（classic script），加载顺序见 HTML。
 
+  // 模型绑定要赶在第一次发送前落到服务端：后台流会让保存撞 409，flush 的
+  // 冲突分支会保留本地选择并自动补存；这里最多等几拍，确保服务端 meta 也更新。
+  async function persistModelChoice() {
+    if (typeof window.flush !== "function") return;
+    for (let i = 0; i < 4; i += 1) {
+      try { if (typeof window.flush === "function") await window.flush(true); } catch (e) {}
+      if (!window.dirty) return;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+  }
+
   // 切换模型后的统一处理：可载入性检查 → 询问「单纯切换 / AI 间对话」→ 生效
   async function handleModelChange(next) {
-    if (busy) return false;              // 输出中改 modelId 会让这一轮后续请求串模型
+    // 只禁止改“当前正在输出的会话”的模型；别的会话在后台回答时，可以给当前
+    // 空闲会话选另一个已加载模型，以便两个会话各用一个模型并发执行。
+    if (typeof window.activeConvBusy === "function" && window.activeConvBusy()) return false;
     const c = conv();
     const inst = (poolCfg.instances || {})[roleOfAlias(next)] || null;
     const resident = !!(inst && inst.running);
@@ -12,7 +25,9 @@
       // 常驻实例：base 由 currentBase() 按会话模型现算，这里只换模型
       modelId = next;
       c.model = next;
-      save(); renderHeader();
+      save();
+      await persistModelChoice();
+      renderHeader();
       toast(I18N.t("已切到常驻实例：{name}（端口 {port}）", { name: nameFor(next), port: inst.port }));
       connect();          // 立刻连到新实例，不用等 8 秒轮询
       return true;
@@ -38,7 +53,9 @@
 
     modelId = next;
     c.model = next;
-    save(); renderHeader();
+    save();
+    await persistModelChoice();
+    renderHeader();
     toast(I18N.t("本会话模型：{name}", { name: nameFor(next) }));
     return true;
   }

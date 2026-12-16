@@ -116,6 +116,46 @@ check("md：正常 markdown 结构仍工作（回归）", () => {
   assert.ok(out.includes("<strong>粗</strong>") && out.includes("<em>斜</em>"));
 });
 
+check("md：粗体里嵌斜体和行内代码（X-06 渲染测试）", () => {
+  const out = md("**粗体里嵌 *斜体* 和 `代码`，看是否正确渲染而不是原样输出。**");
+  assert.ok(out.includes("<strong>粗体里嵌 <em>斜体</em> 和 <code>代码</code>，看是否正确渲染而不是原样输出。</strong>"));
+  assert.ok(!out.includes("**粗体里嵌"));
+});
+
+check("md：单下划线斜体，但颜文字里的 _ 不跨格配对", () => {
+  const italic = md("_单下划线斜体_");
+  assert.ok(italic.includes("<em>单下划线斜体</em>"));
+  const kaomoji = md("(・_・?)、(⊙_⊙)、Σ(°△°\\|)");
+  assert.ok(kaomoji.includes("(・_・?)"));
+  assert.ok(!kaomoji.includes("<em>"));
+  assert.ok(!kaomoji.includes("\\|"));
+});
+
+check("md：反斜杠转义星号不被解析成强调", () => {
+  const out = md("连续星号：\\*\\*转义的星号\\*\\* 与 **真正的粗体** 同时出现。");
+  assert.ok(out.includes("连续星号：**转义的星号** 与 <strong>真正的粗体</strong>"));
+  assert.ok(!out.includes("<em>"));
+});
+
+check("md：表格里的转义管道和行内代码管道不拆列", () => {
+  const escaped = md("| 情绪 | 颜文字 |\n|---|---|\n| 疑问 | (・_・?)、Σ(°△°\\|) |");
+  assert.strictEqual((escaped.match(/<td>/g) || []).length, 2);
+  assert.ok(escaped.includes("Σ(°△°|)"));
+  const code = md("| a | b |\n|---|---|\n| `x|y` | z |");
+  assert.strictEqual((code.match(/<td>/g) || []).length, 2);
+  assert.ok(code.includes("<code>x|y</code>"));
+  const kaomoji = md("| 情绪 | 颜文字 |\n|---|---|\n| 疑问 | (・_・?)、Σ(°△°|) |");
+  assert.strictEqual((kaomoji.match(/<td>/g) || []).length, 2, "未转义的颜文字竖线不应长出孤儿列");
+  assert.ok(kaomoji.includes("Σ(°△°|)"));
+});
+
+check("md：粗斜体组合", () => {
+  const out = md("**粗体**、***粗斜体***、~~删除~~");
+  assert.ok(out.includes("<strong>粗体</strong>"));
+  assert.ok(out.includes("<strong><em>粗斜体</em></strong>"));
+  assert.ok(out.includes("<del>删除</del>"));
+});
+
 if (process.exitCode) {
   console.error(`\n有断言失败（通过 ${passed} 项）`);
 } else {

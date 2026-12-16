@@ -36,7 +36,7 @@ SYMBOL_ONLY = re.compile(r"^[\s＋\-—×✎⚙▣·…]+$")
 ALLOW = {
     "send.js": [
         # data-i18n 的键（不是展示文案）：语言切换时 I18N.apply() 会按它重译发送/排队按钮。
-        re.compile(r"sendBtn\.dataset\.i18n = on \?"),
+        re.compile(r"sendBtn\.dataset\.i18n = (?:on|active) \?"),
     ],
     "state.js": [
         # 新会话/默认工作区的历史哨兵，服务端 merge_ui_state 也按它识别；

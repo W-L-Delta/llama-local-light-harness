@@ -15,7 +15,101 @@ const DEF_SETTINGS = { base: "http://127.0.0.1:8080",
                          sysOverride: false, sysOverrideText: "" };
 
   const uid = () => Math.random().toString(36).slice(2, 10);
-  let state = null, modelId = "", busy = false, ctrl = null;
+  let state = null, modelId = "", ctrl = null;
+  // 会话级流：多条会话可以同时有模型在回答；单实例和“同一模型”由前端准入规则拦截。
+  const streams = new Map();
+  function findConv(id) {
+    const want = String(id || "");
+    if (!want || !state || !Array.isArray(state.workspaces)) return null;
+    for (const w of state.workspaces) {
+      const hit = (w.convs || []).find((c) => c && String(c.id) === want);
+      if (hit) return hit;
+    }
+    return null;
+  }
+  function streamForConv(id) { return streams.get(String(id || "")) || null; }
+  function convBusy(id) { return !!streamForConv(id); }
+  function activeConvId() {
+    try {
+      const c = window.conv && window.conv();
+      return c ? String(c.id) : "";
+    } catch (e) { return ""; }
+  }
+  function activeStream() {
+    const id = activeConvId();
+    return id ? streamForConv(id) : null;
+  }
+  function activeConvBusy() { return !!activeStream(); }
+  function anyStreaming() { return streams.size > 0; }
+  function syncStreamMirror() {
+    const s = activeStream();
+    ctrl = s ? s.ctrl : null;
+    streamingConv = s ? s.convId : null;
+  }
+  function loadedModelIds() {
+    const set = new Set();
+    const cfg = window.poolCfg || {};
+    if (cfg.enabled) {
+      // 常驻模式下“加载好了”以实例真的在跑为准；/v1/models 只覆盖当前一个端口，
+      // 不能拿它当全局已加载集合。
+      Object.keys(cfg.instances || {}).forEach((role) => {
+        const inst = cfg.instances[role];
+        if (!inst || !inst.running) return;
+        const hit = (window.modelCatalog || []).find((m) => m && m.role === role);
+        if (hit && hit.id) set.add(String(hit.id));
+      });
+      return set;
+    }
+    if (window.loadedIds && typeof window.loadedIds.forEach === "function") {
+      window.loadedIds.forEach((id) => { if (id) set.add(String(id)); });
+    }
+    return set;
+  }
+  function canStartTurn(convId) {
+    const cid = String(convId || activeConvId());
+    const c = findConv(cid);
+    if (!c) return { ok: false, reason: "no-conv", message: I18N.t("找不到这个会话") };
+    const target = String(c.model || window.modelId || "");
+    if (!target) return { ok: false, reason: "no-model", message: I18N.t("模型还没选") };
+    if (convBusy(cid)) return { ok: false, reason: "busy", message: I18N.t("这个会话正在回答") };
+    const others = Array.from(streams.values()).filter((s) => String(s.convId) !== cid);
+    if (!others.length) return { ok: true, model: target };
+    const loaded = loadedModelIds();
+    if (loaded.size <= 1) {
+      return { ok: false, reason: "single-model",
+        message: I18N.t("当前只有一个模型在加载：可以先打字，但不能在另一个会话同时发送；请等它回答完，或在控制台再加载一个模型。") };
+    }
+    if (!loaded.has(target)) {
+      return { ok: false, reason: "not-loaded",
+        message: I18N.t("所选模型还没加载：可以先打字，但另一个会话还在回答时不能发送。") };
+    }
+    if (others.some((s) => String(s.model || "") === target)) {
+      return { ok: false, reason: "same-model",
+        message: I18N.t("这个模型正在另一个会话回答：请等它结束或换一个已加载的模型再发；打字不受影响。") };
+    }
+    return { ok: true, model: target };
+  }
+  function registerStream(convId, entry) {
+    const key = String(convId || "");
+    if (!key || !entry) return null;
+    const item = Object.assign({ convId: key, follow: true }, entry);
+    streams.set(key, item);
+    syncStreamMirror();
+    try { if (typeof window.refreshBusyUI === "function") window.refreshBusyUI(); } catch (e) {}
+    try { if (typeof window.renderConvs === "function") window.renderConvs(); } catch (e) {}
+    return item;
+  }
+  function unregisterStream(convId, ownerCtrl) {
+    const key = String(convId || "");
+    const cur = streams.get(key);
+    if (!cur) return;
+    if (ownerCtrl && cur.ctrl !== ownerCtrl) return;
+    streams.delete(key);
+    syncStreamMirror();
+    try { if (typeof window.discardThreadCache === "function") window.discardThreadCache(key); } catch (e) {}
+    try { if (typeof window.refreshBusyUI === "function") window.refreshBusyUI(); } catch (e) {}
+    try { if (typeof window.renderConvs === "function") window.renderConvs(); } catch (e) {}
+  }
   // 服务地址在运行期算：单实例＝面板报告的 server.base，常驻＝本会话模型所在实例的端口。
   // 以前把 base 存进 settings 并落盘，换个端口/关掉常驻后就成了死地址。
   let panelBase = DEF_SETTINGS.base;
@@ -170,6 +264,61 @@ async function loadModelLook() {
     }).join("\n");
   }
 
+  // 行内代码：跳过反斜杠转义的反引号，支持多个反引号围栏；代码内容仍是已转义的 HTML。
+  function protectCodeSpans(h, stash) {
+    let out = "";
+    for (let i = 0; i < h.length;) {
+      if (h[i] === "\\" && i + 1 < h.length) { out += h[i] + h[i + 1]; i += 2; continue; }
+      if (h[i] === "`") {
+        let run = 1;
+        while (h[i + run] === "`") run++;
+        const close = h.indexOf("`".repeat(run), i + run);
+        const inner = close > i ? h.slice(i + run, close) : "";
+        if (close > i && inner.indexOf("\n") < 0) {
+          out += stash("<code>" + inner + "</code>");
+          i = close + run;
+          continue;
+        }
+      }
+      out += h[i]; i++;
+    }
+    return out;
+  }
+
+  // 反斜杠转义（CommonMark 的 ASCII 标点）：先换成占位，避免被强调/表格/列表规则误吃。
+  function protectEscapes(h, stash) {
+    h = h.replace(/\\(&lt;|&gt;|&amp;|&quot;|&#39;)/g, (_, ent) => stash(ent));
+    h = h.replace(/\\([\\`*_{}\[\]()#+\-.!|~>$])/g, (_, ch) => stash(esc(ch)));
+    return h;
+  }
+
+  // 行内强调：递归处理粗体里的斜体/行内代码占位；下划线强调遵守词内不解析。
+  const WORDISH_RE = /[A-Za-z0-9\u00c0-\u024f\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff]/;
+  const wordish = (ch) => !!ch && WORDISH_RE.test(ch);
+  function inlineFormat(t, depth) {
+    const d = depth || 0;
+    if (d > 8) return t;
+    const fmt = (s) => inlineFormat(s, d + 1);
+    t = t.replace(/\*\*\*(?!\s)([\s\S]*?[^\s*])\*\*\*/g,
+      (_, c) => "<strong><em>" + fmt(c) + "</em></strong>");
+    t = t.replace(/(^|[^\w_])___(?!\s)([\s\S]*?[^\s_])___(?![\w_])/g,
+      (_, pre, c) => pre + "<strong><em>" + fmt(c) + "</em></strong>");
+    t = t.replace(/\*\*(?!\s)([\s\S]*?[^\s*])\*\*/g,
+      (_, c) => "<strong>" + fmt(c) + "</strong>");
+    t = t.replace(/(^|[^\w_])__(?!\s)([\s\S]*?[^\s_])__(?!\w)/g,
+      (_, pre, c) => pre + "<strong>" + fmt(c) + "</strong>");
+    t = t.replace(/~~(?!\s)([\s\S]*?[^\s~])~~/g,
+      (_, c) => "<del>" + fmt(c) + "</del>");
+    t = t.replace(/(^|[^\w*])\*(?!\s)([^*\n]*?[^\s*])\*(?!\*)/g,
+      (_, pre, c) => pre + "<em>" + fmt(c) + "</em>");
+    // 单下划线只当强调：内容首尾必须是文字/数字/汉字。否则颜文字里的
+    // `(・_・)、(⊙_⊙)` 会被跨格配成斜体（渲染测试 X-06 的第二处误伤）。
+    t = t.replace(/(^|[^\w_])(_)([^_\n]+)_(?![\w_])/g,
+      (m, pre, _open, c) => (wordish(c[0]) && wordish(c[c.length - 1])
+        ? pre + "<em>" + fmt(c) + "</em>" : m));
+    return t;
+  }
+
   function md(s, opts) {
     // 统一换行：CRLF 和单独的 CR 都归一成 LF，
     // 否则块级正则（如标题的 (.*)$）不命中，而段落循环又不消费该行 → 死循环
@@ -192,19 +341,17 @@ async function loadModelLook() {
       return stash("<pre><code>" + body + "</code></pre>");
     });
     let h = esc(raw);
-    // 行内代码
-    h = h.replace(/`([^`\n]+)`/g, (_, c) => stash("<code>" + c + "</code>"));
+    // 行内代码（在数学/转义之前抽走，里面的 *、_、| 都不会参与后续解析）
+    h = protectCodeSpans(h, stash);
     // 数学公式（代码块与行内代码已抽走，所以 $HOME / $1 不会被误伤）
     if (!(opts && opts.noMath)) {
       h = stashMath(h, stash);
       h = autoWrapBareMath(h, stash);   // 兜底：模型输出的裸 LaTeX
     }
+    // 反斜杠转义放在数学之后：数学里的 \frac、\| 等原样交给 KaTeX。
+    h = protectEscapes(h, stash);
 
-    const inline = (t) => t
-      .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
-      .replace(/__([^_\n]+)__/g, "<strong>$1</strong>")
-      .replace(/~~([^~\n]+)~~/g, "<del>$1</del>")
-      .replace(/(^|[^\w*])\*([^*\n]+)\*/g, "$1<em>$2</em>");
+    const inline = (t) => inlineFormat(t, 0);
 
     const isBlock = (l) => /^\s*(#{1,6}\s|>|&gt;|[-*+]\s|\d+\.\s)/.test(l) || /^\s*(---+|\*\*\*+|___+)\s*$/.test(l);
     const lines = h.split("\n");
@@ -254,13 +401,20 @@ async function loadModelLook() {
       }
       // 表格：| a | b | 且下一行是 |---|---|
       if (isTableStart(i)) {
-        const splitRow = (row) => row.trim().replace(/^\|/, "").replace(/\|$/, "")
-          .split("|").map((c) => inline(c.trim()));
+        const splitRow = (row, expected) => {
+          let cells = row.trim().replace(/^\|/, "").replace(/\|$/, "").split("|");
+          // 颜文字里的竖线（如 Σ(°△°|)）常常没转义；列数超过表头时把溢出的
+          // 部分并回最后一格，而不是在表格右边长出孤儿列。
+          if (expected && cells.length > expected) {
+            cells = cells.slice(0, expected - 1).concat([cells.slice(expected - 1).join("|")]);
+          }
+          return cells.map((c) => inline(c.trim()));
+        };
         const head = splitRow(line);
         i += 2;
         const body = [];
         while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) {
-          body.push(splitRow(lines[i])); i++;
+          body.push(splitRow(lines[i], head.length)); i++;
         }
         out.push("<table><thead><tr>" + head.map((c) => "<th>" + c + "</th>").join("") + "</tr></thead><tbody>"
           + body.map((r) => "<tr>" + r.map((c) => "<td>" + c + "</td>").join("") + "</tr>").join("")
@@ -451,6 +605,16 @@ window.DEFAULT_ACCENT = DEFAULT_ACCENT;
   window.esc = esc;
   window.isActivateKey = isActivateKey;
   window.bindActivate = bindActivate;
+  window.streamForConv = streamForConv;
+  window.convBusy = convBusy;
+  window.activeConvBusy = activeConvBusy;
+  window.activeStream = activeStream;
+  window.anyStreaming = anyStreaming;
+  window.loadedModelIds = loadedModelIds;
+  window.canStartTurn = canStartTurn;
+  window.registerStream = registerStream;
+  window.unregisterStream = unregisterStream;
+  window.syncStreamMirror = syncStreamMirror;
   window.unescMath = unescMath;
   window.renderMath = renderMath;
   window.stashMath = stashMath;
@@ -479,7 +643,7 @@ window.DEFAULT_ACCENT = DEFAULT_ACCENT;
     get: () => modelId, set: (v) => { modelId = v; }, configurable: true,
   });
   Object.defineProperty(window, "busy", {
-    get: () => busy, set: (v) => { busy = v; }, configurable: true,
+    get: () => anyStreaming(), set: () => {}, configurable: true,
   });
   Object.defineProperty(window, "ctrl", {
     get: () => ctrl, set: (v) => { ctrl = v; }, configurable: true,

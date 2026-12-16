@@ -67,21 +67,25 @@
     }
   }
   function setBusy(on) {
-    busy = on;
-    // 发送按钮保持可用：忙碌时按它就是「排队」，本轮结束后自动发
-    $("btnStop").disabled = !on;
+    // 兼容旧调用：实际状态由 core.js 的会话级 streams 表决定。
+    refreshBusyUI();
+  }
+  function refreshBusyUI() {
+    const active = typeof window.activeConvBusy === "function" ? window.activeConvBusy() : !!busy;
+    // 发送按钮保持可用：当前会话在回答时按它就是「排队」，本轮结束后自动发。
+    $("btnStop").disabled = !active;
     const sendBtn = $("btnSend");
     if (sendBtn) {
       sendBtn.disabled = false;
       // 保留 data-i18n 键：切换语言时 I18N.apply() 会按它重译按钮（W4-11 的惯用法）
-      sendBtn.dataset.i18n = on ? "排队" : "发送";
+      sendBtn.dataset.i18n = active ? "排队" : "发送";
       sendBtn.textContent = I18N.t(sendBtn.dataset.i18n);
     }
-    // 流式输出期间禁止切换模型：中途改 modelId 会让这一轮后续请求串模型
+    // 只有当前会话在流式输出时才禁用模型切换；别的会话在后台回答时，
+    // 当前会话仍可切到另一个已加载模型。模型 ID 已按会话绑定。
     const sel = $("model");
-    if (sel) sel.disabled = on;
-    if (!on) {
-      // 收尾时焦点可能落在刚被禁用的停止按钮上：交还输入框
+    if (sel) sel.disabled = active;
+    if (!active) {
       const a = document.activeElement;
       if (!a || a === document.body || a.id === "btnStop" || a.id === "btnSend") {
         $("input").focus();
@@ -89,7 +93,14 @@
     }
     if (typeof renderQueue === "function") renderQueue();
   }
-  function stopStream() { if (ctrl) ctrl.abort(); }
+  function stopStream(convId) {
+    let s = null;
+    if (typeof window.streamForConv === "function") {
+      const id = convId || (window.conv && window.conv() ? window.conv().id : "");
+      s = id ? window.streamForConv(id) : null;
+    }
+    if (s && s.ctrl) s.ctrl.abort();
+  }
 
   // ---------------- 图片附件 ----------------
   let pendingAtts = [];
@@ -309,6 +320,7 @@
   window.buildSystem = buildSystem;
   window.autoTitle = autoTitle;
   window.setBusy = setBusy;
+  window.refreshBusyUI = refreshBusyUI;
   window.stopStream = stopStream;
   window.showImage = showImage;
   window.attachLabel = attachLabel;
