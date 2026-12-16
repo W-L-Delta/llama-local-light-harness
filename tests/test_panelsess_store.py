@@ -370,6 +370,17 @@ class UiStateTitleMergeTest(unittest.TestCase):
         self.assertEqual(merged["settings"]["userName"], "u")
 
 
+class ChatConfigDefaultsTest(unittest.TestCase):
+    def test_missing_threshold_defaults_to_75_percent(self):
+        self.assertEqual(panelsess.chat_cfg({})["sum_threshold"], 0.75)
+
+    def test_invalid_threshold_falls_back_to_75_percent(self):
+        self.assertEqual(panelsess.chat_cfg({"chat": {"sum_threshold": "oops"}})["sum_threshold"], 0.75)
+
+    def test_explicit_threshold_is_honoured(self):
+        self.assertEqual(panelsess.chat_cfg({"chat": {"sum_threshold": "0.50"}})["sum_threshold"], 0.5)
+
+
 class AtomicWriteRetryTest(unittest.TestCase):
     """Windows 并发读时 os.replace 会 WinError 5（CI 六线程用例抓到过）：写盘要短暂重试。"""
 

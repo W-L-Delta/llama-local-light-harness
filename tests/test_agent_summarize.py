@@ -85,6 +85,13 @@ class PlanCase(unittest.TestCase):
         self.assertEqual(out["from"], 0)
         self.assertEqual(out["upto"], 3)          # 第二条 user 的下标
 
+    def test_default_threshold_is_75_percent(self):
+        self.assertEqual(sm.DEFAULT_THRESHOLD, 0.75)
+        below = sm.plan(convo(), used=700, limit=1000, keep=1)
+        self.assertFalse(below["should"], "70% 不应触发默认 75% 阈值")
+        above = sm.plan(convo(), used=800, limit=1000, keep=1)
+        self.assertTrue(above["should"], "80% 应触发默认 75% 阈值")
+
     def test_no_room_when_already_summarised(self):
         out = sm.plan(convo(), summary_up_to=3, used=900, limit=1000, keep=1)
         self.assertFalse(out["should"], "没有新的可压内容时不能反复叫模型")
