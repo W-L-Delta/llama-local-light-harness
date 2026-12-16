@@ -28,6 +28,11 @@
 # ============================================================
 set -euo pipefail
 
+# SSH / 桌面入口里 XDG_RUNTIME_DIR 可能缺失；systemctl --user 需要它。
+if [ -z "${XDG_RUNTIME_DIR:-}" ] && [ -d "/run/user/$(id -u)" ]; then
+  export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+fi
+
 ALLOW_UNPINNED=0   # 默认 fail closed：没有 pin/digest 就拒绝安装（审计 P2-11）
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -402,6 +407,7 @@ if [ "$DRY" = "0" ] && { [ "$INSTALL_SERVICE" = "1" ] || [ "$INSTALL_DESKTOP" = 
 
     if command -v systemctl >/dev/null 2>&1; then
       systemctl --user daemon-reload 2>/dev/null || warn "daemon-reload 失败（可能不是 systemd 会话）"
+      systemctl --user reset-failed tlh-server.service 2>/dev/null || true
       say "    启用保活 timer（开机/登录后每 3 分钟检查）…"
       # 旧版把 tlh-server 本身 enable 成登录自启；现在自启与保活统一交给 timer，
       # 关掉 timer 后服务仍可手动运行，不再被 systemd 自己拉起。

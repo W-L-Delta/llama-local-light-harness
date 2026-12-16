@@ -1,4 +1,4 @@
-// i18n.js —— 聊天页英文词表
+﻿// i18n.js —— 聊天页英文词表
 // 键是中文源文；没收录的会原样显示，方便逐步补全。
 I18N.register({
   "文件选择框响应超时，请手填路径": "The file dialog timed out; enter the path manually",
@@ -160,7 +160,6 @@ I18N.register({
   "只读（列目录 / 读文件 / 搜索）": "Read-only (list / read / search)",
   "工作区可写（+ 写文件 / 改文件 / 删除）": "Workspace write (+ write / edit / delete)",
   "完全访问（+ 执行命令）": "Full access (+ run commands)",
-  "删除当前工作区": "Delete current workspace",
   "恢复默认": "Reset defaults",
   "语言": "Language",
   "简体中文": "Simplified Chinese",
@@ -391,7 +390,6 @@ I18N.register({
     "Directory contents (top level, up to 80 entries; for locating files only, do not list them proactively):",
   "目标工作区已有同一会话，已取消": "The target workspace already has this conversation; cancelled",
   "等这轮回答结束再摘要": "Wait for this turn to finish before summarizing",
-  "至少保留一个工作区": "Keep at least one workspace",
   "请先设置总工作区": "Set a total workspace first",
   "读取图片失败：{msg}": "Failed to read the image: {msg}",
   "默认工作区": "Default workspace",

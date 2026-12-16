@@ -576,5 +576,19 @@ class ShellDeadCodeCleanupTest(unittest.TestCase):
         self.assertIn("兼容垫片", console)
 
 
+class ShellMenuOrderTest(unittest.TestCase):
+    def test_windows_menu_matches_gtk_toolbar_order(self):
+        main = (SHELL_SRC / "MainForm.cs").read_text(encoding="utf-8-sig")
+        order = [
+            main.index("menu.Items.Add(miRefresh)"),
+            main.index("menu.Items.Add(miChat)"),
+            main.index("menu.Items.Add(miConsole)"),
+            main.index("menu.Items.Add(floatItem)"),
+        ]
+        self.assertEqual(order, sorted(order),
+                         "Windows 菜单顺序应与 GTK 工具栏一致：刷新 / 聊天 / 控制台 / 浮出")
+        self.assertNotIn("ToolStripSeparator", main)
+
+
 if __name__ == "__main__":
     unittest.main()

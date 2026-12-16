@@ -48,16 +48,23 @@ def user_unit_path(unit: str = UNIT) -> Path:
     return config_home() / "systemd" / "user" / f"{unit}.service"
 
 
+def user_env() -> dict:
+    """systemctl --user 需要 XDG_RUNTIME_DIR；SSH/cron/桌面入口里可能缺失。"""
+    env = dict(os.environ)
+    if not env.get("XDG_RUNTIME_DIR") and hasattr(os, "getuid"):
+        runtime = f"/run/user/{os.getuid()}"
+        if os.path.isdir(runtime):
+            env["XDG_RUNTIME_DIR"] = runtime
+    return env
+
+
 def _systemctl(scope: str, *args: str, timeout: float = 6.0):
     """跑一条 systemctl；失败返回 None（不抛）。"""
     cmd = ["systemctl"]
     if scope == "user":
         cmd.append("--user")
     cmd.extend(args)
-    env = dict(os.environ)
-    if scope == "user":
-        # SSH / cron 里常缺这个，缺了 systemctl --user 直接连不上 user bus
-        env.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+    env = user_env() if scope == "user" else None
     try:
         return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=env)
     except (OSError, subprocess.SubprocessError):

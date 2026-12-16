@@ -85,6 +85,16 @@ class BuildSystemOverrideTest(unittest.TestCase):
                    "警告：接管 buildSystem 会跳过工作区、工具和长文分章等内置提示，文件工具可能找不到路径或行为异常。\\n\\n确定保存？"):
             self.assertIn('"%s"' % zh, I18N, zh)
 
+    def test_bubble_disables_synthetic_bold_and_uses_geometric_precision(self):
+        # X-06：Linux 合成粗体/栅格化下中文字形局部叠画；关掉浏览器合成粗体，用几何精度排字。
+        self.assertIn("font-synthesis:none;text-rendering:geometricPrecision", CSS)
+
+    def test_workspace_settings_no_delete_button(self):
+        self.assertNotIn('id="sDelete"', SETTINGS)
+        self.assertNotIn('id="sDelete"', I18N)
+        self.assertNotIn("删除当前工作区", SETTINGS)
+        self.assertNotIn("删除当前工作区", I18N)
+
 
 
 if __name__ == "__main__":

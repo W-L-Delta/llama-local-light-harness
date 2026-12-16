@@ -35,7 +35,8 @@ ctx_size = 4096
 
 def _find_bash():
     found = shutil.which("bash")
-    if found:
+    # Windows 装了 WSL 后 System32\\bash.exe 是 WSL 启动器，不能拿来跑仓库里的 Git Bash 测试。
+    if found and "system32" not in found.lower():
         return found
     cands = []
     git = shutil.which("git")

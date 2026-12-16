@@ -103,5 +103,22 @@ class JobCallbackTest(unittest.TestCase):
         self.assertTrue(calls["flags"] & 0x08000000, "extra_flags 要并进 creationflags")
 
 
+class ResetFailedPlanTest(unittest.TestCase):
+    def test_systemd_start_restart_gets_reset_failed_first(self):
+        runner = jobrunner.JobRunner()
+        cmd = ["systemctl", "--user", "restart", "tlh-server"]
+        self.assertEqual(runner._with_reset(cmd), [
+            ["sh", "-c", "systemctl --user reset-failed tlh-server.service >/dev/null 2>&1 || true"], cmd,
+        ])
+        sudo_cmd = ["sudo", "-n", "systemctl", "start", "tlh-server"]
+        self.assertEqual(runner._with_reset(sudo_cmd), [
+            ["sh", "-c", "sudo -n systemctl reset-failed tlh-server.service >/dev/null 2>&1 || true"], sudo_cmd,
+        ])
+        stop = ["systemctl", "--user", "stop", "tlh-server"]
+        self.assertEqual(runner._with_reset(stop), [stop])
+        fallback = ["bash", "scripts/start-llama.sh", "--restart"]
+        self.assertEqual(runner._with_reset(fallback), [fallback])
+
+
 if __name__ == "__main__":
     unittest.main()

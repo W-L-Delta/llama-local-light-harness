@@ -20,6 +20,10 @@
 # ============================================================
 set -uo pipefail
 
+if [ -z "${XDG_RUNTIME_DIR:-}" ] && [ -d "/run/user/$(id -u)" ]; then
+  export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+fi
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="${LLAMA_CPP_ROOT:-$(cd "$SCRIPT_DIR/.." && pwd)}"
 CONF="${LLAMA_PANEL_CONF:-$ROOT/scripts/llama.conf.ini}"
@@ -178,6 +182,11 @@ user_unit_installed() {
   [ -n "$fstate" ] || return 1
   case "$fstate" in masked|masked-runtime) return 1 ;; esac
   return 0
+}
+
+reset_failed_unit() {
+  command -v systemctl >/dev/null 2>&1 || return 0
+  systemctl --user reset-failed "$UNIT_NAME.service" >/dev/null 2>&1 || true
 }
 
 running_pid() {
@@ -846,6 +855,7 @@ case "$ACTION" in
           fi
           rm -f "$UNIT_STAMP"
           warn "单元 active 超过 ${UNIT_HEALTH_TIMEOUT}s 但 /health 仍不通——重启 $UNIT_NAME"
+          reset_failed_unit
           if ! systemctl --user restart "$UNIT_NAME" >/dev/null 2>&1; then
             warn "systemctl --user restart $UNIT_NAME 失败；查：systemctl --user status $UNIT_NAME --no-pager"
             warn "  journalctl --user -u $UNIT_NAME -n 50 --no-pager"
@@ -873,6 +883,7 @@ case "$ACTION" in
     # 这里交给 systemctl --user start 并等 /health；start 失败/超时直接报错，绝不偷偷拉第二份。
     if user_unit_installed; then
       say "systemd 单元已安装但未运行，改用 systemctl --user start $UNIT_NAME"
+      reset_failed_unit
       if ! systemctl --user start "$UNIT_NAME" >/dev/null 2>&1; then
         warn "systemctl --user start $UNIT_NAME 失败；查：systemctl --user status $UNIT_NAME --no-pager"
         warn "  journalctl --user -u $UNIT_NAME -n 50 --no-pager"

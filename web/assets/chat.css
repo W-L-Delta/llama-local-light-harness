@@ -214,6 +214,7 @@
   .row.user .name{text-align:right}
   .row .body .bub{max-width:100%}
   .bub{padding:10px 13px;border-radius:10px;max-width:min(680px,78%);overflow-wrap:anywhere;
+       font-synthesis:none;text-rendering:geometricPrecision;
        background:var(--panel);border:1px solid var(--line)}
   .row.user .bub{background:var(--user-bg);border-color:var(--user-line);border-bottom-right-radius:3px}
   .row.assistant .bub{border-bottom-left-radius:3px}

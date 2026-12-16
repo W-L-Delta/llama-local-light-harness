@@ -537,6 +537,8 @@ window.UI_I18N_EN = {
   "不可用": "unavailable",
   "systemd 保活单元 tlh-keepalive.timer 未安装或不可用：先跑 scripts/setup-linux.sh":
     "The tlh-keepalive.timer systemd user timer is missing or unusable: run scripts/setup-linux.sh first",
+  "保活未安装：点击右侧开关会安装并启用 systemd timer":
+    "Keep-alive is not installed; turning it on here will install and enable the systemd timer",
   "（已启用）": " (enabled)",
   "（未启用：systemctl --user enable --now tlh-keepalive.timer）": " (disabled: systemctl --user enable --now tlh-keepalive.timer)",
   "\n当前状态：{state}": "\nCurrent state: {state}",

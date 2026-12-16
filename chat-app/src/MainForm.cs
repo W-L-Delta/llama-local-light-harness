@@ -50,22 +50,21 @@ namespace LlamaChat
                 Padding = new Padding(10, 4, 10, 4),
                 Renderer = new DarkMenuRenderer(startBg, startAccent),
             };
+            miRefresh = new ToolStripMenuItem("刷新", null, delegate { ReloadCurrent(); });
             miChat = new ToolStripMenuItem("聊天", null, delegate { ShowChatTab(); });
             miConsole = new ToolStripMenuItem("控制台", null, delegate { Program.ShowConsole(); });
             floatItem = new ToolStripMenuItem("浮出控制台", null, delegate { ToggleFloat(); });
-            miRefresh = new ToolStripMenuItem("刷新", null, delegate { ReloadCurrent(); });
             // 每个菜单项都是独立的渐变泡泡：靠 Margin 拉开、Padding 撑出胶囊
-            ToolStripMenuItem[] items = new ToolStripMenuItem[] { miChat, miConsole, floatItem, miRefresh };
+            ToolStripMenuItem[] items = new ToolStripMenuItem[] { miRefresh, miChat, miConsole, floatItem };
             foreach (ToolStripMenuItem item in items)
             {
                 item.Margin = new Padding(2, 3, 2, 3);
                 item.Padding = new Padding(12, 4, 12, 4);
             }
+            menu.Items.Add(miRefresh);
             menu.Items.Add(miChat);
             menu.Items.Add(miConsole);
             menu.Items.Add(floatItem);
-            menu.Items.Add(new ToolStripSeparator { Margin = new Padding(7, 6, 7, 6) });
-            menu.Items.Add(miRefresh);
 
             chatView = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = startBg };
             consoleView = new WebView2
