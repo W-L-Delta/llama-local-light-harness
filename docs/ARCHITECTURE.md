@@ -453,7 +453,8 @@ panel/cli.py        无头入口：python -m panel.cli --prompt "..."
 | 项 | 作用 |
 |---|---|
 | Windows 计划任务 `tlh-keepalive` | 每 3 分钟（`-Interval` 可改）经 `bin\windowless-runner.exe` 调 `start-llama.ps1 -EnsureRunning`，服务挂了自动拉起；由 `scripts/register-keepalive.ps1` 注册/删除，**`setup.ps1` 不自动注册**（只编译 runner 并提示命令）。电池策略保持 Windows 默认（不插电不保活） |
-| Linux systemd 用户单元 `tlh-server` | `setup-linux.sh` 写入并 enable（`scripts/tlh-server.service` 模板）；旧单元 `llama-server` 会自动迁移；`scripts/start-llama.sh` 在单元已安装且未 mask 时优先交给 systemd 托管 |
+| Linux systemd user 单元 `tlh-server` | `setup-linux.sh` 写入 `scripts/tlh-server.service` 模板；旧单元 `llama-server` 会自动迁移；`start-llama.sh` 在单元已安装且未 mask 时优先交给 systemd 启停；服务本身不自动重启，也不 enable 成登录自启 |
+| Linux systemd user timer `tlh-keepalive.timer` | 每 3 分钟触发 `tlh-keepalive.service`（oneshot）运行 `start-llama.sh --ensure`；`setup-linux.sh` 会 `enable --now` 它，旧版 enable 的 `tlh-server` 会被取消；面板的「保活」开关控制 timer 的 enable/disable，关闭时正在运行的服务不受影响。健康检查失败超过宽限期后 `--ensure` 会 `systemctl --user restart tlh-server` |
 | Linux 桌面入口 | `~/.local/share/applications/tlh.desktop` + 桌面副本；`scripts/open-tlh.sh` 判断原生壳能否运行，否则回退浏览器；旧入口 `llama-local.desktop` 会被清理 |
 
 > 旧文档里的 `tlh`（可选）计划任务**无实现**（全仓没有注册名为 `tlh` 的计划任务），已从表中删除。
@@ -464,4 +465,4 @@ panel/cli.py        无头入口：python -m panel.cli --prompt "..."
   失败就重新拉起面板；失败/恢复/启动失败都记 `%LOCALAPPDATA%\tlh\shell.log`；面板恢复后若聊天页
   此前没加载成功会自动重载
 - 面板在索引元数据变化时留一份快照到 `panel/data/backups/`，最多保留 20 份
-- 保活任务检测到 `llama-server` 不在就重启
+- 保活任务（Windows 计划任务 / Linux `tlh-keepalive.timer`）检测到 `llama-server` 不在或健康检查持续失败就重启

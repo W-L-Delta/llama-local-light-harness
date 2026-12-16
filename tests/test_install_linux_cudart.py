@@ -143,7 +143,8 @@ class SetupCudartBehaviorTest(unittest.TestCase):
             d.mkdir(parents=True, exist_ok=True)
         # 配置/systemd/桌面入口测试需要模板齐全；exit 3 时应一个都不写
         for name in ("setup-linux.sh", "llama-assets.json", "llama-bin-hashes.txt",
-                     "llama.conf.example.ini", "tlh-server.service", "tlh.desktop",
+                     "llama.conf.example.ini", "tlh-server.service",
+                     "tlh-keepalive.service", "tlh-keepalive.timer", "tlh.desktop",
                      "open-tlh.sh"):
             shutil.copyfile(ROOT / "scripts" / name, self.root / "scripts" / name)
 

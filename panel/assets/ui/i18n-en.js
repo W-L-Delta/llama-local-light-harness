@@ -533,15 +533,12 @@ window.UI_I18N_EN = {
   "可回收缓存 {gb} GB": "Reclaimable cache {gb} GB",
   "空闲 {gb} GB": "Free {gb} GB",
   "可回收缓存 {gb} GB：mmap 的模型文件算在这里，需要内存时会自动让出": "Reclaimable cache {gb} GB: mmap'd model files count here and are released when memory is needed",
-  "systemd 已启用": "enabled in systemd",
-  "systemd 未启用": "not enabled in systemd",
   "未安装": "not installed",
   "不可用": "unavailable",
-  "systemd 用户单元 tlh-server 未安装或不可用：先跑 scripts/setup-linux.sh":
-    "The tlh-server systemd user unit is missing or unusable: run scripts/setup-linux.sh first",
-  "保活：登录时由 systemd 用户单元拉起": "Keep-alive: started at login by the systemd user unit",
+  "systemd 保活单元 tlh-keepalive.timer 未安装或不可用：先跑 scripts/setup-linux.sh":
+    "The tlh-keepalive.timer systemd user timer is missing or unusable: run scripts/setup-linux.sh first",
   "（已启用）": " (enabled)",
-  "（未启用：systemctl --user enable tlh-server）": " (disabled: systemctl --user enable tlh-server)",
+  "（未启用：systemctl --user enable --now tlh-keepalive.timer）": " (disabled: systemctl --user enable --now tlh-keepalive.timer)",
   "\n当前状态：{state}": "\nCurrent state: {state}",
   "未注册": "not registered",
   "无法查询": "unavailable",

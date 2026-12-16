@@ -180,7 +180,7 @@ jobs:
       - name: 确认 Linux-only 用例真的执行了
         run: |
           # 这些文件只在 linux 分支存在；存在即说明 62 个惰性用例不再被环境跳过
-          for f in scripts/start-llama.sh scripts/setup-linux.sh scripts/tlh-server.service; do
+          for f in scripts/start-llama.sh scripts/setup-linux.sh scripts/tlh-server.service scripts/tlh-keepalive.service scripts/tlh-keepalive.timer; do
             test -f "$f" || { echo "缺少 $f"; exit 1; }
           done
 

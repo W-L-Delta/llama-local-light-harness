@@ -183,15 +183,15 @@
     const nextVal = $("#fNextRun");
     const nextRow = nextVal && nextVal.closest ? nextVal.closest(".fact") : null;
     if (isLinux) {
-      // Linux 没有「计划任务 / 下次检查」：保活 = systemd 个人单元 enable + 登录自启
+      // Linux 保活 = 独立的 systemd user timer（每 3 分钟 --ensure），服务本身不自动重启
       if (nextRow) nextRow.style.display = "none";
       $("#fKeepalive").textContent = !kaKnown ? T("无法查询")
         : ka.exists === false ? (ka.state === "not-installed" ? T("未安装") : T("不可用"))
-          : ka.enabled ? T("systemd 已启用") : T("systemd 未启用");
+          : ka.enabled ? T("已启用") : T("已关闭");
       $("#kaWrap").title = ka.exists === false
-        ? T("systemd 用户单元 tlh-server 未安装或不可用：先跑 scripts/setup-linux.sh")
-        : T("保活：登录时由 systemd 用户单元拉起")
-          + (ka.enabled ? T("（已启用）") : T("（未启用：systemctl --user enable tlh-server）"))
+        ? T("systemd 保活单元 tlh-keepalive.timer 未安装或不可用：先跑 scripts/setup-linux.sh")
+        : T("保活：每 3 分钟检查一次 llama-server")
+          + (ka.enabled ? T("（已启用）") : T("（未启用：systemctl --user enable --now tlh-keepalive.timer）"))
           + (ka.state ? T("\n当前状态：{state}", { state: ka.state }) : "");
     } else {
       if (nextRow) nextRow.style.display = "";

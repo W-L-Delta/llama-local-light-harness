@@ -14,7 +14,7 @@ from core.panelpaths import CREATE_NO_WINDOW, IS_WIN, LAUNCHER, LOGS, SCRIPTS, l
 # http_json / systemd_scope 的实现在 proc_panel；这里 import 回来是给 core.proc_server
 # 的调用方用的（v0.2.5 顺手删掉了没人用的 _OPENER / _SYSTEMD_SCOPE 再导出）。
 from core.proc_panel import http_json, systemd_scope
-from core.systemd import UNIT, unit_state
+from core.systemd import KEEPALIVE_TIMER, UNIT, unit_state
 from models import all_roles, as_int
 
 CACHE_TYPES = {"f16", "bf16", "q8_0", "q5_1", "q5_0", "q4_1", "q4_0", "iq4_nl"}
@@ -187,9 +187,7 @@ def _keepalive_query() -> dict:
     """真正去查一次计划任务（PowerShell 冷启动实测 2s 左右，别放在轮询路径上）。"""
     if not IS_WIN:
         data = keepalive_state_linux()
-        # Linux 下服务是系统级 systemd 单元，面板无权切换，界面据此置灰
-        data["readonly"] = True
-        data.setdefault("note", "Linux 下由 systemd 用户单元管理：systemctl --user enable/disable tlh-server")
+        data.setdefault("note", "Linux 下由 systemd user timer 管理：systemctl --user enable --now tlh-keepalive.timer")
         return data
 
     script = r"""
@@ -271,28 +269,28 @@ def keepalive_cached() -> dict:
 
 
 def keepalive_state_linux() -> dict:
-    """Linux 下「保活」= systemd **个人**单元是否 enable（以及当前是否 active）。
+    """Linux 下「保活」= systemd user timer tlh-keepalive.timer 是否 enable/active。
 
-    和 Windows 的计划任务不是一回事：这里没有「每 3 分钟检查一次」，也没有
-    「下次检查」——开机由 systemd 拉起、挂了由 Restart=on-failure 拉起。
-    单元没装时要返回 exists=False，前端才能显示「未安装」而不是「未注册」。
+    服务本身不自动重启；timer 每 3 分钟调 ``start-llama.sh --ensure``，
+    与 Windows 的独立计划任务同一条口径：关闭 timer 时服务可以继续运行。
+    没装 timer 时返回 exists=False，前端显示「未安装」。
     """
     scope = systemd_scope()
     if scope == "none":
         return {"exists": False, "enabled": False, "state": "none",
                 "error": "没有可用的 systemd 会话（无 user bus，sudo 也没有免密）"}
     try:
-        st = unit_state()
+        st = unit_state(unit=KEEPALIVE_TIMER)
     except Exception as exc:  # noqa: BLE001
         st = {"load": "", "file_state": "", "active": "", "error": str(exc)}
     if st.get("load") == "not-found":
         return {"exists": False, "enabled": False, "state": "not-installed",
                 "file_state": "", "scope": scope,
-                "error": f"systemd 单元 {UNIT} 未安装（先跑 scripts/setup-linux.sh）"}
+                "error": f"systemd 保活单元 {KEEPALIVE_TIMER} 未安装（先跑 scripts/setup-linux.sh）"}
     prefix = ["systemctl", "--user"] if scope == "user" else ["systemctl"]
     try:
-        en = subprocess.run([*prefix, "is-enabled", UNIT], capture_output=True, timeout=8)
-        ac = subprocess.run([*prefix, "is-active", UNIT], capture_output=True, timeout=8)
+        en = subprocess.run([*prefix, "is-enabled", KEEPALIVE_TIMER], capture_output=True, timeout=8)
+        ac = subprocess.run([*prefix, "is-active", KEEPALIVE_TIMER], capture_output=True, timeout=8)
         return {
             "exists": True,
             "enabled": decode_bytes(en.stdout).strip() == "enabled",
@@ -307,17 +305,27 @@ def keepalive_state_linux() -> dict:
 
 def set_keepalive(enabled: bool) -> dict:
     if not IS_WIN:
-        # 服务由 systemd **个人**单元管理：面板不替改 enable 状态，
-        # 只回报真实状态，界面上把开关置灰（命令写进 note 方便复制）。
-        st = keepalive_state_linux()
-        return {
-            "exists": bool(st.get("exists")),
-            "enabled": bool(st.get("enabled")),
-            "readonly": True,
-            "state": st.get("state") or "",
-            "error": st.get("error") or "",
-            "note": "Linux 下由 systemd 用户单元管理：systemctl --user enable/disable tlh-server",
-        }
+        scope = systemd_scope()
+        if scope == "none":
+            return {"ok": False, "output": "没有可用的 systemd 会话",
+                    "state": keepalive_state_linux()}
+        prefix = ["systemctl", "--user"] if scope == "user" else ["sudo", "-n", "systemctl"]
+        action = "enable" if enabled else "disable"
+        ok = False
+        output = ""
+        try:
+            done = subprocess.run([*prefix, action, "--now", KEEPALIVE_TIMER],
+                                  capture_output=True, timeout=20)
+            output = (decode_bytes(done.stdout) + decode_bytes(done.stderr)).strip()
+            ok = done.returncode == 0
+        except Exception as exc:  # noqa: BLE001
+            output = str(exc)
+        state = keepalive_state_linux()
+        state["note"] = "Linux 下由 systemd user timer 管理：systemctl --user enable --now tlh-keepalive.timer"
+        _KA_CACHE["data"] = state
+        _KA_CACHE["at"] = time.time()
+        _keepalive_refresh_async()
+        return {"ok": ok, "output": output, "state": state}
 
     action = "/ENABLE" if enabled else "/DISABLE"
     ok = False
