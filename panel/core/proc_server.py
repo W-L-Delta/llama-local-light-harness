@@ -14,7 +14,7 @@ from core.panelpaths import CREATE_NO_WINDOW, IS_WIN, LAUNCHER, LOGS, SCRIPTS, l
 # http_json / systemd_scope 的实现在 proc_panel；这里 import 回来是给 core.proc_server
 # 的调用方用的（v0.2.5 顺手删掉了没人用的 _OPENER / _SYSTEMD_SCOPE 再导出）。
 from core.proc_panel import http_json, systemd_scope
-from core.systemd import KEEPALIVE_TIMER, UNIT, unit_state
+from core.systemd import KEEPALIVE_TIMER, UNIT, unit_state, user_env
 from models import all_roles, as_int
 
 CACHE_TYPES = {"f16", "bf16", "q8_0", "q5_1", "q5_0", "q4_1", "q4_0", "iq4_nl"}
@@ -188,6 +188,8 @@ def _keepalive_query() -> dict:
     if not IS_WIN:
         data = keepalive_state_linux()
         data.setdefault("note", "Linux 下由 systemd user timer 管理：systemctl --user enable --now tlh-keepalive.timer")
+        if not data.get("exists") and _linux_units_installable():
+            data["installable"] = True
         return data
 
     script = r"""
@@ -268,16 +270,40 @@ def keepalive_cached() -> dict:
     return _KA_CACHE["data"] or {}
 
 
+def _linux_units_installable() -> bool:
+    return (SCRIPTS / "tlh-keepalive.timer").exists() and (SCRIPTS / "setup-linux.sh").exists()
+
+
+def _install_linux_units() -> tuple[bool, str]:
+    """面板上的保活开关发现 timer 缺失时，从仓库模板补装 systemd 单元。"""
+    setup = SCRIPTS / "setup-linux.sh"
+    if not setup.exists() or not (SCRIPTS / "tlh-keepalive.timer").exists():
+        return False, "缺少 systemd 单元模板（scripts/tlh-keepalive.timer / setup-linux.sh）"
+    backend = str(cfg_get(parse_conf(), "gpu", "backend", "auto") or "auto")
+    env = user_env()
+    env["LLAMA_CPP_ROOT"] = str(SCRIPTS.parent)
+    try:
+        done = subprocess.run(
+            ["bash", str(setup), "--skip-download", "--no-desktop", "--backend", backend],
+            cwd=str(SCRIPTS.parent), env=env, capture_output=True, timeout=120,
+        )
+        output = (decode_bytes(done.stdout) + decode_bytes(done.stderr)).strip()
+        return done.returncode in (0, 2), output
+    except Exception as exc:  # noqa: BLE001
+        return False, str(exc)
+
+
 def keepalive_state_linux() -> dict:
     """Linux 下「保活」= systemd user timer tlh-keepalive.timer 是否 enable/active。
 
     服务本身不自动重启；timer 每 3 分钟调 ``start-llama.sh --ensure``，
-    与 Windows 的独立计划任务同一条口径：关闭 timer 时服务可以继续运行。
-    没装 timer 时返回 exists=False，前端显示「未安装」。
+    关闭 timer 时服务可以继续运行。timer 没装但仓库里有模板时返回
+    installable=True，面板开关可以点开时自动补装。
     """
     scope = systemd_scope()
     if scope == "none":
         return {"exists": False, "enabled": False, "state": "none",
+                "installable": _linux_units_installable(),
                 "error": "没有可用的 systemd 会话（无 user bus，sudo 也没有免密）"}
     try:
         st = unit_state(unit=KEEPALIVE_TIMER)
@@ -286,11 +312,14 @@ def keepalive_state_linux() -> dict:
     if st.get("load") == "not-found":
         return {"exists": False, "enabled": False, "state": "not-installed",
                 "file_state": "", "scope": scope,
+                "installable": _linux_units_installable(),
                 "error": f"systemd 保活单元 {KEEPALIVE_TIMER} 未安装（先跑 scripts/setup-linux.sh）"}
     prefix = ["systemctl", "--user"] if scope == "user" else ["systemctl"]
     try:
-        en = subprocess.run([*prefix, "is-enabled", KEEPALIVE_TIMER], capture_output=True, timeout=8)
-        ac = subprocess.run([*prefix, "is-active", KEEPALIVE_TIMER], capture_output=True, timeout=8)
+        en = subprocess.run([*prefix, "is-enabled", KEEPALIVE_TIMER], capture_output=True, timeout=8,
+                            env=user_env())
+        ac = subprocess.run([*prefix, "is-active", KEEPALIVE_TIMER], capture_output=True, timeout=8,
+                            env=user_env())
         return {
             "exists": True,
             "enabled": decode_bytes(en.stdout).strip() == "enabled",
@@ -305,17 +334,25 @@ def keepalive_state_linux() -> dict:
 
 def set_keepalive(enabled: bool) -> dict:
     if not IS_WIN:
+        state0 = keepalive_state_linux()
+        if enabled and not state0.get("exists") and state0.get("installable"):
+            _ok, _out = _install_linux_units()
+            systemd_scope(clear=True)
+            state0 = keepalive_state_linux()
         scope = systemd_scope()
         if scope == "none":
             return {"ok": False, "output": "没有可用的 systemd 会话",
-                    "state": keepalive_state_linux()}
+                    "state": state0}
+        if enabled and not state0.get("exists"):
+            state0["note"] = "Linux 下由 systemd user timer 管理：systemctl --user enable --now tlh-keepalive.timer"
+            return {"ok": False, "output": "systemd 保活单元未安装", "state": state0}
         prefix = ["systemctl", "--user"] if scope == "user" else ["sudo", "-n", "systemctl"]
         action = "enable" if enabled else "disable"
         ok = False
         output = ""
         try:
             done = subprocess.run([*prefix, action, "--now", KEEPALIVE_TIMER],
-                                  capture_output=True, timeout=20)
+                                  capture_output=True, timeout=20, env=user_env())
             output = (decode_bytes(done.stdout) + decode_bytes(done.stderr)).strip()
             ok = done.returncode == 0
         except Exception as exc:  # noqa: BLE001

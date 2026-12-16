@@ -122,6 +122,25 @@ class KeepaliveLinuxToggleTest(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertIn("state", result)
 
+    def test_missing_timer_installs_units_before_enabling(self):
+        states = [
+            {"exists": False, "enabled": False, "state": "not-installed", "installable": True},
+            {"exists": True, "enabled": True, "state": "active"},
+            {"exists": True, "enabled": True, "state": "active"},
+        ]
+        runner = mock.Mock(return_value=_Done())
+        with mock.patch.object(ps, "IS_WIN", False), \
+             mock.patch.object(ps, "keepalive_state_linux", side_effect=states), \
+             mock.patch.object(ps, "_install_linux_units", return_value=(True, "")) as install, \
+             mock.patch.object(ps, "systemd_scope", return_value="user"), \
+             mock.patch.object(ps, "_keepalive_refresh_async", lambda: None), \
+             mock.patch.object(ps.subprocess, "run", runner):
+            result = ps.set_keepalive(True)
+        install.assert_called_once()
+        self.assertTrue(result["ok"])
+        self.assertEqual(runner.call_args[0][0],
+                         ["systemctl", "--user", "enable", "--now", "tlh-keepalive.timer"])
+
     def test_no_scope_cannot_toggle(self):
         with mock.patch.object(ps, "IS_WIN", False), \
              mock.patch.object(ps, "systemd_scope", return_value="none"), \
@@ -146,6 +165,10 @@ class KeepaliveLinuxUiTest(unittest.TestCase):
     def test_linux_uses_generic_enabled_labels(self):
         self.assertIn('ka.enabled ? T("已启用") : T("已关闭")', RENDER)
         self.assertNotIn("systemd 用户单元 tlh-server 未安装", RENDER)
+
+    def test_missing_timer_switch_is_installable(self):
+        self.assertIn("ka.installable !== true", RENDER)
+        self.assertIn("点击右侧开关会安装并启用 systemd timer", RENDER)
 
 
 if __name__ == "__main__":

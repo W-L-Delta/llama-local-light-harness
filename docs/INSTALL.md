@@ -93,7 +93,7 @@ Linux 常用开关：`--backend cuda|vulkan|rocm|cpu`、`--no-service`、`--no-d
 环境变量：`LLAMA_CPP_ROOT`、`LLAMA_API`、`LLAMA_MIRROR`、`LLAMA_MIRROR_FIRST`、`LLAMA_SKIP_DOWNLOAD`。
 一键入口 `scripts/install-linux.sh` 另用 `LLAMA_DIR`（安装目录，默认 `~/llama-local`）、`LLAMA_REF`
 （固定 tag/commit，默认等于分支）、`LLAMA_BRANCH`（默认 `linux`）、`LLAMA_REPO`（仓库地址）。
-Linux 会迁移旧单元 `llama-server` → `tlh-server`，清理旧桌面入口 `llama-local.desktop`；保活已从 `tlh-server` 的 `Restart=on-failure` 拆成独立的 `tlh-keepalive.timer`（每 3 分钟 `start-llama.sh --ensure`），面板开关只控制 timer，关闭时正在运行的服务保持运行。
+Linux 会迁移旧单元 `llama-server` → `tlh-server`，清理旧桌面入口 `llama-local.desktop`；保活已从 `tlh-server` 的 `Restart=on-failure` 拆成独立的 `tlh-keepalive.timer`（每 3 分钟 `start-llama.sh --ensure`），面板开关只控制 timer，关闭时正在运行的服务保持运行。`sync-linux-from-win.sh` 更新时也会自动重装 systemd 单元；如果 timer 缺失但仓库模板在，面板上打开保活开关会从仓库模板自动补装。
 
 ### Windows `setup.ps1` 常用开关与当前行为
 

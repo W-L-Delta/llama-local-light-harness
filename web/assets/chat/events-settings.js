@@ -110,7 +110,6 @@
       </div>
     </div>
     <div class="dlg-f">
-      <button class="danger" id="sDelete" data-i18n="删除当前工作区">删除当前工作区</button><span class="spacer"></span>
       <button id="sReset" data-i18n="恢复默认">恢复默认</button><button class="primary" id="sSave" data-i18n="保存">保存</button>
     </div>
   </div>`;
@@ -543,17 +542,6 @@
     userAvatarDraft = "";
     I18N.setLang("zh", { persist: true });
     save(); syncSkinCfg(); renderAll(); connect(); toast(I18N.t("已恢复默认设置"));
-  };
-  $("sDelete").onclick = async () => {
-    const w = ws();
-    if (state.workspaces.length <= 1) { toast(I18N.t("至少保留一个工作区")); return; }
-    const ok = await confirmDlg(I18N.t("删除工作区"), I18N.t("删除「{name}」及其 {n} 个会话？此操作不可撤销。", { name: wsNameText(w), n: w.convs.length }));
-    if (!ok) return;
-    state.workspaces = state.workspaces.filter((x) => x.id !== w.id);
-    state.activeWs = state.workspaces[0].id;
-    state.activeConv = state.workspaces[0].convs[0].id;
-    clearAttachments();   // 切到别的工作区：待发附件属于旧会话（P2-17）
-    save(); renderAll(); setClose();
   };
 
   // ---- 显式导出：classic script 之间只通过这份清单通信 ----

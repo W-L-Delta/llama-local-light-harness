@@ -2,6 +2,8 @@
 """后台任务：跑启动/重启脚本，把输出按行喂给 /api/job。"""
 from __future__ import annotations
 
+import os
+import shlex
 import subprocess
 import threading
 import time
@@ -9,6 +11,7 @@ import time
 from core.panelhwinfo import decode_bytes
 from core.panelpaths import CREATE_NO_WINDOW, PANEL_DIR, SCRIPTS
 from core.panelproc import ROLE_ARG_MAP, control_cmd
+from core.systemd import UNIT
 from models import ROLE_KEY_RE
 
 JOB_TIMEOUT = 300          # start-llama.ps1 自身最多等 240s 就绪
@@ -62,6 +65,22 @@ class JobRunner:
             if len(self.output) > 400:
                 del self.output[:100]
 
+    @staticmethod
+    def _with_reset(cmd: list[str]) -> list[list[str]]:
+        """systemd start/restart 前清掉 failed/start-limit；旧单元连续失败后否则起不来。"""
+        if not cmd or cmd[0] not in ("systemctl", "sudo"):
+            return [cmd]
+        if "start" not in cmd and "restart" not in cmd:
+            return [cmd]
+        if cmd[0] == "systemctl" and "--user" in cmd:
+            prefix = ["systemctl", "--user"]
+        elif cmd[0] == "sudo" and len(cmd) >= 4 and cmd[1:3] == ["-n", "systemctl"]:
+            prefix = ["sudo", "-n", "systemctl"]
+        else:
+            return [cmd]
+        reset = " ".join(shlex.quote(x) for x in prefix + ["reset-failed", UNIT + ".service"])
+        return [["sh", "-c", reset + " >/dev/null 2>&1 || true"], cmd]
+
     def _plan(self, args: list[str]) -> list[list[str]]:
         role = ""
         if args:
@@ -73,12 +92,12 @@ class JobRunner:
                 role = cand
         if self.kind == "apply":
             self._append(f"[panel] 切换模型 -> {role or '(未指定)'}")
-            return [control_cmd("switch", role)]
+            return self._with_reset(control_cmd("switch", role))
         if self.kind == "restart":
-            return [control_cmd("restart")]
+            return self._with_reset(control_cmd("restart"))
         if self.kind == "stop":
             return [control_cmd("stop")]
-        return [control_cmd("start")]
+        return self._with_reset(control_cmd("start"))
 
     def _run(self, args: list[str]) -> None:
         code = -1
@@ -124,9 +143,14 @@ class JobRunner:
 
         try:
             with open(out_file, "wb") as handle:
+                env = None
+                if os.name != "nt" and not os.environ.get("XDG_RUNTIME_DIR"):
+                    runtime = f"/run/user/{os.getuid()}"
+                    if os.path.isdir(runtime):
+                        env = dict(os.environ, XDG_RUNTIME_DIR=runtime)
                 proc = subprocess.Popen(
                     command, cwd=str(SCRIPTS),
-                    stdout=handle, stderr=subprocess.STDOUT,
+                    stdout=handle, stderr=subprocess.STDOUT, env=env,
                     creationflags=CREATE_NO_WINDOW | self._extra_flags,
                 )
         except Exception as exc:  # noqa: BLE001

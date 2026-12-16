@@ -179,17 +179,20 @@
     const isLinux = d.platform === "linux";
     const kaBox = $("#keepalive");
     kaBox.checked = ka.enabled === true;
-    kaBox.disabled = !kaKnown || ka.exists === false || ka.readonly === true;
+    kaBox.disabled = !kaKnown || (ka.exists === false && ka.installable !== true)
+      || ka.readonly === true;
     const nextVal = $("#fNextRun");
     const nextRow = nextVal && nextVal.closest ? nextVal.closest(".fact") : null;
     if (isLinux) {
       // Linux 保活 = 独立的 systemd user timer（每 3 分钟 --ensure），服务本身不自动重启
       if (nextRow) nextRow.style.display = "none";
       $("#fKeepalive").textContent = !kaKnown ? T("无法查询")
-        : ka.exists === false ? (ka.state === "not-installed" ? T("未安装") : T("不可用"))
+        : ka.exists === false ? ((ka.state === "not-installed" || ka.installable) ? T("未安装") : T("不可用"))
           : ka.enabled ? T("已启用") : T("已关闭");
       $("#kaWrap").title = ka.exists === false
-        ? T("systemd 保活单元 tlh-keepalive.timer 未安装或不可用：先跑 scripts/setup-linux.sh")
+        ? (ka.installable
+          ? T("保活未安装：点击右侧开关会安装并启用 systemd timer")
+          : T("systemd 保活单元 tlh-keepalive.timer 未安装或不可用：先跑 scripts/setup-linux.sh"))
         : T("保活：每 3 分钟检查一次 llama-server")
           + (ka.enabled ? T("（已启用）") : T("（未启用：systemctl --user enable --now tlh-keepalive.timer）"))
           + (ka.state ? T("\n当前状态：{state}", { state: ka.state }) : "");

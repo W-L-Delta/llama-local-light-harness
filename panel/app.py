@@ -338,6 +338,10 @@ def shutdown():
 
 def main():
     global PANEL_PORT, SERVER
+    if not IS_WIN and not os.environ.get("XDG_RUNTIME_DIR"):
+        runtime = f"/run/user/{os.getuid()}"
+        if os.path.isdir(runtime):
+            os.environ["XDG_RUNTIME_DIR"] = runtime
     parser = argparse.ArgumentParser(description="TL Harness 控制台")
     parser.add_argument("--port", type=int, default=int(os.environ.get("LLAMA_PANEL_PORT", "8090")))
     parser.add_argument("--host", default="127.0.0.1")

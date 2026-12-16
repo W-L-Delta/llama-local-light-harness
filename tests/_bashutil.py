@@ -15,7 +15,8 @@ from pathlib import Path
 def find_bash() -> str:
     """返回一个可用的 bash 路径；找不到返回空串。"""
     found = shutil.which("bash")
-    if found:
+    # Windows 装了 WSL 后 System32\\bash.exe 是 WSL 启动器，不能拿来跑仓库里的 Git Bash 测试。
+    if found and "system32" not in found.lower():
         return found
     cands: list[Path] = []
     git = shutil.which("git")
