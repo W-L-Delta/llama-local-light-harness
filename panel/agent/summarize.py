@@ -32,7 +32,7 @@ PREV_PREFIX = "已有摘要（其中的事实与结论必须保留）：\n"
 NEW_HEADER = "新增对话：\n"
 ROLE_PREFIX = {"user": "用户：", "assistant": "助手："}
 
-DEFAULT_THRESHOLD = 0.5
+DEFAULT_THRESHOLD = 0.75
 DEFAULT_KEEP = 4
 IMAGE_CHARS = 800        # 一张图按 800 字符计（pure.js:141）
 TOOL_CALL_OVERHEAD = 40  # 每个 tool_call 额外算 40 字符

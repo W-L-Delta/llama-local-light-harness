@@ -54,7 +54,7 @@ function makeFormSandbox() {
       settings: { threads: 8, flash_attn: true, vision: false },
       loaded: null,
       pool: {},
-      chat: { summarize: true, sum_threshold: 0.5, sum_keep: 4 },
+      chat: { summarize: true, sum_threshold: 0.75, sum_keep: 4 },
       web: { enabled: true, render: "auto", site_api: false, search_fallback: false,
         jina: true, use_system_proxy: false, searxng: "http://x", custom_api: "",
         engine: "bing", max_chars: 8000, engines: {} },
@@ -180,7 +180,7 @@ function run(sandbox, code) {
     sandbox.fetch = async () => ({ ok: false, json: async () => ({ error: "boom" }) });
     await run(sandbox, 'saveChatCfg({ summarize: false, sum_threshold: 0.9 });');
     check(el("sumOn").checked === true, "摘要开关保存失败后没回填");
-    check(el("sumThreshold").value === 50, "摘要阈值保存失败后没回填：" + el("sumThreshold").value);
+    check(el("sumThreshold").value === 75, "摘要阈值保存失败后没回填：" + el("sumThreshold").value);
     check(el("sumOnLbl").textContent === "开启", "摘要文案没按服务端值刷新");
     check(alerts.length === 1 && /boom/.test(alerts[0]), "保存失败应弹错误提示");
   }

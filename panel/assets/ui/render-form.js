@@ -148,7 +148,7 @@ function fillForm() {
     if (poolOn) poolOn.checked = !!pool.enabled;
     const chat = d.chat || {};
     $("#sumOn").checked = !!chat.summarize;
-    $("#sumThreshold").value = Math.round((chat.sum_threshold || 0.5) * 100);
+    $("#sumThreshold").value = Math.round((chat.sum_threshold || 0.75) * 100);
     $("#sumKeep").value = chat.sum_keep || 4;
 
     const web = d.web || {};
@@ -340,7 +340,7 @@ function fillForm() {
   function revertChatCfgFromState() {
     const chat = (state.data && state.data.chat) || {};
     $("#sumOn").checked = !!chat.summarize;
-    $("#sumThreshold").value = Math.round((chat.sum_threshold || 0.5) * 100);
+    $("#sumThreshold").value = Math.round((chat.sum_threshold || 0.75) * 100);
     $("#sumKeep").value = chat.sum_keep || 4;
     renderFormTextsFromState();
   }
@@ -362,7 +362,7 @@ function fillForm() {
   }
 
   $("#sumOn").addEventListener("change", (e) => saveChatCfg({ summarize: e.target.checked }));
-  $("#sumThreshold").addEventListener("change", (e) => saveChatCfg({ sum_threshold: (Number(e.target.value) || 50) / 100 }));
+  $("#sumThreshold").addEventListener("change", (e) => saveChatCfg({ sum_threshold: (Number(e.target.value) || 75) / 100 }));
   $("#sumKeep").addEventListener("change", (e) => saveChatCfg({ sum_keep: Number(e.target.value) || 4 }));
 
   function revertWebFromState() {

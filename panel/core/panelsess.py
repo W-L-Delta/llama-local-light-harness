@@ -563,11 +563,11 @@ def web_cfg(values: dict) -> dict:
 
 
 def chat_cfg(values: dict) -> dict:
-    threshold = cfg_get(values, "chat", "sum_threshold", "0.5")
+    threshold = cfg_get(values, "chat", "sum_threshold", "0.75")
     try:
         th = float(threshold)
     except ValueError:
-        th = 0.5
+        th = 0.75
     th = min(0.95, max(0.1, th))
     return {
         "summarize": cfg_get(values, "chat", "summarize", "true").strip().lower() in ("true", "1", "yes", "on"),

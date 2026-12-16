@@ -13,7 +13,7 @@
   let modelCatalog = [];  // 所有配置过的模型：[{id, label}]，不区分是否已载入
   let trustSig = "";      // 信任等级签名：变了就清空本会话「已问过」
   let loadedIds = new Set(); // 服务端当前真的载入了哪些
-  let chatCfg = { summarize: true, sum_threshold: 0.5, sum_keep: 4 };
+  let chatCfg = { summarize: true, sum_threshold: 0.75, sum_keep: 4 };
   async function loadPanelDefaults() {
     try {
       const j = await apiGet("/api/state");
@@ -102,7 +102,7 @@
     $("sumHint").textContent = chatCfg.summarize === false
       ? I18N.t("历史摘要：已关闭（在控制台开启）")
       : I18N.t("历史摘要：占用超过 {pct}% 时压缩旧对话，保留最近 {n} 轮（在控制台调整）",
-               { pct: Math.round((chatCfg.sum_threshold || 0.5) * 100), n: chatCfg.sum_keep || 4 });
+               { pct: Math.round((chatCfg.sum_threshold || 0.75) * 100), n: chatCfg.sum_keep || 4 });
     $("sRootFolder").value = rootWorkspace();
     $("sWsListing").checked = !!w.includeListing;
     refreshMigrateLegacyBtn();
