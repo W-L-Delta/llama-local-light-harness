@@ -42,7 +42,7 @@ window.UI_I18N_EN = {
   "请求参数 · 保存即生效": "Request parameters · applied on save",
   "检测到其它程序占用显存：推荐按当前状态给出，可能偏小；关掉后再点一次更准。": "Other programs are using VRAM: this recommendation reflects the current state and may be conservative; close them and re-probe for a better one.",
   "预算按点击时的瞬时状态计算，结果受当时开着什么程序影响。": "The budget is computed from an instantaneous snapshot and depends on what else is running.",
-  "内存：CPU 侧专家约 {cpu} MiB / 可用 {room} MiB（总内存 {total} MiB − 预留 {reserve} MiB）": "RAM: CPU experts use about {cpu} MiB / {room} MiB available (total {total} MiB − {reserve} MiB reserved)",
+  "内存：CPU 侧专家约 {cpu} MiB / 可用 {room} MiB（总内存 {total} MiB − 已用 {used} MiB − 预留 {reserve} MiB）": "RAM: CPU experts use about {cpu} MiB / {room} MiB available (total {total} MiB − {used} MiB used − {reserve} MiB reserved)",
   "系统内存预留（GB）": "System memory reserve (GB)",
   "默认 3 GB；留给系统和其他程序，CPU 专家预算会先扣掉它": "Default 3 GB; kept for the system and other programs; deducted from the CPU-expert RAM budget",
   "；超出 {spill} MiB，会走 mmap/SSD 页缓存（会变慢）": "; {spill} MiB over — will use mmap/SSD page cache (slower)",

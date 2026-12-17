@@ -449,15 +449,16 @@ def recommend_card(payload: dict) -> dict:
         offload_ok, mmproj_mb, engram_gpu_mb, draft_mb, notes, ctk, ctv)
     is_moe, cpu_moe, n_cpu_moe, share = _rec_moe(
         experts, experts_used, layers, nmoe, ngl, offload_ok, notes)
-    # 内存侧：CPU 专家只吃「总内存 − 用户在询问页设置的预留」，默认 3 GiB；
+    # 内存侧：可用 = 总内存 − 当前已占用 − 用户在询问页设置的预留（默认 3 GiB）；
     # 超出就是 mmap/SSD 页缓存。只做预算展示和告警，不改变 llama.cpp 的加载方式。
     moe_ram = {}
     if experts > 1 and hw.get("ram_total_gb"):
         moe_ram = moe_ram_budget(weights_mb, share, hw.get("ram_total_gb"),
+                                 ram_used_gb=hw.get("ram_used_gb"),
                                  system_room_gb=ram_reserve_gb)
         if moe_ram["ram_total_mb"] and moe_ram["ram_spill_mb"] > 0:
             notes.append(
-                "CPU 侧专家约 %.1f GB，超出内存余量（总内存 − %g GB 用户预留）约 %.1f GB："
+                "CPU 侧专家约 %.1f GB，超出内存余量（总内存 − 当前占用 − %g GB 用户预留）约 %.1f GB："
                 "超出部分会走 mmap/SSD 页缓存，速度会明显变慢"
                 % (moe_ram["experts_ram_mb"] / 1024.0, ram_reserve_gb,
                    moe_ram["ram_spill_mb"] / 1024.0))

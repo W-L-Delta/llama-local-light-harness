@@ -72,20 +72,22 @@ class OffloadTest(unittest.TestCase):
         self.assertEqual(cfg["ngl"], 32)
         self.assertEqual(cfg["nmoe"], 16, "Strata 式：显存先放尽可能多的专家层")
 
-    def test_moe_partial_ram_budget_uses_default_3g_reserve(self):
-        # share .55 → CPU 专家 45%；32GB 内存默认给系统留 3GB → 29GB
-        b = moe_ram_budget(30000, 0.55, 32)
+    def test_moe_partial_ram_budget_subtracts_used_and_default_reserve(self):
+        # share .55 → CPU 专家 45%；32GB 内存已用 8GB、默认预留 3GB → 21GB
+        b = moe_ram_budget(30000, 0.55, 32, ram_used_gb=8)
         self.assertEqual(b["experts_ram_mb"], 13500.0)
         self.assertEqual(b["ram_total_mb"], 32 * 1024)
+        self.assertEqual(b["ram_used_mb"], 8 * 1024)
         self.assertEqual(b["ram_reserve_mb"], 3 * 1024)
-        self.assertEqual(b["ram_room_mb"], 29 * 1024)
+        self.assertEqual(b["ram_room_mb"], 21 * 1024)
         self.assertTrue(b["ram_fits"])
         self.assertEqual(b["ram_spill_mb"], 0.0)
 
     def test_moe_ram_budget_accepts_user_reserve(self):
-        b = moe_ram_budget(30000, 0.55, 32, system_room_gb=10)
+        b = moe_ram_budget(30000, 0.55, 32, ram_used_gb=8, system_room_gb=10)
+        self.assertEqual(b["ram_used_mb"], 8 * 1024)
         self.assertEqual(b["ram_reserve_mb"], 10 * 1024)
-        self.assertEqual(b["ram_room_mb"], 22 * 1024)
+        self.assertEqual(b["ram_room_mb"], 14 * 1024)
 
     def test_moe_ram_budget_reports_spill(self):
         b = moe_ram_budget(30000, 0.1, 16)
