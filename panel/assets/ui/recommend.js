@@ -53,6 +53,10 @@
       + '<input type="range" id="recQuality" min="0" max="100" step="5" value="' + cur.quality + '" style="width:100%"></div>'
       + '<div><div class="rec-q">' + esc(T("每个会话上下文")) + '</div><select id="recCtx">' + ctxOpts + "</select></div>"
       + '<div><div class="rec-q">' + esc(T("同时开几个会话")) + '</div><select id="recSessions">' + sesOpts + "</select></div>"
+      + '<div><div class="rec-q">' + esc(T("系统内存预留（GB）")) + '</div>'
+      + '<input type="number" id="recRamReserve" min="0" max="256" step="1" value="'
+      + esc(String(cur.ram_reserve_gb === undefined ? 3 : cur.ram_reserve_gb)) + '">'
+      + '<div class="hint">' + esc(T("默认 3 GB；留给系统和其他程序，CPU 专家预算会先扣掉它")) + "</div></div>"
       + '<div><div class="rec-q">' + esc(T("显存不够时")) + '</div><label class="rec-row"><input type="checkbox" id="recOffload"'
       + (cur.offload ? " checked" : "") + "> " + esc(T("允许溢出到内存（慢一点但跑得起来）")) + "</label></div>"
       + '<div><div class="rec-q">' + esc(T("能力开关")) + '</div><div class="rec-opts">'
@@ -93,6 +97,7 @@
       purposes: ["chat"], quality: 60,
       ctx_per: nearestCtx(Number(m.ctx) || 32768),
       sessions: Math.max(1, Math.min(4, Number(m.parallel) || 1)),
+      ram_reserve_gb: 3,
       offload: true, vision: !!m.vision, web: m.web !== false,
       kv: "auto", extra: m.extra_args || "",
     };
@@ -115,6 +120,11 @@
       quality: Number($("#recQuality").value),
       ctx_per: Number($("#recCtx").value),
       sessions: Number($("#recSessions").value),
+      ram_reserve_gb: (() => {
+        const el = $("#recRamReserve");
+        const v = el ? Number(el.value) : NaN;
+        return (el && el.value !== "" && Number.isFinite(v)) ? v : 3;
+      })(),
       offload: $("#recOffload").checked,
       vision: visionEl ? visionEl.checked : false,
       web: $("#recWeb").checked,
@@ -238,8 +248,9 @@
       + (b.peak_mb > b.available_mb ? '<br><span style="color:var(--amber)">' + esc(T("超出 {mb} MiB", { mb: b.peak_mb - b.available_mb })) + "</span>" : "")
       + ((b.experts_ram_mb || 0) > 0
         ? '<br><span style="color:' + ((b.ram_spill_mb || 0) > 0 ? "var(--amber)" : "var(--dim2)") + '">'
-          + esc(T("内存：CPU 侧专家约 {cpu} MiB / 可用 {room} MiB（总内存 {total} MiB − 10 GiB 系统预留）", {
+          + esc(T("内存：CPU 侧专家约 {cpu} MiB / 可用 {room} MiB（总内存 {total} MiB − 预留 {reserve} MiB）", {
             cpu: b.experts_ram_mb, room: b.ram_room_mb, total: b.ram_total_mb,
+            reserve: b.ram_reserve_mb,
           }))
           + ((b.ram_spill_mb || 0) > 0
             ? esc(T("；超出 {spill} MiB，会走 mmap/SSD 页缓存（会变慢）", { spill: b.ram_spill_mb }))
@@ -287,8 +298,8 @@
 
   function recBackToForm() {
     const cur = recLast || {
-      purposes: ["chat"], quality: 60, ctx_per: 32768, sessions: 1, offload: true,
-      vision: false, web: false, kv: "auto", extra: "",
+      purposes: ["chat"], quality: 60, ctx_per: 32768, sessions: 1, ram_reserve_gb: 3,
+      offload: true, vision: false, web: false, kv: "auto", extra: "",
     };
     $("#recBody").innerHTML = recFormHtml(cur, recCard());
     bindRecForm();

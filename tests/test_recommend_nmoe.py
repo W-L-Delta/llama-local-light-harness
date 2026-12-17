@@ -133,8 +133,24 @@ class RecommendCardMoeDefaultTest(unittest.TestCase):
         self.assertGreater(int(p["n_cpu_moe"]), 0)
         self.assertLess(int(p["n_cpu_moe"]), LAYERS)
         self.assertGreater(r["budget"]["experts_ram_mb"], 0)
-        self.assertEqual(r["budget"]["ram_reserve_mb"], 10 * 1024)
+        self.assertEqual(r["budget"]["ram_reserve_mb"], 3 * 1024)
+        self.assertEqual(r["answers"]["ram_reserve_gb"], 3)
         self.assertIn("显存优先", " ".join(r["notes"]))
+
+    def test_ram_reserve_is_user_selectable(self):
+        hw = dict(self.HW, vram_free_mb=7000)
+        r = self._recommend("", hw=hw, answers=dict(self.ANSWERS, offload=True,
+                                                    ram_reserve_gb=12))
+        self.assertEqual(r["answers"]["ram_reserve_gb"], 12)
+        self.assertEqual(r["budget"]["ram_reserve_mb"], 12 * 1024)
+        self.assertIn("12 GB 用户预留", " ".join(r["notes"]))
+
+    def test_ram_reserve_defaults_and_clamps(self):
+        self.assertEqual(tuning._rec_ram_reserve({}), 3)
+        self.assertEqual(tuning._rec_ram_reserve({"ram_reserve_gb": "4.5"}), 4.5)
+        self.assertEqual(tuning._rec_ram_reserve({"ram_reserve_gb": -1}), 0)
+        self.assertEqual(tuning._rec_ram_reserve({"ram_reserve_gb": 999}), 256)
+        self.assertEqual(tuning._rec_ram_reserve({"ram_reserve_gb": "bad"}), 3)
 
     def test_moe_ram_spill_is_warned(self):
         hw = dict(self.HW, vram_free_mb=7000, ram_total_gb=16)

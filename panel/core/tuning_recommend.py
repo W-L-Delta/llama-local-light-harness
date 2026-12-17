@@ -87,6 +87,18 @@ def _extra_with_moe(extra: str, nmoe: int) -> str:
     return cleaned
 
 
+def _rec_ram_reserve(ans: dict) -> float:
+    """推荐询问页的「系统内存预留（GB）」；缺省/非法回落 3，范围 0~256。"""
+    default = 3.0
+    try:
+        v = float(ans.get("ram_reserve_gb", default))
+    except (TypeError, ValueError):
+        v = default
+    if v != v:                         # NaN
+        v = default
+    return round(max(0.0, min(256.0, v)), 2)
+
+
 def _rec_answers(ans: dict, meta: dict) -> tuple:
     """问卷 → 用途/质量/上下文/开关；按训练上下文收窄每会话 ctx（-c 是总量）。"""
     purposes = [p for p in (ans.get("purposes") or ["chat"]) if p in PURPOSE_PROFILES] or ["chat"]
@@ -119,7 +131,8 @@ def _rec_answers(ans: dict, meta: dict) -> tuple:
 
 def _rec_no_gpu_result(role: str, info: dict, cur: dict, purposes: list, quality: int,
                        ctx_per: int, sessions: int, offload_ok: bool, want_vision: bool,
-                       want_web: bool, hw: dict, meta: dict) -> dict:
+                       want_web: bool, hw: dict, meta: dict,
+                       ram_reserve_gb: float = 3.0) -> dict:
     """探测不到 NVIDIA 显存时保留当前值并说明，不瞎给一套更差的参数。"""
     # 探测不到 NVIDIA 显存（没独显 / 驱动没装 / nvidia-smi 不在 PATH）：
     # 不要瞎给一套更差的参数（以前会一路缩到 ngl=0、ctx=2048），保留当前值并说明
@@ -140,7 +153,8 @@ def _rec_no_gpu_result(role: str, info: dict, cur: dict, purposes: list, quality
         "label": info.get("label") or role,
         "answers": {"purposes": purposes, "quality": quality, "ctx_per": ctx_per,
                     "sessions": sessions, "offload": offload_ok,
-                    "vision": want_vision, "web": want_web},
+                    "vision": want_vision, "web": want_web,
+                    "ram_reserve_gb": ram_reserve_gb},
         "hardware": hw,
         "gguf": meta,
         "current": dict(keep),

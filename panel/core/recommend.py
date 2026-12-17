@@ -74,11 +74,12 @@ def gpu_share(ngl: int, layers: int, *, nmoe: int = 0, experts: int = 0) -> floa
 
 
 def moe_ram_budget(weights_mb: float, share: float, ram_total_gb: float | None,
-                   *, system_room_gb: float = 10.0) -> dict:
-    """Strata fitOn 口径的内存侧估算：CPU 专家填 RAM，超过系统余量就是 SSD 页缓存。
+                   *, system_room_gb: float = 3.0) -> dict:
+    """内存侧估算：CPU 专家填 RAM，超过用户预留就是 SSD 页缓存。
 
-    Strata 的自动配置先按显存、再按内存、最后 SSD 放专家，RAM 只使用「总内存 −
-    约 10 GiB 系统余量」。这里只做预算展示/告警，不改变 llama.cpp 的加载方式。
+    参考 Strata fitOn 的「显存 → 内存 → SSD」分层，但预留量不照搬它的 10 GiB：
+    TLH 在推荐询问页让用户自己填（默认 3 GiB）。这里只做预算展示/告警，
+    不改变 llama.cpp 的加载方式。
     """
     cpu = max(0.0, float(weights_mb or 0) * (1.0 - float(share or 0)))
     total_mb = max(0, int(float(ram_total_gb or 0) * 1024.0))

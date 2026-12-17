@@ -77,6 +77,7 @@ from core.tuning_recommend import (  # 拆分后仍从本模块 re-export，且�
     _rec_current,
     _rec_no_gpu_result,
     _rec_proposed,
+    _rec_ram_reserve,
     _rec_reasons,
     _rec_vision,
 )
@@ -424,10 +425,12 @@ def recommend_card(payload: dict) -> dict:
     (purposes, purpose, profile, quality, ctx_per, sessions, offload_ok,
      want_vision, want_web, notes, ctx, ctk, ctv) = _rec_answers(
         payload.get("answers") or {}, meta)
+    ram_reserve_gb = _rec_ram_reserve(payload.get("answers") or {})
     hw = hardware_snapshot(exclude_role=role)
     if hw["vram_total_mb"] <= 0:
         return _rec_no_gpu_result(role, info, cur, purposes, quality, ctx_per,
-                                  sessions, offload_ok, want_vision, want_web, hw, meta)
+                                  sessions, offload_ok, want_vision, want_web, hw, meta,
+                                  ram_reserve_gb)
     avail = hw["vram_free_mb"]
     layers = int(meta.get("layers") or 0) or 99
     experts = int(meta.get("experts") or 0)
@@ -446,16 +449,18 @@ def recommend_card(payload: dict) -> dict:
         offload_ok, mmproj_mb, engram_gpu_mb, draft_mb, notes, ctk, ctv)
     is_moe, cpu_moe, n_cpu_moe, share = _rec_moe(
         experts, experts_used, layers, nmoe, ngl, offload_ok, notes)
-    # Strata fitOn 的内存侧口径：CPU 专家只吃「总内存 − 10 GiB 系统余量」，
+    # 内存侧：CPU 专家只吃「总内存 − 用户在询问页设置的预留」，默认 3 GiB；
     # 超出就是 mmap/SSD 页缓存。只做预算展示和告警，不改变 llama.cpp 的加载方式。
     moe_ram = {}
     if experts > 1 and hw.get("ram_total_gb"):
-        moe_ram = moe_ram_budget(weights_mb, share, hw.get("ram_total_gb"))
+        moe_ram = moe_ram_budget(weights_mb, share, hw.get("ram_total_gb"),
+                                 system_room_gb=ram_reserve_gb)
         if moe_ram["ram_total_mb"] and moe_ram["ram_spill_mb"] > 0:
             notes.append(
-                "CPU 侧专家约 %.1f GB，超出内存余量（总内存 − 10 GiB 系统预留）约 %.1f GB："
+                "CPU 侧专家约 %.1f GB，超出内存余量（总内存 − %g GB 用户预留）约 %.1f GB："
                 "超出部分会走 mmap/SSD 页缓存，速度会明显变慢"
-                % (moe_ram["experts_ram_mb"] / 1024.0, moe_ram["ram_spill_mb"] / 1024.0))
+                % (moe_ram["experts_ram_mb"] / 1024.0, ram_reserve_gb,
+                   moe_ram["ram_spill_mb"] / 1024.0))
 
     if want_web and not web_cfg(values)["enabled"]:
         notes.append("全局联网默认是关的；这张卡会单独打开（全局只是默认值，卡上写了就按卡走）")
@@ -490,7 +495,8 @@ def recommend_card(payload: dict) -> dict:
         "label": info.get("label") or role,
         "answers": {"purposes": purposes, "quality": quality, "ctx_per": ctx_per,
                     "sessions": sessions, "offload": offload_ok,
-                    "vision": vision, "web": want_web},
+                    "vision": vision, "web": want_web,
+                    "ram_reserve_gb": ram_reserve_gb},
         "hardware": hw,
         "gguf": meta,
         "current": _rec_current(info, cur, cur_engram),
