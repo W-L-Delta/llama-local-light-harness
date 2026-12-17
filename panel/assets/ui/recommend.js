@@ -248,9 +248,9 @@
       + (b.peak_mb > b.available_mb ? '<br><span style="color:var(--amber)">' + esc(T("超出 {mb} MiB", { mb: b.peak_mb - b.available_mb })) + "</span>" : "")
       + ((b.experts_ram_mb || 0) > 0
         ? '<br><span style="color:' + ((b.ram_spill_mb || 0) > 0 ? "var(--amber)" : "var(--dim2)") + '">'
-          + esc(T("内存：CPU 侧专家约 {cpu} MiB / 可用 {room} MiB（总内存 {total} MiB − 预留 {reserve} MiB）", {
+          + esc(T("内存：CPU 侧专家约 {cpu} MiB / 可用 {room} MiB（总内存 {total} MiB − 已用 {used} MiB − 预留 {reserve} MiB）", {
             cpu: b.experts_ram_mb, room: b.ram_room_mb, total: b.ram_total_mb,
-            reserve: b.ram_reserve_mb,
+            used: b.ram_used_mb, reserve: b.ram_reserve_mb,
           }))
           + ((b.ram_spill_mb || 0) > 0
             ? esc(T("；超出 {spill} MiB，会走 mmap/SSD 页缓存（会变慢）", { spill: b.ram_spill_mb }))

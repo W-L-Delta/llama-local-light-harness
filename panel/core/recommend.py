@@ -74,21 +74,24 @@ def gpu_share(ngl: int, layers: int, *, nmoe: int = 0, experts: int = 0) -> floa
 
 
 def moe_ram_budget(weights_mb: float, share: float, ram_total_gb: float | None,
-                   *, system_room_gb: float = 3.0) -> dict:
-    """内存侧估算：CPU 专家填 RAM，超过用户预留就是 SSD 页缓存。
+                   *, ram_used_gb: float | None = None,
+                   system_room_gb: float = 3.0) -> dict:
+    """内存侧估算：CPU 专家填 RAM，超过可用量就是 SSD 页缓存。
 
-    参考 Strata fitOn 的「显存 → 内存 → SSD」分层，但预留量不照搬它的 10 GiB：
-    TLH 在推荐询问页让用户自己填（默认 3 GiB）。这里只做预算展示/告警，
-    不改变 llama.cpp 的加载方式。
+    可用量 = 总内存 − 当前已占用 − 预留量；预留量不复刻 Strata 的 10 GiB，
+    由推荐询问页用户填（默认 3 GiB）。这里只做预算展示/告警，不改变
+    llama.cpp 的加载方式。
     """
     cpu = max(0.0, float(weights_mb or 0) * (1.0 - float(share or 0)))
     total_mb = max(0, int(float(ram_total_gb or 0) * 1024.0))
+    used_mb = max(0, min(total_mb, int(float(ram_used_gb or 0) * 1024.0)))
     reserve_mb = int(float(system_room_gb or 0) * 1024.0)
-    room_mb = max(0, total_mb - reserve_mb)
+    room_mb = max(0, total_mb - used_mb - reserve_mb)
     spill = max(0.0, cpu - room_mb)
     return {
         "experts_ram_mb": round(cpu, 1),
         "ram_total_mb": total_mb,
+        "ram_used_mb": used_mb,
         "ram_reserve_mb": reserve_mb,
         "ram_room_mb": room_mb,
         "ram_spill_mb": round(spill, 1),

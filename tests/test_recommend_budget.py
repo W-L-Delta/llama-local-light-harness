@@ -204,8 +204,8 @@ class RecommendRamReserveUiTest(unittest.TestCase):
 
     def test_form_collect_and_budget_use_reserve(self):
         self.assertIn("ram_reserve_gb: (() => {", self.REC_JS)
-        self.assertIn("预留 {reserve} MiB", self.REC_JS)
-        self.assertIn("预留 {reserve} MiB", self.EN)
+        self.assertIn("已用 {used} MiB − 预留 {reserve} MiB", self.REC_JS)
+        self.assertIn("已用 {used} MiB − 预留 {reserve} MiB", self.EN)
 
 
 class RecommendUiForeignEscTest(unittest.TestCase):
