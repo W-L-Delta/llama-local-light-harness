@@ -73,6 +73,28 @@ class RecommendUiChoiceTest(unittest.TestCase):
                                                   "tuning_recommend.py").read_text(encoding="utf-8"))
 
 
+class ConsoleCtxPresetTest(unittest.TestCase):
+    """控制台「上下文」快捷档：8k/16k/32k/64k/128k/256k/512k/1m。"""
+
+    def test_chips_cover_up_to_1m_in_order(self):
+        expected = [
+            ('8192', '8k'), ('16384', '16k'), ('32768', '32k'), ('65536', '64k'),
+            ('131072', '128k'), ('262144', '256k'), ('524288', '512k'),
+            ('1048576', '1m'),
+        ]
+        pos = 0
+        for value, label in expected:
+            token = '<button data-ctx="%s">%s</button>' % (value, label)
+            idx = CONSOLE_UI.find(token, pos)
+            self.assertGreaterEqual(idx, 0, token)
+            pos = idx + len(token)
+        self.assertNotIn('data-ctx="163840"', CONSOLE_UI)
+        self.assertNotIn('>160k<', CONSOLE_UI)
+
+    def test_input_max_allows_1m(self):
+        self.assertIn('id="ctx" min="512" max="1048576"', CONSOLE_UI)
+
+
 class ParallelConsoleDisplayTest(unittest.TestCase):
     def test_status_fact_and_form_hint_exist(self):
         self.assertIn('id="fParallel"', CONSOLE_UI)
