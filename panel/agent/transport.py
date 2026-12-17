@@ -322,20 +322,29 @@ def _timings_of(parsed: Mapping[str, Any]) -> dict[str, Any] | None:
 
 
 def _read_chunk(response: Any, size: int) -> bytes:
-    """读一块响应体，**不**等凑满 size 字节。
+    """读一块响应体，**不**等凑满 size 字节（否则流式会退化成"一大块一大块"）。
 
-    `HTTPResponse.read(n)` 在"读到连接关闭为止"（HTTP/1.0、无 Content-Length）的情况下会
-    委托给 `BufferedReader.read(n)`，而它会一直阻塞到凑够 n 字节或 EOF —— 真正的流式就此失效
-    （所有增量攒到最后一起来了）。所以：
-    - chunked 响应：用 `response.read(n)`，它按块返回，已经是增量的；
-    - 其它（读到 EOF 为止）：用底层 `fp.read1(n)`，一次 raw read 有多少给多少。
+    两个坑：
+
+    * HTTP/1.0、无 Content-Length（读到 EOF 为止）：`HTTPResponse.read(n)` 走
+      `BufferedReader.read(n)`，会一直阻塞到凑够 n 字节或 EOF；
+    * **chunked 响应也一样**：`HTTPResponse.read(n)` 在 chunked 路径会循环读多个 HTTP
+      chunk 直到凑够 n 字节（或 EOF）。llama.cpp 的 SSE 正是 `Transfer-Encoding: chunked`，
+      每 token 一个两三百字节的 chunk，按 4096 字节一读就要等十几条增量才排出一次 ——
+      前端再怎么增量追加，看到的仍是「一块一块」。
+
+    `HTTPResponse.read1(n)` 只做一次底层读（chunked 时解出一个/若干已到的 HTTP chunk 后
+    立即返回），有就返回、不凑数。没有 read1 的旧实现才回退到原逻辑。
     """
+    read1 = getattr(response, "read1", None)
+    if read1 is not None:
+        return read1(size)
     if getattr(response, "chunked", False):
         return response.read(size)
     fp = getattr(response, "fp", None)
-    read1 = getattr(fp, "read1", None)
-    if read1 is not None:
-        return read1(size)
+    fp_read1 = getattr(fp, "read1", None)
+    if fp_read1 is not None:
+        return fp_read1(size)
     return response.read(size)
 
 

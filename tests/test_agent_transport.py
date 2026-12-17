@@ -317,6 +317,64 @@ class HttpTransportCase(unittest.TestCase):
         self.assertEqual(seen, ["半截"])
 
 
+class _ChunkedHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def do_POST(self):  # noqa: N802 - BaseHTTPRequestHandler 的命名
+        length = int(self.headers.get("Content-Length") or 0)
+        self.rfile.read(length)
+        server = self.server
+        self.send_response(server.status)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Transfer-Encoding", "chunked")
+        self.end_headers()
+        for part in server.parts:
+            data = part.encode("utf-8") if isinstance(part, str) else part
+            try:
+                self.wfile.write(("%x\r\n" % len(data)).encode("ascii") + data + b"\r\n")
+                self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError):
+                return
+            if server.delay:
+                time.sleep(server.delay)
+        try:
+            self.wfile.write(b"0\r\n\r\n")
+            self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def log_message(self, *args):
+        pass
+
+
+class ChunkedStreamingCase(unittest.TestCase):
+    """llama.cpp 的 SSE 是 chunked 响应：第一块增量必须在下一块到达前就产出。
+
+    回归点：``HTTPResponse.read(4096)`` 在 chunked 路径会凑够 4096 字节才返回，
+    所有 token 会被攒成一大块；``read1()`` 才能一次读多少就产出多少。
+    """
+
+    def test_chunked_events_arrive_before_next_chunk(self):
+        parts = [delta_line(content="甲"), delta_line(content="乙")]
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), _ChunkedHandler)
+        httpd.status = 200
+        httpd.parts = [p.encode("utf-8") for p in parts]
+        httpd.delay = 1.2
+        thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        base = f"http://127.0.0.1:{httpd.server_address[1]}"
+        start = time.time()
+        seen = []
+        for event in transport.HttpTransport(base, timeout=10).stream({"model": "m"}):
+            if isinstance(event, MessageDelta):
+                seen.append((event.text, time.time() - start))
+        self.assertEqual([x[0] for x in seen], ["甲", "乙"])
+        self.assertLess(seen[0][1], 0.8,
+                        "chunked 流的第一块增量必须立即产出，不能等凑满 READ_SIZE")
+
+
 class CompleteCase(unittest.TestCase):
     """非流式请求（历史摘要用）：一次 JSON 往返，不是流。"""
 
