@@ -88,6 +88,15 @@ function fillForm() {
       const cpuMoeEl = $("#cpuMoe");
       if (cpuMoeEl && document.activeElement !== cpuMoeEl) cpuMoeEl.checked = false;
     }
+    // MoE GPU 缓存（CEN-01）：0/空 = 不启用
+    const mcMibEl = $("#moeCacheMib");
+    if (mcMibEl && document.activeElement !== mcMibEl) {
+      mcMibEl.value = (m.moe_cache_mib || 0) > 0 ? String(m.moe_cache_mib) : "";
+    }
+    const mcShareEl = $("#moeCacheCpuShare");
+    if (mcShareEl && document.activeElement !== mcShareEl) {
+      mcShareEl.value = m.moe_cache_cpu_share || "";
+    }
     // Engram（W3-07）：位置 + 外置表配置值（真正生效要「应用并重启」）
     const emEl = $("#engramMode");
     if (emEl && document.activeElement !== emEl) emEl.value = m.engram_mode || "";

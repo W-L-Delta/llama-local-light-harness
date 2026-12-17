@@ -102,7 +102,7 @@ def moe_ram_budget(weights_mb: float, share: float, ram_total_gb: float | None,
 def need_mb(weights_mb: float, kv_total_mb: float, ngl: int, layers: int, *,
             nmoe: int = 0, experts: int = 0, buffer_mb: float = 0.0,
             mmproj_mb: float = 0.0, extra_gpu_mb: float = 0.0,
-            draft_mb: float = 0.0) -> float:
+            draft_mb: float = 0.0, moe_cache_mib: float = 0.0) -> float:
     """GPU 侧占用：权重（按上卡比例）+ 留在 GPU 的 KV + 计算缓冲 + 投影 + 额外常驻显存。
 
     KV **不能**跟着权重的 share 一起折（审计 P1-2）：`--n-cpu-moe` 只把专家权重
@@ -113,11 +113,14 @@ def need_mb(weights_mb: float, kv_total_mb: float, ngl: int, layers: int, *,
     `extra_gpu_mb` 是**不随 ngl 缩放**的常驻占用（W3-05：Engram 表放显存时整张都在）。
     `draft_mb` 是 MTP/草稿模型等独立常驻权重（W3-17：默认 `--spec-draft-ngl auto`
     跟主模型上卡，先按文件大小全额预留）。
+    `moe_cache_mib` 是 `--moe-cache-mib` 在 GPU 上给 CPU 专家留的缓存（CEN-01）：
+    它同样占显存、且不随 ngl/专家份额缩放，必须与 KV/缓冲并列计入，否则搜索
+    或卡上已有 cache 时推荐峰值会少算这一块。
     """
     share = gpu_share(ngl, layers, nmoe=nmoe, experts=experts)
     kv_share = min(1.0, ngl / layers) if layers else 1.0
     return (weights_mb * share + kv_total_mb * kv_share + buffer_mb + mmproj_mb
-            + extra_gpu_mb + draft_mb)
+            + extra_gpu_mb + draft_mb + max(0.0, float(moe_cache_mib or 0.0)))
 
 
 def mtp_mb(info: dict) -> float:
@@ -140,7 +143,7 @@ def mtp_mb(info: dict) -> float:
 def pick_offload(weights_mb: float, kv_total_mb: float, layers: int, experts: int,
                  avail_mb: float, buffer_mb: float, mmproj_mb: float,
                  allow_offload: bool, extra_gpu_mb: float = 0.0,
-                 draft_mb: float = 0.0) -> dict | None:
+                 draft_mb: float = 0.0, moe_cache_mib: float = 0.0) -> dict | None:
     """在给定预算下挑卸载方案，MoE 按 Strata 的思路先填满显存再放内存。
 
     顺序：
@@ -156,7 +159,8 @@ def pick_offload(weights_mb: float, kv_total_mb: float, layers: int, experts: in
     def fits(ngl: int, nmoe: int) -> bool:
         return need_mb(weights_mb, kv_total_mb, ngl, layers, nmoe=nmoe,
                        experts=experts, buffer_mb=buffer_mb, mmproj_mb=mmproj_mb,
-                       extra_gpu_mb=extra_gpu_mb, draft_mb=draft_mb) <= avail_mb
+                       extra_gpu_mb=extra_gpu_mb, draft_mb=draft_mb,
+                       moe_cache_mib=moe_cache_mib) <= avail_mb
 
     # 1. 整模型装得下：全上卡，专家留在 GPU
     if fits(layers, 0):

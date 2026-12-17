@@ -42,6 +42,8 @@
       no_mmap: $("#noMmap").checked,
       cpu_moe: $("#cpuMoe").checked,
       n_cpu_moe: $("#nCpuMoe").value.trim(),
+      moe_cache_mib: $("#moeCacheMib").value.trim(),
+      moe_cache_cpu_share: $("#moeCacheCpuShare").value.trim(),
       parallel: Number($("#parallel").value),
       ctk: $("#ctk").value,
       ctv: $("#ctv").value,

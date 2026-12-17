@@ -477,6 +477,8 @@ try {
         @{ n = 'mlock';         re = '(?:^|\s)--mlock(?:\s|=|$)' },
         @{ n = 'mmap';          re = '(?:^|\s)--(?:no-)?mmap(?:\s|=|$)' },
         @{ n = 'moe';           re = '(?:^|\s)--(?:n-cpu-moe|cpu-moe)(?:\s|=|$)' },
+        @{ n = 'moe-cache';     re = '(?:^|\s)--moe-cache-mib(?:\s|=|$)' },
+        @{ n = 'moe-cache-share'; re = '(?:^|\s)--moe-cache-cpu-share(?:\s|=|$)' },
         @{ n = 'load-mode';     re = '(?:^|\s)--load-mode(?:\s|=|$)' },
         @{ n = 'lazy-mode';     re = '(?:^|\s)--lazy-mode(?:\s|=|$)' },
         @{ n = 'ot';            re = '(?:^|\s)(?:--override-tensor|-ot)(?:\s|=|$)' },
@@ -500,6 +502,17 @@ try {
     if (-not $handled['moe']) {
         if ($nCpuMoe -gt 0) { $argList.Add('--n-cpu-moe'); $argList.Add("$nCpuMoe") }
         elseif ($cpuMoe) { $argList.Add('--cpu-moe') }
+    }
+    # MoE 专家 GPU 缓存（CEN-01）：卡段优先、回落 [server]；0/空 = 不传
+    $moeCacheMib = To-Int (Get-Val $conf $section 'moe_cache_mib' (Get-Val $conf 'server' 'moe_cache_mib' '0')) 0
+    if ($moeCacheMib -lt 0) { $moeCacheMib = 0 }
+    if ($moeCacheMib -gt 1048576) { $moeCacheMib = 1048576 }
+    $moeCacheShare = (Get-Val $conf $section 'moe_cache_cpu_share' (Get-Val $conf 'server' 'moe_cache_cpu_share' '')).Trim()
+    if ($moeCacheMib -gt 0 -and -not $handled['moe-cache']) {
+        $argList.Add('--moe-cache-mib'); $argList.Add("$moeCacheMib")
+    }
+    if ($moeCacheShare -ne '' -and -not $handled['moe-cache-share']) {
+        $argList.Add('--moe-cache-cpu-share'); $argList.Add($moeCacheShare)
     }
     # Engram：ssd=mmap+lazy on，ram=mmap+lazy off，vram 要关 lazy 才能把表真正放显存
     # （W3-10 真机：只给 -ot CUDA0、lazy 仍为默认 on 时，表会留在 CPU_Mapped，显存不涨）

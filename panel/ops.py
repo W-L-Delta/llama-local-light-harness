@@ -17,7 +17,8 @@ from core.panelpaths import log
 from core.panelproc import (CACHE_TYPES, health, http_json, loaded_model,
                             pool_cfg, pool_instance_cmd, pool_port_map,
                             server_port, set_keepalive)
-from core.tuning import save_bench
+from core import tuner_cache
+from core.tuning import hardware_snapshot
 from models import (SAMPLING_KEYS, all_roles, as_int, build_models, card_available,
                     first_available_role, save_vision)
 
@@ -117,6 +118,25 @@ class OpsMixin:
                 n_cpu_moe = int(raw)
         if offload_flags.get("cpu_moe") and n_cpu_moe:
             return self._error("--cpu-moe 与 --n-cpu-moe 只能二选一")
+        # CEN-01：MoE 专家 GPU 缓存 —— 0..1048576 MiB；份额 0..1（留空 = 不传）
+        moe_cache_mib = 0
+        if "moe_cache_mib" in payload:
+            raw = str(payload.get("moe_cache_mib") or "").strip()
+            if raw:
+                if not raw.isdigit() or not 0 <= int(raw) <= 1048576:
+                    return self._error("--moe-cache-mib 需在 0..1048576 之间（0 = 不启用）")
+                moe_cache_mib = int(raw)
+        moe_cache_share = ""
+        if "moe_cache_cpu_share" in payload:
+            raw = str(payload.get("moe_cache_cpu_share") or "").strip()
+            if raw:
+                try:
+                    share_v = float(raw)
+                except ValueError:
+                    return self._error("--moe-cache-cpu-share 需是 0..1 之间的数字（留空 = 默认）")
+                if share_v != share_v or not 0.0 <= share_v <= 1.0:
+                    return self._error("--moe-cache-cpu-share 需在 0..1 之间（留空 = 默认）")
+                moe_cache_share = raw
         if ctk not in CACHE_TYPES or ctv not in CACHE_TYPES:
             return self._error("KV cache 类型不支持")
 
@@ -147,6 +167,10 @@ class OpsMixin:
             updates[section][key] = "true" if on else "false"
         if "n_cpu_moe" in payload:
             updates[section]["n_cpu_moe"] = str(n_cpu_moe)
+        if "moe_cache_mib" in payload:
+            updates[section]["moe_cache_mib"] = str(moe_cache_mib)
+        if "moe_cache_cpu_share" in payload:
+            updates[section]["moe_cache_cpu_share"] = moe_cache_share
         # 记住这个模型对视觉投影的意愿（换模型再切回来时恢复）
         try:
             save_vision(role, vision)
@@ -287,6 +311,10 @@ class OpsMixin:
             "cpu_moe": offload_flags.get("cpu_moe", bool(_info.get("cpu_moe"))),
             "n_cpu_moe": (n_cpu_moe if "n_cpu_moe" in payload
                           else as_int(_info.get("n_cpu_moe"), 0)),
+            "moe_cache_mib": (moe_cache_mib if "moe_cache_mib" in payload
+                              else as_int(_info.get("moe_cache_mib"), 0)),
+            "moe_cache_cpu_share": (moe_cache_share if "moe_cache_cpu_share" in payload
+                                    else str(_info.get("moe_cache_cpu_share") or "")),
             "engram_mode": engram_mode_eff, "engram_path": engram_path_eff,
         }
         # 缺 extra_args 键时（B-10 不写它）仍要拿卡上现有的 extra_args 做冲突检测，
@@ -413,9 +441,21 @@ class OpsMixin:
         if not bench_role:
             bench_role = cfg_get(values, "models", "active", "base")
         try:
-            save_bench(bench_role, {"tps": tps_val,
-                                    "ctx": int(loaded.get("n_ctx") or 0),
-                                    "ts": int(time.time())})
+            # CEN-02：手动测速也带指纹（模型/硬件/构建/探针），并保留已有的精调记录
+            try:
+                props = http_json(f"http://127.0.0.1:{port}/props", 1.5) or {}
+            except Exception:  # noqa: BLE001
+                props = {}
+            info = (build_models(values) or {}).get(bench_role) or {}
+            hw = hardware_snapshot(exclude_role=bench_role)
+            fp = tuner_cache.make_fingerprint(
+                info, hw, props.get("build_info") or "", "manual-test-v1")
+            tuner_cache.merge_entry(bench_role, {
+                "tps": tps_val,
+                "ctx": int(loaded.get("n_ctx") or 0),
+                "ts": int(time.time()),
+                **fp,
+            })
         except Exception:  # noqa: BLE001
             pass
         return self._json({
