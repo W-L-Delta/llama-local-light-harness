@@ -265,8 +265,13 @@ def post_17_trust(h, path, payload, A):
 
 
 def _tune_busy(A) -> bool:
-    """精调进行中？测试里的假 A 可能没有 TUNER，取不到就按未运行处理。"""
+    """精调进行中？测试里的假 A 可能没有 TUNER，取不到就直接问真实单例。"""
     tuner = getattr(A, "TUNER", None)
+    if tuner is None:
+        try:
+            from core.tuner import TUNER as tuner
+        except Exception:  # noqa: BLE001
+            return False
     try:
         return bool(tuner and tuner.snapshot().get("running"))
     except Exception:  # noqa: BLE001
