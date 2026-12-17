@@ -236,6 +236,16 @@
       + " = <b>" + b.peak_mb + "</b> MiB → " + fitsTxt
       + (b.gpu_share < 1 ? '<span style="color:var(--dim2)">' + esc(T("（GPU 份额 {pct}%）", { pct: Math.round(b.gpu_share * 100) })) + "</span>" : "")
       + (b.peak_mb > b.available_mb ? '<br><span style="color:var(--amber)">' + esc(T("超出 {mb} MiB", { mb: b.peak_mb - b.available_mb })) + "</span>" : "")
+      + ((b.experts_ram_mb || 0) > 0
+        ? '<br><span style="color:' + ((b.ram_spill_mb || 0) > 0 ? "var(--amber)" : "var(--dim2)") + '">'
+          + esc(T("内存：CPU 侧专家约 {cpu} MiB / 可用 {room} MiB（总内存 {total} MiB − 10 GiB 系统预留）", {
+            cpu: b.experts_ram_mb, room: b.ram_room_mb, total: b.ram_total_mb,
+          }))
+          + ((b.ram_spill_mb || 0) > 0
+            ? esc(T("；超出 {spill} MiB，会走 mmap/SSD 页缓存（会变慢）", { spill: b.ram_spill_mb }))
+            : "")
+          + "</span>"
+        : "")
       + modelParts
       + "<br>" + T("预计速度：<b>{tps}</b>（{src}）· 质量档：<b>{tier}</b>（经验值）", {
         tps: (r.estimate && r.estimate.tps) ? r.estimate.tps + " tok/s" : T("待实测"),

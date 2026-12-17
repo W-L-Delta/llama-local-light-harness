@@ -138,9 +138,10 @@ def _rec_moe(experts: int, experts_used: int, layers: int, nmoe: int, ngl: int,
     share = gpu_share(ngl, layers, nmoe=nmoe, experts=experts)
     if cpu_moe:
         notes.append(f"检测到 MoE（{experts} 专家 / {experts_used} 激活）："
-                     f"专家默认放内存，{ngl}/{layers} 层注意力仍在 GPU")
+                     f"专家全部放内存，{ngl}/{layers} 层注意力仍在 GPU")
     elif nmoe and experts:
-        notes.append(f"专家层部分放 CPU（--n-cpu-moe {nmoe}/{layers}）：显存换速度，注意力层仍全在 GPU")
+        notes.append(f"检测到 MoE（{experts} 专家 / {experts_used} 激活）：显存优先放专家，"
+                     f"剩余 --n-cpu-moe {nmoe}/{layers} 层专家放内存，注意力层仍全在 GPU")
     if ngl < layers and not nmoe:
         notes.append(f"显存只够 {ngl}/{layers} 层上 GPU，其余走 CPU")
     if not offload_ok and ngl < layers:

@@ -6,8 +6,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "panel"))
 from core.recommend import (  # noqa: E402
-    compute_buffer_mb, estimate_tps, gpu_bandwidth, gpu_share, kv_cache_mb, mtp_mb,
-    need_mb, params_b, pick_offload, quality_tier,
+    compute_buffer_mb, estimate_tps, gpu_bandwidth, gpu_share, kv_cache_mb,
+    moe_ram_budget, mtp_mb, need_mb, params_b, pick_offload, quality_tier,
 )
 
 META = {"layers": 32, "heads": 32, "heads_kv": 8, "embd": 4096}
@@ -65,11 +65,28 @@ class OffloadTest(unittest.TestCase):
         self.assertAlmostEqual(half - no_kv, 250.0, places=6)
 
     def test_moe_prefers_nmoe(self):
-        # 预算够「权重 55% + 全额 KV + buffer」：KV 不再被打折，nmoe 要比旧公式多几层
+        # 预算够「权重 55% + 全额 KV + buffer」：KV 不再被打折，nmoe 要靠显存优先
+        # 选最小可行值（旧实现会直接选 32 = 专家全放内存，留下显存空着）。
         avail = 5000 * 0.55 + 500 + 400 + 1
         cfg = pick_offload(5000, 500, 32, 32, avail, 400, 0, True)
         self.assertEqual(cfg["ngl"], 32)
-        self.assertGreaterEqual(cfg["nmoe"], 16)
+        self.assertEqual(cfg["nmoe"], 16, "Strata 式：显存先放尽可能多的专家层")
+
+    def test_moe_partial_ram_budget_uses_total_minus_10g(self):
+        # share .55 → CPU 专家 45%；32GB 内存按 Strata 留 10GB 系统余量 → 22GB
+        b = moe_ram_budget(30000, 0.55, 32)
+        self.assertEqual(b["experts_ram_mb"], 13500.0)
+        self.assertEqual(b["ram_total_mb"], 32 * 1024)
+        self.assertEqual(b["ram_reserve_mb"], 10 * 1024)
+        self.assertEqual(b["ram_room_mb"], 22 * 1024)
+        self.assertTrue(b["ram_fits"])
+        self.assertEqual(b["ram_spill_mb"], 0.0)
+
+    def test_moe_ram_budget_reports_spill(self):
+        b = moe_ram_budget(30000, 0.1, 16)
+        self.assertEqual(b["ram_room_mb"], 6 * 1024)
+        self.assertFalse(b["ram_fits"])
+        self.assertAlmostEqual(b["ram_spill_mb"], 27000 - 6 * 1024, places=1)
 
     def test_moe_defaults_to_cpu_moe_when_too_big(self):
         """MoE 整模型装不下 → 默认把专家整块放内存（界面「专家放内存」），不砍 ngl。"""
@@ -81,6 +98,18 @@ class OffloadTest(unittest.TestCase):
         """装得下就全上卡：不要无谓地把专家挪到内存（大显存机器更快）。"""
         cfg = pick_offload(5000, 500, 32, 32, 99999, 400, 0, False)
         self.assertEqual(cfg, {"ngl": 32, "nmoe": 0})
+
+    def test_gemma4_like_moe_fills_vram_with_swa_cache(self):
+        """用真实 Gemma4 形态的 SWA KV 后，30 层注意力全上 GPU，只下放部分专家。"""
+        meta = dict(layers=30, heads=16, embd=2816, heads_kv=8, key_len=512,
+                    value_len=512, key_len_swa=256, value_len_swa=256,
+                    sliding_window=1024,
+                    sliding_window_pattern=([True] * 5 + [False]) * 5)
+        kv = kv_cache_mb(meta, 32768, "q4_0", "q4_0")
+        cfg = pick_offload(16018, kv, 30, 128, 7000, 512, 0, True, draft_mb=855)
+        self.assertEqual(cfg["ngl"], 30)
+        self.assertGreater(cfg["nmoe"], 0)
+        self.assertLess(cfg["nmoe"], 30)
 
     def test_draft_mb_is_reserved_on_top(self):
         base = need_mb(5000, 500, 32, 32, buffer_mb=400)
