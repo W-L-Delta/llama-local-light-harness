@@ -29,6 +29,11 @@ def kv_str_array(name, items):
     return out
 
 
+def kv_bool_array(name, items):
+    out = kv(name, 9, struct.pack("<I", 7) + struct.pack("<Q", len(items)))
+    return out + b"".join(struct.pack("<?", bool(x)) for x in items)
+
+
 def tensor(name, dims, ttype, offset=0):
     out = struct.pack("<Q", len(name)) + name.encode() + struct.pack("<I", len(dims))
     for d in dims:

@@ -44,6 +44,7 @@ from core.recommend import (
     estimate_tps,
     gpu_share,
     kv_cache_mb,
+    moe_ram_budget,
     mtp_mb,
     need_mb as gpu_need_mb,
     params_b as estimate_params_b,
@@ -445,6 +446,16 @@ def recommend_card(payload: dict) -> dict:
         offload_ok, mmproj_mb, engram_gpu_mb, draft_mb, notes, ctk, ctv)
     is_moe, cpu_moe, n_cpu_moe, share = _rec_moe(
         experts, experts_used, layers, nmoe, ngl, offload_ok, notes)
+    # Strata fitOn 的内存侧口径：CPU 专家只吃「总内存 − 10 GiB 系统余量」，
+    # 超出就是 mmap/SSD 页缓存。只做预算展示和告警，不改变 llama.cpp 的加载方式。
+    moe_ram = {}
+    if experts > 1 and hw.get("ram_total_gb"):
+        moe_ram = moe_ram_budget(weights_mb, share, hw.get("ram_total_gb"))
+        if moe_ram["ram_total_mb"] and moe_ram["ram_spill_mb"] > 0:
+            notes.append(
+                "CPU 侧专家约 %.1f GB，超出内存余量（总内存 − 10 GiB 系统预留）约 %.1f GB："
+                "超出部分会走 mmap/SSD 页缓存，速度会明显变慢"
+                % (moe_ram["experts_ram_mb"] / 1024.0, moe_ram["ram_spill_mb"] / 1024.0))
 
     if want_web and not web_cfg(values)["enabled"]:
         notes.append("全局联网默认是关的；这张卡会单独打开（全局只是默认值，卡上写了就按卡走）")
@@ -471,6 +482,9 @@ def recommend_card(payload: dict) -> dict:
                              n_cpu_moe, extra, vision, want_web, auto_engram)
     reasons = _rec_reasons(purposes, purpose, profile, ctx_per, sessions, ctx,
                            quality, ctk, ctv, hw, cpu_moe, experts, experts_used)
+    budget = _rec_budget(hw, avail, weights_mb, split, share, kv_total, ctx,
+                         mmproj_mb, draft_mb, peak, fits, vram_fits)
+    budget.update(moe_ram)
     return {
         "role": role,
         "label": info.get("label") or role,
@@ -481,8 +495,7 @@ def recommend_card(payload: dict) -> dict:
         "gguf": meta,
         "current": _rec_current(info, cur, cur_engram),
         "proposed": proposed,
-        "budget": _rec_budget(hw, avail, weights_mb, split, share, kv_total, ctx,
-                              mmproj_mb, draft_mb, peak, fits, vram_fits),
+        "budget": budget,
         "estimate": {"tps": tps, "tps_src": tps_src,
                      "params_b": round(pb, 1), "quality_tier": tier},
         # 卡的四分量（MiB）；UI 用它显示「主干 + Engram + MTP + 投影 = 合计」

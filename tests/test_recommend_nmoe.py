@@ -83,7 +83,7 @@ class RecommendCardMoeDefaultTest(unittest.TestCase):
     ANSWERS = {"purposes": ["chat"], "quality": 60, "ctx_per": 32768, "sessions": 1,
                "offload": False, "vision": False, "web": False}
 
-    def _recommend(self, extra, meta=None, hw=None, info=None):
+    def _recommend(self, extra, meta=None, hw=None, info=None, answers=None):
         cur = {"parallel": 1, "flash_attn": True, "vision": False, "web": False,
                "extra_args": extra}
         with mock.patch.object(tuning, "parse_conf", return_value={}), \
@@ -93,7 +93,7 @@ class RecommendCardMoeDefaultTest(unittest.TestCase):
              mock.patch.object(tuning, "card_settings", return_value=cur), \
              mock.patch.object(tuning, "hardware_snapshot", return_value=hw or self.HW), \
              mock.patch.object(tuning, "load_bench", return_value={}):
-            return tuning.recommend_card({"model": "base", "answers": self.ANSWERS})
+            return tuning.recommend_card({"model": "base", "answers": answers or self.ANSWERS})
 
     def test_moe_card_gets_cpu_moe_field(self):
         p = self._recommend("--threads 8 --n-cpu-moe 37")["proposed"]
@@ -122,6 +122,26 @@ class RecommendCardMoeDefaultTest(unittest.TestCase):
         p = self._recommend("", hw=hw)["proposed"]
         self.assertEqual(p["cpu_moe"], "false", "装得下就全上卡，不要无谓地下放专家")
         self.assertEqual(p["n_gpu_layers"], str(LAYERS))
+
+    def test_moe_offload_true_prefers_gpu_experts(self):
+        """Strata 式：允许溢出时先填满显存，再让剩余专家去内存（partial nmoe）。"""
+        hw = dict(self.HW, vram_free_mb=7000)
+        r = self._recommend("", hw=hw, answers=dict(self.ANSWERS, offload=True))
+        p = r["proposed"]
+        self.assertEqual(p["n_gpu_layers"], str(LAYERS))
+        self.assertEqual(p["cpu_moe"], "false")
+        self.assertGreater(int(p["n_cpu_moe"]), 0)
+        self.assertLess(int(p["n_cpu_moe"]), LAYERS)
+        self.assertGreater(r["budget"]["experts_ram_mb"], 0)
+        self.assertEqual(r["budget"]["ram_reserve_mb"], 10 * 1024)
+        self.assertIn("显存优先", " ".join(r["notes"]))
+
+    def test_moe_ram_spill_is_warned(self):
+        hw = dict(self.HW, vram_free_mb=7000, ram_total_gb=16)
+        r = self._recommend("", hw=hw, answers=dict(self.ANSWERS, offload=True))
+        self.assertFalse(r["budget"]["ram_fits"])
+        self.assertGreater(r["budget"]["ram_spill_mb"], 0)
+        self.assertIn("SSD", " ".join(r["notes"]))
 
     def test_moe_reason_mentions_detection(self):
         r = self._recommend("")

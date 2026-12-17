@@ -101,6 +101,18 @@ def _skip_val(fh, vtype) -> None:
     fh.seek(struct.calcsize("<" + fmt), 1)
 
 
+def _read_array(fh, vtype):
+    """读一个小数组（目前只给 sliding_window_pattern；大数组仍走 skip）。"""
+    if vtype != 9:
+        return [_read_val(fh, vtype)]
+    atype, = struct.unpack("<I", fh.read(4))
+    n, = struct.unpack("<Q", fh.read(8))
+    count = int(n)
+    if count > 4096:
+        raise ValueError("array too big")
+    return [_read_val(fh, atype) for _ in range(count)]
+
+
 def _read_val(fh, vtype):
     """读一个对标量/字符串的值（数组只取第一个元素，其余跳过）。"""
     if vtype == 8:
@@ -188,6 +200,9 @@ def gguf_meta(path_str: str) -> dict:
              "embd": 0, "ctx_train": 0, "experts": 0, "experts_used": 0, "file_type": 0, "has_tools": False,
              # KV 估算用：每头 K/V 维度（有的模型 ≠ embd/heads）、每隔几层才有一个全注意力层
              "key_len": 0, "value_len": 0, "full_attn_interval": 0,
+             # Gemma4 等逐层滑动窗口：true = 本地窗口层，false = 全注意力层
+             "key_len_swa": 0, "value_len_swa": 0, "sliding_window": 0,
+             "sliding_window_pattern": [], "shared_kv_layers": 0,
              # 投影/模型匹配用：名字 + 视觉投影输出维度
              "name": "", "basename": "", "size_label": "", "type": "",
              "proj_dim": 0, "clip_embd": 0,
@@ -212,7 +227,10 @@ def gguf_meta(path_str: str) -> dict:
               "tokenizer.chat_template")
     wanted_suffix = (".block_count", ".head_count_kv", ".head_count",
                      ".embedding_length", ".context_length", ".expert_count", ".expert_used_count",
-                     ".attention.key_length", ".attention.value_length", ".full_attention_interval")
+                     ".attention.key_length", ".attention.value_length", ".full_attention_interval",
+                     ".attention.key_length_swa", ".attention.value_length_swa",
+                     ".attention.sliding_window", ".attention.sliding_window_pattern",
+                     ".attention.shared_kv_layers")
 
     def is_wanted(name: str) -> bool:
         return name in wanted or name.endswith(wanted_suffix)
@@ -229,6 +247,9 @@ def gguf_meta(path_str: str) -> dict:
                 vtype, = struct.unpack("<I", fh.read(4))
                 if not is_wanted(name):
                     _skip_val(fh, vtype)
+                    continue
+                if name.endswith(".attention.sliding_window_pattern") and vtype == 9:
+                    out["sliding_window_pattern"] = _read_array(fh, vtype)
                     continue
                 val = _read_val(fh, vtype)
                 if name == "general.architecture" and isinstance(val, str):
@@ -273,6 +294,14 @@ def gguf_meta(path_str: str) -> dict:
                 elif name.endswith(".full_attention_interval"):
                     # 混合注意力（线性/SSM 层不存 KV）：每隔 N 层才有一个全注意力层
                     out["full_attn_interval"] = int(val or 0)
+                elif name.endswith(".attention.key_length_swa"):
+                    out["key_len_swa"] = int(val or 0)
+                elif name.endswith(".attention.value_length_swa"):
+                    out["value_len_swa"] = int(val or 0)
+                elif name.endswith(".attention.sliding_window"):
+                    out["sliding_window"] = int(val or 0)
+                elif name.endswith(".attention.shared_kv_layers"):
+                    out["shared_kv_layers"] = int(val or 0)
         out["ok"] = out["layers"] > 0
     except Exception:  # noqa: BLE001
         out = dict(empty)

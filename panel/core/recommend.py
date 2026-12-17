@@ -19,7 +19,9 @@ def kv_cache_mb(meta: dict, ctx: int, ctk: str, ctv: str) -> float:
     * 每头维度不一定是 embd/heads——Qwen3.5/3.6 的 attention.key_length 是 256，
       而 embd/heads 只有 128；有 key_length/value_length 时优先用它们；
     * 混合注意力模型（如 qwen35moe，full_attention_interval=4）只有每 N 层里的一层
-      存 KV，其余是线性/SSM 层。按全层算会把 KV 放大好几倍。
+      存 KV，其余是线性/SSM 层。按全层算会把 KV 放大好几倍；
+    * Gemma4 的 sliding_window_pattern 是逐层 bool：本地层只缓存窗口，全注意力层才
+      缓存完整 ctx，且两层可各有不同的 K/V 头维（如 512 / 256）。
     """
     layers = int(meta.get("layers") or 0)
     heads = int(meta.get("heads") or 0)
@@ -30,9 +32,26 @@ def kv_cache_mb(meta: dict, ctx: int, ctk: str, ctv: str) -> float:
         return (ctx / 1024.0) * max(1, layers or 32) * 0.45
     k_dim = int(meta.get("key_len") or 0) or max(1, round(embd / heads))
     v_dim = int(meta.get("value_len") or 0) or k_dim
+    k_bytes = KV_BYTES.get(ctk, 1.0)
+    v_bytes = KV_BYTES.get(ctv, 1.0)
+    # Gemma4 等逐层 SWA：true = 本地窗口层，false = 全注意力层；本地层只缓存
+    # min(ctx, sliding_window) 个 token，且 K/V 头维可以不同于全注意力层。
+    pattern = meta.get("sliding_window_pattern")
+    if isinstance(pattern, (list, tuple)) and pattern:
+        local_ctx = ctx
+        swa = int(meta.get("sliding_window") or 0)
+        if swa > 0:
+            local_ctx = min(ctx, swa)
+        k_swa = int(meta.get("key_len_swa") or 0) or k_dim
+        v_swa = int(meta.get("value_len_swa") or 0) or v_dim
+        full_token = hkv * (k_dim * k_bytes + v_dim * v_bytes)
+        local_token = hkv * (k_swa * k_bytes + v_swa * v_bytes)
+        n_full = sum(1 for p in pattern if not p)
+        n_local = len(pattern) - n_full
+        return (n_full * ctx * full_token + n_local * local_ctx * local_token) / (1024 * 1024)
     interval = int(meta.get("full_attn_interval") or 0)
     kv_layers = max(1, layers // interval) if interval > 1 else layers
-    per_token = hkv * (k_dim * KV_BYTES.get(ctk, 1.0) + v_dim * KV_BYTES.get(ctv, 1.0))
+    per_token = hkv * (k_dim * k_bytes + v_dim * v_bytes)
     return ctx * kv_layers * per_token / (1024 * 1024)
 
 
@@ -52,6 +71,28 @@ def gpu_share(ngl: int, layers: int, *, nmoe: int = 0, experts: int = 0) -> floa
     if ngl < layers:
         return max(0.02, ngl / layers)
     return 1.0
+
+
+def moe_ram_budget(weights_mb: float, share: float, ram_total_gb: float | None,
+                   *, system_room_gb: float = 10.0) -> dict:
+    """Strata fitOn 口径的内存侧估算：CPU 专家填 RAM，超过系统余量就是 SSD 页缓存。
+
+    Strata 的自动配置先按显存、再按内存、最后 SSD 放专家，RAM 只使用「总内存 −
+    约 10 GiB 系统余量」。这里只做预算展示/告警，不改变 llama.cpp 的加载方式。
+    """
+    cpu = max(0.0, float(weights_mb or 0) * (1.0 - float(share or 0)))
+    total_mb = max(0, int(float(ram_total_gb or 0) * 1024.0))
+    reserve_mb = int(float(system_room_gb or 0) * 1024.0)
+    room_mb = max(0, total_mb - reserve_mb)
+    spill = max(0.0, cpu - room_mb)
+    return {
+        "experts_ram_mb": round(cpu, 1),
+        "ram_total_mb": total_mb,
+        "ram_reserve_mb": reserve_mb,
+        "ram_room_mb": room_mb,
+        "ram_spill_mb": round(spill, 1),
+        "ram_fits": bool(spill <= 0),
+    }
 
 
 def need_mb(weights_mb: float, kv_total_mb: float, ngl: int, layers: int, *,
@@ -96,13 +137,14 @@ def pick_offload(weights_mb: float, kv_total_mb: float, layers: int, experts: in
                  avail_mb: float, buffer_mb: float, mmproj_mb: float,
                  allow_offload: bool, extra_gpu_mb: float = 0.0,
                  draft_mb: float = 0.0) -> dict | None:
-    """在给定预算下挑卸载方案：MoE 默认「专家放内存」，普通模型从满层往下降。
+    """在给定预算下挑卸载方案，MoE 按 Strata 的思路先填满显存再放内存。
 
-    顺序（2026-12-13 改）：
+    顺序：
     1. 整模型装得下显存 → 全上卡（最快，专家不动）；
-    2. 装不下且是 MoE → **默认把专家整块放内存**（`cpu_moe`），注意力层仍全留 GPU。
-       新手不需要理解 MoE/显存换算，也不该看到「ngl=8」这种把注意力层赶下卡的结果；
-    3. 只有明确允许溢出、且全放内存也装不下时，才逐层找 ``--n-cpu-moe N``；
+    2. 装不下且是 MoE 且允许溢出 → 从 1 层起找**最小** ``--n-cpu-moe N``：
+       注意力层全留 GPU，尽量把专家层留在卡上，剩下的才放内存；
+       Strata 的 fitOn 也是「experts fill VRAM first, then RAM, rest SSD」；
+    3. 不允许溢出时保持旧口径：能全放内存就选 ``cpu_moe``；
     4. 普通模型维持原来的「从满层往下降」。
 
     返回 {"ngl": int, "nmoe": int}；装不下返回 None（调用方决定缩 ctx 还是放弃）。
@@ -116,17 +158,16 @@ def pick_offload(weights_mb: float, kv_total_mb: float, layers: int, experts: in
     if fits(layers, 0):
         return {"ngl": layers, "nmoe": 0}
 
-    # 2. MoE 装不下：默认专家整块放内存（界面上就是勾「专家放内存」）
+    # 2. MoE 装不下：显存优先，尽量多留专家层；剩余才去 RAM/SSD。
     if experts:
-        if fits(layers, layers):
-            return {"ngl": layers, "nmoe": layers}
-        # 3. 明确允许溢出时的折中：专家部分留 GPU，逐层试
         if allow_offload:
-            for nmoe_try in range(layers - 1, 0, -1):
+            for nmoe_try in range(1, layers + 1):
                 if fits(layers, nmoe_try):
                     return {"ngl": layers, "nmoe": nmoe_try}
+        elif fits(layers, layers):
+            return {"ngl": layers, "nmoe": layers}
 
-    # 4. 普通模型：从满层往下降
+    # 3. 普通模型：从满层往下降
     for ngl_try in range(layers, -1, -1):
         if fits(ngl_try, 0):
             return {"ngl": ngl_try, "nmoe": 0}

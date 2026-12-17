@@ -10,6 +10,7 @@ Linux 现场 Qwen4 在 163840 ctx 下显示 10660 MiB，比实际大好几倍，
 """
 import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -18,9 +19,14 @@ sys.path.insert(0, str(ROOT / "panel"))
 
 from core.gguf import gguf_meta  # noqa: E402
 from core.recommend import kv_cache_mb  # noqa: E402
+from _gguf import build, kv_bool_array, kv_str, kv_u32  # noqa: E402
 
 QWEN36 = dict(layers=40, heads=16, embd=2048, heads_kv=2,
               key_len=256, value_len=256, full_attn_interval=4)
+GEMMA4 = dict(layers=30, heads=16, embd=2816, heads_kv=8,
+              key_len=512, value_len=512, key_len_swa=256, value_len_swa=256,
+              sliding_window=1024,
+              sliding_window_pattern=([True] * 5 + [False]) * 5)
 
 
 class KvCacheTest(unittest.TestCase):
@@ -41,6 +47,43 @@ class KvCacheTest(unittest.TestCase):
         meta = dict(layers=32, heads=32, embd=4096, heads_kv=8)
         # 32 层 × 8 头 × 128 维 × 4 字节 × 1024 ctx = 128 MiB
         self.assertAlmostEqual(kv_cache_mb(meta, 1024, "f16", "f16"), 128.0, places=3)
+
+    def test_gemma4_swa_uses_window_for_local_layers(self):
+        # 5 全注意力层 × 32K × 8 头 × 512 维 + 25 本地层 × 1024 × 8 头 × 256 维
+        # q4_0 k/v：全层 720 MiB + 本地层 56.25 MiB。
+        self.assertAlmostEqual(kv_cache_mb(GEMMA4, 32768, "q4_0", "q4_0"),
+                               776.25, places=3)
+        # ctx 小于窗口时，本地层跟随 ctx，不会大于全长。
+        self.assertLessEqual(kv_cache_mb(GEMMA4, 512, "q4_0", "q4_0"),
+                             kv_cache_mb(GEMMA4, 1024, "q4_0", "q4_0"))
+
+    def test_gemma4_pattern_parsed_from_gguf(self):
+        pairs = [
+            kv_str("general.architecture", "gemma4"),
+            kv_u32("gemma4.block_count", 30),
+            kv_u32("gemma4.embedding_length", 2816),
+            kv_u32("gemma4.attention.head_count", 16),
+            kv_u32("gemma4.attention.head_count_kv", 8),
+            kv_u32("gemma4.attention.key_length", 512),
+            kv_u32("gemma4.attention.value_length", 512),
+            kv_u32("gemma4.attention.key_length_swa", 256),
+            kv_u32("gemma4.attention.value_length_swa", 256),
+            kv_u32("gemma4.attention.sliding_window", 1024),
+            kv_bool_array("gemma4.attention.sliding_window_pattern",
+                          [True] * 5 + [False] + [True] * 24),
+        ]
+        d = Path(tempfile.mkdtemp(prefix="gguf-swa-"))
+        self.addCleanup(lambda: __import__("shutil").rmtree(d, ignore_errors=True))
+        p = d / "g.gguf"
+        p.write_bytes(build(pairs=pairs))
+        m = gguf_meta(str(p))
+        self.assertEqual(m["arch"], "gemma4")
+        self.assertEqual(m["key_len_swa"], 256)
+        self.assertEqual(m["value_len_swa"], 256)
+        self.assertEqual(m["sliding_window"], 1024)
+        self.assertEqual(len(m["sliding_window_pattern"]), 30)
+        self.assertEqual(m["sliding_window_pattern"][5], False)
+        self.assertEqual(sum(1 for x in m["sliding_window_pattern"] if not x), 1)
 
     def test_key_length_preferred_over_embd_heads(self):
         meta = dict(layers=10, heads=16, embd=2048, heads_kv=2, key_len=256, value_len=128)
