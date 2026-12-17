@@ -45,6 +45,39 @@
       $("#loadedAlias").title = "";
     }
     $("#fCtx").textContent = loaded && loaded.n_ctx ? fmtNum(loaded.n_ctx) : "—";
+    // 并发会话：每个槽可同时回答一个会话；每会话上下文 = 总上下文 / 并发槽（llama.cpp 的 -c 是总量）
+    const parEl = $("#fParallel");
+    if (parEl) {
+      if (poolNow.enabled) {
+        const runningNow = Object.values(poolNow.instances || {}).filter((x) => x.running);
+        if (runningNow.length) {
+          parEl.textContent = T("按实例");
+          parEl.title = runningNow.map((x) => {
+            const card = Object.values(d.models || {}).find((m) => m && m.role === x.role) || {};
+            const par = Math.max(1, Number(card.parallel) || 1);
+            return (x.label || x.role) + " · " + T("{n} 个", { n: par });
+          }).join("\n");
+        } else {
+          parEl.textContent = "—";
+          parEl.title = "";
+        }
+      } else {
+        const liveKey = loaded
+          ? Object.keys(d.models || {}).find((k) => (d.models[k] || {}).alias === loaded.id)
+          : "";
+        const liveCard = liveKey ? (d.models[liveKey] || {}) : {};
+        const par = Math.max(1, Number(liveCard.parallel) || 1);
+        // /v1/models 的 meta.n_ctx 是每槽上下文（llama.cpp 把 -c 总量分给 parallel 个槽），
+        // 这里直接显示它，不再除一次。
+        const slotCtx = loaded && loaded.n_ctx ? Number(loaded.n_ctx) : 0;
+        parEl.textContent = loaded
+          ? (par > 1 ? T("{n} 槽 · 每会话 {ctx}", { n: par, ctx: fmtNum(slotCtx) }) : T("单会话"))
+          : "—";
+        parEl.title = loaded
+          ? T("同一模型可同时在 {n} 个会话中回答；每会话上下文 = 总上下文 / 并发槽", { n: par })
+          : "";
+      }
+    }
     $("#fQuant").textContent = loaded ? `${loaded.ftype || "?"} / ${loaded.n_params ? (loaded.n_params / 1e9).toFixed(2) + "B" : "?"}` : "—";
     $("#fPid").textContent = d.pid || "—";
     $("#fTps").textContent = d.last_eval ? `${d.last_eval.tps} tok/s` : "—";

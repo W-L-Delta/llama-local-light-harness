@@ -17,6 +17,7 @@
   }));
   document.querySelectorAll("[data-ctx]").forEach((b) => b.addEventListener("click", () => {
     $("#ctx").value = b.dataset.ctx;
+    if (typeof updateParallelHint === "function") updateParallelHint();
   }));
   $("#fa").addEventListener("change", () => { $("#faLbl").textContent = $("#fa").checked ? T("开启") : T("关闭"); });
   // CPU-MoE 两个入口互斥：勾选“专家全放内存”清层数，填层数取消勾选。

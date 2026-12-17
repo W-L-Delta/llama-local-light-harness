@@ -6,6 +6,7 @@ import os
 import re
 
 from config import resolve_path
+from core.panelproc import CACHE_TYPES
 from core.recommend import compute_buffer_mb
 from models import SAMPLING_KEYS, as_int, image_size
 
@@ -119,7 +120,11 @@ def _rec_answers(ans: dict, meta: dict) -> tuple:
     # llama.cpp 的 -c 是总量：每会话 × 并发
     ctx = ctx_per * sessions
 
-    if quality >= 66:
+    # 高级选项 KV：auto = 按质量档选；显式选择则 K/V 都写该类型（与 /api/apply 同一份 CACHE_TYPES）
+    kv_choice = str(ans.get("kv") or "auto").strip().lower()
+    if kv_choice in CACHE_TYPES:
+        ctk, ctv = kv_choice, kv_choice
+    elif quality >= 66:
         ctk, ctv = "q8_0", "q8_0"
     elif quality >= 33:
         ctk, ctv = "q8_0", "q4_0"

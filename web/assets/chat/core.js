@@ -65,6 +65,12 @@ const DEF_SETTINGS = { base: "http://127.0.0.1:8080",
     }
     return set;
   }
+  // 一个模型能同时回答几个会话 = 卡上的并行槽（-np / --parallel）；上限对齐服务端 SSE 8 路。
+  function modelParallel(alias) {
+    const hit = (window.modelCatalog || []).find((m) => m && String(m.id) === String(alias));
+    const n = Number(hit && hit.parallel) || 1;
+    return Math.max(1, Math.min(8, n));
+  }
   function canStartTurn(convId) {
     const cid = String(convId || activeConvId());
     const c = findConv(cid);
@@ -75,19 +81,24 @@ const DEF_SETTINGS = { base: "http://127.0.0.1:8080",
     const others = Array.from(streams.values()).filter((s) => String(s.convId) !== cid);
     if (!others.length) return { ok: true, model: target };
     const loaded = loadedModelIds();
+    const slots = modelParallel(target);
+    const sameBusy = others.filter((s) => String(s.model || "") === target).length;
+    if (loaded.has(target)) {
+      // 同一模型：并行槽 > 1 时允许另一个会话同时用它回答；只有占满槽位才拦。
+      if (sameBusy >= slots) {
+        const message = slots > 1
+          ? I18N.t("这个模型的并发槽已满（{n} 个会话正在回答）：请等一个会话结束，或到控制台把「并发槽」调大后再发。", { n: slots })
+          : I18N.t("这个模型正在另一个会话回答：请等它结束或换一个已加载的模型再发；打字不受影响。");
+        return { ok: false, reason: "model-full", message };
+      }
+      return { ok: true, model: target };
+    }
     if (loaded.size <= 1) {
       return { ok: false, reason: "single-model",
         message: I18N.t("当前只有一个模型在加载：可以先打字，但不能在另一个会话同时发送；请等它回答完，或在控制台再加载一个模型。") };
     }
-    if (!loaded.has(target)) {
-      return { ok: false, reason: "not-loaded",
-        message: I18N.t("所选模型还没加载：可以先打字，但另一个会话还在回答时不能发送。") };
-    }
-    if (others.some((s) => String(s.model || "") === target)) {
-      return { ok: false, reason: "same-model",
-        message: I18N.t("这个模型正在另一个会话回答：请等它结束或换一个已加载的模型再发；打字不受影响。") };
-    }
-    return { ok: true, model: target };
+    return { ok: false, reason: "not-loaded",
+      message: I18N.t("所选模型还没加载：可以先打字，但另一个会话还在回答时不能发送。") };
   }
   function registerStream(convId, entry) {
     const key = String(convId || "");
@@ -612,6 +623,7 @@ window.DEFAULT_ACCENT = DEFAULT_ACCENT;
   window.anyStreaming = anyStreaming;
   window.loadedModelIds = loadedModelIds;
   window.canStartTurn = canStartTurn;
+  window.modelParallel = modelParallel;
   window.registerStream = registerStream;
   window.unregisterStream = unregisterStream;
   window.syncStreamMirror = syncStreamMirror;

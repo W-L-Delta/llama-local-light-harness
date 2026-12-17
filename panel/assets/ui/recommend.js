@@ -13,8 +13,9 @@
 
   const REC_PURPOSES = [["chat", "聊天"], ["code", "代码"], ["longtext", "长文"], ["translate", "翻译"], ["rp", "角色/创意"]];
   const REC_CTX = [8192, 16384, 32768, 65536, 131072];
-  const REC_KV = ["auto", "q8_0", "q4_0"];
   const KV_TYPES = ["f16", "bf16", "q8_0", "q5_1", "q5_0", "q4_1", "q4_0", "iq4_nl"];
+  const REC_KV = ["auto", ...KV_TYPES];
+  const REC_SESSIONS = [1, 2, 3, 4, 5, 6, 7, 8];
   const REC_SAMPLING = ["temp", "top_p", "top_k", "min_p", "presence_penalty",
                         "frequency_penalty", "repeat_penalty", "repeat_last_n", "dry_multiplier"];
   let recLast = null;     // 上一次问卷答案，用于「返回修改」
@@ -166,7 +167,7 @@
   function recFormHtml(cur, m) {
     const ctxOpts = REC_CTX.map((v) => '<option value="' + v + '"'
       + (v === cur.ctx_per ? " selected" : "") + ">" + (v / 1024) + "K</option>").join("");
-    const sesOpts = [1, 2, 3, 4].map((v) => '<option value="' + v + '"'
+    const sesOpts = REC_SESSIONS.map((v) => '<option value="' + v + '"'
       + (v === cur.sessions ? " selected" : "") + ">" + (v === 1 ? esc(T("1（单会话）")) : esc(T("{n} 个", { n: v }))) + "</option>").join("");
     const purposes = REC_PURPOSES.map(([v, l]) => '<label class="rec-opt' + (cur.purposes.indexOf(v) >= 0 ? " on" : "")
       + '"><input type="checkbox" name="recP" value="' + v + '"' + (cur.purposes.indexOf(v) >= 0 ? " checked" : "")
@@ -225,7 +226,7 @@
     const cur = {
       purposes: ["chat"], quality: 60,
       ctx_per: nearestCtx(Number(m.ctx) || 32768),
-      sessions: Math.max(1, Math.min(4, Number(m.parallel) || 1)),
+      sessions: Math.max(1, Math.min(8, Number(m.parallel) || 1)),
       ram_reserve_gb: 3,
       offload: true, vision: !!m.vision, web: m.web !== false,
       kv: "auto", extra: m.extra_args || "",

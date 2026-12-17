@@ -69,6 +69,7 @@
 
     <div class="facts">
       <div class="fact"><div class="lab" data-i18n="已加载上下文">已加载上下文</div><div class="val" id="fCtx">—</div></div>
+      <div class="fact"><div class="lab" data-i18n="并发会话">并发会话</div><div class="val" id="fParallel">—</div></div>
       <div class="fact"><div class="lab" data-i18n="量化 / 参数量">量化 / 参数量</div><div class="val" id="fQuant">—</div></div>
       <div class="fact"><div class="lab" data-i18n="进程 PID">进程 PID</div><div class="val" id="fPid">—</div></div>
       <div class="fact"><div class="lab" data-i18n="上次生成速度">上次生成速度</div><div class="val" id="fTps">—</div></div>
@@ -336,6 +337,7 @@
           <input type="number" id="threadsBatch" min="1" max="256">
           <span class="hint" data-i18n="批处理（留空=跟随）">批处理（留空=跟随）</span>
         </div>
+        <div class="hint" id="parallelHint" style="margin-top:6px"></div>
       </div>
 
       <div class="field">

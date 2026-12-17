@@ -1,0 +1,109 @@
+# -*- coding: utf-8 -*-
+"""推荐询问页的 KV / 并发槽选项，以及「并发槽 > 1 时同模型多会话」的显示与准入。"""
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "panel"))
+
+from core import tuning  # noqa: E402
+
+REC_JS = (ROOT / "panel" / "assets" / "ui" / "recommend.js").read_text(encoding="utf-8")
+FORM_JS = (ROOT / "panel" / "assets" / "ui" / "render-form.js").read_text(encoding="utf-8")
+STATUS_JS = (ROOT / "panel" / "assets" / "ui" / "render-status.js").read_text(encoding="utf-8")
+CONSOLE_EN = (ROOT / "panel" / "assets" / "ui" / "i18n-en.js").read_text(encoding="utf-8")
+CONSOLE_UI = (ROOT / "panel" / "ui.html").read_text(encoding="utf-8")
+CHAT_CORE = (ROOT / "web" / "assets" / "chat" / "core.js").read_text(encoding="utf-8")
+CHAT_I18N = (ROOT / "web" / "assets" / "chat" / "i18n.js").read_text(encoding="utf-8")
+
+KV_TYPES = ("f16", "bf16", "q8_0", "q5_1", "q5_0", "q4_1", "q4_0", "iq4_nl")
+
+
+class RecommendKvChoiceTest(unittest.TestCase):
+    def _answers(self, **over):
+        ans = {"purposes": ["chat"], "quality": 60, "ctx_per": 8192, "sessions": 1,
+               "offload": True, "vision": False, "web": False}
+        ans.update(over)
+        return tuning._rec_answers(ans, {"ctx_train": 0})
+
+    def test_auto_keeps_quality_rule(self):
+        out = self._answers(kv="auto")
+        self.assertEqual((out[11], out[12]), ("q8_0", "q4_0"))
+        out2 = self._answers(kv="auto", quality=80)
+        self.assertEqual((out2[11], out2[12]), ("q8_0", "q8_0"))
+        out3 = self._answers(kv="auto", quality=20)
+        self.assertEqual((out3[11], out3[12]), ("q4_0", "q4_0"))
+
+    def test_explicit_kv_sets_both_k_and_v(self):
+        for kv in KV_TYPES:
+            out = self._answers(kv=kv, quality=20)
+            self.assertEqual((out[11], out[12]), (kv, kv), kv)
+
+    def test_invalid_or_missing_kv_falls_back_to_quality(self):
+        self.assertEqual(self._answers(kv="nope")[11:13], ("q8_0", "q4_0"))
+        self.assertEqual(self._answers(kv="")[11:13], ("q8_0", "q4_0"))
+        ans = {"purposes": ["chat"], "quality": 60, "ctx_per": 8192}
+        self.assertEqual(tuning._rec_answers(ans, {"ctx_train": 0})[11:13], ("q8_0", "q4_0"))
+
+    def test_sessions_accepts_1_to_8(self):
+        for n in range(1, 9):
+            out = self._answers(sessions=n, ctx_per=8192)
+            self.assertEqual(out[5], n)
+            self.assertEqual(out[10], 8192 * n)
+        self.assertEqual(self._answers(sessions=99)[5], 8)
+        self.assertEqual(self._answers(sessions=0)[5], 1)
+
+
+class RecommendUiChoiceTest(unittest.TestCase):
+    def test_kv_choices_cover_all_supported_types(self):
+        self.assertIn('const REC_KV = ["auto", ...KV_TYPES];', REC_JS)
+        self.assertIn('const KV_TYPES = ["f16", "bf16", "q8_0", "q5_1", "q5_0", "q4_1", "q4_0", "iq4_nl"];',
+                      REC_JS)
+        self.assertIn("REC_KV.map", REC_JS)
+
+    def test_sessions_choices_cover_1_to_8(self):
+        self.assertIn("const REC_SESSIONS = [1, 2, 3, 4, 5, 6, 7, 8];", REC_JS)
+        self.assertIn("REC_SESSIONS.map", REC_JS)
+        self.assertIn("Math.min(8, Number(m.parallel) || 1)", REC_JS)
+
+    def test_explicit_kv_reaches_backend_answers(self):
+        self.assertIn("kv: $(\"#recKv\").value", REC_JS)
+        self.assertIn('kv_choice in CACHE_TYPES', (ROOT / "panel" / "core" /
+                                                  "tuning_recommend.py").read_text(encoding="utf-8"))
+
+
+class ParallelConsoleDisplayTest(unittest.TestCase):
+    def test_status_fact_and_form_hint_exist(self):
+        self.assertIn('id="fParallel"', CONSOLE_UI)
+        self.assertIn('data-i18n="并发会话"', CONSOLE_UI)
+        self.assertIn('id="parallelHint"', CONSOLE_UI)
+        self.assertIn('$("#fParallel")', STATUS_JS)
+        self.assertIn("liveCard.parallel", STATUS_JS)
+        self.assertIn("loaded && loaded.n_ctx", STATUS_JS)
+        self.assertIn("{n} 槽 · 每会话 {ctx}", STATUS_JS)
+        self.assertIn("function updateParallelHint", FORM_JS)
+        self.assertIn("fmtNum(per)", FORM_JS)
+        self.assertIn('T("并发 {n} 槽：同一模型可同时在 {n} 个会话回答；每会话上下文 {ctx}"', FORM_JS)
+        self.assertIn('T("单会话：同一模型同一时间只回答一个会话")', FORM_JS)
+
+    def test_console_i18n_entries(self):
+        for key in ("并发会话", "{n} 槽 · 每会话 {ctx}", "单会话", "按实例",
+                    "同一模型可同时在 {n} 个会话中回答；每会话上下文 = 总上下文 / 并发槽",
+                    "并发 {n} 槽：同一模型可同时在 {n} 个会话回答；每会话上下文 {ctx}",
+                    "单会话：同一模型同一时间只回答一个会话"):
+            self.assertIn('"%s"' % key, CONSOLE_EN, key)
+
+    def test_chat_gate_knows_model_slots(self):
+        self.assertIn("function modelParallel", CHAT_CORE)
+        self.assertIn("function canStartTurn", CHAT_CORE)
+        self.assertIn("hit && hit.parallel", CHAT_CORE)
+        self.assertIn("sameBusy >= slots", CHAT_CORE)
+        self.assertIn("window.modelParallel", CHAT_CORE)
+        msg = "这个模型的并发槽已满（{n} 个会话正在回答）：请等一个会话结束，或到控制台把「并发槽」调大后再发。"
+        self.assertIn(msg, CHAT_CORE)
+        self.assertIn('"%s"' % msg, CHAT_I18N)
+
+
+if __name__ == "__main__":
+    unittest.main()
