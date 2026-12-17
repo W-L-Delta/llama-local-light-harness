@@ -206,6 +206,11 @@ engram_path =           ; 外置 --ple 表；仅 engram_mode 非空时生效
 ; vram 会额外发 --lazy-mode off（W3-10 真机：lazy 默认 on 时 -ot CUDA0 不生效，表仍在 CPU_Mapped）
 ```
 
+- **MoE 新建卡默认 `cpu_moe=true`（专家全放内存）**：模型 GGUF 的 `expert_count > 0` 时，
+  建卡表单默认勾选「专家全放内存」；大模型在 8G 级显卡上不会因全层上卡而在 Linux 启动失败。
+  稠密模型自动忽略该字段。旧卡和显式配置值不被迁移覆盖；新建卡表单、控制台
+  「MoE 专家放内存」都能直接改，`cpu_moe` 与 `n_cpu_moe` 仍只能二选一。
+
 - **`engram_mode` 空/未知 = 禁用外置 Engram**（B-07）：配置里 `engram_mode` 留空、写成非
   `ssd/ram/vram` 时，`engram_path` 被忽略——两端启动器即使看到路径也不再生成 `--ple` /
   `--load-mode` / `--lazy-mode` / `-ot` 这些 Engram 参数，面板预算不计外置表（`weights=模型自身大小`、
@@ -267,17 +272,17 @@ draft_n_min =              ; --spec-draft-n-min；空 = 不传（默认 0）
 - 因此新增自建模型卡时，只需写与本卡不同的键；会回落的是上表列出的那几组，其余卡级参数必须写在自己的段里。
 - 新建卡弹窗只展示分片模型的第一片；非第一片会被后端拒绝。`mtp-*.gguf` 草稿文件不进主模型下拉。
 
-### 视觉投影（mmproj）校验（B-08）
+### 视觉投影（mmproj）校验（B-08，2026-12-17 起只警告）
 
 - `/api/models/new`（新建卡填了投影）与 `/api/model-auto-mmproj`（手动指定投影或自动配对）共用同一套校验：
   **常规文件**（`is_file`，目录拒绝）→ 扩展名 `.gguf` → 名字匹配 → 读 GGUF 元数据并比对维度
   （`clip.vision.projection_dim == 模型 <arch>.embedding_length`）。
-- 名字不匹配、GGUF 读失败、读不到维度、维度不一致都直接 400 拒绝（不再只警告后落盘，也不再留给
-  llama-server 启动时才发现）；自动配对时候选只要有一项不过就淘汰，找不到合格候选返回 404。
-- 通用投影名（如 `mmproj-F16.gguf`，名字里没有模型信息）名字检查放行，归属由维度校验决定；
-  带模型名的投影仍按名字匹配、拒绝跨模型。
-- 读侧 `build_models` 仍按「名字 + 维度（能读到才比）」给 `vision_ok`；对读不出维度的假文件/旧夹具
-  保持宽松。`/api/model/file` 只换模型文件、不重校验旧投影，读侧会给 `vision_ok=false` 提示。
+- **只有文件不存在/不是 `.gguf` 才阻止保存**；名字不匹配、GGUF 读失败、读不到维度、维度不一致都只返回
+  `warnings`，仍允许保存和使用（启动时由 llama-server 再校验）。自动配对不再因名字/维度警告淘汰候选，
+  找不到可用文件才返回 404。
+- 通用投影名（如 `mmproj-F16.gguf`，名字里没有模型信息）不再作为硬条件；带模型名的投影也允许跨模型
+  显式选择，控制台会显示警告。读侧 `build_models` 的 `vision_ok` 只取决于投影文件是否为普通文件，
+  名字/维度问题写入 `vision_reason` 警告。
 - 投影只按卡读：base 回落 `[model] mmproj`；自建卡不回落，`[vision] enabled=true` 但卡段没有
   `mmproj` 时视为无投影（不借用 base 的）。详见 `docs/ARCHITECTURE.md` 的「分片 GGUF 与视觉投影」。
 

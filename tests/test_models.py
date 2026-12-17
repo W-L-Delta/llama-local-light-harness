@@ -149,7 +149,7 @@ class MmprojDimensionTest(unittest.TestCase):
         self.assertIsNone(models.mmproj_dim_ok({}, {"proj_dim": 4096}))
         self.assertIsNone(models.mmproj_dim_ok({"embd": 2048}, {}))
 
-    def test_build_models_rejects_dim_mismatch(self):
+    def test_build_models_warns_dim_mismatch(self):
         with mock.patch.object(modelcards, "gguf_meta",
                                side_effect=lambda p: ({"embd": 2048} if p.endswith("model.gguf")
                                                       else {"proj_dim": 4096})):
@@ -161,8 +161,10 @@ class MmprojDimensionTest(unittest.TestCase):
             mm.write_bytes(b"y")
             values = {"model": {"model": str(model)}, "gpu": {"mmproj": str(mm)}}
             info = models.build_models(values)["base"]
-            self.assertFalse(info["vision_ok"])
+            # 校验不通过只警告，不再禁用/阻止使用
+            self.assertTrue(info["vision_ok"])
             self.assertIn("维度", info["vision_reason"])
+            self.assertIn("仍可使用", info["vision_reason"])
 
     def test_build_models_accepts_dim_match(self):
         with mock.patch.object(modelcards, "gguf_meta",
@@ -496,31 +498,29 @@ class MmprojValidationApiTest(unittest.TestCase):
         self.assertIn(".gguf", out[1])
         self.assertEqual(self.updates, [])
 
-    def test_new_card_rejects_name_mismatch(self):
-        # 以前只 WARN 后照常落盘；现在必须明确拒绝
+    def test_new_card_warns_name_mismatch(self):
         other = self.tmp / "Qwen3.5-9B-mmproj-F16.gguf"
         other.write_bytes(b"y")
         out = self._new(mmproj=str(other))
-        self.assertEqual(out[0], "error", out)
-        self.assertIn("不匹配", out[1])
-        self.assertEqual(self.updates, [])
+        self.assertEqual(out[0], "json", out)
+        self.assertIn("不匹配", "；".join(out[1]["warnings"]))
+        self.assertEqual(self.updates[-1]["qwen4"]["mmproj"], str(other))
 
-    def test_new_card_rejects_unreadable_gguf_metadata(self):
-        # 读不出维度时不能放行（以前 _mmproj_dim_error 返回空串）
+    def test_new_card_warns_unreadable_gguf_metadata(self):
         payload = {"key": "qwen4", "file": str(self.model), "mmproj": str(self.mm)}
         out = post_models.post_7_models_new(
             self.h, "/api/models/new", payload, self._A(model_meta={}, mm_meta={}))
-        self.assertEqual(out[0], "error", out)
-        self.assertIn("GGUF", out[1])
-        self.assertEqual(self.updates, [])
+        self.assertEqual(out[0], "json", out)
+        self.assertIn("GGUF", "；".join(out[1]["warnings"]))
+        self.assertEqual(self.updates[-1]["qwen4"]["mmproj"], str(self.mm))
 
-    def test_new_card_rejects_dimension_mismatch(self):
+    def test_new_card_warns_dimension_mismatch(self):
         payload = {"key": "qwen4", "file": str(self.model), "mmproj": str(self.mm)}
         out = post_models.post_7_models_new(
             self.h, "/api/models/new", payload, self._A(mm_meta={"proj_dim": 2048}))
-        self.assertEqual(out[0], "error", out)
-        self.assertIn("投影维度与模型不匹配", out[1])
-        self.assertEqual(self.updates, [])
+        self.assertEqual(out[0], "json", out)
+        self.assertIn("投影维度与模型不匹配", "；".join(out[1]["warnings"]))
+        self.assertEqual(self.updates[-1]["qwen4"]["mmproj"], str(self.mm))
 
     def test_new_card_rejects_directory_mmproj(self):
         mm_dir = self.tmp / "mmproj-dir.gguf"
@@ -540,29 +540,61 @@ class MmprojValidationApiTest(unittest.TestCase):
         self.assertEqual(out[0], "json", out)
         self.assertTrue(out[1]["ok"])
 
-    def test_auto_mmproj_rejects_unreadable_metadata(self):
+    def test_auto_mmproj_warns_unreadable_metadata(self):
         out = post_models.post_9_model_auto_mmproj(
             self.h, "/api/model-auto-mmproj", {"role": "base", "path": str(self.mm)},
             self._A(model_meta={}, mm_meta={}))
-        self.assertEqual(out[0], "error", out)
-        self.assertIn("GGUF", out[1])
-        self.assertEqual(self.updates, [])
+        self.assertEqual(out[0], "json", out)
+        self.assertIn("GGUF", "；".join(out[1]["warnings"]))
+        self.assertTrue(self.updates[-1]["gpu"]["mmproj"].endswith("mmproj-F16.gguf"))
 
-    def test_auto_mmproj_rejects_name_mismatch(self):
+    def test_auto_mmproj_warns_name_mismatch(self):
         other = self.tmp / "Qwen3.5-9B-mmproj-F16.gguf"
         other.write_bytes(b"y")
         out = self._auto(path=str(other))
-        self.assertEqual(out[0], "error", out)
-        self.assertIn("不匹配", out[1])
-        self.assertEqual(self.updates, [])
+        self.assertEqual(out[0], "json", out)
+        self.assertIn("不匹配", "；".join(out[1]["warnings"]))
+        self.assertTrue(self.updates[-1]["gpu"]["mmproj"].endswith("Qwen3.5-9B-mmproj-F16.gguf"))
 
-    def test_auto_mmproj_skips_bad_candidates_and_reports_none_found(self):
-        # 自动配对也只收通过共用校验的候选：唯一候选读不出 GGUF → 404 而不是写入
+    def test_auto_mmproj_keeps_unreadable_candidates_with_warning(self):
+        # 自动配对同样只拦文件级错误；元数据读不出保留候选并给警告
         out = post_models.post_9_model_auto_mmproj(
             self.h, "/api/model-auto-mmproj", {"role": "base"},
             self._A(model_meta={}, mm_meta={}))
+        self.assertEqual(out[0], "json", out)
+        self.assertIn("GGUF", "；".join(out[1]["warnings"]))
+        self.assertTrue(self.updates[-1]["gpu"]["mmproj"].endswith("mmproj-F16.gguf"))
+
+    # ---- MoE 新卡默认与显式 CPU-MoE ----
+    def test_new_card_defaults_moe_experts_to_ram(self):
+        out = self._new()
+        self.assertEqual(out[0], "json", out)
+        self.assertNotIn("cpu_moe", self.updates[-1]["qwen4"])
+        out = post_models.post_7_models_new(
+            self.h, "/api/models/new",
+            {"key": "qwen4b", "file": str(self.model)},
+            self._A(model_meta={"embd": 4096, "experts": 8}))
+        self.assertEqual(out[0], "json", out)
+        self.assertEqual(self.updates[-1]["qwen4b"]["cpu_moe"], "true")
+        self.assertEqual(self.updates[-1]["qwen4b"]["n_cpu_moe"], "0")
+
+    def test_new_card_accepts_explicit_moe_layers(self):
+        out = post_models.post_7_models_new(
+            self.h, "/api/models/new",
+            {"key": "qwen4b", "file": str(self.model), "n_cpu_moe": 4},
+            self._A(model_meta={"embd": 4096, "experts": 8}))
+        self.assertEqual(out[0], "json", out)
+        self.assertEqual(self.updates[-1]["qwen4b"]["cpu_moe"], "false")
+        self.assertEqual(self.updates[-1]["qwen4b"]["n_cpu_moe"], "4")
+
+    def test_new_card_rejects_both_cpu_moe_flags(self):
+        out = post_models.post_7_models_new(
+            self.h, "/api/models/new",
+            {"key": "qwen4b", "file": str(self.model),
+             "cpu_moe": True, "n_cpu_moe": 4},
+            self._A(model_meta={"embd": 4096, "experts": 8}))
         self.assertEqual(out[0], "error", out)
-        self.assertEqual(out[2], 404)
+        self.assertIn("只能二选一", out[1])
         self.assertEqual(self.updates, [])
 
 

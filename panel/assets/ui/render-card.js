@@ -22,8 +22,8 @@
       .replace(/-\d{5}-of-\d{5}$/i, "")
       .replace(/[._-]?(I?Q\d[\w]*|F16|F32|BF16|F8|MXFP4)$/i, "");
     // 投影名里的模型身份（去掉 mmproj/量化/扩展名后剩余的部分）；
-    // 通用投影（mmproj-F16.gguf）这项为空：名字不参与匹配，保存/自动配对时由后端
-    // 读取 GGUF 校验维度（B-08：维度不一致或元数据读不出都会被拒绝，不再只靠启动时校验）
+    // 通用投影（mmproj-F16.gguf）这项为空：名字不参与匹配；保存/自动配对时由后端
+    // 读取 GGUF 校验维度并与名字不匹配等情况一起只给出警告
     const mmIdentity = (name) => nrm(String(name || "").replace(/\.gguf$/i, "")
       .replace(/-\d{5}-of-\d{5}$/i, "")
       .replace(/mmproj|projector/gi, "")
@@ -64,7 +64,7 @@
             </div>
           </label>
           <div class="hint" style="margin:-4px 0 2px">${esc(T("支持绝对路径；文件放在 models 目录之外也可以"))}</div>
-          <label>${esc(T("视觉投影（自动匹配；可手动改，校验不通过会被拒绝）"))}
+          <label>${esc(T("视觉投影（自动匹配；可手动改，校验不通过只警告）"))}
             <div style="display:flex;gap:8px;margin-top:3px">
               <select id="nmMmproj" style="flex:1;min-width:0;margin-top:0">${mmOpts}</select>
               <button class="btn ghost" id="nmMmBrowse" type="button">${esc(T("浏览…"))}</button>
@@ -96,6 +96,14 @@
               <input id="nmNgl" type="number" value="99" min="0" max="256">
             </label>
           </div>
+          <label style="display:flex;align-items:center;gap:6px;margin-top:2px">
+            <input type="checkbox" id="nmCpuMoe" style="width:auto;margin:0" checked>
+            ${esc(T("专家全放内存（MoE；显存不足时推荐）"))}
+          </label>
+          <label>${esc(T("专家放内存层数（可选；0=全部）"))}
+            <input id="nmNCpuMoe" type="number" min="0" max="256" placeholder="0">
+          </label>
+          <div class="hint" style="margin:-4px 0 2px">${esc(T("MoE 新卡默认把专家放内存；稠密模型自动忽略。与上面的开关二选一"))}</div>
           <label>${esc(T("模型信任等级"))}
             <select id="nmTrust">
               <option value="conservative">${esc(T("保守 · 每次必问"))}</option>
@@ -138,6 +146,16 @@
     const mtpOn = mask.querySelector("#nmMtpOn");
     const mtpHint = mask.querySelector("#nmMtpHint");
     const mtpBrowse = mask.querySelector("#nmMtpBrowse");
+    const cpuMoeEl = mask.querySelector("#nmCpuMoe");
+    const nCpuMoeEl = mask.querySelector("#nmNCpuMoe");
+    if (cpuMoeEl && nCpuMoeEl) {
+      cpuMoeEl.addEventListener("change", () => {
+        if (cpuMoeEl.checked) nCpuMoeEl.value = "";
+      });
+      nCpuMoeEl.addEventListener("input", () => {
+        if (Number(nCpuMoeEl.value) > 0) cpuMoeEl.checked = false;
+      });
+    }
 
     // 只替换非法字符，不删除尾随字符（否则刚敲的空格/点会立刻消失）
     const softSlug = (t) => String(t || "").toLowerCase().replace(/[^a-z0-9_]+/g, "_");
@@ -225,15 +243,14 @@
       }
       const mmFile = (mmprojs.find((f) => f.rel === mm) || {}).name || mm;
       if (!mmIdentity(mmFile || mm)) {
-        // B-08：通用投影名字不参与匹配，但保存/自动配对时后端会读 GGUF 校验维度；
-        // 读不出或维度不一致直接 400 拒绝，所以这里不再显示「绿色已通过」，只做中性说明。
+        // 通用投影名字不参与匹配，保存/自动配对时会读 GGUF 校验维度；不匹配只警告。
         mmHint.style.color = "";
-        mmHint.textContent = T("通用投影（名字里不含模型信息）：保存/自动配对时会读取 GGUF 校验维度；读不出维度或维度不一致会被拒绝");
+        mmHint.textContent = T("通用投影（名字里不含模型信息）：会读取 GGUF 校验维度；不匹配只警告，仍可保存");
         return;
       }
       if (mf && !mmMatches(mf, mmFile || mm)) {
-        mmHint.style.color = "var(--red)";
-        mmHint.textContent = T("⚠ 该投影与模型名不匹配，会被拒绝；请换与模型配套的投影");
+        mmHint.style.color = "var(--amber)";
+        mmHint.textContent = T("⚠ 投影与模型名不匹配；仍可保存，运行失败时再换投影");
       } else {
         mmHint.style.color = "var(--green)";
         mmHint.textContent = T("✓ 与模型名匹配");
@@ -510,21 +527,17 @@
       const file = currentModel();
       if (!/^[a-z0-9_]{2,32}$/.test(key)) { hint.style.color = "var(--red)"; hint.textContent = T("槽位名不合法"); return; }
       if (!file) { hint.style.color = "var(--red)"; hint.textContent = T("请选择或填写模型文件"); return; }
-      const mmFile = (mmprojs.find((f) => f.rel === mmSel.value) || {}).name || "";
-      // B-08：投影与模型名不匹配现在由后端直接 400 拒绝，这里先在前端拦住并给明确提示
-      if (mmSel.value && !mmMatches(file, mmFile || mmSel.value)) {
-        hint.style.color = "var(--red)";
-        hint.textContent = T("该投影与模型名不匹配，会被拒绝；请换与模型配套的投影");
-        return;
-      }
       creating = true;
       if (okBtn) okBtn.disabled = true;
       hint.style.color = "var(--dim)"; hint.textContent = T("创建中…");
       try {
+        const nmCpuCount = Number(mask.querySelector("#nmNCpuMoe").value) || 0;
         const r = await fetch("/api/models/new", {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ key, label, file, mmproj: mmSel.value,
             engram: engSel.value, mtp: mtpSel.value, mtp_on: mtpOn.checked,
+            cpu_moe: nmCpuCount > 0 ? false : (cpuMoeEl ? cpuMoeEl.checked : true),
+            n_cpu_moe: nmCpuCount,
             ctx: Number(mask.querySelector("#nmCtx").value) || 32768,
             ngl: Number(mask.querySelector("#nmNgl").value) || 99,
             trust: trustSel.value,

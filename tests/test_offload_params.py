@@ -29,6 +29,7 @@ SH = SH_PATH.read_text(encoding="utf-8") if SH_PATH.exists() else ""
 UI = (ROOT / "panel" / "ui.html").read_text(encoding="utf-8")
 ACTIONS = actions_source()
 FORM = (ROOT / "panel" / "assets" / "ui" / "render-form.js").read_text(encoding="utf-8")
+CARD = (ROOT / "panel" / "assets" / "ui" / "render-card.js").read_text(encoding="utf-8")
 I18N_EN = (ROOT / "panel" / "assets" / "ui" / "i18n-en.js").read_text(encoding="utf-8")
 
 BOOL_KEYS = ("no_kv_offload", "no_op_offload", "mlock", "no_mmap", "cpu_moe")
@@ -93,7 +94,18 @@ class OffloadWiringTest(unittest.TestCase):
         self.assertIn("no_kv_offload", FORM)
         self.assertIn("m.n_cpu_moe", FORM)
         for zh in ("卸载 / 内存", "KV 不进显存", "输出层不上卡", "锁定内存",
-                   "不用 mmap", "专家全放内存", "专家放内存的层数（0=不启用）"):
+                   "不用 mmap", "专家全放内存", "专家放内存的层数（0=不启用）",
+                   "MoE 专家放内存"):
+            self.assertIn('"%s"' % zh, I18N_EN, zh)
+
+    def test_new_card_has_cpu_moe_controls(self):
+        self.assertIn('id="nmCpuMoe"', CARD)
+        self.assertIn('id="nmNCpuMoe"', CARD)
+        self.assertIn("cpu_moe: nmCpuCount > 0 ? false", CARD)
+        self.assertIn("n_cpu_moe: nmCpuCount", CARD)
+        for zh in ("专家全放内存（MoE；显存不足时推荐）",
+                   "专家放内存层数（可选；0=全部）",
+                   "MoE 新卡默认把专家放内存；稠密模型自动忽略。与上面的开关二选一"):
             self.assertIn('"%s"' % zh, I18N_EN, zh)
 
 

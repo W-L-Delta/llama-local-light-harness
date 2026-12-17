@@ -8,41 +8,46 @@ from config import model_section, resolve_path
 from core.engram import validate_external
 from trust import DEFAULT_LIMITS
 
-def _mmproj_read_error(model_path: Path, mm_path: Path, A) -> str:
-    """读模型/投影的 GGUF 元数据并比对维度；读不出来也拒绝（B-08）。"""
+def _mmproj_warnings(model_path: Path, mm_path: Path, A, label: str) -> list[str]:
+    """读模型/投影的 GGUF 元数据并比对维度；名字/维度问题只作为警告返回。"""
+    warnings: list[str] = []
+    if not A.mmproj_matches(model_path.name, mm_path.name):
+        warnings.append("投影与模型名不匹配，仍可使用：" + label)
     try:
         model_meta = A.gguf_meta(str(model_path)) or {}
         mm_meta = A.gguf_meta(str(mm_path)) or {}
     except Exception:  # noqa: BLE001
-        return "读取 GGUF 元数据失败，无法校验投影维度：" + mm_path.name
+        warnings.append("读取 GGUF 元数据失败，无法校验投影维度，仍可使用：" + label)
+        return warnings
     try:
         emb = int(model_meta.get("embd") or 0)
         proj = int(mm_meta.get("proj_dim") or 0)
     except (TypeError, ValueError):
         emb = proj = 0
     if not (emb and proj):
-        # 读不到维度时以前放行，坏投影能落盘并在启动时把 llama-server 打挂
-        return "读取 GGUF 元数据失败（缺少维度信息），无法校验投影维度：" + mm_path.name
-    if not A.mmproj_dim_ok(model_meta, mm_meta):
-        return "投影维度与模型不匹配（%d ≠ %d）：请换与模型配套的投影" % (proj, emb)
-    return ""
+        warnings.append("读取 GGUF 元数据失败（缺少维度信息），无法校验投影维度，仍可使用：" + label)
+    elif not A.mmproj_dim_ok(model_meta, mm_meta):
+        warnings.append("投影维度与模型不匹配（%d ≠ %d），仍可使用：" % (proj, emb) + label)
+    return warnings
 
 
-def validate_mmproj(model_path: Path, mm_path: Path, A, shown: str = "") -> str:
-    """视觉投影的共用校验（B-08）：`/api/models/new` 与 `/api/model-auto-mmproj` 同一口径。
+def inspect_mmproj(model_path: Path, mm_path: Path, A, shown: str = "") -> dict:
+    """视觉投影校验：文件级错误才阻断，名字/维度等只返回警告。
 
-    顺序：常规文件 → `.gguf` → 名字匹配 → GGUF 元数据可读且维度一致。
-    返回错误文案，空串 = 通过。名字不匹配直接拒绝（不再只 WARN 后照常落盘）；
-    GGUF 读失败也拒绝，不放行「维度未知」的投影。
+    `/api/models/new` 与 `/api/model-auto-mmproj` 共用同一口径。文件不存在或不是
+    `.gguf` 时返回 ``error``；其余问题放进 ``warnings``，仍允许使用该投影。
     """
     label = shown or str(mm_path.name)
     if not mm_path.is_file():
-        return "投影文件不存在：" + label
+        return {"error": "投影文件不存在：" + label, "warnings": []}
     if mm_path.suffix.lower() != ".gguf":
-        return "投影文件不存在或不是 .gguf：" + label
-    if not A.mmproj_matches(model_path.name, mm_path.name):
-        return "投影与模型名不匹配：" + label
-    return _mmproj_read_error(model_path, mm_path, A)
+        return {"error": "投影文件不存在或不是 .gguf：" + label, "warnings": []}
+    return {"error": "", "warnings": _mmproj_warnings(model_path, mm_path, A, label)}
+
+
+def validate_mmproj(model_path: Path, mm_path: Path, A, shown: str = "") -> str:
+    """兼容旧调用：只返回会阻止保存的文件级错误。"""
+    return inspect_mmproj(model_path, mm_path, A, shown=shown)["error"]
 
 
 def post_4_models_remove(h, path, payload, A):
@@ -307,6 +312,25 @@ def post_7_models_new(h, path, payload, A):
             "trust": trust_level,
         },
     }
+    # MoE 新卡默认把专家放内存：否则 8G 级显卡全层上卡会在 Linux 直接启动失败，
+    # Windows 也会因显存溢出占用大量共享内存。稠密模型忽略这两个字段。
+    try:
+        card_meta = A.gguf_meta(str(target)) or {}
+        experts = int(card_meta.get("experts") or 0)
+    except Exception:  # noqa: BLE001
+        experts = 0
+    if experts > 0:
+        def _flag(value):
+            return str(value).strip().lower() in ("true", "1", "yes", "on")
+
+        cpu_in = payload.get("cpu_moe") if "cpu_moe" in payload else None
+        n_in = payload.get("n_cpu_moe") if "n_cpu_moe" in payload else None
+        n_cpu = max(0, min(256, A.as_int(n_in, 0)))
+        cpu_moe = True if cpu_in is None and n_in is None else _flag(cpu_in)
+        if cpu_moe and n_cpu > 0:
+            return h._error("--cpu-moe 与 --n-cpu-moe 只能二选一", 400)
+        updates[key]["cpu_moe"] = "true" if cpu_moe else "false"
+        updates[key]["n_cpu_moe"] = str(n_cpu)
     if trust_level == "custom":
         ask = str(payload.get("trust_ask") or "kind").strip().lower()
         if ask not in A.TRUST_ASK_MODES:
@@ -317,12 +341,16 @@ def post_7_models_new(h, path, payload, A):
             for name, default in DEFAULT_LIMITS.items():
                 value = A.as_int(raw_limits.get(name), default)
                 updates[key]["limit_" + name] = str(max(-1, min(999, value)))
+    warnings: list[str] = []
     if mm_rel_in:
         mm_target = A.resolve_path(mm_rel_in)
-        # B-08：与 /api/model-auto-mmproj 共用校验（is_file / .gguf / 名字 / GGUF 维度）
-        err = validate_mmproj(target, mm_target, A, shown=mm_rel_in)
-        if err:
-            return h._error(err, 400)
+        # 与 /api/model-auto-mmproj 同一口径：只拦文件级错误，名字/维度不匹配仅警告
+        mm_check = inspect_mmproj(target, mm_target, A, shown=mm_rel_in)
+        if mm_check["error"]:
+            return h._error(mm_check["error"], 400)
+        warnings.extend(mm_check["warnings"])
+        if warnings:
+            A.log("mmproj warning for new card %s: %s" % (key, "；".join(warnings)))
         mm_norm = str(mm_rel_in).replace("/", A.os.sep).replace("\\", A.os.sep)
         updates[key]["mmproj"] = mm_norm
 
@@ -373,7 +401,7 @@ def post_7_models_new(h, path, payload, A):
         return h._error(str(exc), 400)
     A.log(f"model card created: {key} <- {norm}")
     return h._json({"ok": True, "key": key, "trust": trust_level,
-                       "suggestion": suggestion,
+                       "suggestion": suggestion, "warnings": warnings,
                        "roles": list(A.all_roles(A.parse_conf()).keys())})
 
 
@@ -441,9 +469,8 @@ def post_model_background(h, path, payload, A):
 def post_9_model_auto_mmproj(h, path, payload, A):
     """给现有模型卡配对视觉投影（自动搜索或手工选定的路径）。
 
-    搜索顺序：模型所在目录 → ROOT/models。候选必须通过 GGUF 元数据校验
-    （clip.vision.projection_dim == 模型 embedding_length）；命名匹配只用来排序。
-    W9 起也接受 `path`：手动选择投影时同样校验存在性、扩展名、名字与维度。
+    搜索顺序：模型所在目录 → ROOT/models。文件级错误才淘汰候选；名字/维度问题只作为
+    `warnings` 返回。W9 起也接受 `path`：手动选择投影时同样校验存在性与扩展名。
     """
     role = str(payload.get("role") or "").strip().lower()
     values = A.parse_conf()
@@ -459,10 +486,13 @@ def post_9_model_auto_mmproj(h, path, payload, A):
         return h._error("请选择投影文件", 400)
     if manual:
         mm_target = Path(A.resolve_path(manual))
-        # B-08：与 /api/models/new 共用校验（is_file / .gguf / 名字 / GGUF 维度）
-        err = validate_mmproj(model_path, mm_target, A, shown=manual)
-        if err:
-            return h._error(err, 400)
+        # 与 /api/models/new 共用校验（文件级错误阻断，名字/维度仅警告）
+        mm_check = inspect_mmproj(model_path, mm_target, A, shown=manual)
+        if mm_check["error"]:
+            return h._error(mm_check["error"], 400)
+        warnings = mm_check["warnings"]
+        if warnings:
+            A.log("mmproj warning for %s: %s" % (role, "；".join(warnings)))
         rel = str(mm_target)
         try:
             rel = str(mm_target.relative_to(A.ROOT))
@@ -476,7 +506,8 @@ def post_9_model_auto_mmproj(h, path, payload, A):
             return h._error(str(exc), 400)
         A.log(f"manual mmproj for {role}: {rel}")
         return h._json({"ok": True, "mmproj": rel, "vision_ok": True,
-                        "source": "manual", "dim_ok": True})
+                        "source": "manual", "dim_ok": True,
+                        "warnings": warnings})
 
     def collect(folder: Path):
         out = []
@@ -486,10 +517,12 @@ def post_9_model_auto_mmproj(h, path, payload, A):
             low = p.name.lower()
             if not (("mmproj" in low) or ("projector" in low) or (".mmproj." in low)):
                 continue
-            # 与 /api/models/new 同一校验：维度对不上、元数据读不出、名字不匹配都不收
-            if validate_mmproj(model_path, p, A):
+            # 与 /api/models/new 同一口径：只拦文件级错误，名字/维度不匹配保留为警告
+            mm_check = inspect_mmproj(model_path, p, A)
+            if mm_check["error"]:
                 continue
-            out.append({"path": p, "dim_ok": True, "identity": A.mmproj_identity(p.name)})
+            out.append({"path": p, "dim_ok": True, "identity": A.mmproj_identity(p.name),
+                        "warnings": mm_check["warnings"]})
         return out
 
     # 同目录优先：只有同目录一个可用候选都没有时才去 models/ 找
@@ -527,7 +560,7 @@ def post_9_model_auto_mmproj(h, path, payload, A):
     A.log(f"auto mmproj for {role}: {rel} (source={source})")
     return h._json({
         "ok": True, "mmproj": rel, "vision_ok": True, "source": source,
-        "dim_ok": pick["dim_ok"],
+        "dim_ok": pick["dim_ok"], "warnings": pick.get("warnings") or [],
         "candidates": [c["path"].name for c in cands],
     })
 
