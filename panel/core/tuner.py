@@ -42,7 +42,7 @@ from core.recommend import (compute_buffer_mb, gpu_share, kv_cache_mb,
 from core.tuning import apply_recommend, hardware_snapshot
 from models import all_roles, as_int, build_models, card_settings, gguf_meta, image_size
 
-PROBES_VERSION = "v1:short128-long55-tools96"
+PROBES_VERSION = "v2:short200-long55-tools96"
 PROBE_NAMES = ("short", "long", "tools")
 DEFAULT_MINUTES = 20.0
 DEFAULT_MAX_CANDIDATES = 16
@@ -72,10 +72,16 @@ class TuneBusy(TuneError):
 _SHORT_PROMPT = (
     "You are a concise technical assistant helping a developer configure a local "
     "llama.cpp server. A user has a 30 GB mixture-of-experts model that does not fit "
-    "into 8 GB of GPU memory. Explain in a few sentences why moving only some expert "
-    "layers to system RAM can be faster than moving the whole model to the CPU, and "
-    "name one risk of setting the GPU expert cache too large. Keep the answer under "
-    "120 words and do not use bullet points.\nAnswer:"
+    "into 8 GB of GPU memory. Prompt processing is limited by compute throughput, while "
+    "token generation mostly reads the experts that are active for each token. Moving "
+    "only some expert layers to system RAM can keep the attention layers on the card "
+    "and still leave enough VRAM for the context cache and compute buffers, whereas "
+    "moving the whole model to the CPU makes every token wait on the memory bus. "
+    "Explain in a few sentences why moving only some expert layers to system RAM can be "
+    "faster than moving the whole model to the CPU, and name one risk of setting the "
+    "GPU expert cache too large: that cache competes with the KV cache and the compute "
+    "buffers for the same VRAM. Keep the answer under 120 words and do not use bullet "
+    "points.\nAnswer:"
 )
 
 _LONG_BASE = (
@@ -120,16 +126,16 @@ _TOOLS_PROMPT = (
 )
 
 
-def _target_chars(tokens: int) -> int:
-    """按约 3.5 字符/token 保守估算（实际 token 数通常更少，不会超上下文）。"""
-    return max(1, int(tokens * 3.5))
+def _target_chars(tokens: int, chars_per_token: float = 4.5) -> int:
+    """按字符/token 估长 prompt 长度；正式测量前会用 /tokenize 标定真实比例。"""
+    return max(1, int(tokens * max(1.0, float(chars_per_token or 4.5))))
 
 
-def _long_prompt(target_tokens: int) -> str:
+def _long_prompt(target_tokens: int, chars_per_token: float = 4.5) -> str:
     prefix = "Reference material:\n\n"
     suffix = ("\n\nQuestion: Summarize the reference material in one sentence and name "
               "the main trade-off it describes.\nAnswer:")
-    body = max(0, _target_chars(target_tokens) - len(prefix) - len(suffix))
+    body = max(0, _target_chars(target_tokens, chars_per_token) - len(prefix) - len(suffix))
     if body <= 0:
         return prefix + suffix
     reps = max(1, body // max(1, len(_LONG_BASE)) + 1)
@@ -138,13 +144,18 @@ def _long_prompt(target_tokens: int) -> str:
 
 
 def probe_specs(ctx: int, parallel: int = 1) -> list[dict]:
-    """三类 probe；长上下文目标为每会话 ctx 的 55%（clip 到合理区间）。"""
+    """三类 probe；长上下文目标为每会话 ctx 的 55%（clip 到合理区间）。
+
+    长 prompt 的字符/token 比例因分词器而异，``_ProbeSession`` 启动后会先用
+    ``/tokenize`` 把实际 token 数校准到目标附近（50%~70% 区间），避免估短了只测到
+    30% 上下文、估长了又超上下文。
+    """
     slot = max(1024, int(ctx or 8192) // max(1, int(parallel or 1)))
     long_tokens = max(512, min(65536, int(slot * 0.55)))
     return [
         {"name": "short", "prompt": _SHORT_PROMPT, "n_predict": 128, "timeout": 240},
         {"name": "long", "prompt": _long_prompt(long_tokens), "n_predict": 128,
-         "timeout": 1200},
+         "timeout": 1200, "target_tokens": long_tokens},
         {"name": "tools", "prompt": _TOOLS_PROMPT, "n_predict": 96, "timeout": 420},
     ]
 
@@ -942,6 +953,38 @@ class _ProbeSession:
             self._check_cancel()
             self._completion(port, "Hello", 8, 120)
 
+    def _tokenize_len(self, port: int, text: str) -> int:
+        """用 llama-server 的 ``/tokenize`` 取真实 token 数；不支持时返回 0 走回退。"""
+        try:
+            data = http_json(f"http://127.0.0.1:{port}/tokenize", timeout=30.0,
+                             payload={"content": text})
+            tokens = data.get("tokens") if isinstance(data, dict) else None
+            return len(tokens) if isinstance(tokens, list) else 0
+        except Exception:  # noqa: BLE001
+            return 0
+
+    def _calibrated_long_prompt(self, port: int, spec: dict) -> str:
+        """把长上下文 prompt 的实际 token 数校准到目标（ctx 的 55% 附近）。"""
+        prompt = spec.get("prompt") or ""
+        target = int(spec.get("target_tokens") or 0)
+        if target <= 0:
+            return prompt
+        sample = _LONG_BASE * 3
+        sample_n = self._tokenize_len(port, sample)
+        if sample_n <= 0:
+            return prompt
+        chars_per_token = len(sample) / float(sample_n)
+        prompt = _long_prompt(target, chars_per_token)
+        for _ in range(2):
+            n = self._tokenize_len(port, prompt)
+            if n <= 0:
+                break
+            if 0.92 * target <= n <= 1.12 * target:
+                break
+            chars_per_token *= target / float(n)
+            prompt = _long_prompt(target, chars_per_token)
+        return prompt
+
     def measure(self, params: dict) -> dict:
         """一次候选会话：启动 → 2 次预热 → 丢弃首个正式结果 → 三类 probe → 停止。"""
         try:
@@ -957,7 +1000,10 @@ class _ProbeSession:
             probes = {}
             for spec in self.specs:
                 self._check_cancel()
-                result = self._completion(port, spec["prompt"], spec["n_predict"],
+                prompt = spec["prompt"]
+                if spec.get("target_tokens"):
+                    prompt = self._calibrated_long_prompt(port, spec)
+                result = self._completion(port, prompt, spec["n_predict"],
                                           float(spec["timeout"]))
                 if not result.get("ok"):
                     result["error"] = result.get("error") or "probe 失败"
@@ -1295,10 +1341,11 @@ class Tuner:
             accepted = bool(result.get("accepted"))
             baseline = normalized_params(gate["base"])
             winner = normalized_params(result.get("winner") or baseline)
+            base_actual = base_params_from_info(info)
+            baseline_actual = _actual_params(baseline, base_actual)
+            winner_actual = _actual_params(winner, base_actual)
             build = session.build or ""
             if accepted:
-                winner_actual = _actual_params(winner, baseline)
-                baseline_actual = _actual_params(baseline, baseline)
                 fp = tuner_cache.make_fingerprint(info, hw, build, PROBES_VERSION)
                 now = int(time.time())
                 payload = _card_apply_payload(values, role, info, winner_actual, {
@@ -1331,8 +1378,8 @@ class Tuner:
                     "build": fp["build"], "probes": fp["probes"],
                     "at": int(time.time()), "accepted": False,
                     "delta_pct": result.get("delta_pct", 0.0),
-                    "baseline": _actual_params(baseline, baseline),
-                    "winner": _actual_params(winner, baseline),
+                    "baseline": baseline_actual,
+                    "winner": winner_actual,
                     "reason": result.get("reason") or "",
                     "probe_results": result.get("probes") or {},
                     "threshold_pct": opts["threshold_pct"],
@@ -1405,13 +1452,24 @@ class Tuner:
                 self._log("已恢复单实例 llama-server")
 
     def _run_cmd(self, cmd: list[str], timeout: float) -> None:
-        kwargs = {"cwd": str(ROOT), "capture_output": True, "timeout": timeout}
-        if IS_WIN:
-            kwargs["creationflags"] = CREATE_NO_WINDOW
-        done = subprocess.run(cmd, **kwargs)
-        if done.returncode != 0:
-            tail = (decode_bytes(done.stdout or b"") + decode_bytes(done.stderr or b"")).strip()[-600:]
-            raise TuneError("命令失败：" + tail)
+        """跑启动/停止命令；**不要用 capture_output**。
+
+        ``-EnsureRunning`` 会派生长期运行的 llama-server；如果父进程把 stdout/stderr
+        管道继承给子进程，``subprocess.run(capture_output=True)`` 会一直等到管道 EOF
+        （即服务器退出）才返回，表现为「精调已结束但一直停在恢复服务」。改用临时
+        文件收集输出，既不阻塞又能保留失败时的日志尾部。
+        """
+        with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+            kwargs = {"cwd": str(ROOT), "stdout": out, "stderr": err,
+                      "stdin": subprocess.DEVNULL, "timeout": timeout}
+            if IS_WIN:
+                kwargs["creationflags"] = CREATE_NO_WINDOW
+            done = subprocess.run(cmd, **kwargs)
+            if done.returncode != 0:
+                out.seek(0)
+                err.seek(0)
+                tail = (decode_bytes(out.read()) + "\n" + decode_bytes(err.read())).strip()[-600:]
+                raise TuneError("命令失败：" + tail)
 
     def _wait_port_down(self, port: int, timeout: float = 30.0) -> bool:
         end = time.time() + timeout
@@ -1524,7 +1582,8 @@ def tune_start(role: str = "", options: dict | None = None) -> dict:
 def tune_status(role: str = "") -> dict:
     state = TUNER.snapshot()
     overview = None
-    if role:
+    # 精调进行中不探测硬件/服务器：轮询每 1.5s 一次，此时还会把候选进程误当外来占用
+    if role and not state.get("running"):
         try:
             overview = _tune_overview(role)
         except ValueError:

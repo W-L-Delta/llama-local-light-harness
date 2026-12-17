@@ -265,6 +265,8 @@ def post_17_trust(h, path, payload, A):
 
 
 def post_18_recommend_apply(h, path, payload, A):
+    if A.TUNER.snapshot().get("running"):
+        return h._error("自动精调进行中，完成后再写入推荐", 409)
     try:
         result = A.apply_recommend(payload)
     except ValueError as exc:
@@ -303,6 +305,8 @@ def post_19_apply(h, path, payload, A):
 
 
 def post_20_restart(h, path, payload, A):
+    if A.TUNER.snapshot().get("running"):
+        return h._error("自动精调进行中，完成后再重启", 409)
     if A.JOB.snapshot()["running"]:
         return h._error("已有操作在进行中", 409)
     values = A.parse_conf()
@@ -339,6 +343,8 @@ def post_20_restart(h, path, payload, A):
 
 
 def post_21_stop(h, path, payload, A):
+    if A.TUNER.snapshot().get("running"):
+        return h._error("自动精调进行中，完成后再停止", 409)
     values = A.parse_conf()
     pool = A.pool_cfg(values)
     if pool["enabled"]:

@@ -199,6 +199,8 @@ mlock         = false   ; true = 锁定内存（--mlock）
 no_mmap       = false   ; true = 不用 mmap（--no-mmap）
 cpu_moe       = false   ; true = 专家全放内存（--cpu-moe）
 n_cpu_moe     = 0       ; 前 N 层专家放内存（--n-cpu-moe N）；与 cpu_moe 二选一
+moe_cache_mib = 0       ; --moe-cache-mib N：给 CPU 专家留的 GPU 缓存（MiB）；0 = 关闭
+moe_cache_cpu_share =   ; --moe-cache-cpu-share F（0..1）：缓存未命中时 CPU 计算份额；留空 = 后端默认
 
 ; Engram（W3-06）：表放哪里；留空/未知 = 不启用外置 Engram
 engram_mode = ssd       ; ssd | ram | vram
@@ -265,6 +267,7 @@ draft_n_min =              ; --spec-draft-n-min；空 = 不传（默认 0）
 | `extra_args` / `reasoning_format` / `mtp` / `mtp_model` / `draft_*` / `max_tokens`（请求级） | 只读 `[gpu]` | 只读本卡段；**不回落** `[gpu]` |
 | `engram_mode` / `engram_path` | 只读 `[gpu]` | 只读本卡段；**不回落** `[gpu]` |
 | 卸载 / 内存布尔项（`no_kv_offload` / `no_op_offload` / `mlock` / `no_mmap` / `cpu_moe` / `n_cpu_moe`） | 卡段 → 回落 `[server]` → 默认 | 卡段 → 回落 `[server]` → 默认 |
+| MoE 缓存（`moe_cache_mib` / `moe_cache_cpu_share`）与精调元数据（`tuned_build` / `tuned_at` / `tuned_fp`） | 卡段 → 回落 `[server]` → 默认 | 卡段 → 回落 `[server]` → 默认 |
 | `vision` | 卡段 → 回落 `[vision] enabled` | 卡段 → 回落 `[vision] enabled`；`enabled=true` 但卡段无 `mmproj` 时**不借用 base 的 `[model] mmproj`**（视为无投影） |
 | `web` | 卡段 → 回落 `[web] enabled` | 卡段 → 回落 `[web] enabled` |
 | `tools_level` / `trust` | 卡段 → 回落 `[tools] level` / 默认 `standard` | 卡段 → 回落 `[tools] level` / 默认 `standard` |
@@ -312,6 +315,26 @@ $env:LLAMA_PANEL_DATA = "$env:TEMP\llama-test"
 $env:LLAMA_PANEL_LOG  = "$env:TEMP\llama-test\panel.log"
 python panel\app.py --port 8091
 ```
+
+## 自动精调（实测）
+
+控制台「一键推荐」结果页的「自动精调（实测）」会按当前卡参数实测三类场景，只有赢家在
+配对交替复测中位领先 **>4%** 才写回：
+
+- 搜索范围：`moe_cache_mib`（0 ~ 公式 headroom）、`n_cpu_moe`（粗扫 + 爬山）、`ubatch_size`
+  （256/512/1024/2048，不超批大小与公式缓冲）；MoE 且后端支持时再搜 `moe_cache_cpu_share`。
+  `ngl` / `ctx` / KV 量化 / `parallel` / `batch` 仍由公式决定，不参与搜索。
+- 探针：短问答、长上下文续写（用 `/tokenize` 校准到每会话 ctx 的 55% 附近）、工具调用多轮；
+  每次启动先丢弃 2 次预热和第一个正式结果，基线与候选交替测 3 轮取配对中位数。
+- 候选先过 `need_mb(..., moe_cache_mib=...) <= 可用显存` 与内存预算闸门；OOM / 启动失败 /
+  日志出现显存溢出（GPU buffer + 权重估算 vs 启动前空闲显存）直接丢弃。
+- 精调期间会暂停保活、临时停止运行中的 llama-server 以释放显存，结束后恢复；写回后卡段带
+  `tuned_build` / `tuned_at` / `tuned_fp`。后端构建、模型文件、硬件或探针版本变化，或卡上的
+  精调参数被改动后，UI 会标「可能过期」，提供「重新精调 / 回退公式基线」。
+- 不新增 `llama-bench` 依赖：候选走临时端口 + `/completion`；参数用一次性临时 conf 经启动器
+  `-PrintArgs` 生成，测完即删。
+- 边界：精调只能选参数，补不了引擎级优化（专家就地计算、跨 PCIe 激活等）；「保留公式基线」
+  本身是合法结果。同一个卡如果 `extra_args` / `[extra] args` 手写了上述搜索参数，精调会拒绝启动。
 
 ## 调参经验
 
