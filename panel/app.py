@@ -72,7 +72,6 @@ from core.tuning import (
     apply_recommend,
 )
 from core.tuner import (
-    TUNER,
     TuneBusy,
     TuneError,
     tune_cancel,
