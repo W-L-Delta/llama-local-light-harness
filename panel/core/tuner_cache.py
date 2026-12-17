@@ -177,6 +177,21 @@ def merge_entry(role: str, patch: dict) -> None:
         pass
 
 
+def clear_tune(role: str) -> None:
+    """回退公式基线后清掉精调记录与元数据（保留手动实测 tps）。"""
+    try:
+        def _mutate(data):
+            entry = data.get(role)
+            if not isinstance(entry, dict):
+                return
+            for key in ("tune", "last_tune", "tuned_build", "tuned_at", "tuned_fp"):
+                entry.pop(key, None)
+            data[role] = entry
+        atomicfile.update_json(BENCH_FILE, _mutate)
+    except OSError:
+        pass
+
+
 def tuned_record(entry: dict) -> dict:
     """从 bench 记录里取精调结果（没有返回空 dict）。"""
     if not isinstance(entry, dict):

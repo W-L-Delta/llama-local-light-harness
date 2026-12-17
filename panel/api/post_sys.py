@@ -274,6 +274,30 @@ def post_18_recommend_apply(h, path, payload, A):
     return h._json(result)
 
 
+def post_18b_tune_start(h, path, payload, A):
+    try:
+        result = A.tune_start(str((payload or {}).get("model") or ""), payload or {})
+    except A.TuneBusy as exc:
+        return h._error(str(exc), 409)
+    except A.TuneError as exc:
+        return h._error(str(exc), 400)
+    return h._json(result, 202)
+
+
+def post_18c_tune_cancel(h, path, payload, A):
+    return h._json(A.tune_cancel())
+
+
+def post_18d_tune_revert(h, path, payload, A):
+    try:
+        result = A.tune_revert(str((payload or {}).get("model") or ""))
+    except ValueError as exc:
+        return h._error(str(exc), 400)
+    if isinstance(result, dict) and result.get("need_confirm"):
+        return h._json(result, 409)
+    return h._json(result)
+
+
 def post_19_apply(h, path, payload, A):
     return h._apply(payload)
 
@@ -545,6 +569,9 @@ ROUTES = {
     "/api/recommend": post_16_recommend,
     "/api/trust": post_17_trust,
     "/api/recommend/apply": post_18_recommend_apply,
+    "/api/tune/start": post_18b_tune_start,
+    "/api/tune/cancel": post_18c_tune_cancel,
+    "/api/tune/revert": post_18d_tune_revert,
     "/api/apply": post_19_apply,
     "/api/restart": post_20_restart,
     "/api/stop": post_21_stop,
