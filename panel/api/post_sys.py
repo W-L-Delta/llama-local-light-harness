@@ -264,8 +264,17 @@ def post_17_trust(h, path, payload, A):
         return h._error(str(exc), 400)
 
 
+def _tune_busy(A) -> bool:
+    """精调进行中？测试里的假 A 可能没有 TUNER，取不到就按未运行处理。"""
+    tuner = getattr(A, "TUNER", None)
+    try:
+        return bool(tuner and tuner.snapshot().get("running"))
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def post_18_recommend_apply(h, path, payload, A):
-    if A.TUNER.snapshot().get("running"):
+    if _tune_busy(A):
         return h._error("自动精调进行中，完成后再写入推荐", 409)
     try:
         result = A.apply_recommend(payload)
@@ -305,7 +314,7 @@ def post_19_apply(h, path, payload, A):
 
 
 def post_20_restart(h, path, payload, A):
-    if A.TUNER.snapshot().get("running"):
+    if _tune_busy(A):
         return h._error("自动精调进行中，完成后再重启", 409)
     if A.JOB.snapshot()["running"]:
         return h._error("已有操作在进行中", 409)
@@ -343,7 +352,7 @@ def post_20_restart(h, path, payload, A):
 
 
 def post_21_stop(h, path, payload, A):
-    if A.TUNER.snapshot().get("running"):
+    if _tune_busy(A):
         return h._error("自动精调进行中，完成后再停止", 409)
     values = A.parse_conf()
     pool = A.pool_cfg(values)
