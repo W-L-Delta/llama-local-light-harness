@@ -138,6 +138,8 @@ window.UI_I18N_EN = {
   "一键推荐": "Recommend",
   "应用并重启": "Apply & restart",
   "GPU 层数": "GPU layers",
+  "本模型最大有效 ngl：{n} 层（≥{n} 即全部上卡）": "Max effective ngl for this model: {n} layers (≥{n} puts all layers on GPU)",
+  "层数未知（读不到 GGUF 头）": "Layer count unknown (cannot read the GGUF header)",
   "上下文": "Context",
   "线程 / 并发": "Threads / concurrency",
   "线程": "Threads",

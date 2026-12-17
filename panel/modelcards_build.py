@@ -622,6 +622,7 @@ def build_models(values: dict) -> dict:
         mtp = _mtp_fields(values, section)
         policy = _policy_fields(values, role, section, vision["vision_ok"])
         size = _card_size(path, rel)
+        meta = facade.gguf_meta(str(path)) if (path and path.exists()) else {}
         weights_size, engram = _engram_fields(values, section, path, size)
         # W3-08：卡详情四分量（主干 / Engram / MTP / 投影）与合计。
         # `size` 仍是主模型文件组总量（含内置表），`bundle_size` 才把附件算进来。
@@ -647,6 +648,8 @@ def build_models(values: dict) -> dict:
             # `size` 保留总数只为前端兼容（W3-02；按 mode 分预算是 W3-05）
             "weights_size": weights_size,
             "bundle_size": bundle_size,
+            # 模型实际层数：控制台用它提示「最大有效 ngl」；读不到 GGUF 头时为 0
+            "layers": int((meta or {}).get("layers") or 0),
             **_param_fields(values, role, section, rel, info, gpu_defaults),
             **facade.thinking_fields(values, section, path),
             **vision,
