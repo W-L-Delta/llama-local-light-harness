@@ -1,0 +1,67 @@
+# -*- coding: utf-8 -*-
+"""聊天页：流式传输开关、增量追加与删除确认期间的重绘冻结。"""
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+CHAT = ROOT / "web" / "assets" / "chat"
+CORE = (CHAT / "core.js").read_text(encoding="utf-8")
+SETTINGS = (CHAT / "settings.js").read_text(encoding="utf-8")
+DIALOG = (CHAT / "events-settings.js").read_text(encoding="utf-8")
+RENDER = (CHAT / "agent-render.js").read_text(encoding="utf-8")
+MSG = (CHAT / "render-msg.js").read_text(encoding="utf-8")
+I18N = (CHAT / "i18n.js").read_text(encoding="utf-8")
+CSS = (ROOT / "web" / "assets" / "chat.css").read_text(encoding="utf-8")
+
+
+class ChatStreamSettingTest(unittest.TestCase):
+    def test_default_is_on(self):
+        self.assertIn("stream: true", CORE)
+        self.assertIn('$("sStream").checked = s.stream !== false;', SETTINGS)
+
+    def test_settings_dialog_has_switch_and_hint(self):
+        self.assertIn('id="sStream"', DIALOG)
+        self.assertIn('data-i18n="流式传输"', DIALOG)
+        self.assertIn('data-i18n="默认开启；关闭后回答完成再一次性显示"', DIALOG)
+        self.assertIn('"流式传输": "Streaming"', I18N)
+        self.assertIn('"默认开启；关闭后回答完成再一次性显示":', I18N)
+
+    def test_save_persists_the_switch(self):
+        self.assertIn('stream: $("sStream").checked', DIALOG)
+        self.assertIn("s.stream = draft.stream", DIALOG)
+
+
+class IncrementalRenderTest(unittest.TestCase):
+    def test_raw_append_and_final_markdown(self):
+        self.assertNotIn("PAINT_MS", RENDER)
+        self.assertIn("appendData", RENDER)
+        self.assertIn('answerSpan.className = "stream-raw"', RENDER)
+        self.assertIn("window.md(text)", RENDER)
+        self.assertIn("window.enhanceCode(bubble)", RENDER)
+        self.assertIn(".bub .stream-raw{", CSS)
+
+
+class DeleteConfirmFreezeTest(unittest.TestCase):
+    def test_render_is_frozen_while_confirming(self):
+        self.assertIn("let pendingTurnDelete = false;", MSG)
+        self.assertIn("if (pendingTurnDelete && !(opts && opts.force)) return;", MSG)
+        self.assertIn("renderChat({ force: true })", MSG)
+
+    def test_turn_index_is_recomputed_after_reload(self):
+        self.assertIn("function findTurnIndex(c, target)", MSG)
+        self.assertIn("const idx = findTurnIndex(c, userMsg);", MSG)
+        self.assertIn("pendingTurnDelete = false;", MSG)
+
+    def test_dangling_last_user_still_has_delete_entry(self):
+        self.assertIn("const dangling = !next && i === c.messages.length - 1;", MSG)
+        self.assertIn("appendUserMeta(bub, m, dangling", MSG)
+
+    def test_stream_stays_busy_until_reload_finishes(self):
+        self.assertIn("const releaseStream = () =>", RENDER)
+        self.assertLess(RENDER.index("await window.reloadAfterTurn"),
+                        RENDER.index("releaseStream();"))
+        self.assertIn("window.renderChat({ noScroll: true })", RENDER)
+
+
+if __name__ == "__main__":
+    unittest.main()

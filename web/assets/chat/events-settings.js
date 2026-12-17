@@ -73,6 +73,10 @@
           <option value="top" data-i18n="回答的开头">回答的开头</option>
         </select>
       </div>
+      <label class="dlg-tip" style="display:flex;align-items:center;gap:7px;margin:-4px 0 10px">
+        <input type="checkbox" id="sStream"> <span data-i18n="流式传输">流式传输</span>
+        <span class="hintx" style="margin:0" data-i18n="默认开启；关闭后回答完成再一次性显示">默认开启；关闭后回答完成再一次性显示</span>
+      </label>
       <div class="hintx" id="sumHint">—</div>
       <div class="fld"><label data-i18n="新会话默认工具权限">新会话默认工具权限</label>
         <select id="sToolLevel">
@@ -494,6 +498,7 @@
         userAvatar: userAvatarDraft || "",
         showSpaces: $("sShowSpaces").checked,
         scrollAfterReply: $("sScrollReply").value === "top" ? "top" : "bottom",
+        stream: $("sStream").checked,
         accent: accentCustom ? ($("sAccent").value || "") : "",
     accentColor: accentColorCustom ? ($("sAccentColor").value || "") : "",
         includeListing: $("sWsListing").checked,
@@ -517,6 +522,7 @@
       s.userAvatar = draft.userAvatar;
       s.showSpaces = draft.showSpaces;
       s.scrollAfterReply = draft.scrollAfterReply;
+      s.stream = draft.stream;
       s.skin = draft.skin;
       s.accent = draft.accent;
     s.accentColor = draft.accentColor;

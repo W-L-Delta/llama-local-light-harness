@@ -152,6 +152,27 @@
     }
   }
 
+  // 删除确认期间冻结线程重绘：停止后的异步 reload / 409 冲突都可能正好在确认窗口
+  // 打开时调用 renderChat，把正在确认的那一轮（含删除入口）重建成另一版 DOM。
+  let pendingTurnDelete = false;
+
+  // 按对象引用找下标；重载后对象换了就用 at + 正文找回原提问，避免删错/静默失效。
+  function findTurnIndex(c, target) {
+    if (!c || !target) return -1;
+    let idx = c.messages.indexOf(target);
+    if (idx >= 0) return idx;
+    const at = Number(target.at) || 0;
+    const text = String(target.content || "");
+    for (let i = c.messages.length - 1; i >= 0; i -= 1) {
+      const m = c.messages[i];
+      if (!m || m.role !== "user") continue;
+      if (at && Number(m.at || 0) !== at) continue;
+      if (text && String(m.content || "") !== text) continue;
+      return i;
+    }
+    return -1;
+  }
+
   // 提问消息底栏：发出时间 + 复制；只有被中断的那一轮才多一个「删除这条提问」
   // `interruptedRound` 由 renderChat 推导（下一条 assistant 是否 interrupted/failed），
   // 不再只依赖服务端给提问打的标记——断线时那个标记可能来不及写。
@@ -187,22 +208,35 @@
 
   // 删除「半路停止」的那一轮：消息由服务端拥有，浏览器只发下标，落库后重载。
   async function deleteInterruptedTurn(userMsg) {
+    if (pendingTurnDelete) return;
     if ((typeof window.activeConvBusy === "function" ? window.activeConvBusy() : busy) || !userMsg) return;
-    const c = conv();
-    const idx = c.messages.indexOf(userMsg);
-    if (idx < 0) return;
-    const ok = await confirmDlg(I18N.t("删除这条提问"),
-      I18N.t("删掉这条提问、未完成的回答和思考？此操作不可撤销。"));
-    if (!ok) return;
+    let c = conv();
+    if (!c || findTurnIndex(c, userMsg) < 0) return;
+    pendingTurnDelete = true;
+    let rendered = false;
     try {
+      const ok = await confirmDlg(I18N.t("删除这条提问"),
+        I18N.t("删掉这条提问、未完成的回答和思考？此操作不可撤销。"));
+      if (!ok) return;
+      // 确认期间可能刚完成 stop 的重载：重新在当前 state 里找下标，旧对象引用不再可靠。
+      c = conv();
+      const idx = findTurnIndex(c, userMsg);
+      if (idx < 0) {
+        toast(I18N.t("删除失败：{msg}", { msg: I18N.t("消息已更新，请重试") }));
+        return;
+      }
       await window.apiPost("/api/agent/delete", { conv: c.id, index: idx });
       if (typeof window.loadState === "function") await window.loadState();
-      renderChat();
+      renderChat({ force: true });
+      rendered = true;
       if (typeof window.renderConvs === "function") window.renderConvs();
       if (typeof refreshCtx === "function") refreshCtx();
       toast(I18N.t("已删除这条提问"));
     } catch (e) {
       toast(I18N.t("删除失败：{msg}", { msg: e && e.message ? e.message : e }));
+    } finally {
+      pendingTurnDelete = false;
+      if (!rendered && typeof renderChat === "function") renderChat({ force: true });
     }
   }
 
@@ -311,21 +345,29 @@
     await send({ regen: true });
   }
   async function deleteRound() {
+    if (pendingTurnDelete) return;
     if (typeof window.activeConvBusy === "function" ? window.activeConvBusy() : busy) return;
-    const c = conv();
-    const ui = lastUserIndex(c);
-    if (ui < 0) return;
-    const ok = await confirmDlg(I18N.t("删除这一轮"), I18N.t("删掉这一轮的提问和回答？此操作不可撤销。"));
-    if (!ok) return;
+    let c = conv();
+    if (!c || lastUserIndex(c) < 0) return;
+    pendingTurnDelete = true;
+    let rendered = false;
     try {
+      const ok = await confirmDlg(I18N.t("删除这一轮"), I18N.t("删掉这一轮的提问和回答？此操作不可撤销。"));
+      if (!ok) return;
+      c = conv();
+      if (!c || lastUserIndex(c) < 0) return;
       await window.apiPost("/api/agent/delete", { conv: c.id });
       if (typeof window.loadState === "function") await window.loadState();
-      renderChat();
+      renderChat({ force: true });
+      rendered = true;
       if (typeof window.renderConvs === "function") window.renderConvs();
       if (typeof refreshCtx === "function") refreshCtx();
       toast(I18N.t("已删除这一轮"));
     } catch (e) {
       toast(I18N.t("删除失败：{msg}", { msg: e && e.message ? e.message : e }));
+    } finally {
+      pendingTurnDelete = false;
+      if (!rendered && typeof renderChat === "function") renderChat({ force: true });
     }
   }
 
@@ -399,6 +441,9 @@
   }
 
   function renderChat(opts) {
+    // 删除确认期间的异步 reload/409 冲突不能重建线程，否则确认窗口背后的
+    // 中断回答和「删除」入口会瞬间消失；确认/取消完成后再用 force 重绘。
+    if (pendingTurnDelete && !(opts && opts.force)) return;
     const activeId = (state && conv()) ? String(conv().id) : "";
     // 当前会话自身在流式输出：保留实时气泡，不要重建线程。
     // renderedConv 为空时也可能刚由 agentSend 建好行、init 的首次 renderAll 才到
@@ -448,7 +493,9 @@
       }
       if (bub && m.role === "user") {
         const next = c.messages[i + 1];
-        appendUserMeta(bub, m, !!(next && next.role === "assistant"
+        // 末尾只有提问（停止时回答占位没落成/已被删）也算未完成，仍要给删除入口。
+        const dangling = !next && i === c.messages.length - 1;
+        appendUserMeta(bub, m, dangling || !!(next && next.role === "assistant"
           && (next.interrupted || next.failed)));
       }
       if (bub && m.interrupted) appendInterruptedMark(bub, m);
