@@ -48,6 +48,25 @@ class ProbeSpecTest(unittest.TestCase):
         self.assertEqual(tuner.probe_specs(32768, 1)[0]["prompt"],
                          tuner.probe_specs(131072, 8)[0]["prompt"])
         self.assertIn("search_docs", tuner.probe_specs(32768, 1)[2]["prompt"])
+        self.assertGreaterEqual(len(tuner.probe_specs(32768, 1)[0]["prompt"]), 600,
+                                "短问答 prompt 应接近 128~256 token")
+
+    def test_long_prompt_calibrated_with_tokenize(self):
+        s = tuner._ProbeSession(
+            "base", {}, {}, {"layers": 30}, {},
+            [{"name": "long", "prompt": "fallback", "n_predict": 8, "timeout": 10,
+              "target_tokens": 1000}],
+            cancel_event=threading.Event(), deadline=time.time() + 60,
+            log_fn=lambda m: None)
+        sample = tuner._LONG_BASE * 3
+        with mock.patch.object(s, "_tokenize_len",
+                               side_effect=lambda port, text:
+                               len(sample) // 5 if text == sample else len(text) // 5):
+            prompt = s._calibrated_long_prompt(12345, s.specs[0])
+        tokens = len(prompt) // 5
+        self.assertTrue(920 <= tokens <= 1120, tokens)
+        with mock.patch.object(s, "_tokenize_len", return_value=0):
+            self.assertEqual(s._calibrated_long_prompt(12345, s.specs[0]), "fallback")
 
 
 class ParseCompletionTest(unittest.TestCase):

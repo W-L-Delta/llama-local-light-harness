@@ -154,6 +154,7 @@
       if (state.data) fillForm();
       toast(T("已回退公式基线"));
       recLoadTune();
+      if (recData) recReprobe();
     } catch (e) { toast(e.message, true); }
   }
 

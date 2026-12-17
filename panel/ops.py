@@ -28,6 +28,9 @@ class OpsMixin:
     def _apply(self, payload: dict):
         if JOB.snapshot()["running"]:
             return self._error("已有操作在进行中，请稍候", 409)
+        from core.tuner import TUNER
+        if TUNER.snapshot().get("running"):
+            return self._error("自动精调进行中，完成后再应用参数", 409)
 
         values = parse_conf()
         models_now = build_models(values)
