@@ -191,15 +191,51 @@ async function main() {
 
     let switchGate = null;
     let scrollCheck = null;
+    let deleteCheck = null;
+    let messagesBefore = 0;
     if (String(args.mode || "module") === "chat" ||
         String(args.mode || "").startsWith("approval") ||
         String(args.mode || "") === "abort" ||
+        String(args.mode || "") === "abort-delete" ||
         String(args.mode || "") === "switch" ||
         String(args.mode || "") === "scroll") {
       // 真聊天页：开开关 → 往输入框发一句 → 等服务端把消息写回来
       if (!(await waitFor("!!(window.state && window.conv && window.conv())", 30000))) {
         throw new Error("聊天页没就绪（state/conv 拿不到）");
       }
+      if (args["new-conv"]) {
+        const newId = await evaluate(`(() => {
+          const w = window.state.workspaces.find((x) => x.id === window.state.activeWs);
+          if (!w) return "";
+          const c = window.newConv(${JSON.stringify(String(args["conv-title"] || "冒烟测试"))});
+          if (${JSON.stringify(String(args.model || ""))}) c.model = ${JSON.stringify(String(args.model || ""))};
+          w.convs.push(c);
+          window.state.activeConv = c.id;
+          window.save();
+          window.renderAll();
+          return c.id;
+        })()`);
+        if (!newId) throw new Error("没有工作区，无法新建测试会话");
+        await sleep(1000);
+      }
+      if (args["conv-id"]) {
+        await evaluate(`(() => {
+          const want = ${JSON.stringify(String(args["conv-id"]))};
+          for (const w of window.state.workspaces || []) {
+            const hit = (w.convs || []).find((c) => c && String(c.id) === want);
+            if (hit) {
+              window.state.activeWs = w.id;
+              window.state.activeConv = hit.id;
+              window.save();
+              window.renderAll();
+              return true;
+            }
+          }
+          return false;
+        })()`);
+        await sleep(600);
+      }
+      messagesBefore = Number(await evaluate("window.conv() ? window.conv().messages.length : 0")) || 0;
       await evaluate(`(() => {
         window.state.settings.serverAgent = true;
         window.modelId = window.conv().model || window.modelId || "qwen";
@@ -243,12 +279,49 @@ async function main() {
           throw new Error("审批弹窗点不掉：" + info + " | 页面错误：" + clientErrors.slice(0, 3).join(" ; "));
         }
       }
-      if (mode === "abort") {
+      if (mode === "abort" || mode === "abort-delete") {
         // 给上游留出吐前几段的时间再点停止；太早停止等同"还没开始"，测不到中断落库
-        await sleep(Number(args["abort-after"] || 1200));
+        if (args["abort-when-text"]) {
+          await waitFor("!!document.querySelector('#thread .row.assistant .bub .stream-raw') || [...document.querySelectorAll('#thread details.think summary')].some((s) => s.textContent.indexOf('思考中') >= 0)", 20000);
+        } else {
+          await sleep(Number(args["abort-after"] || 1200));
+        }
         await evaluate("window.stopStream(); true");
         // 不手动 loadState：页面自己要在断线后等落库再重绘（2026-12-14 修复），
         // 这里只等 agent-render/state 的轮询把中断占位和删除入口带回来。
+      }
+      if (mode === "abort-delete") {
+        const delSelector = String(args["delete-selector"] || ".delq");
+        if (!(await waitForSelector("#thread " + delSelector, 20000))) {
+          throw new Error("停止后没有出现删除入口：" + delSelector);
+        }
+        const before = JSON.parse(await evaluate(`JSON.stringify({
+          answer: !!document.querySelector("#thread .row.assistant .bub"),
+          delq: document.querySelectorAll("#thread .delq").length,
+          del: document.querySelectorAll("#thread .del").length,
+        })`));
+        await evaluate("document.querySelector('#thread " + delSelector + "').click(); true");
+        if (!(await waitForSelector(".dlg [data-yes]", 5000))) {
+          throw new Error("点击删除后没有确认窗口");
+        }
+        // 模拟确认窗口打开期间另一个 reload/409 冲突重绘线程。
+        await evaluate("(async () => { await window.loadState({ preserveActive: true }); window.renderAll(); return true; })()");
+        await sleep(400);
+        const during = JSON.parse(await evaluate(`JSON.stringify({
+          dialog: !!document.querySelector(".dlg [data-yes]"),
+          answer: !!document.querySelector("#thread .row.assistant .bub"),
+          delq: document.querySelectorAll("#thread .delq").length,
+          del: document.querySelectorAll("#thread .del").length,
+        })`));
+        await evaluate("document.querySelector('.dlg [data-yes]').click(); true");
+        const deleted = await waitFor(`!document.querySelector('.dlg [data-yes]') && window.conv().messages.length === ${messagesBefore} && !window.busy`, 20000);
+        const after = JSON.parse(await evaluate(`JSON.stringify({
+          messages: window.conv().messages.length,
+          answer: !!document.querySelector("#thread .row.assistant .bub"),
+        })`));
+        deleteCheck = { before, during, after, deleted, messagesBefore };
+        console.log(JSON.stringify({ ok: deleted, mode: "abort-delete", deleteCheck }));
+        return deleted ? 0 : 1;
       }
       if (mode === "switch") {
         // 回答中切到新会话：旧流必须继续，且新会话发送要按单模型规则被拦截。

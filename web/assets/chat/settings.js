@@ -99,6 +99,7 @@
     updateToolHint();
     $("sShowSpaces").checked = s.showSpaces !== false;
     $("sScrollReply").value = s.scrollAfterReply === "top" ? "top" : "bottom";
+    $("sStream").checked = s.stream !== false;
     $("sumHint").textContent = chatCfg.summarize === false
       ? I18N.t("历史摘要：已关闭（在控制台开启）")
       : I18N.t("历史摘要：占用超过 {pct}% 时压缩旧对话，保留最近 {n} 轮（在控制台调整）",

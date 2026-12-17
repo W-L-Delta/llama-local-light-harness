@@ -8,8 +8,6 @@
 // `tools.js` 的 `send()` 直接调它：浏览器侧只有这一条控制面路径。
 // 返回 false 只表示"这一轮没开始"（没选模型 / 忙 / 输入为空），不会回落到旧循环。
 
-  const PAINT_MS = 50;
-
   // 旧「开关打开了却回落到旧控制面」的兜底计数随旧控制面一起退役（DC-04）；
   // 阶段 4 之后浏览器只有一条控制面，不存在回落路径。
 
@@ -196,39 +194,55 @@
     const st = { answer: "", reasoning: "", tools: {} };
     let serverMeta = null;   // turn.finished 里带回来的服务端 meta（含 tok/s）
     let rolledBack = false;  // 服务端已回滚提问
-    let think = null, thinkBody = null, paintTimer = 0, dirty = false;
+    let think = null, thinkBody = null;
+    let thinkText = null, answerSpan = null, answerText = null;
+    let scrollFrame = 0;
     let roundDone = false;   // tool.result 后换气泡
+    const liveStream = !(window.state && window.state.settings
+      && window.state.settings.stream === false);
 
-    const paint = () => {
-      paintTimer = 0;
-      if (!dirty) return;
-      dirty = false;
-      if (!think && roundReasoning) {
-        const det = document.createElement("details");
-        det.className = "think";
-        det.innerHTML = "<summary>" + window.esc(t("思考中…")) + "</summary><div class=\"body\"></div>";
-        bubble.appendChild(det);
-        think = det;
-        thinkBody = det.querySelector(".body");
-      }
-      if (think && thinkBody) thinkBody.textContent = roundReasoning;
-      if (roundAnswer) {
-        const thinkHTML = think ? think.outerHTML : "";
-        bubble.innerHTML = thinkHTML + window.md(roundAnswer, { noMath: true });
-        if (thinkHTML) {
-          think = bubble.querySelector("details.think");
-          thinkBody = think ? think.querySelector(".body") : null;
-          if (thinkBody) thinkBody.textContent = roundReasoning;
-        }
-      }
-      if (typeof window.scrollStream === "function") window.scrollStream(convRef.id);
+    const scheduleScroll = () => {
+      if (typeof window.scrollStream !== "function" || scrollFrame) return;
+      const raf = (typeof window.requestAnimationFrame === "function")
+        ? window.requestAnimationFrame.bind(window)
+        : (fn) => setTimeout(fn, 16);
+      scrollFrame = raf(() => {
+        scrollFrame = 0;
+        if (typeof window.scrollStream === "function") window.scrollStream(convRef.id);
+      });
     };
-    const schedule = () => {
-      dirty = true;
-      if (paintTimer) return;
-      paintTimer = setTimeout(paint, PAINT_MS);
+    const ensureThink = () => {
+      if (think) return;
+      const det = document.createElement("details");
+      det.className = "think";
+      det.innerHTML = "<summary>" + window.esc(t("思考中…")) + "</summary><div class=\"body\"></div>";
+      if (answerSpan && answerSpan.parentNode === bubble) bubble.insertBefore(det, answerSpan);
+      else bubble.appendChild(det);
+      think = det;
+      thinkBody = det.querySelector(".body");
+      thinkText = document.createTextNode("");
+      if (thinkBody) thinkBody.appendChild(thinkText);
     };
-    // 本轮定稿
+    const ensureAnswer = () => {
+      if (answerSpan) return;
+      answerSpan = document.createElement("span");
+      answerSpan.className = "stream-raw";
+      answerText = document.createTextNode("");
+      answerSpan.appendChild(answerText);
+      bubble.appendChild(answerSpan);
+    };
+    const appendLive = (kind, text) => {
+      if (!liveStream) return;
+      if (kind === "reasoning") {
+        ensureThink();
+        if (thinkText) thinkText.appendData(text);
+      } else {
+        ensureAnswer();
+        if (answerText) answerText.appendData(text);
+      }
+      scheduleScroll();
+    };
+    // 本轮定稿：整段 md + 代码增强
     const finalizeRound = () => {
       if (!roundAnswer && !roundReasoning) return;
       const text = typeof window.sanitizeAnswer === "function"
@@ -237,6 +251,8 @@
         ? window.buildThink(roundReasoning) : "")
         + (typeof window.md === "function" ? window.md(text) : "");
       if (typeof window.enhanceCode === "function") window.enhanceCode(bubble);
+      think = null; thinkBody = null; thinkText = null;
+      answerSpan = null; answerText = null;
     };
     // 下轮开始：收尾上一轮
     const startRound = () => {
@@ -246,10 +262,10 @@
       } else {
         finalizeRound();
       }
-      if (paintTimer) { clearTimeout(paintTimer); paintTimer = 0; dirty = false; }
       bubble = window.addRow("assistant", "", null, null, null, turnModel);
       roundAnswer = ""; roundReasoning = "";
-      roundDone = false; think = null; thinkBody = null; painted = false;
+      roundDone = false; think = null; thinkBody = null;
+      thinkText = null; answerSpan = null; answerText = null;
     };
 
     let usage = null, failure = "", finishReason = "stop";
@@ -267,9 +283,13 @@
             if (action.kind === "content" || action.kind === "reasoning") {
               // 工具之后又来正文 = 新一轮：换气泡
               if (roundDone) startRound();
-              if (action.kind === "reasoning") roundReasoning += action.text;
-              else roundAnswer += action.text;
-              schedule();
+              if (action.kind === "reasoning") {
+                roundReasoning += action.text;
+                appendLive("reasoning", action.text);
+              } else {
+                roundAnswer += action.text;
+                appendLive("content", action.text);
+              }
             } else if (action.kind === "toolResult") {
               const tc = {
                 id: action.callId,
@@ -310,15 +330,18 @@
       if (err && err.name === "AbortError") finishReason = "abort";
       else { finishReason = "error"; failure = String((err && err.message) || err); }
     } finally {
-      if (paintTimer) { clearTimeout(paintTimer); paintTimer = 0; }
-      paint();
       const cur = typeof window.streamForConv === "function"
         ? window.streamForConv(convRef.id) : null;
       wasFollowing = !cur || cur.follow !== false;
-      if (cur && cur.ctrl === myCtrl && typeof window.unregisterStream === "function") {
-        window.unregisterStream(convRef.id, myCtrl);
-      }
     }
+
+    // 保持 busy 到重载完成，避免旧删除按钮在重载前打开确认窗。
+    const releaseStream = () => {
+      if (typeof window.unregisterStream !== "function") return;
+      const cur = typeof window.streamForConv === "function"
+        ? window.streamForConv(convRef.id) : null;
+      if (cur && cur.ctrl === myCtrl) window.unregisterStream(convRef.id, myCtrl);
+    };
 
     // 提问被回滚：输入框/附件还回去
     if (rolledBack && !regen && !fromQueue) {
@@ -334,9 +357,6 @@
     }
 
     // ---- 流式结束：整段重绘（与旧路径 streamRound 的收尾一致）----
-    // 流式期间为了不卡主线程用的是 noMath:true；结束后必须用 md() 重排一遍，
-    // 否则公式（KaTeX）与代码块增强都不会生效。sanitizeAnswer 也在这里做，
-    // 清掉漏进正文的 </think> 残留。
     const lastRoundHadText = !!(roundAnswer || roundReasoning);
     if (lastRoundHadText) {
       // 最后一轮定稿；前面的轮次在 startRound() 里已经定稿过了
@@ -356,8 +376,10 @@
 
     const pTok = usage ? usage.p : 0, cTok = usage ? usage.c : 0;
     const meta = serverMeta || { p: pTok, c: cTok, t: pTok + cTok, ms: 0, spd: 0, ttft: 0, at: Date.now() };
-    // meta 只挂最后一条
-    if (typeof window.appendMsgMeta === "function") window.appendMsgMeta(bubble, meta, roundAnswer, true);
+    const liveMeta = finishReason !== "abort" && finishReason !== "error";
+    if (typeof window.appendMsgMeta === "function") {
+      window.appendMsgMeta(bubble, meta, roundAnswer, liveMeta, liveMeta);
+    }
     if (failure && finishReason === "error" && typeof window.toast === "function") {
       window.toast(t("请求失败：") + failure);
     }
@@ -365,26 +387,34 @@
     // 中断落库有延迟，state.js 的 reloadAfterTurn 会等落库再返回（2026-12-14）。
     const scrollBox = $("chatScroll");
     const prevTop = scrollBox ? scrollBox.scrollTop : 0;
+    let reloaded = false;
     try {
       if (typeof window.loadState === "function") {
         await window.reloadAfterTurn(convRef.id, finishReason === "abort");
-        const activeNow = !!(window.conv && window.conv() && String(window.conv().id) === String(convRef.id));
-        if (activeNow) {
-          // 重建当前会话时不要默认强制滚底：操作者可能在回答中翻到了前面。
-          if (typeof window.renderChat === "function") window.renderChat({ noScroll: true });
-          if (typeof window.renderConvs === "function") window.renderConvs();
-          if (typeof window.refreshCtx === "function") window.refreshCtx();
-          if (wasFollowing) {
-            if (typeof window.scrollAfterReply === "function") window.scrollAfterReply(convRef.id, true);
-          } else if (scrollBox) {
-            scrollBox.scrollTop = prevTop;
-          }
-        } else if (typeof window.renderConvs === "function") {
-          // 后台会话结束：当前会话的线程和滚动位置都不碰，只刷新列表上的运行标记。
-          window.renderConvs();
-        }
+        reloaded = true;
       }
-    } catch (e) { /* 重载失败不影响本轮已经显示的内容 */ }
+    } catch (e) {
+      /* 重载失败不影响本轮已经显示的内容 */
+    } finally {
+      releaseStream();
+    }
+    if (reloaded) {
+      const activeNow = !!(window.conv && window.conv() && String(window.conv().id) === String(convRef.id));
+      if (activeNow) {
+        // 重建当前会话时不要默认强制滚底：操作者可能在回答中翻到了前面。
+        if (typeof window.renderChat === "function") window.renderChat({ noScroll: true });
+        if (typeof window.renderConvs === "function") window.renderConvs();
+        if (typeof window.refreshCtx === "function") window.refreshCtx();
+        if (wasFollowing) {
+          if (typeof window.scrollAfterReply === "function") window.scrollAfterReply(convRef.id, true);
+        } else if (scrollBox) {
+          scrollBox.scrollTop = prevTop;
+        }
+      } else if (typeof window.renderConvs === "function") {
+        // 后台会话结束：当前会话的线程和滚动位置都不碰，只刷新列表上的运行标记。
+        window.renderConvs();
+      }
+    }
     // 队列（P2-16）：本轮结束后由队列模块决定是否自动发下一条。
     // 停止/失败要暂停，且必须带「这一轮所属会话 id」，不能拿当前会话顶替。
     if (typeof window.queueAfterTurn === "function") {

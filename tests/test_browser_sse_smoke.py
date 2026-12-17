@@ -299,6 +299,41 @@ class BrowserSseSmokeCase(unittest.TestCase):
         self.assertLessEqual(sc.get("after", {}).get("top", 999), 2,
                              f"回答结束也不能把正在读旧内容的操作者拉走：{sc}")
 
+    def test_8_delete_confirm_keeps_the_thread_until_confirmed(self):
+        """停止后停在删除确认窗：后台 reload/409 重绘不能把回答框和删除入口擦掉；
+        确认后仍能把这一轮真正删掉（提问下标要按当前 state 重算）。"""
+        slow = [{"choices": [{"delta": {"content": f"第{i}段"}}]} for i in range(10)]
+        slow.append({"choices": [{"delta": {}, "finish_reason": "stop"}]})
+        self._reset(scripts=[slow], delay=0.25)
+        payload = self._run_smoke("abort-delete", "/chat", extra=("--abort-after", "800"))
+        check = payload.get("deleteCheck") or {}
+        self.assertTrue(payload.get("ok"), payload)
+        self.assertTrue((check.get("before") or {}).get("answer"),
+                        f"停止后应有中断回答：{check}")
+        self.assertGreaterEqual((check.get("before") or {}).get("delq", 0), 1, check)
+        self.assertTrue((check.get("during") or {}).get("dialog"),
+                        f"确认窗口不应被重绘关闭：{check}")
+        self.assertTrue((check.get("during") or {}).get("answer"),
+                        f"确认窗口打开时回答框被擦掉了：{check}")
+        self.assertGreaterEqual((check.get("during") or {}).get("delq", 0), 1,
+                               f"确认窗口打开时删除入口被擦掉了：{check}")
+        self.assertEqual((check.get("after") or {}).get("messages"), 0,
+                         f"确认删除后这一轮应清空：{check}")
+        self.assertFalse((check.get("after") or {}).get("answer"), check)
+
+    def test_9_delete_round_confirm_also_survives_reload(self):
+        slow = [{"choices": [{"delta": {"content": f"第{i}段"}}]} for i in range(10)]
+        slow.append({"choices": [{"delta": {}, "finish_reason": "stop"}]})
+        self._reset(scripts=[slow], delay=0.25)
+        payload = self._run_smoke("abort-delete", "/chat",
+                                  extra=("--abort-after", "800", "--delete-selector", ".del"))
+        check = payload.get("deleteCheck") or {}
+        self.assertTrue(payload.get("ok"), payload)
+        self.assertTrue((check.get("during") or {}).get("answer"),
+                        f"确认窗口打开时回答框被擦掉了：{check}")
+        self.assertEqual((check.get("after") or {}).get("messages"), 0, check)
+        self.assertFalse((check.get("after") or {}).get("answer"), check)
+
 
 if __name__ == "__main__":
     unittest.main()

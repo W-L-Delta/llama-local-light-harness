@@ -10,7 +10,7 @@ const DEFAULT_THEME = "#ffffff";
 const DEFAULT_ACCENT = "#4d6aff";
 
 const DEF_SETTINGS = { base: "http://127.0.0.1:8080",
-                         system: "", temp: 0.7, topp: 0.8, showSpaces: true, skin: "auto", accent: "", accentColor: "", trustSig: "", userName: "", userAvatar: "", rootWorkspace: "", language: "zh", scrollAfterReply: "bottom",   // bottom=滚到回答最底 / top=滚到回答开头
+                         system: "", temp: 0.7, topp: 0.8, showSpaces: true, skin: "auto", accent: "", accentColor: "", trustSig: "", userName: "", userAvatar: "", rootWorkspace: "", language: "zh", scrollAfterReply: "bottom", stream: true,   // bottom=滚到回答最底 / top=滚到回答开头；stream=流式传输
                          // buildSystem 显式接管（高级）：开启后完全替换内置组装，保存时会弹警告
                          sysOverride: false, sysOverrideText: "" };
 

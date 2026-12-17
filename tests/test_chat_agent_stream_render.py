@@ -52,7 +52,8 @@ class ToolTracePlacementTest(unittest.TestCase):
         self.assertIn("roundAnswer += action.text", AGENT_RENDER)
 
     def test_meta_only_on_the_last_bubble(self):
-        self.assertIn("window.appendMsgMeta(bubble, meta, roundAnswer, true)", AGENT_RENDER)
+        self.assertIn("window.appendMsgMeta(bubble, meta, roundAnswer, liveMeta, liveMeta)",
+                      AGENT_RENDER)
         self.assertNotIn("appendMsgMeta(bub,", AGENT_RENDER)
 
     def test_no_stale_single_bubble_reference(self):

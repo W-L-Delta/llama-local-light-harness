@@ -126,20 +126,21 @@ class AgentRenderJsTest(unittest.TestCase):
         self.assertIn("files: textFiles", render)
         self.assertIn("body.files", client)
 
-    def test_final_render_matches_the_old_path(self):
-        """流式期间用 noMath 省性能，每轮结束后必须把这一轮整段重绘（公式/代码增强才生效）。
+    def test_stream_appends_raw_and_finalizes_once(self):
+        """流式期间增量追加纯文本；回答结束/换轮时统一 md 重排。
 
-        旧 `streamRound` 每轮收尾就是 `bub.innerHTML = buildThink(reasoning) + md(answer)`
-        + `enhanceCode(bub)`；迁移后一开始只用一个气泡跑完整轮，2026-12-13 按旧逻辑
-        改回「一轮一个气泡」，所以这里是逐轮收尾（`roundAnswer` / `roundReasoning`）。
+        不再按 PAINT_MS 定时整段重绘，避免每个刷新周期重复跑 Markdown/KaTeX；
+        收尾仍要保留公式、代码增强、思考块重建与 sanitizeAnswer。
         """
         render = read("agent-render.js")
+        self.assertNotIn("PAINT_MS", render, "50ms 整段重绘已移除")
+        self.assertIn("appendData", render, "流式期间应增量追加文本节点")
+        self.assertIn("stream-raw", render, "增量文本容器")
         self.assertIn("window.md(text)", render, "收尾必须用 md 重排（公式）")
         self.assertIn("window.enhanceCode(bubble)", render, "收尾要跑代码块增强")
         self.assertIn("window.buildThink(roundReasoning)", render, "思考块要整段重建")
         self.assertIn("window.sanitizeAnswer(roundAnswer)", render, "收尾要清 think 残片")
-        # 流式期间那一次必须仍然是 noMath（否则每个 token 都跑 KaTeX）
-        self.assertIn("noMath: true", render)
+        self.assertIn("stream === false", render, "设置关闭时只累计不增量显示")
         # 服务端 meta（含 tok/s）要直接用在流式结束那一帧，别等重绘
         self.assertIn("serverMeta = action.message.meta", render)
         # 截断提示与空回复兜底也别丢

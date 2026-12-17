@@ -222,6 +222,7 @@
   .row.user .bub{background:var(--user-bg);border-color:var(--user-line);border-bottom-right-radius:3px}
   .row.assistant .bub{border-bottom-left-radius:3px}
   .bub p{margin:0 0 8px}.bub p:last-child{margin:0}
+  .bub .stream-raw{white-space:pre-wrap;word-break:break-word}
   .bub pre{font-family:ui-monospace,"Cascadia Code","JetBrains Mono",Consolas,monospace;
     tab-size:4;-moz-tab-size:4;line-height:1.55}
   /* 代码块行首缩进的「空格点」：用背景画，不参与布局。
