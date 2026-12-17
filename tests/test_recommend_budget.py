@@ -190,6 +190,24 @@ class ProcessNamesTest(unittest.TestCase):
         lookup.assert_not_called()
 
 
+class RecommendRamReserveUiTest(unittest.TestCase):
+    """推荐询问页的内存预留：默认 3GB，用户可改，结果预算按所选值显示。"""
+
+    REC_JS = (ROOT / "panel" / "assets" / "ui" / "recommend.js").read_text(encoding="utf-8")
+    EN = (ROOT / "panel" / "assets" / "ui" / "i18n-en.js").read_text(encoding="utf-8")
+
+    def test_form_exposes_reserve_with_default_3(self):
+        self.assertIn('id="recRamReserve"', self.REC_JS)
+        self.assertIn("ram_reserve_gb: 3", self.REC_JS)
+        self.assertIn("系统内存预留（GB）", self.REC_JS)
+        self.assertIn('"系统内存预留（GB）":', self.EN)
+
+    def test_form_collect_and_budget_use_reserve(self):
+        self.assertIn("ram_reserve_gb: (() => {", self.REC_JS)
+        self.assertIn("预留 {reserve} MiB", self.REC_JS)
+        self.assertIn("预留 {reserve} MiB", self.EN)
+
+
 class RecommendUiForeignEscTest(unittest.TestCase):
     """REC-03 前端：进程名要 esc；纯数字 PID 不能当程序名拼进 innerHTML。"""
 
