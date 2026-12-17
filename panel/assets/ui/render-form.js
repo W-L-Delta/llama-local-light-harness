@@ -183,6 +183,14 @@ function fillForm() {
   // 语言切换（i18n.js 的 storage 事件）调用的就是这里。
   function renderFormTexts(d, m) {
     if (!d || !m) return;
+    // 模型卡提示：ngl 超过实际层数不再有额外效果（99 只是「全部上卡」的常用写法）
+    const nglMaxEl = $("#nglMaxHint");
+    if (nglMaxEl) {
+      const maxLayers = Number(m.layers) || 0;
+      nglMaxEl.textContent = maxLayers > 0
+        ? T("本模型最大有效 ngl：{n} 层（≥{n} 即全部上卡）", { n: maxLayers })
+        : T("层数未知（读不到 GGUF 头）");
+    }
     $("#faLbl").textContent = $("#fa").checked ? T("开启") : T("关闭");
     $("#visionLbl").textContent = $("#vision").checked ? T("开启") : T("关闭");
     $("#visionHint").textContent = visionReasonText(m.vision_reason) || ($("#vision").disabled ? T("当前模型不可用") : T("可用"));
