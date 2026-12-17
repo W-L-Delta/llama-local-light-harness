@@ -69,6 +69,24 @@ def _conf_nmoe(values: dict, role: str) -> int:
         return 0
 
 
+def _conf_moe_cache_mib(values: dict, role: str) -> int:
+    """卡段/``[server]`` 的 ``moe_cache_mib``（CEN-01，0 = 不启用）。"""
+    section = "gpu" if role == "base" else role
+    raw = cfg_get(values, section, "moe_cache_mib", "")
+    if str(raw or "").strip() == "":
+        raw = cfg_get(values, "server", "moe_cache_mib", "0")
+    try:
+        return max(0, int(str(raw or "0").strip()))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _extra_moe_cache_mib(values: dict, role: str) -> int | None:
+    """extra_args 里手写的 ``--moe-cache-mib``（启动器手写优先）。"""
+    m = re.search(r"--moe-cache-mib(?:=|\s+)(\d+)", _extra_args(values, role) or "")
+    return int(m.group(1)) if m else None
+
+
 def _model_layers(info: dict) -> int:
     """模型层数：优先用调用方给的，其次读 GGUF 头（gguf_meta 自己带缓存）。"""
     try:
@@ -131,7 +149,10 @@ def estimate_vram_mb(values: dict, role: str, info: dict) -> int:
     # Engram（W3-05）：按 ssd/ram/vram 拆预算；没配置时 budget() 退回「表当普通权重」的旧口径
     split = engram_budget(info)
     weights_mb = split["weights_mb"] * gpu_frac
-    return int(weights_mb + kv_mb + split["gpu_mb"] + mtp_mb(info))
+    cache_mb = _extra_moe_cache_mib(values, role)
+    if cache_mb is None:
+        cache_mb = _conf_moe_cache_mib(values, role)
+    return int(weights_mb + kv_mb + split["gpu_mb"] + mtp_mb(info) + max(0, cache_mb))
 
 
 def estimate_ram_mb(values: dict, role: str, info: dict) -> int:

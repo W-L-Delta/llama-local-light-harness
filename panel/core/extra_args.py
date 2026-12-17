@@ -39,6 +39,8 @@ _ALIASES: dict[str, tuple[str, str, bool]] = {
     "--no-mmap": ("--mmap", "mmap", False),
     "--cpu-moe": ("--moe", "MoE 卸载", False),
     "--n-cpu-moe": ("--moe", "MoE 卸载", True),
+    "--moe-cache-mib": ("--moe-cache-mib", "MoE 缓存", True),
+    "--moe-cache-cpu-share": ("--moe-cache-cpu-share", "MoE 缓存 CPU 份额", True),
     "--load-mode": ("--load-mode", "Engram 加载模式", True),
     "--lazy-mode": ("--lazy-mode", "Engram 懒加载", True),
     "-ot": ("-ot", "Engram 张量位置", True),
@@ -162,6 +164,13 @@ def card_flags(effective: dict) -> dict[str, tuple[str | None, str]]:
         flags["--moe"] = (str(n_cpu_moe), "MoE 卸载")
     elif effective.get("cpu_moe"):
         flags["--moe"] = ("all", "MoE 卸载")
+    # CEN-01：MoE 专家 GPU 缓存（卡段一等字段）
+    moe_cache_mib = int(effective.get("moe_cache_mib") or 0)
+    if moe_cache_mib > 0:
+        flags["--moe-cache-mib"] = (str(moe_cache_mib), "MoE 缓存")
+    moe_cache_share = str(effective.get("moe_cache_cpu_share") or "").strip()
+    if moe_cache_share:
+        flags["--moe-cache-cpu-share"] = (moe_cache_share, "MoE 缓存 CPU 份额")
     mode = str(effective.get("engram_mode") or "")
     if mode in ("ssd", "ram"):
         flags["--load-mode"] = ("mmap", "Engram 加载模式")

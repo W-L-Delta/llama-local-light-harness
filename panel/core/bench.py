@@ -1,24 +1,16 @@
-"""调参基准（bench.json）读写：从 core/tuning.py 拆出，由 tuning 再导出保持原接口。"""
+"""调参基准（bench.json）读写：从 core/tuning.py 拆出，由 tuning 再导出保持原接口。
+
+读写在 ``core.tuner_cache``（CEN-02）：除了实测 tps，还包括模型/硬件/构建/探针指纹
+与精调结果；这里保留旧函数名，避免调用方改动。
+"""
 from __future__ import annotations
 
-import json
-
-from core import atomicfile
-from core.panelpaths import BENCH_FILE
+from core import tuner_cache
 
 
 def load_bench() -> dict:
-    try:
-        data = json.loads(BENCH_FILE.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    return tuner_cache.read_all()
 
 
 def save_bench(role: str, entry: dict) -> None:
-    # 读-改-写要在一把锁里完成：两个标签页同时测速会互相覆盖；
-    # 就地 write_text 被中断还会把整个 bench.json 写空（历史实测速度全丢）。
-    try:
-        atomicfile.update_json(BENCH_FILE, lambda data: data.__setitem__(role, entry))
-    except OSError:
-        pass
+    tuner_cache.put_entry(role, entry)

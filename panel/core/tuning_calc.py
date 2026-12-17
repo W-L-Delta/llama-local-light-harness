@@ -94,22 +94,27 @@ def _rec_engram(info: dict, hw: dict, experts: int, notes: list) -> tuple[dict, 
 def _rec_offload(meta: dict, weights_mb: float, layers: int, experts: int, avail: int,
                  ctx: int, ctx_per: int, sessions: int, offload_ok: bool,
                  mmproj_mb: float, engram_gpu_mb: float, draft_mb: float, notes: list,
-                 ctk: str, ctv: str) -> tuple[int, int, float, int, int, float]:
-    """挑 ngl/nmoe；放不下就砍每会话 ctx，返回最终 ctx/KV 与峰值显存占用。"""
+                 ctk: str, ctv: str, moe_cache_mib: float = 0.0) -> tuple[int, int, float, int, int, float]:
+    """挑 ngl/nmoe；放不下就砍每会话 ctx，返回最终 ctx/KV 与峰值显存占用。
+
+    卡上已有的 ``--moe-cache-mib`` 计入同一块显存预算（CEN-01）；推荐不私自关掉
+    它，否则峰值会少算、搜索闸门也会放行超显存的候选。
+    """
     kv_total = kv_cache_mb(meta, ctx, ctk, ctv)
 
     def need_mb(ngl: int, nmoe: int) -> float:
-        """GPU 侧占用：权重（按上卡比例）+ 对应层 KV + 计算缓冲 + 投影 + 常驻表 + MTP 草稿。"""
+        """GPU 侧占用：权重（按上卡比例）+ 对应层 KV + 计算缓冲 + 投影 + 常驻表 + MTP 草稿 + MoE 缓存。"""
         return gpu_need_mb(weights_mb, kv_total, ngl, layers, nmoe=nmoe,
                            experts=experts, buffer_mb=compute_buffer_mb(ctx),
                            mmproj_mb=mmproj_mb, extra_gpu_mb=engram_gpu_mb,
-                           draft_mb=draft_mb)
+                           draft_mb=draft_mb, moe_cache_mib=moe_cache_mib)
 
     config: dict = {}
     while True:
         config = pick_offload(weights_mb, kv_total, layers, experts, avail,
                               compute_buffer_mb(ctx), mmproj_mb, offload_ok,
-                              extra_gpu_mb=engram_gpu_mb, draft_mb=draft_mb)
+                              extra_gpu_mb=engram_gpu_mb, draft_mb=draft_mb,
+                              moe_cache_mib=moe_cache_mib)
         if config:
             break
         if ctx_per > 2048:

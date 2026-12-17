@@ -194,6 +194,12 @@
       ...(Number(p.n_cpu_moe) > 0
         ? [["n_cpu_moe", T("专家放内存的层数（0=不启用）"), "number"]]
         : []),
+      ...((Number(p.moe_cache_mib) > 0 || Number(c.moe_cache_mib) > 0)
+        ? [["moe_cache_mib", T("MoE 专家 GPU 缓存（MiB，0=不启用）"), "number"]]
+        : []),
+      ...((p.moe_cache_cpu_share || c.moe_cache_cpu_share)
+        ? [["moe_cache_cpu_share", T("MoE 缓存 CPU 份额（0~1，留空=默认）"), "text"]]
+        : []),
       ["cpu_moe", T("专家全放内存"), "bool"],
       ...(p.engram_mode !== undefined
         ? [["engram_mode", T("Engram 位置"), "engram"]]
@@ -242,6 +248,7 @@
       })
       + (b.mmproj_mb ? T(" + 投影 {mb}", { mb: b.mmproj_mb }) : "")
       + (b.mtp_mb ? T(" + MTP {mb}", { mb: b.mtp_mb }) : "")
+      + (b.moe_cache_mib ? T(" + MoE 缓存 {mb}", { mb: b.moe_cache_mib }) : "")
       + (b.engram_gpu_mb ? T(" + Engram {mb}", { mb: b.engram_gpu_mb }) : "")
       + " = <b>" + b.peak_mb + "</b> MiB → " + fitsTxt
       + (b.gpu_share < 1 ? '<span style="color:var(--dim2)">' + esc(T("（GPU 份额 {pct}%）", { pct: Math.round(b.gpu_share * 100) })) + "</span>" : "")

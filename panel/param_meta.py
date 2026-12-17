@@ -29,6 +29,8 @@ PARAM_APPLIES = {
     "no_mmap": RESTART,
     "cpu_moe": RESTART,
     "n_cpu_moe": RESTART,
+    "moe_cache_mib": RESTART,        # CEN-01：--moe-cache-mib；0 = 不启用
+    "moe_cache_cpu_share": RESTART,  # CEN-01：--moe-cache-cpu-share；空 = 默认
     "engram_mode": RESTART,     # ssd | ram | vram；空 = 不启用（外置表不加载、不计预算）
     "engram_path": RESTART,     # 外置表（--ple）；仅 engram_mode 非空时生效；空 = 用内置表
     "parallel": RESTART,

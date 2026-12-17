@@ -265,8 +265,9 @@ def tuning_reference(role: str = "") -> dict:
         mp = resolve_path(info["mmproj"])
         mmproj_mb = image_size(mp) / (1024 * 1024) if mp.exists() else 0.0
     draft_mb = mtp_mb(info)
+    moe_cache_mib = max(0, as_int(info.get("moe_cache_mib"), 0))
     peak_mb = (weights_budget_mb * share + kv_mb * share + buffer_mb + mmproj_mb
-               + split["gpu_mb"] + draft_mb)
+               + split["gpu_mb"] + draft_mb + moe_cache_mib)
     total = int(hw.get("vram_total_mb") or 0)
     used = int(hw.get("vram_used_mb") or 0)
     used_pct = (used / total * 100.0) if total > 0 else 0.0
@@ -366,6 +367,7 @@ def tuning_reference(role: str = "") -> dict:
             "engram_vram_warning": bool(split["vram_warning"]),
             "engram_note": split["note"],
             "mtp_mb": round(draft_mb),
+            "moe_cache_mib": moe_cache_mib,
             "peak_mb": round(peak_mb),
             "vram_pct": round(used_pct),
         },
@@ -444,9 +446,15 @@ def recommend_card(payload: dict) -> dict:
     if draft_mb:
         notes.append(f"MTP 草稿模型约占 {draft_mb:.0f} MiB 显存（已计入推荐预算）")
     mmproj_mb, vision = _rec_vision(info, want_vision, notes)
+    # 卡上已有的 MoE GPU cache（CEN-01）：是一等字段，也是显存加项；推荐保留它并计入预算
+    moe_cache_mib = max(0, as_int(info.get("moe_cache_mib"), 0))
+    moe_cache_share = str(info.get("moe_cache_cpu_share") or "").strip()
+    if moe_cache_mib:
+        notes.append(f"MoE 专家 GPU 缓存 {moe_cache_mib} MiB（--moe-cache-mib）已计入显存峰值")
     ctx, ctx_per, kv_total, ngl, nmoe, peak = _rec_offload(
         meta, weights_mb, layers, experts, avail, ctx, ctx_per, sessions,
-        offload_ok, mmproj_mb, engram_gpu_mb, draft_mb, notes, ctk, ctv)
+        offload_ok, mmproj_mb, engram_gpu_mb, draft_mb, notes, ctk, ctv,
+        moe_cache_mib=moe_cache_mib)
     is_moe, cpu_moe, n_cpu_moe, share = _rec_moe(
         experts, experts_used, layers, nmoe, ngl, offload_ok, notes)
     # 内存侧：可用 = 总内存 − 当前已占用 − 用户在询问页设置的预留（默认 3 GiB）；
@@ -485,11 +493,14 @@ def recommend_card(payload: dict) -> dict:
     # 「必须全上显存」时，光 vram 装得下不算数，得真的每层都在 GPU 上
     fits = bool(vram_fits and (offload_ok or ngl >= layers))
     proposed = _rec_proposed(profile, ngl, ctx, sessions, ctk, ctv, cpu_moe,
-                             n_cpu_moe, extra, vision, want_web, auto_engram)
+                             n_cpu_moe, extra, vision, want_web, auto_engram,
+                             moe_cache_mib=moe_cache_mib,
+                             moe_cache_cpu_share=moe_cache_share)
     reasons = _rec_reasons(purposes, purpose, profile, ctx_per, sessions, ctx,
                            quality, ctk, ctv, hw, cpu_moe, experts, experts_used)
     budget = _rec_budget(hw, avail, weights_mb, split, share, kv_total, ctx,
-                         mmproj_mb, draft_mb, peak, fits, vram_fits)
+                         mmproj_mb, draft_mb, peak, fits, vram_fits,
+                         moe_cache_mib=moe_cache_mib)
     budget.update(moe_ram)
     return {
         "role": role,
@@ -548,6 +559,20 @@ def apply_recommend(payload: dict) -> dict:
     eff_n_cpu_moe = want_n_cpu_moe if "n_cpu_moe" in p else as_int(info.get("n_cpu_moe"), 0)
     if eff_cpu_moe and eff_n_cpu_moe:
         raise ValueError("--cpu-moe 与 --n-cpu-moe 只能二选一")
+    # CEN-01：MoE 专家 GPU 缓存（一等字段）；只在 payload 带键时写
+    want_moe_cache_mib = _int("moe_cache_mib", 0, 1048576)
+    want_moe_cache_share = str(p.get("moe_cache_cpu_share") or "").strip()
+    if want_moe_cache_share:
+        try:
+            share_v = float(want_moe_cache_share)
+        except ValueError:
+            raise ValueError("--moe-cache-cpu-share 需是 0..1 之间的数字") from None
+        if share_v != share_v or not 0.0 <= share_v <= 1.0:
+            raise ValueError("--moe-cache-cpu-share 需在 0..1 之间")
+    eff_moe_cache_mib = (want_moe_cache_mib if "moe_cache_mib" in p
+                         else as_int(info.get("moe_cache_mib"), 0))
+    eff_moe_cache_share = (want_moe_cache_share if "moe_cache_cpu_share" in p
+                           else str(info.get("moe_cache_cpu_share") or "").strip())
     want_engram = str(p.get("engram_mode") or "").strip().lower()
     if "engram_mode" in p and want_engram not in ("", "ssd", "ram", "vram"):
         raise ValueError("Engram 位置只能是 ssd / ram / vram")
@@ -573,6 +598,10 @@ def apply_recommend(payload: dict) -> dict:
         updates[section]["cpu_moe"] = "true" if eff_cpu_moe else "false"
     if "n_cpu_moe" in p:
         updates[section]["n_cpu_moe"] = str(eff_n_cpu_moe)
+    if "moe_cache_mib" in p:
+        updates[section]["moe_cache_mib"] = str(eff_moe_cache_mib)
+    if "moe_cache_cpu_share" in p:
+        updates[section]["moe_cache_cpu_share"] = eff_moe_cache_share
     if "engram_mode" in p:
         updates[section]["engram_mode"] = eff_engram
     for key in SAMPLING_KEYS:
@@ -612,6 +641,8 @@ def apply_recommend(payload: dict) -> dict:
         "no_mmap": bool(info.get("no_mmap")),
         "cpu_moe": eff_cpu_moe,
         "n_cpu_moe": eff_n_cpu_moe,
+        "moe_cache_mib": eff_moe_cache_mib,
+        "moe_cache_cpu_share": eff_moe_cache_share,
         "engram_mode": eff_engram,
         "engram_path": str(info.get("engram_path_cfg") or ""),
     }

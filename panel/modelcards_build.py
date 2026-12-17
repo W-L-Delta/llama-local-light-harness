@@ -428,6 +428,13 @@ def _policy_fields(values: dict, role: str, section: str, vision_ok: bool) -> di
                 cfg_get(values, "server", "n_cpu_moe", "0")), 0)))
     offload_flags = {key: _offload_bool(values, section, key) for key in
                      ("no_kv_offload", "no_op_offload", "mlock", "no_mmap", "cpu_moe")}
+    # MoE GPU 缓存（CEN-01）：卡段优先、回落 [server]；0/空 = 不启用
+    moe_cache_mib = max(0, min(1048576, as_int(
+        cfg_get(values, section, "moe_cache_mib",
+                cfg_get(values, "server", "moe_cache_mib", "0")), 0)))
+    moe_cache_share = str(cfg_get(
+        values, section, "moe_cache_cpu_share",
+        cfg_get(values, "server", "moe_cache_cpu_share", "")) or "").strip()
     # 线程（-t）：卡段优先、回落 [server]（W7-04；启动器同口径）
     thr_card = max(1, min(64, as_int(
         cfg_get(values, section, "threads", cfg_get(values, "server", "threads", "8")), 8)))
@@ -466,6 +473,9 @@ def _policy_fields(values: dict, role: str, section: str, vision_ok: bool) -> di
         "no_mmap": offload_flags["no_mmap"],
         "cpu_moe": offload_flags["cpu_moe"],
         "n_cpu_moe": n_cpu_moe,
+        # CEN-01：--moe-cache-mib N / --moe-cache-cpu-share F 一等字段（空 = 不传）
+        "moe_cache_mib": moe_cache_mib,
+        "moe_cache_cpu_share": moe_cache_share,
         "threads_batch": tb_card,
         "batch_size": batch_card,
         "ubatch_size": ubatch_card,

@@ -352,7 +352,8 @@ build_args() {
   case "${cont_batching,,}" in false|0|no|off) ARGS+=(--no-cont-batching) ;; esac
   # ---- 卸载 / 内存（W7-07）与 Engram（W3-06）：extra_args 里手写的同名 flag 优先 ----
   handled_nokv=0; handled_noop=0; handled_mlock=0; handled_mmap=0
-  handled_moe=0; handled_load=0; handled_lazy=0; handled_ot=0; handled_ple=0
+  handled_moe=0; handled_moecache=0; handled_moecache_share=0
+  handled_load=0; handled_lazy=0; handled_ot=0; handled_ple=0
   if extra_has "$extra_all" '(^|[[:space:]])--no-kv-offload([[:space:]]|=|$)'; then
     handled_nokv=1; warn "extra_args 里已手写 --no-kv-offload：字段不再重复生成"; fi
   if extra_has "$extra_all" '(^|[[:space:]])--no-op-offload([[:space:]]|=|$)'; then
@@ -363,6 +364,10 @@ build_args() {
     handled_mmap=1; warn "extra_args 里已手写 mmap 参数：字段不再重复生成"; fi
   if extra_has "$extra_all" '(^|[[:space:]])--(n-cpu-moe|cpu-moe)([[:space:]]|=|$)'; then
     handled_moe=1; warn "extra_args 里已手写 MoE 卸载参数：字段不再重复生成"; fi
+  if extra_has "$extra_all" '(^|[[:space:]])--moe-cache-mib([[:space:]]|=|$)'; then
+    handled_moecache=1; warn "extra_args 里已手写 --moe-cache-mib：字段不再重复生成"; fi
+  if extra_has "$extra_all" '(^|[[:space:]])--moe-cache-cpu-share([[:space:]]|=|$)'; then
+    handled_moecache_share=1; warn "extra_args 里已手写 --moe-cache-cpu-share：字段不再重复生成"; fi
   if extra_has "$extra_all" '(^|[[:space:]])--load-mode([[:space:]]|=|$)'; then
     handled_load=1; warn "extra_args 里已手写 --load-mode：字段不再重复生成"; fi
   if extra_has "$extra_all" '(^|[[:space:]])--lazy-mode([[:space:]]|=|$)'; then
@@ -382,6 +387,17 @@ build_args() {
     [ "$n_cpu_moe" -gt 256 ] && n_cpu_moe=256
     if [ "$n_cpu_moe" -gt 0 ]; then ARGS+=(--n-cpu-moe "$n_cpu_moe")
     elif conf_bool "$section" cpu_moe; then ARGS+=(--cpu-moe); fi
+  fi
+  # MoE 专家 GPU 缓存（CEN-01）：卡段优先、回落 [server]；0/空 = 不传
+  if [ "$handled_moecache" = 0 ]; then
+    moe_cache_mib="$(gvr "$section" server moe_cache_mib 0)"
+    case "$moe_cache_mib" in ''|*[!0-9]*) moe_cache_mib=0 ;; esac
+    [ "$moe_cache_mib" -gt 1048576 ] && moe_cache_mib=1048576
+    if [ "$moe_cache_mib" -gt 0 ]; then ARGS+=(--moe-cache-mib "$moe_cache_mib"); fi
+  fi
+  if [ "$handled_moecache_share" = 0 ]; then
+    moe_cache_share="$(gvr "$section" server moe_cache_cpu_share '')"
+    if [ -n "$moe_cache_share" ]; then ARGS+=(--moe-cache-cpu-share "$moe_cache_share"); fi
   fi
   # Engram：ssd=mmap+lazy on，ram=mmap+lazy off，vram 要关 lazy 才能把表真正放显存
   # （W3-10 真机：只给 -ot CUDA0、lazy 仍为默认 on 时，表会留在 CPU_Mapped，显存不涨）

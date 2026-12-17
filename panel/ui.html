@@ -302,6 +302,13 @@
           <span class="hint" data-i18n="专家放内存的层数（0=不启用）">专家放内存的层数（0=不启用）</span>
         </div>
         <div class="hint" data-i18n="MoE 新卡默认把专家放内存；稠密模型自动忽略。与上面的开关二选一">MoE 新卡默认把专家放内存；稠密模型自动忽略。与上面的开关二选一</div>
+        <div class="ctl" style="flex-wrap:wrap">
+          <input type="number" id="moeCacheMib" min="0" max="1048576" step="64" placeholder="MoE 缓存 MiB（0=不启用）">
+          <span class="hint" data-i18n="MoE 专家 GPU 缓存（MiB，0=不启用）">MoE 专家 GPU 缓存（MiB，0=不启用）</span>
+          <input type="number" id="moeCacheCpuShare" min="0" max="1" step="0.05" placeholder="CPU 份额（留空=默认）">
+          <span class="hint" data-i18n="缓存未命中时由 CPU 计算的比例（0~1，留空=默认）">缓存未命中时由 CPU 计算的比例（0~1，留空=默认）</span>
+        </div>
+        <div class="hint" data-i18n="MoE 缓存会占用显存；改完需要应用并重启">MoE 缓存会占用显存；改完需要应用并重启</div>
       </div>
 
       <div class="field">

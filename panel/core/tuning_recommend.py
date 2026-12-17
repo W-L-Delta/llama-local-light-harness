@@ -147,6 +147,8 @@ def _rec_no_gpu_result(role: str, info: dict, cur: dict, purposes: list, quality
         "extra_args": cur.get("extra_args") or "",
         "vision": "true" if cur["vision"] else "false",
         "web": "true" if cur["web"] else "false",
+        "moe_cache_mib": str(as_int(info.get("moe_cache_mib"), 0)),
+        "moe_cache_cpu_share": str(info.get("moe_cache_cpu_share") or ""),
     }
     return {
         "role": role,
@@ -162,7 +164,7 @@ def _rec_no_gpu_result(role: str, info: dict, cur: dict, purposes: list, quality
         "budget": {"vram_total_mb": 0, "vram_others_mb": 0, "reserve_mb": 400,
                    "available_mb": 0, "weights_mb": 0, "weights_gpu_mb": 0,
                    "kv_mb": 0, "kv_gpu_mb": 0, "buffer_mb": 0, "mmproj_mb": 0,
-                   "mtp_mb": 0,
+                   "mtp_mb": 0, "moe_cache_mib": 0,
                    "engram_mb": 0, "engram_mode": "", "engram_gpu_mb": 0,
                    "engram_ram_mb": 0, "engram_note": "", "vram_warning": False,
                    "peak_mb": 0, "gpu_share": 1, "fits": False, "vram_fits": False},
@@ -191,7 +193,8 @@ def _rec_vision(info: dict, want_vision: bool, notes: list) -> tuple[float, bool
 
 def _rec_proposed(profile: dict, ngl: int, ctx: int, sessions: int, ctk: str, ctv: str,
                   cpu_moe: bool, n_cpu_moe: int, extra: str, vision: bool,
-                  want_web: bool, auto_engram: str) -> dict:
+                  want_web: bool, auto_engram: str, moe_cache_mib: int = 0,
+                  moe_cache_cpu_share: str = "") -> dict:
     """一键推荐要写进配置卡段的值（采样参数按用途档追加）。"""
     proposed = {
         "n_gpu_layers": str(ngl),
@@ -203,6 +206,9 @@ def _rec_proposed(profile: dict, ngl: int, ctx: int, sessions: int, ctk: str, ct
         "max_tokens": str(profile["max_tokens"]),
         "cpu_moe": "true" if cpu_moe else "false",
         "n_cpu_moe": str(n_cpu_moe),
+        # CEN-01：MoE 缓存是一等字段；一键推荐不擅自关掉/改写它
+        "moe_cache_mib": str(int(moe_cache_mib or 0)),
+        "moe_cache_cpu_share": str(moe_cache_cpu_share or ""),
         "extra_args": extra,
         "vision": "true" if vision else "false",
         "web": "true" if want_web else "false",
@@ -225,6 +231,8 @@ def _rec_current(info: dict, cur: dict, cur_engram: str) -> dict:
         "max_tokens": str(info.get("max_tokens")),
         "cpu_moe": "true" if info.get("cpu_moe") else "false",
         "n_cpu_moe": str(as_int(info.get("n_cpu_moe"), 0)),
+        "moe_cache_mib": str(as_int(info.get("moe_cache_mib"), 0)),
+        "moe_cache_cpu_share": str(info.get("moe_cache_cpu_share") or ""),
         "engram_mode": cur_engram,
         "extra_args": cur.get("extra_args") or "",
         "vision": "true" if cur["vision"] else "false",
@@ -235,7 +243,8 @@ def _rec_current(info: dict, cur: dict, cur_engram: str) -> dict:
 
 def _rec_budget(hw: dict, avail: int, weights_mb: float, split: dict, share: float,
                 kv_total: float, ctx: int, mmproj_mb: float, draft_mb: float,
-                peak: float, fits: bool, vram_fits: bool) -> dict:
+                peak: float, fits: bool, vram_fits: bool,
+                moe_cache_mib: float = 0.0) -> dict:
     """显存预算明细（界面「预算」一栏）。"""
     return {
         "vram_total_mb": hw["vram_total_mb"],
@@ -257,6 +266,7 @@ def _rec_budget(hw: dict, avail: int, weights_mb: float, split: dict, share: flo
         "buffer_mb": round(compute_buffer_mb(ctx)),
         "mmproj_mb": round(mmproj_mb),
         "mtp_mb": round(draft_mb),
+        "moe_cache_mib": round(float(moe_cache_mib or 0)),
         "peak_mb": round(peak),
         "gpu_share": round(share, 3),
         "fits": fits,

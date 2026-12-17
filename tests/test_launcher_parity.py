@@ -362,6 +362,31 @@ class LauncherParityTest(unittest.TestCase):
             self.assertNotIn("--cpu-moe", tokens)
 
     @retry(times=2, delay=2.0)
+    def test_moe_cache_flags_match(self):
+        conf = self._conf_with(
+            "moe-cache",
+            card_lines="moe_cache_mib = 6000\nmoe_cache_cpu_share = 0.5\n")
+        sh, ps = self._both(conf)
+        self.assertEqual(sh, ps, "MoE 缓存参数两端必须逐字一致")
+        for tokens in (sh, ps):
+            self.assertEqual(tokens[tokens.index("--moe-cache-mib") + 1], "6000")
+            self.assertEqual(tokens[tokens.index("--moe-cache-cpu-share") + 1], "0.5")
+
+    @retry(times=2, delay=2.0)
+    def test_handwritten_moe_cache_wins(self):
+        conf = self._conf_with(
+            "moe-cache-dup",
+            card_lines="moe_cache_mib = 6000\n"
+                       "extra_args = --moe-cache-mib 1000 --moe-cache-cpu-share 0.9\n")
+        sh, ps = self._both(conf)
+        self.assertEqual(sh, ps)
+        for tokens in (sh, ps):
+            self.assertEqual(tokens.count("--moe-cache-mib"), 1)
+            self.assertEqual(tokens[tokens.index("--moe-cache-mib") + 1], "1000")
+            self.assertEqual(tokens.count("--moe-cache-cpu-share"), 1)
+            self.assertEqual(tokens[tokens.index("--moe-cache-cpu-share") + 1], "0.9")
+
+    @retry(times=2, delay=2.0)
     def test_handwritten_n_cpu_moe_wins(self):
         conf = self._conf_with(
             "offload-dup",
