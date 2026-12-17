@@ -181,6 +181,20 @@ function fillForm() {
 
   // 只写文案/提示/动态选项，不改任何可编辑的值。
   // 语言切换（i18n.js 的 storage 事件）调用的就是这里。
+  function updateParallelHint() {
+    const hintEl = $("#parallelHint");
+    if (!hintEl) return;
+    const par = Math.max(1, Math.min(16, Number(($("#parallel") || {}).value) || 1));
+    const ctx = Math.max(0, Number(($("#ctx") || {}).value) || 0);
+    const per = par > 0 ? Math.floor(ctx / par) : 0;
+    const perText = ctx > 0 ? (typeof fmtNum === "function" ? fmtNum(per) : String(per)) : "—";
+    hintEl.textContent = par > 1
+      ? T("并发 {n} 槽：同一模型可同时在 {n} 个会话回答；每会话上下文 {ctx}", {
+          n: par, ctx: perText,
+        })
+      : T("单会话：同一模型同一时间只回答一个会话");
+  }
+
   function renderFormTexts(d, m) {
     if (!d || !m) return;
     // 模型卡提示：ngl 超过实际层数不再有额外效果（99 只是「全部上卡」的常用写法）
@@ -191,6 +205,7 @@ function fillForm() {
         ? T("本模型最大有效 ngl：{n} 层（≥{n} 即全部上卡）", { n: maxLayers })
         : T("层数未知（读不到 GGUF 头）");
     }
+    updateParallelHint();
     $("#faLbl").textContent = $("#fa").checked ? T("开启") : T("关闭");
     $("#visionLbl").textContent = $("#vision").checked ? T("开启") : T("关闭");
     $("#visionHint").textContent = visionReasonText(m.vision_reason) || ($("#vision").disabled ? T("当前模型不可用") : T("可用"));
@@ -457,3 +472,8 @@ function fillForm() {
     const pct = (Number(r.value) / Number(r.max)) * 100;
     r.style.setProperty("--fill", pct + "%");
   }
+
+  const parallelInputEl = $("#parallel");
+  if (parallelInputEl) parallelInputEl.addEventListener("input", updateParallelHint);
+  const ctxInputEl = $("#ctx");
+  if (ctxInputEl) ctxInputEl.addEventListener("input", updateParallelHint);

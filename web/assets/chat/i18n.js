@@ -403,6 +403,8 @@ I18N.register({
     "The selected model is not loaded: you can type, but cannot send while another conversation is still answering.",
   "这个模型正在另一个会话回答：请等它结束或换一个已加载的模型再发；打字不受影响。":
     "This model is answering in another conversation: wait, or switch to another loaded model before sending; typing is unaffected.",
+  "这个模型的并发槽已满（{n} 个会话正在回答）：请等一个会话结束，或到控制台把「并发槽」调大后再发。":
+    "All parallel slots for this model are busy ({n} chats answering): wait for one to finish, or raise Parallel slots in the console and send again.",
   "等这轮回答结束再摘要": "Wait for this turn to finish before summarizing",
   "请先设置总工作区": "Set a total workspace first",
   "读取图片失败：{msg}": "Failed to read the image: {msg}",

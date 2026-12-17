@@ -157,7 +157,7 @@ threads_batch = 8     ; -tb 批处理线程；留空 = 跟随 threads（MoE/大�
 batch_size  = 2048    ; -b；留空 = llama.cpp 默认
 ubatch_size = 512     ; -ub；必须 <= batch_size，留空 = 默认
 cont_batching = true  ; 连续批处理；false 才发 --no-cont-batching
-parallel    = 1        ; 并发槽位，1 = 满上下文给单会话
+parallel    = 1        ; 并发槽位 = 同一模型最多同几个会话同时回答；-c 总上下文按槽均分（每会话 = ctx_size / parallel）
 
 [gpu]
 n_gpu_layers = 35      ; 全上卡；装不下就调小
