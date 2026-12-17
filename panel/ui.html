@@ -295,6 +295,16 @@
       </div>
 
       <div class="field">
+        <label><b data-i18n="MoE 专家放内存">MoE 专家放内存</b><span class="k">--cpu-moe / --n-cpu-moe</span></label>
+        <div class="ctl" style="flex-wrap:wrap">
+          <label class="switch"><input type="checkbox" id="cpuMoe"><span class="track"></span><span class="lbl" data-i18n="专家全放内存">专家全放内存</span></label>
+          <input type="number" id="nCpuMoe" min="0" max="256" placeholder="0">
+          <span class="hint" data-i18n="专家放内存的层数（0=不启用）">专家放内存的层数（0=不启用）</span>
+        </div>
+        <div class="hint" data-i18n="MoE 新卡默认把专家放内存；稠密模型自动忽略。与上面的开关二选一">MoE 新卡默认把专家放内存；稠密模型自动忽略。与上面的开关二选一</div>
+      </div>
+
+      <div class="field">
         <label><b data-i18n="上下文">上下文</b><span class="k">-c / ctx_size</span></label>
         <div class="ctl">
           <input type="number" id="ctx" min="512" max="1048576" step="1024">
@@ -356,9 +366,6 @@
           <label class="switch"><input type="checkbox" id="noOpOffload"><span class="track"></span><span class="lbl" data-i18n="输出层不上卡">输出层不上卡</span></label>
           <label class="switch"><input type="checkbox" id="mlock"><span class="track"></span><span class="lbl" data-i18n="锁定内存">锁定内存</span></label>
           <label class="switch"><input type="checkbox" id="noMmap"><span class="track"></span><span class="lbl" data-i18n="不用 mmap">不用 mmap</span></label>
-          <label class="switch"><input type="checkbox" id="cpuMoe"><span class="track"></span><span class="lbl" data-i18n="专家全放内存">专家全放内存</span></label>
-          <input type="number" id="nCpuMoe" min="0" max="256" placeholder="0">
-          <span class="hint" data-i18n="专家放内存的层数（0=不启用）">专家放内存的层数（0=不启用）</span>
         </div>
       </details>
 

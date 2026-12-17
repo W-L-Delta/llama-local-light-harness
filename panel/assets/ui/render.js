@@ -20,14 +20,23 @@
     if (!r) return "";
     const missing = r.match(/^投影文件不存在：(.*)$/);
     if (missing) return T("投影文件不存在：{file}", { file: missing[1] });
-    const mismatch = r.match(/^投影与模型名不匹配，已禁用：(.*)$/);
-    if (mismatch) return T("投影与模型名不匹配，已禁用：{file}", { file: mismatch[1] });
-    // B-08：现在还会按 GGUF 元数据校验维度（名字对得上也可能维度不匹配）
-    const dimBad = r.match(/^投影维度与模型不匹配（(\d+) ≠ (\d+)），已禁用：(.*)$/);
-    if (dimBad) {
+    // 兼容旧版本状态文案（只读展示）
+    const mismatchOld = r.match(/^投影与模型名不匹配，已禁用：(.*)$/);
+    if (mismatchOld) return T("投影与模型名不匹配，已禁用：{file}", { file: mismatchOld[1] });
+    const dimBadOld = r.match(/^投影维度与模型不匹配（(\d+) ≠ (\d+)），已禁用：(.*)$/);
+    if (dimBadOld) {
       return T("投影维度与模型不匹配（{proj} ≠ {embd}），已禁用：{file}",
+        { proj: dimBadOld[1], embd: dimBadOld[2], file: dimBadOld[3] });
+    }
+    const mismatch = r.match(/^投影与模型名不匹配，仍可使用：(.*)$/);
+    if (mismatch) return T("投影与模型名不匹配，仍可使用：{file}", { file: mismatch[1] });
+    const dimBad = r.match(/^投影维度与模型不匹配（(\d+) ≠ (\d+)），仍可使用：(.*)$/);
+    if (dimBad) {
+      return T("投影维度与模型不匹配（{proj} ≠ {embd}），仍可使用：{file}",
         { proj: dimBad[1], embd: dimBad[2], file: dimBad[3] });
     }
+    const dimUnknown = r.match(/^投影维度无法校验（GGUF 元数据不可读），仍可使用：(.*)$/);
+    if (dimUnknown) return T("投影维度无法校验（GGUF 元数据不可读），仍可使用：{file}", { file: dimUnknown[1] });
     const dimReady = r.match(/^视觉可用（(.*)，维度匹配）$/);
     if (dimReady) return T("视觉可用（{file}，维度匹配）", { file: dimReady[1] });
     const ready = r.match(/^视觉可用（(.*)）$/);

@@ -157,41 +157,35 @@ class DefaultNameWritePathTest(unittest.TestCase):
 
 
 class B08VisionCopyTest(unittest.TestCase):
-    """B-08 收尾：投影校验现在是「拒绝」而不是「警告」，UI/i18n 文案与后端行为一致。"""
+    """投影校验「只警告、不阻止」：UI/i18n 文案与后端行为一致。"""
 
-    def test_create_card_label_says_rejected_not_warns(self):
+    def test_create_card_label_says_warning_not_rejected(self):
         rc = (UI / "render-card.js").read_text(encoding="utf-8")
-        self.assertIn('T("视觉投影（自动匹配；可手动改，校验不通过会被拒绝）")', rc)
-        self.assertNotIn("不匹配会警告", rc)
-        self.assertIn('"视觉投影（自动匹配；可手动改，校验不通过会被拒绝）": "Vision projector (auto-matched; editable, rejected if validation fails)"',
+        self.assertIn('T("视觉投影（自动匹配；可手动改，校验不通过只警告）")', rc)
+        self.assertNotIn("校验不通过会被拒绝", rc)
+        self.assertIn('"视觉投影（自动匹配；可手动改，校验不通过只警告）": "Vision projector (auto-matched; editable, validation only warns)"',
                       I18N_EN)
-        self.assertNotIn("不匹配会警告", I18N_EN)
-        self.assertNotIn("mismatch warns", I18N_EN)
 
     def test_generic_projector_hint_mentions_gguf_dimension_check(self):
         rc = (UI / "render-card.js").read_text(encoding="utf-8")
-        key = "通用投影（名字里不含模型信息）：保存/自动配对时会读取 GGUF 校验维度；读不出维度或维度不一致会被拒绝"
+        key = "通用投影（名字里不含模型信息）：会读取 GGUF 校验维度；不匹配只警告，仍可保存"
         self.assertIn('T("%s")' % key, rc)
-        self.assertNotIn("加载时由 llama-server 校验维度", rc)
-        self.assertNotIn("加载时由 llama-server 校验维度", I18N_EN)
         self.assertIn('"%s":' % key, I18N_EN)
-        self.assertIn("rejected", I18N_EN)
-        # 通用投影只放行名字；真正校验在保存/自动配对时读 GGUF 维度
-        self.assertIn('if (!m) return true;', rc)
-        self.assertIn("读取 GGUF 元数据失败", (ROOT / "panel" / "api" / "post_models.py").read_text(encoding="utf-8"))
-        self.assertIn("投影维度与模型不匹配（%d ≠ %d），已禁用：%s",
-                      (ROOT / "panel" / "modelcards_build.py").read_text(encoding="utf-8"))
+        # 名字不匹配不再拦截创建；后端名字/维度只作为 warning
+        self.assertIn("仍可使用", (ROOT / "panel" / "api" / "post_models.py").read_text(encoding="utf-8"))
+        self.assertIn("仍可使用", (ROOT / "panel" / "modelcards_build.py").read_text(encoding="utf-8"))
+        self.assertIn("投影与模型名不匹配", (ROOT / "panel" / "modelcards_build.py").read_text(encoding="utf-8"))
 
-    def test_vision_reason_text_translates_new_dimension_reasons(self):
+    def test_vision_reason_text_translates_warning_reasons(self):
         render = (UI / "render.js").read_text(encoding="utf-8")
-        self.assertIn("投影维度与模型不匹配（{proj} ≠ {embd}），已禁用：{file}", render)
+        self.assertIn("投影维度与模型不匹配（{proj} ≠ {embd}），仍可使用：{file}", render)
+        self.assertIn("投影与模型名不匹配，仍可使用：{file}", render)
         self.assertIn("视觉可用（{file}，维度匹配）", render)
-        self.assertIn('"投影维度与模型不匹配（{proj} ≠ {embd}），已禁用：{file}": "Projector dimensions do not match the model ({proj} ≠ {embd}); disabled: {file}"',
+        self.assertIn('"投影维度与模型不匹配（{proj} ≠ {embd}），仍可使用：{file}": "Projector dimensions do not match the model ({proj} ≠ {embd}), but it can still be used: {file}"',
+                      I18N_EN)
+        self.assertIn('"投影与模型名不匹配，仍可使用：{file}": "Projector name doesn\'t match the model, but it can still be used: {file}"',
                       I18N_EN)
         self.assertIn('"视觉可用（{file}，维度匹配）": "Vision available ({file}; dimensions match)"', I18N_EN)
-        # 旧格式（只有「视觉可用（file）」）仍兼容
-        self.assertIn("视觉可用（{file}）", render)
-        self.assertIn('"视觉可用（{file}）": "Vision available ({file})"', I18N_EN)
 
 
 if __name__ == "__main__":

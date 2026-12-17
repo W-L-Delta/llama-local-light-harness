@@ -344,18 +344,16 @@ def _card_identity(values: dict, role: str, info: dict):
 
 
 def _vision_fields(values: dict, role: str, rel: str, path) -> dict:
-    """视觉投影（mmproj）校验：存在 + 名字匹配 + 维度匹配，返回 vision_* 与 mmproj。
+    """视觉投影（mmproj）校验：存在即允许，名字/维度问题只写警告。
 
-    不再按「家族」一刀切：只要该槽位配了 mmproj 且文件存在，就允许开启。
-    （可能给非 Qwen 模型强行配投影；能不能真的看图由模型本身决定，
-      这里只负责不挡路，并在提示里说明风险）
+    只有文件本身不存在（或不是普通文件）才禁用视觉；名字不匹配、维度不匹配、
+    GGUF 元数据读不出都只作为提示，不阻止保存/启用。
     """
     mmproj_rel = effective_mmproj(values, role)
     mmproj_path = resolve_path(mmproj_rel) if mmproj_rel else None
     # 目录不算投影（is_file 而不是 exists；B-08：同名目录不能混过存在性检查）
     mmproj_ok = bool(mmproj_path and mmproj_path.is_file())
-    # 读模型/投影的 GGUF 元数据：projection_dim 必须等于 embedding_length。
-    # 只在真配了投影时才读（没配投影的卡不需要，避免每次 state 都扫一遍大模型头）
+    # 只在真配了投影时才读 GGUF 元数据（没配投影的卡不需要，避免每次 state 都扫大模型头）
     model_meta, mm_meta, dim_ok = {}, {}, None
     if mmproj_ok:
         gguf = _facade().gguf_meta
@@ -367,15 +365,16 @@ def _vision_fields(values: dict, role: str, rel: str, path) -> dict:
     elif not mmproj_ok:
         vision_ok, vision_reason = False, "投影文件不存在：" + mmproj_rel
     elif not mmproj_matches(rel, mmproj_rel):
-        # 交叉配置一律禁用：投影的隐层维度对不上，启动必失败
-        vision_ok, vision_reason = False, ("投影与模型名不匹配，已禁用："
-                                           + os.path.basename(mmproj_rel))
+        vision_ok, vision_reason = True, ("投影与模型名不匹配，仍可使用："
+                                          + os.path.basename(mmproj_rel))
     elif dim_ok is False:
-        # 名字可能对得上（尤其通用投影），但维度是硬约束：配错启动必失败
-        vision_ok, vision_reason = False, (
-            "投影维度与模型不匹配（%d ≠ %d），已禁用：%s"
+        vision_ok, vision_reason = True, (
+            "投影维度与模型不匹配（%d ≠ %d），仍可使用：%s"
             % (int(mm_meta.get("proj_dim") or 0), int(model_meta.get("embd") or 0),
                os.path.basename(mmproj_rel)))
+    elif dim_ok is None:
+        vision_ok, vision_reason = True, ("投影维度无法校验（GGUF 元数据不可读），仍可使用："
+                                          + os.path.basename(mmproj_rel))
     else:
         vision_ok = True
         vision_reason = ("视觉可用（" + os.path.basename(mmproj_rel)

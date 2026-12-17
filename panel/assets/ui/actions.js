@@ -19,6 +19,13 @@
     $("#ctx").value = b.dataset.ctx;
   }));
   $("#fa").addEventListener("change", () => { $("#faLbl").textContent = $("#fa").checked ? T("开启") : T("关闭"); });
+  // CPU-MoE 两个入口互斥：勾选“专家全放内存”清层数，填层数取消勾选。
+  const cpuMoeBox = $("#cpuMoe");
+  const nCpuMoeBox = $("#nCpuMoe");
+  if (cpuMoeBox && nCpuMoeBox) {
+    cpuMoeBox.addEventListener("change", () => { if (cpuMoeBox.checked) nCpuMoeBox.value = ""; });
+    nCpuMoeBox.addEventListener("input", () => { if (Number(nCpuMoeBox.value) > 0) cpuMoeBox.checked = false; });
+  }
   // 视觉投影自动配对：模型卡可能是手填绝对路径建的，扫描页当时没扫到同目录的 mmproj。
   // 交给后端按「同名优先、唯一通用投影次之」选一个并写进卡里。
   const autoMmBtn = $("#btnAutoMmproj");

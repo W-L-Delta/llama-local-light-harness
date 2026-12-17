@@ -338,23 +338,24 @@ class ManualMmprojTest(unittest.TestCase):
         self.assertIn("请选择投影文件", out[1])
         self.assertEqual(self.updates, [])
 
-    def test_manual_dimension_mismatch(self):
+    def test_manual_dimension_mismatch_warns(self):
         out = post_models.post_9_model_auto_mmproj(
             self.h, "/api/model-auto-mmproj", {"role": "base", "path": str(self.mm)},
             self._A(proj_dim=2048))
-        self.assertEqual(out[0], "error")
-        self.assertIn("投影维度与模型不匹配", out[1])
-        self.assertEqual(self.updates, [])
+        self.assertEqual(out[0], "json", out)
+        self.assertIn("投影维度与模型不匹配", "；".join(out[1]["warnings"]))
+        self.assertTrue(self.updates)
 
-    def test_manual_name_mismatch(self):
+    def test_manual_name_mismatch_warns(self):
         self.mm.write_bytes(b"")
         self.mm = self.tmp / "mmproj-other.gguf"
         self.mm.write_bytes(b"")
         out = post_models.post_9_model_auto_mmproj(
             self.h, "/api/model-auto-mmproj", {"role": "base", "path": str(self.mm)},
             self._A())
-        self.assertEqual(out[0], "error")
-        self.assertIn("投影与模型名不匹配", out[1])
+        self.assertEqual(out[0], "json", out)
+        self.assertIn("投影与模型名不匹配", "；".join(out[1]["warnings"]))
+        self.assertTrue(self.updates)
 
 
 class PickFileUiGuardTest(unittest.TestCase):

@@ -83,6 +83,11 @@ function fillForm() {
     if (nCpuMoeEl && document.activeElement !== nCpuMoeEl) {
       nCpuMoeEl.value = (m.n_cpu_moe || 0) > 0 ? String(m.n_cpu_moe) : "";
     }
+    // 两个入口互斥时，回显以 n_cpu_moe 为准（避免旧配置同时为 true 时界面误导）。
+    if ((m.n_cpu_moe || 0) > 0) {
+      const cpuMoeEl = $("#cpuMoe");
+      if (cpuMoeEl && document.activeElement !== cpuMoeEl) cpuMoeEl.checked = false;
+    }
     // Engram（W3-07）：位置 + 外置表配置值（真正生效要「应用并重启」）
     const emEl = $("#engramMode");
     if (emEl && document.activeElement !== emEl) emEl.value = m.engram_mode || "";
