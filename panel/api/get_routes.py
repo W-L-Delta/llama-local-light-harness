@@ -180,6 +180,11 @@ def get_12_tuning_reference(h, path, query, A):
         return h._error(str(exc), 400)
 
 
+def get_12b_tune_status(h, path, query, A):
+    role = (query.get("model") or query.get("role") or [""])[0]
+    return h._json(A.tune_status(role))
+
+
 def get_11_fs(h, path, query, A):
     target = (query.get("path") or [""])[0]
     try:
@@ -215,6 +220,7 @@ ROUTES = {
     "/api/tools/approval": get_10b_tools_approval,
     "/api/sandbox": get_10c_sandbox,
     "/api/tuning-reference": get_12_tuning_reference,
+    "/api/tune/status": get_12b_tune_status,
     "/api/fs": get_11_fs,
 }
 

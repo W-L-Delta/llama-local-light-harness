@@ -599,4 +599,23 @@ window.UI_I18N_EN = {
   "刷新": "Refresh",
   "（日志为空）": "(log is empty)",
   "（文件不存在）": "(file not found)",
+
+  // ---------------- 自动精调（实测） ----------------
+  "自动精调（实测）": "Auto-tune (measured)",
+  "实测 3 类场景（短问答 / 长上下文 / 工具调用）；赢家领先 >4% 才写回": "Measures three scenarios (short Q&A / long context / tool calls); writes back only if the winner leads by >4%",
+  "正在精调：{phase}（已测 {used}/{max}）": "Tuning: {phase} ({used}/{max} measured)",
+  "取消精调": "Cancel tuning",
+  "上次精调：{build} · 中位提速 {delta}% · {status}": "Last tune: {build} · median gain {delta}% · {status}",
+  "已采纳": "accepted",
+  "已保留公式基线": "formula baseline kept",
+  "精调结果可能过期：{reasons}": "Tune result may be stale: {reasons}",
+  "上次尝试未采纳：{reason}": "Last attempt not adopted: {reason}",
+  "精调失败：{msg}": "Tuning failed: {msg}",
+  "重新精调": "Re-tune",
+  "开始精调": "Start tuning",
+  "回退公式基线": "Revert to formula baseline",
+  "精调会短暂停止正在运行的服务以释放显存，结束后恢复；期间请勿聊天。继续？": "Tuning briefly stops the running server to free VRAM, then restores it; avoid chatting during tuning. Continue?",
+  "回退公式基线会写回精调前的参数并清除精调标记，继续？": "Reverting to the formula baseline writes back the pre-tune parameters and clears the tune marker. Continue?",
+  "精调已开始": "Tuning started",
+  "已回退公式基线": "Reverted to the formula baseline",
 };

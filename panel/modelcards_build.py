@@ -476,6 +476,10 @@ def _policy_fields(values: dict, role: str, section: str, vision_ok: bool) -> di
         # CEN-01：--moe-cache-mib N / --moe-cache-cpu-share F 一等字段（空 = 不传）
         "moe_cache_mib": moe_cache_mib,
         "moe_cache_cpu_share": moe_cache_share,
+        # CEN-03：精调元数据（写回时落到卡段；回退公式基线会清空）
+        "tuned_build": str(cfg_get(values, section, "tuned_build", "") or "").strip(),
+        "tuned_at": str(cfg_get(values, section, "tuned_at", "") or "").strip(),
+        "tuned_fp": str(cfg_get(values, section, "tuned_fp", "") or "").strip(),
         "threads_batch": tb_card,
         "batch_size": batch_card,
         "ubatch_size": ubatch_card,

@@ -573,6 +573,17 @@ def apply_recommend(payload: dict) -> dict:
                          else as_int(info.get("moe_cache_mib"), 0))
     eff_moe_cache_share = (want_moe_cache_share if "moe_cache_cpu_share" in p
                            else str(info.get("moe_cache_cpu_share") or "").strip())
+    # CEN-03：精调会写 ubatch_size（搜索参数之一）；只在该键出现时写
+    want_ubatch = str(p.get("ubatch_size") or "").strip()
+    if want_ubatch:
+        if not want_ubatch.isdigit() or not 1 <= int(want_ubatch) <= 8192:
+            raise ValueError("微批（-ub）需在 1..8192 之间（留空 = llama.cpp 默认）")
+        eff_batch = str(info.get("batch_size") or "").strip()
+        batch_num = int(eff_batch) if eff_batch.isdigit() else 2048
+        if int(want_ubatch) > batch_num:
+            raise ValueError("微批（-ub）不能大于批大小（-b）：%d > %d" % (int(want_ubatch), batch_num))
+    eff_ubatch = (want_ubatch if "ubatch_size" in p
+                  else str(info.get("ubatch_size") or "").strip())
     want_engram = str(p.get("engram_mode") or "").strip().lower()
     if "engram_mode" in p and want_engram not in ("", "ssd", "ram", "vram"):
         raise ValueError("Engram 位置只能是 ssd / ram / vram")
@@ -602,6 +613,12 @@ def apply_recommend(payload: dict) -> dict:
         updates[section]["moe_cache_mib"] = str(eff_moe_cache_mib)
     if "moe_cache_cpu_share" in p:
         updates[section]["moe_cache_cpu_share"] = eff_moe_cache_share
+    if "ubatch_size" in p:
+        updates[section]["ubatch_size"] = eff_ubatch
+    # CEN-02/CEN-03：精调元数据（空值 = 清掉，回退公式基线时用）
+    for meta_key in ("tuned_build", "tuned_at", "tuned_fp"):
+        if meta_key in p:
+            updates[section][meta_key] = str(p.get(meta_key) or "").strip()[:400]
     if "engram_mode" in p:
         updates[section]["engram_mode"] = eff_engram
     for key in SAMPLING_KEYS:
@@ -624,7 +641,7 @@ def apply_recommend(payload: dict) -> dict:
         "parallel": parallel,
         "threads_batch": str(info.get("threads_batch") or ""),
         "batch_size": str(info.get("batch_size") or ""),
-        "ubatch_size": str(info.get("ubatch_size") or ""),
+        "ubatch_size": eff_ubatch,
         "cont_batching": bool(info.get("cont_batching", True)),
         "ctk": ctk, "ctv": ctv, "fa": fa == "on",
         "sampling": sampling_eff,

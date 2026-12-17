@@ -18,10 +18,15 @@
   const REC_SAMPLING = ["temp", "top_p", "top_k", "min_p", "presence_penalty",
                         "frequency_penalty", "repeat_penalty", "repeat_last_n", "dry_multiplier"];
   let recLast = null;     // 上一次问卷答案，用于「返回修改」
+  let recTune = null;     // /api/tune/status：当前卡的精调状态/过期信息
+  let recTuneTimer = null;
+  let recTuneToken = 0;
 
   function recClose() {
     recMask.classList.remove("show");
     recData = null;
+    if (recTuneTimer) { clearTimeout(recTuneTimer); recTuneTimer = null; }
+    recTuneToken++;
   }
   recMask.addEventListener("click", (e) => {
     if (e.target === recMask || e.target.closest("[data-rec-close]")) recClose();
@@ -30,6 +35,126 @@
   function recCard() {
     const ms = (state.data && state.data.models) || {};
     return ms[state.selected] || {};
+  }
+
+  // ---------------- 自动精调（实测） ----------------
+  function recTuneStopPoll() {
+    if (recTuneTimer) { clearTimeout(recTuneTimer); recTuneTimer = null; }
+  }
+
+  function recTuneHtml() {
+    const st = recTune || {};
+    const ov = st.overview || {};
+    const running = !!st.running;
+    const tune = ov.tuned || null;
+    const last = ov.last_tune || null;
+    let status = "";
+    if (running) {
+      status += '<div class="hint">' + esc(T("正在精调：{phase}（已测 {used}/{max}）", {
+        phase: st.phase || "…", used: st.used || 0, max: st.max_candidates || 0,
+      })) + "</div>";
+      const tail = (st.log || []).slice(-3).join("\n");
+      if (tail) status += '<pre class="hint" style="white-space:pre-wrap;max-height:72px;overflow:auto;margin:4px 0">' + esc(tail) + "</pre>";
+      status += '<button class="btn" id="recTuneCancel" type="button">' + esc(T("取消精调")) + "</button>";
+    } else if (tune) {
+      const accepted = tune.accepted !== false;
+      const tuneStatus = T(accepted ? "已采纳" : "已保留公式基线");
+      status += '<div class="hint">' + esc(T("上次精调：{build} · 中位提速 {delta}% · {status}", {
+        build: tune.build || "—", delta: (tune.delta_pct || 0), status: tuneStatus,
+      })) + "</div>";
+      if (ov.stale) {
+        const reasons = (ov.stale_reasons || []).map(esc).join("；");
+        status += '<div style="color:var(--amber)">' + esc(T("精调结果可能过期：{reasons}", { reasons })) + "</div>";
+      }
+    } else if (last && last.accepted === false) {
+      status += '<div class="hint">' + esc(T("上次尝试未采纳：{reason}", { reason: last.reason || "" })) + "</div>";
+    }
+    if (st.error) status += '<div style="color:var(--amber)">' + esc(T("精调失败：{msg}", { msg: st.error })) + "</div>";
+    let buttons = "";
+    if (!running) {
+      buttons += '<button class="btn" id="recTuneStart" type="button">'
+        + esc(tune ? T("重新精调") : T("开始精调")) + "</button>";
+      if (tune && ov.has_baseline) {
+        buttons += ' <button class="btn ghost" id="recTuneRevert" type="button">'
+          + esc(T("回退公式基线")) + "</button>";
+      }
+    }
+    return '<div class="rec-why" style="margin-top:10px"><b>' + esc(T("自动精调（实测）")) + "</b>"
+      + '<div class="hint">' + esc(T("实测 3 类场景（短问答 / 长上下文 / 工具调用）；赢家领先 >4% 才写回")) + "</div>"
+      + status + '<div style="margin-top:6px">' + buttons + "</div></div>";
+  }
+
+  function recRenderTune() {
+    const el = $("#recTune");
+    if (!el) return;
+    el.innerHTML = recTuneHtml();
+    const start = $("#recTuneStart");
+    if (start) start.onclick = recTuneStart;
+    const cancel = $("#recTuneCancel");
+    if (cancel) cancel.onclick = recTuneCancel;
+    const revert = $("#recTuneRevert");
+    if (revert) revert.onclick = recTuneRevert;
+  }
+
+  async function recLoadTune() {
+    if (!recMask.classList.contains("show")) return;
+    const token = ++recTuneToken;
+    const wasRunning = !!(recTune && recTune.running);
+    try {
+      const st = await api("/api/tune/status?model=" + encodeURIComponent(state.selected));
+      if (token !== recTuneToken) return;
+      recTune = st;
+      recRenderTune();
+      if (wasRunning && !st.running) {
+        // 精调结束后刷新卡片状态；搜索/精调可能已写回，重新给一次建议
+        await refresh();
+        if (recMask.classList.contains("show")) await recReprobe();
+      }
+      recTuneStopPoll();
+      if (st.running) recTuneTimer = setTimeout(recLoadTune, 1500);
+    } catch (e) { /* 轮询失败保留旧状态 */ }
+  }
+
+  async function recTuneStart() {
+    const answers = recLast || {};
+    const reserve = (answers.ram_reserve_gb === undefined || answers.ram_reserve_gb === "") ? 3 : answers.ram_reserve_gb;
+    if (!confirm(T("精调会短暂停止正在运行的服务以释放显存，结束后恢复；期间请勿聊天。继续？"))) return;
+    try {
+      const r = await api("/api/tune/start", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model: state.selected, ram_reserve_gb: reserve }),
+      });
+      recTune = r.state || null;
+      toast(T("精调已开始"));
+      recRenderTune();
+      recTuneStopPoll();
+      recTuneTimer = setTimeout(recLoadTune, 800);
+    } catch (e) {
+      toast(e.message, true);
+      recLoadTune();
+    }
+  }
+
+  async function recTuneCancel() {
+    try {
+      const r = await api("/api/tune/cancel", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      recTune = r.state || recTune;
+      recRenderTune();
+    } catch (e) { toast(e.message, true); }
+  }
+
+  async function recTuneRevert() {
+    if (!confirm(T("回退公式基线会写回精调前的参数并清除精调标记，继续？"))) return;
+    try {
+      await api("/api/tune/revert", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model: state.selected }),
+      });
+      await refresh();
+      if (state.data) fillForm();
+      toast(T("已回退公式基线"));
+      recLoadTune();
+    } catch (e) { toast(e.message, true); }
   }
 
   function recToggleLabel(el) {
@@ -93,6 +218,9 @@
   function openRecommend() {
     const m = recCard();
     if (!m || !m.exists) { toast(T("先选一张有模型文件的卡"), true); return; }
+    recTune = null;
+    recTuneStopPoll();
+    recTuneToken++;
     const cur = {
       purposes: ["chat"], quality: 60,
       ctx_per: nearestCtx(Number(m.ctx) || 32768),
@@ -109,6 +237,7 @@
     bindRecForm();
     $("#recNext").addEventListener("click", recAsk);
     recMask.classList.add("show");
+    recLoadTune();
   }
 
   function recCollect() {
@@ -292,9 +421,10 @@
       $("#recBack").addEventListener("click", recBackToForm);
       return;
     }
-    $("#recBody").innerHTML = table + budget + why + notes;
+    $("#recBody").innerHTML = table + budget + why + notes + '<div id="recTune"></div>';
     const rb = $("#recReprobe");
     if (rb) rb.onclick = recReprobe;
+    recRenderTune();
     $("#recFoot").innerHTML = '<button class="btn ghost" id="recBack">' + esc(T("返回修改")) + "</button>"
       + '<span class="spacer"></span>'
       + '<span class="hint">' + esc(T("只写配置，不重启")) + "</span>"
