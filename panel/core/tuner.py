@@ -1409,9 +1409,16 @@ class Tuner:
                 except Exception as exc:  # noqa: BLE001
                     self._log("恢复保活失败：" + str(exc))
             with self._lock:
+                cancelling = bool(self._state.get("cancelling"))
                 self._state["running"] = False
                 self._state["finished"] = time.time()
                 self._state["cancelling"] = False
+                if cancelling:
+                    self._state["phase"] = "已取消"
+                elif self._state.get("error"):
+                    self._state["phase"] = "失败"
+                else:
+                    self._state["phase"] = "完成"
 
     def _stop_running(self, values: dict) -> list[tuple[str, str]]:
         stopped: list[tuple[str, str]] = []
