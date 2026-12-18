@@ -91,9 +91,21 @@ class KvCacheTest(unittest.TestCase):
         self.assertAlmostEqual(kv_cache_mb(meta, 1024, "f16", "f16"), 15.0, places=3)
 
     def test_fallback_when_meta_missing(self):
-        # 旧经验公式：ctx/1024 × 层数 × 0.45；不该崩
-        self.assertGreater(kv_cache_mb({}, 4096, "q8_0", "q4_0"), 0)
-        self.assertGreater(kv_cache_mb(dict(layers=0), 4096, "q8_0", "q4_0"), 0)
+        # 经验公式：ctx/1024 × 层数 × 0.45 是 f16 基线；量化 KV 必须按 KV 字节数缩放。
+        base = kv_cache_mb({}, 4096, "f16", "f16")
+        self.assertAlmostEqual(base, (4096 / 1024.0) * 32 * 0.45, places=3)
+        q8 = kv_cache_mb({}, 4096, "q8_0", "q8_0")
+        q4 = kv_cache_mb({}, 4096, "q4_0", "q4_0")
+        self.assertAlmostEqual(q8, base * 1.0625 / 2, places=3)
+        self.assertAlmostEqual(q4, base * 0.5625 / 2, places=3)
+        self.assertLess(q4, q8)
+        self.assertLess(q8, base)
+        # 混合 K/V 量化按两种字节数的平均缩放。
+        self.assertAlmostEqual(kv_cache_mb({}, 4096, "q8_0", "q4_0"),
+                               base * (1.0625 + 0.5625) / 4, places=3)
+        # 部分元数据（有层数、无 heads/embd）仍按该层数走回退，不硬编码 32。
+        self.assertAlmostEqual(kv_cache_mb(dict(layers=48), 4096, "f16", "f16"),
+                               (4096 / 1024.0) * 48 * 0.45, places=3)
 
 
 class RealGgufTest(unittest.TestCase):

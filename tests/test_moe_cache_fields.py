@@ -78,10 +78,14 @@ class MoeCacheBudgetTest(unittest.TestCase):
         self.assertIsNone(pick_offload(5000, 500, 32, 32, 5000 + 500 + 400 + 500,
                                        400, 0, True, moe_cache_mib=6000))
 
-    def test_cpu_moe_legacy_path_still_fits_with_cache(self):
-        cfg = pick_offload(5000, 500, 32, 32, 5000 * 0.1 + 500 + 400 + 1000,
-                           400, 0, False, moe_cache_mib=1000)
-        self.assertEqual(cfg, {"ngl": 32, "nmoe": 32})
+    def test_moe_must_fit_with_cache_does_not_put_experts_in_ram(self):
+        avail = 5000 * 0.1 + 500 + 400 + 1000
+        cfg = pick_offload(5000, 500, 32, 32, avail, 400, 0, False, moe_cache_mib=1000)
+        self.assertIsNotNone(cfg)
+        self.assertEqual(cfg["nmoe"], 0, "不允许溢出时缓存占用也只能降低 ngl，不能把专家放内存")
+        self.assertLess(cfg["ngl"], 32)
+        peak = need_mb(5000, 500, cfg["ngl"], 32, buffer_mb=400, moe_cache_mib=1000)
+        self.assertLessEqual(peak, avail)
 
 
 class MoeCacheModelFieldsTest(unittest.TestCase):

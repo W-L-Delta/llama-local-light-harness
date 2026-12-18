@@ -20,7 +20,13 @@ class KvCacheTest(unittest.TestCase):
         self.assertAlmostEqual(kv_cache_mb(META, 8192, "q8_0", "q8_0"), 544.0, places=1)
 
     def test_fallback_without_meta(self):
-        self.assertAlmostEqual(kv_cache_mb({}, 2048, "q8_0", "q8_0"), 0.45 * 2 * 32, places=1)
+        # 0.45 是 f16 K+V 基线；量化 KV 必须按 KV_BYTES[ctk]/2 缩放（2026-12-19 审计）。
+        base = 0.45 * 2 * 32
+        self.assertAlmostEqual(kv_cache_mb({}, 2048, "f16", "f16"), base, places=1)
+        self.assertAlmostEqual(kv_cache_mb({}, 2048, "q8_0", "q8_0"),
+                               base * 1.0625 / 2, places=1)
+        self.assertAlmostEqual(kv_cache_mb({}, 2048, "q4_0", "q4_0"),
+                               base * 0.5625 / 2, places=1)
 
     def test_buffer_scales_with_ctx(self):
         self.assertAlmostEqual(compute_buffer_mb(32768), 320.0 + 32 * 6.0, places=1)
@@ -95,11 +101,13 @@ class OffloadTest(unittest.TestCase):
         self.assertFalse(b["ram_fits"])
         self.assertAlmostEqual(b["ram_spill_mb"], 27000 - 13 * 1024, places=1)
 
-    def test_moe_defaults_to_cpu_moe_when_too_big(self):
-        """MoE 整模型装不下 → 默认把专家整块放内存（界面「专家放内存」），不砍 ngl。"""
+    def test_moe_must_fit_does_not_put_experts_in_ram(self):
+        """allow_offload=False（必须全上显存）时不能返回 ngl=layers + nmoe=layers 的假 fits。"""
         avail = 5000 * 0.1 + 500 + 400 + 1
         cfg = pick_offload(5000, 500, 32, 32, avail, 400, 0, False)
-        self.assertEqual(cfg, {"ngl": 32, "nmoe": 32})
+        self.assertIsNotNone(cfg)
+        self.assertEqual(cfg["nmoe"], 0, "不允许溢出时专家也不能放内存")
+        self.assertLess(cfg["ngl"], 32, "整模型装不下时不能显示全部层在 GPU 的 fits")
 
     def test_moe_full_fit_keeps_experts_on_gpu(self):
         """装得下就全上卡：不要无谓地把专家挪到内存（大显存机器更快）。"""
