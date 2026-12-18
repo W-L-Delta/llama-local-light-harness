@@ -210,6 +210,15 @@
     if (q) q.addEventListener("input", () => { $("#recQVal").textContent = q.value + "%"; });
   }
 
+  function bindRecPreview() {
+    document.querySelectorAll("#recBody .rec-check input[type=checkbox]").forEach((el) => {
+      el.addEventListener("change", () => {
+        const label = el.closest(".rec-check")?.querySelector(".rec-check-label");
+        if (label) label.textContent = T(el.checked ? "开" : "关");
+      });
+    });
+  }
+
   // 卡上当前的 ctx 不一定在候选列表里，取「不超过它的最大档」
   function nearestCtx(v) {
     let best = REC_CTX[0];
@@ -295,8 +304,12 @@
           .map(([v, l]) => '<option value="' + v + '"' + (v === init ? " selected" : "") + ">" + esc(T(l)) + "</option>").join("")
         + "</select>";
     } else if (kind === "bool") {
-      ctl = '<label class="rec-row"><input type="checkbox" data-rec-key="' + key + '"'
-        + (init === "true" ? " checked" : "") + "> " + esc(T("开")) + "</label>";
+      // 用标准左对齐复选框 + 随勾选变化的「开 / 关」标签；不要放进会被 width:108px
+      // 放大的 .rec-table input 选择器里（Linux/Firefox 下曾出现居中的巨大勾选框）。
+      const on = init === true || init === "true";
+      ctl = '<label class="rec-check"><input type="checkbox" data-rec-key="' + key + '"'
+        + ' aria-label="' + esc(label) + '"' + (on ? " checked" : "") + '>'
+        + '<span class="rec-check-label">' + esc(T(on ? "开" : "关")) + "</span></label>";
     } else {
       ctl = '<input type="text" data-rec-key="' + key + '" value="' + esc(init) + '">';
     }
@@ -424,6 +437,7 @@
       return;
     }
     $("#recBody").innerHTML = table + budget + why + notes + '<div id="recTune"></div>';
+    bindRecPreview();
     const rb = $("#recReprobe");
     if (rb) rb.onclick = recReprobe;
     recRenderTune();
