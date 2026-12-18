@@ -43,34 +43,50 @@ def tools_signature(view: SessionView, *, perm: str = "",
 
 def permission_note_for(view: SessionView, *, perm: str = "",
                         tools: Sequence[str] | None = None, persist: bool = True) -> str:
-    """权限/工具/信任变化提醒；签名持久化在会话的 `conv.toolsSig` 上。
+    """权限/工具变化时返回「本轮变化提醒」；同时把提醒持久化到 `conv.toolsNotice`。
 
-    第一次见到这个会话只记录签名、不提醒（与旧实现一致）；之后签名变化才提醒，
-    同时清空本会话「同类已问过」（旧 `trustSig` 清空逻辑的服务端等价物）。
-
+    返回值仍只表示**本轮发生了需要展示标记的变化**（第一次见到会话只记录签名、
+    不提醒；只改信任/询问/限额时也没有文案）。模型实际每轮要带的说明请用
+    `tools_notice_for()`：本轮变化用本次文案，其余轮次沿用持久化的上一条。
     `persist=False` 只读不写（CLI 没加 `--save` 时保持「不碰会话文件」的承诺）。
     """
     signature = tools_signature(view, perm=perm, tools=tools)
     previous = str(view.tools_sig or "")
     if previous == signature:
         return ""
+    notice = prompt_mod.permission_notice(previous, signature) if previous else ""
     if not persist:
-        return prompt_mod.permission_notice(previous, signature) if previous else ""
-    _store_tools_sig(view.conv, signature)
+        return notice
     if not previous:
+        # 第一次见到会话：只记录签名，并清掉可能存在的陈旧说明。
+        _store_tools_state(view.conv, signature, "")
         return ""
+    # 真正的权限/工具变化替换提醒；只变信任/询问/限额（notice 为空）时保留原说明。
+    _store_tools_state(view.conv, signature, notice or None)
     _clear_asked(view.conv)
-    return prompt_mod.permission_notice(previous, signature)
+    return notice
 
 
-def _store_tools_sig(conv: str, signature: str) -> bool:
-    """只写索引里的 `toolsSig`，不碰 `updatedAt`（避免浏览器误判成别的窗口更新）。"""
+def tools_notice_for(view: SessionView, change_note: str = "") -> str:
+    """本轮请求要拼进 system 的权限说明：本次变化优先，否则沿用持久化的上一条。
+
+    兼容旧会话：首次见到（还没有 toolsSig）时没有可沿用的说明。
+    """
+    if change_note:
+        return str(change_note)
+    if not str(view.tools_sig or ""):
+        return ""
+    return str(getattr(view, "tools_notice", "") or "")
+
+
+def _store_tools_state(conv: str, signature: str, notice: str | None = None) -> bool:
+    """写索引里的 `toolsSig` / `toolsNotice`，不碰 `updatedAt`（避免浏览器误判成别的窗口更新）。"""
     try:
         from core import panelsess
 
-        return panelsess.set_conv_tools_sig(conv, signature)
+        return panelsess.set_conv_tools_state(conv, signature, notice)
     except Exception as exc:  # noqa: BLE001 - 签名写不进去不能挡住对话
-        _log_quiet(f"保存会话工具签名失败：{exc}")
+        _log_quiet(f"保存会话工具状态失败：{exc}")
         return False
 
 

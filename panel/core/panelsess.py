@@ -45,9 +45,10 @@ LEGACY_KEEP = 3           # 迁移时保留的旧单文件份数
 _ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 # 会话元数据放索引，消息体放单独文件；两边用同一份键定义，避免漂移
-# toolsSig 是服务端自有的权限/工具签名（W8），浏览器不参与计算，合并 UI 状态时保留磁盘值。
+# toolsSig / toolsNotice 是服务端自有的权限/工具签名与给模型的权限说明（W8），
+# 浏览器不参与计算，合并 UI 状态时保留磁盘值。
 _META_KEYS = ("title", "createdAt", "perm", "autoApprove", "trustAsked",
-              "draft", "model", "userPick", "ctxUsed", "queue", "toolsSig")
+              "draft", "model", "userPick", "ctxUsed", "queue", "toolsSig", "toolsNotice")
 
 _SESS_LOCK = threading.Lock()
 
@@ -144,12 +145,16 @@ def _find_conv_meta(index: dict, conv_id: str) -> dict | None:
     return None
 
 
-def set_conv_tools_sig(conv_id: str, signature: str) -> bool:
-    """只改会话元数据里的 `toolsSig`（W8）。
+def set_conv_tools_state(conv_id: str, signature: str,
+                         notice: str | None = None) -> bool:
+    """只改会话元数据里的 `toolsSig` 和（可选）`toolsNotice`（W8）。
 
-    故意 **不更新** 索引的 `updatedAt`：这是服务端内部签名，不是界面/另一个窗口的
-    编辑，浏览器不该因此收到 409 并重载（否则「改权限后立刻发消息」会把刚改的权限
-    冲回旧值）。浏览器下一次 uiOnly 保存时由 `merge_ui_state` 保留磁盘值。
+    `notice=None` 表示只更新签名、保留已有提醒（例如只改了信任/询问/限额，
+    权限和工具名单没有变化，上一条权限说明仍然准确）；传空串表示清除提醒。
+
+    故意 **不更新** 索引的 `updatedAt`：这是服务端内部签名/给模型的持久说明，不是
+    界面/另一个窗口的编辑，浏览器不该因此收到 409 并重载（否则「改权限后立刻发消息」
+    会把刚改的权限冲回旧值）。浏览器下一次 uiOnly 保存时由 `merge_ui_state` 保留磁盘值。
     """
     global _INDEX_FP
     cid = str(conv_id or "").strip()
@@ -163,12 +168,24 @@ def set_conv_tools_sig(conv_id: str, signature: str) -> bool:
         if meta is None:
             return False
         value = str(signature or "")
-        if str(meta.get("toolsSig") or "") == value:
+        current_sig = str(meta.get("toolsSig") or "")
+        current_notice = str(meta.get("toolsNotice") or "")
+        wanted_notice = current_notice if notice is None else str(notice or "")
+        if current_sig == value and current_notice == wanted_notice:
             return True
         meta["toolsSig"] = value
+        if wanted_notice:
+            meta["toolsNotice"] = wanted_notice
+        else:
+            meta.pop("toolsNotice", None)
         _atomic_write(SESS_FILE, json.dumps(raw, ensure_ascii=False, indent=1))
         _INDEX_FP = _index_fingerprint(raw)
         return True
+
+
+def set_conv_tools_sig(conv_id: str, signature: str) -> bool:
+    """兼容旧调用：只更新 `toolsSig`，保留已有 `toolsNotice`。"""
+    return set_conv_tools_state(conv_id, signature, None)
 
 
 def _conv_body(conv: dict, cid: str, ws_id: str) -> dict:
@@ -445,12 +462,18 @@ def merge_ui_state(payload: dict) -> dict:
             conv["messages"] = old.get("messages") or []
             conv["summary"] = old.get("summary") or ""
             conv["summaryUpTo"] = old.get("summaryUpTo") or 0
-            # toolsSig 是服务端计算的权限/工具签名：浏览器快照可能落后，不能被它覆盖
+            # toolsSig / toolsNotice 是服务端计算的权限/工具状态：浏览器快照可能落后，
+            # 不能被它覆盖（否则下一轮会丢掉对模型的持久权限说明）。
             old_sig = str(old.get("toolsSig") or "")
             if old_sig:
                 conv["toolsSig"] = old_sig
             else:
                 conv.pop("toolsSig", None)
+            old_notice = str(old.get("toolsNotice") or "")
+            if old_notice:
+                conv["toolsNotice"] = old_notice
+            else:
+                conv.pop("toolsNotice", None)
             old_title = str(old.get("title") or "").strip()
             new_title = str(conv.get("title") or "").strip()
             if old_title and old_title != "新会话" and new_title in ("", "新会话"):

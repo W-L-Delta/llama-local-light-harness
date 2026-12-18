@@ -517,7 +517,8 @@
       await refresh();
       if (state.data) fillForm();
       toast(T("已写入这张卡，点「应用并重启」后生效"));
-      $("#applyNote").textContent = T("一键推荐已写入（未重启）；点「应用并重启」生效");
+      if (typeof setApplyNote === "function") setApplyNote("recommend");
+      else $("#applyNote").textContent = T("一键推荐已写入（未重启）；点「应用并重启」生效");
     } catch (e) {
       toast(e.message, true);
     }

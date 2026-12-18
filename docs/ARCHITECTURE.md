@@ -214,10 +214,11 @@ extra_args = --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU
     超限强制审批仍问）、每工具限额与 `max_rounds` 都在服务端判定，详见 `docs/TOOLS.md` 与
     `docs/agent-mode-verification.md`
   - 权限/工具/信任签名变化提醒：`conv.toolsSig` 按会话持久化（含权限、工具名、信任/询问/限额）；
-    变化时把当前工具列表拼进唯一的 system 消息，并重置本会话「同类已问过」；聊天页用
-    提问消息的 `perm_changed` 展示字段画「工具权限已更新」小分隔（不发给模型）。提醒文案只比较
+    变化时生成权限说明并同步写入 `conv.toolsNotice`，每次请求都把当前说明拼进唯一的 system
+    消息（本轮变化用新文案，之后沿用上一条，直到下一次变化替换），并重置本会话「同类已问过」；
+    聊天页用提问消息的 `perm_changed` 展示字段画「工具权限已更新」小分隔（不发给模型）。提醒文案只比较
     权限与工具名单（`prompt.permission_notice`）；只改信任/询问/限额时签名会更新并清空「已问过」，
-    但不生成提醒文案
+    但不生成新文案（保留原有的 `toolsNotice`）
 - 联网：SSRF 校验（解析后逐个 IP 拦截；直连时**连接钉在已校验 IP 上**，Host/SNI 仍用原主机名，
   避免 DNS 重绑定窗口）+ 逐跳重定向校验 + 结果相关性打分；`use_system_proxy` 时地址由代理解析，
   只做前置校验（见 `panel/core/net.py` 顶部说明）

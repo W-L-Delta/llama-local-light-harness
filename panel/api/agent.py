@@ -315,11 +315,14 @@ def _prepare(payload, *, interactive: bool = True, persist_user: bool = True) ->
     # W8：签名按**模型真正收到的工具**算（CLI 无头上限可能更低）；首次只记录，
     # 之后变化才提醒；同时重置本会话「已问过」。放在附件/参数校验之后、写提问之前——
     # 校验失败（如附件过大）不能把这次权限变化「吃掉」。
-    perm_note = runtime.permission_note_for(
+    change_note = runtime.permission_note_for(
         view, perm=getattr(executor, "cap", view.effective_perm),
         tools=runtime.schema_tool_names(tools_schema))
+    # 展示标记只在本轮发生变化时打；给模型的说明则每轮都带：本轮变化用新文案，
+    # 其余轮次沿用已持久化的上一条（模型下一轮再被问起时仍能看到）。
+    tools_notice = runtime.tools_notice_for(view, change_note)
 
-    if perm_note:
+    if change_note:
         if regen:
             # 重新生成不新增提问：标记打到会话里那条被复用的提问上（刷新后仍能画分隔）
             try:
@@ -352,7 +355,7 @@ def _prepare(payload, *, interactive: bool = True, persist_user: bool = True) ->
         # 交互式：档位用会话的；需要人工审批的调用会先发 tool.approval 事件，
         # 等前端调 /api/tools/confirm/decide 再继续（loop 负责等，见 agent/loop.py）。
         "executor": executor,
-        "perm_note": perm_note,
+        "perm_note": tools_notice,
         "summary_up_to": max(0, summary_up_to),
         "session": sink,
     }

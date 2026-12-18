@@ -1,9 +1,33 @@
 // render-status.js —— 控制台模块
 // 说明：与同目录模块共享全局作用域（classic script），加载顺序见 HTML。
 
+  // 一键推荐只写配置、尚未重启。提示由 state.applyNote 驱动，不能再由 recApply
+  // 一次性写死 DOM 后没人清理；应用/重启成功或切卡时清掉，轮询和语言切换都按状态重画。
+  const APPLY_NOTE_DEFAULT = "改动写入 llama.conf.ini 后重启服务";
+  const APPLY_NOTE_RECOMMEND = "一键推荐已写入（未重启）；点「应用并重启」生效";
+  const APPLY_DONE_KINDS = new Set(["apply", "restart", "pool-apply", "pool-restart"]);
+
+  function renderApplyNote() {
+    const el = $("#applyNote");
+    if (!el) return;
+    el.textContent = T(state && state.applyNote === "recommend"
+      ? APPLY_NOTE_RECOMMEND : APPLY_NOTE_DEFAULT);
+  }
+
+  function setApplyNote(value) {
+    if (!state) return;
+    state.applyNote = value === "recommend" ? "recommend" : "";
+    renderApplyNote();
+  }
+
+  function clearApplyNoteAfterJob(kind, ok) {
+    if (ok && APPLY_DONE_KINDS.has(String(kind || ""))) setApplyNote("");
+  }
+
   function renderStatus() {
     const d = state.data;
     if (!d) return;
+    renderApplyNote();
     const job = d.job || {};
     const busy = !!job.running;
     const poolInfo = d.pool || {};

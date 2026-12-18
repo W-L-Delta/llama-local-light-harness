@@ -123,6 +123,37 @@ class SessionStoreTest(unittest.TestCase):
             panelsess.load_sessions()["workspaces"][0]["convs"][0]["toolsSig"], sig)
         self.assertFalse(panelsess.set_conv_tools_sig("no-such-conv", sig))
 
+    def test_tools_notice_is_server_owned_and_survives_ui_save(self):
+        """W8 持久说明：toolsNotice 不进 CAS、不被浏览器整包保存抹掉；None 保留 / 空串清除。"""
+        panelsess.save_sessions(make_payload([make_conv("c1")], updated_at=7))
+        sig = '{"perm":"read","tools":["read"]}'
+        notice = "（系统提示：本会话工具权限已更新为「只读」。）"
+        self.assertTrue(panelsess.set_conv_tools_state("c1", sig, notice))
+        index = json.loads(panelsess.SESS_FILE.read_text(encoding="utf-8"))
+        self.assertEqual(index["updatedAt"], 7, "服务端内部说明不该触发浏览器 409 重载")
+        conv_meta = index["workspaces"][0]["convs"][0]
+        self.assertEqual(conv_meta["toolsSig"], sig)
+        self.assertEqual(conv_meta["toolsNotice"], notice)
+        loaded_conv = panelsess.load_sessions()["workspaces"][0]["convs"][0]
+        self.assertEqual(loaded_conv.get("toolsNotice"), notice,
+                         "load_sessions 必须把 toolsNotice 带回会话，view.resolve 才能沿用它")
+
+        # 浏览器快照里没有 toolsNotice：合并时必须保留磁盘值
+        merged = panelsess.merge_ui_state(make_payload([make_conv("c1")], updated_at=8))
+        merged_meta = merged["workspaces"][0]["convs"][0]
+        self.assertEqual(merged_meta["toolsNotice"], notice)
+        merged2 = panelsess.merge_ui_state(make_payload(
+            [make_conv("c1", toolsNotice="浏览器伪造的旧值")], updated_at=8))
+        self.assertEqual(merged2["workspaces"][0]["convs"][0]["toolsNotice"], notice)
+
+        # 只更新签名（None）保留说明；显式空串清除说明
+        sig2 = '{"perm":"write","tools":["read","write"]}'
+        self.assertTrue(panelsess.set_conv_tools_sig("c1", sig2))
+        self.assertEqual(panelsess.load_index()["workspaces"][0]["convs"][0]["toolsNotice"], notice)
+        self.assertTrue(panelsess.set_conv_tools_state("c1", sig2, ""))
+        self.assertNotIn("toolsNotice",
+                         panelsess.load_index()["workspaces"][0]["convs"][0])
+
     def test_summary_roundtrip(self):
         conv = make_conv("c1", summary="要点", summaryUpTo=2)
         panelsess.save_sessions(make_payload([conv]))
