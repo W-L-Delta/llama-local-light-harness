@@ -61,6 +61,7 @@ class SessionView:
     tool_limits: Mapping[str, int] = field(default_factory=dict)
     max_rounds: int = 50
     tools_sig: str = ""              # 会话上次请求的权限/工具签名（conv.toolsSig；W8）
+    tools_notice: str = ""           # 持久化的工具权限更新说明（conv.toolsNotice；每次请求都带给模型）
 
 
 def _rank(perm: str) -> int:
@@ -165,6 +166,7 @@ def resolve(
         workspace_folder=str(workspace_folder or ""),
         include_listing=bool(include_listing),
         tools_sig=str(conv_meta.get("toolsSig") or ""),
+        tools_notice=str(conv_meta.get("toolsNotice") or ""),
     )
 
 

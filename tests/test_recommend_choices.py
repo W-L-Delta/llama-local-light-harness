@@ -127,5 +127,36 @@ class ParallelConsoleDisplayTest(unittest.TestCase):
         self.assertIn('"%s"' % msg, CHAT_I18N)
 
 
+class ApplyNoteLifecycleWiringTest(unittest.TestCase):
+    """截图里的「一键推荐已写入（未重启）…」必须随应用/重启成功或切卡清掉。"""
+
+    def setUp(self):
+        self.core = (ROOT / "panel" / "assets" / "ui" / "core.js").read_text(encoding="utf-8")
+        self.apply = (ROOT / "panel" / "assets" / "ui" / "actions-apply.js").read_text(encoding="utf-8")
+        self.pool = (ROOT / "panel" / "assets" / "ui" / "actions-pool.js").read_text(encoding="utf-8")
+
+    def test_status_helpers_and_state(self):
+        self.assertIn('applyNote: ""', self.core)
+        self.assertIn("function setApplyNote", STATUS_JS)
+        self.assertIn("function clearApplyNoteAfterJob", STATUS_JS)
+        self.assertIn('new Set(["apply", "restart", "pool-apply", "pool-restart"])', STATUS_JS)
+        self.assertIn("renderApplyNote();", STATUS_JS)
+        self.assertIn('state.applyNote === "recommend"', STATUS_JS)
+
+    def test_recommend_sets_pending_and_job_success_clears_it(self):
+        self.assertIn('setApplyNote("recommend")', REC_JS)
+        self.assertIn("clearApplyNoteAfterJob(job.kind, true)", self.apply)
+        self.assertIn('setApplyNote("")', self.apply)
+        # 切卡 / promote-base 改选中卡时清掉
+        self.assertGreaterEqual(self.pool.count('setApplyNote("")'), 2)
+
+    def test_js_runtime_test_exists(self):
+        test = ROOT / "tests" / "js" / "console_apply_note.test.cjs"
+        self.assertTrue(test.is_file())
+        text = test.read_text(encoding="utf-8")
+        self.assertIn("clearApplyNoteAfterJob", text)
+        self.assertIn("一键推荐已写入（未重启）", text)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -152,8 +152,9 @@ def run_turn(
     yield t.builder.started(t.turn, view.conv, view.alias)
 
     for round_no in range(t.max_rounds):
-        # 每轮一份计时：多轮工具对话不能把整轮时间摊到最后一轮 token 上
+        # 每轮一份计时和 usage：多轮工具对话不能把上一轮的时间/token 混到最后一轮
         t.timing = _Timing()
+        t.usage = None
         if _aborted(t.signal):
             # 请求还没真正发出（第 0 轮、除了提问什么都没写）：把提问回滚掉，
             # 与旧 `rollbackBeforeStart()` 一致；之后的轮次已有真实历史，只补中断占位。
@@ -169,6 +170,11 @@ def run_turn(
             return                      # 已经产出终止事件（中断 / 失败）
 
         if not result.calls:
+            # usage 事件至多一次：只在真正产出最终回答的这一轮、与最终 message.meta
+            # 用同一份 usage 发出（工具轮的 usage 不外发，也不会顶替最终回答的计数）。
+            if t.usage and not t.usage_sent:
+                t.usage_sent = True
+                yield _usage_event(t.builder, t.usage)
             yield from _finish_answer(
                 t, answer=result.answer, reasoning=result.reasoning,
                 finish_reason=result.end.finish_reason,
@@ -226,10 +232,9 @@ def _stream_round(t: _Turn, *, tools, final: bool):  # noqa: ANN001, ANN201
         yield from _fail(t.builder, t.session, t.turn, "upstream_empty", "上游没有返回结束标记",
                          t.error_id_factory, t.usage, t.timing)
         return None
-    if end is not None and end.usage and not t.usage_sent:
-        t.usage_sent = True
-        t.usage = end.usage
-        yield _usage_event(t.builder, end.usage)
+    # 本轮自己的 usage（包括没有 usage 时清空）：最终 message.meta 的 p/c/t 必须
+    # 和本轮 timing 同源；工具轮的 usage 不能被后面的最终回答借用。
+    t.usage = end.usage if end is not None and end.usage else None
     if not final and end is not None and end.interrupted:
         yield from _finish_abort(t.builder, t.session, t.turn, answer, reasoning, end.failure,
                                  t.usage, t.timing, created=t.created)
@@ -321,9 +326,14 @@ def _finish_answer(t: _Turn, *, answer: str, reasoning: str, finish_reason):  # 
 def _run_final_round(t: _Turn):  # noqa: ANN201
     """轮数用尽：再发一轮**不带 tools** 的请求，保证这一回合一定有回答。"""
     t.turn_msgs.append({"role": "user", "content": FINAL_WARNING})
+    t.timing = _Timing()
+    t.usage = None
     result = yield from _stream_round(t, tools=None, final=True)
     if result is None:
         return
+    if t.usage and not t.usage_sent:
+        t.usage_sent = True
+        yield _usage_event(t.builder, t.usage)
     yield from _finish_answer(
         t, answer=result.answer, reasoning=result.reasoning,
         finish_reason=None if result.end is None else result.end.finish_reason,

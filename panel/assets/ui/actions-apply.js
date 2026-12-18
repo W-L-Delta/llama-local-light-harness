@@ -19,8 +19,11 @@
             "pool-restart": T("常驻实例已重启"),
             "pool-off": T("已恢复单实例 8080"),
           }[job.kind] || T("操作完成");
-          if (job.ok) toast(T("完成：{text}", { text: doneText }));
-          else toast(T("启动失败，请查看下方日志"), true);
+          if (job.ok) {
+            toast(T("完成：{text}", { text: doneText }));
+            // 应用/重启成功后，上次「已写入（未重启）」的提示必须消失。
+            if (typeof clearApplyNoteAfterJob === "function") clearApplyNoteAfterJob(job.kind, true);
+          } else toast(T("启动失败，请查看下方日志"), true);
         }
       } catch (e) { /* 轮询失败忽略 */ }
     }, 900);
@@ -131,6 +134,8 @@
         // 把后端 message 固定到 jobLog，renderStatus 的轮询不会再用旧 job 输出盖掉它。
         const doneText = (r && r.message) || T("配置已写入（无需重启）");
         state.jobNote = doneText;
+        // 无后台任务的同步成功路径同样已经应用，清掉「未重启」提示。
+        if (typeof setApplyNote === "function") setApplyNote("");
         logEl.classList.remove("empty");
         logEl.textContent = doneText;
         const stateEl = $("#jobState");

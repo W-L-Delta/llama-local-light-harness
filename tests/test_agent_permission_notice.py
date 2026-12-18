@@ -29,14 +29,14 @@ from core import approval, panelsess  # noqa: E402
 
 
 def make_view(perm="read", tools=("read",), *, conv="w8c1", tools_sig="",
-              trust="standard", ask="kind", limits=None):
+              trust="standard", ask="kind", limits=None, tools_notice=""):
     return SessionView(
         conv=conv, perm=perm, effective_perm=perm, workspace="D:/ws", workspace_note="",
         role="base", alias="qwen", max_tokens=100,
         tool_names=tuple(tools), all_tools=("read", "write", "shell"),
         tool_levels={"read": "read", "write": "write", "shell": "full"},
         trust_level=trust, trust_ask=ask, tool_limits=dict(limits or {}),
-        tools_sig=tools_sig,
+        tools_sig=tools_sig, tools_notice=tools_notice,
     )
 
 
@@ -98,6 +98,14 @@ class W8StoreCase(unittest.TestCase):
                     return str(conv.get("toolsSig") or "")
         return ""
 
+    def stored_notice(self, cid="w8c1"):
+        data = json.loads(panelsess.SESS_FILE.read_text(encoding="utf-8"))
+        for workspace in data.get("workspaces") or []:
+            for conv in workspace.get("convs") or []:
+                if str(conv.get("id") or "") == cid:
+                    return str(conv.get("toolsNotice") or "")
+        return ""
+
 
 class ToolsSigCase(W8StoreCase):
     def test_view_reads_persisted_sig_and_trust_ask(self):
@@ -105,7 +113,7 @@ class ToolsSigCase(W8StoreCase):
         index = {"workspaces": [{
             "id": "w1", "folder": "D:/ws", "includeListing": False,
             "convs": [{"id": "w8c1", "perm": "read", "model": "qwen",
-                       "toolsSig": 'SIG-FROM-DISK'}],
+                       "toolsSig": 'SIG-FROM-DISK', "toolsNotice": "NOTICE-FROM-DISK"}],
         }]}
         tools = {
             "level": "read", "workspace": "D:/ws", "workspace_note": "", "max_rounds": 50,
@@ -119,6 +127,7 @@ class ToolsSigCase(W8StoreCase):
         resolved = view_mod.resolve("w8c1", index=index, tools=tools,
                                     models=models, active="base")
         self.assertEqual(resolved.tools_sig, "SIG-FROM-DISK")
+        self.assertEqual(resolved.tools_notice, "NOTICE-FROM-DISK")
         self.assertEqual(resolved.trust_level, "conservative")
         self.assertEqual(resolved.trust_ask, "risk")
 
@@ -230,6 +239,75 @@ class ToolsSigCase(W8StoreCase):
                          "不 --save 不该改审批状态")
 
 
+class PersistentNoticeCase(W8StoreCase):
+    """工具权限说明是会话级持久事实：变化之后每一轮都带给模型，直到下一次变化。"""
+
+    def test_notice_persists_after_change_turn_and_unchanged_turn_reuses_it(self):
+        old = runtime.tools_signature(make_view(
+            perm="full", tools=("read", "write", "shell"), tools_sig=""))
+        self.write_convs([self._conv(perm="full", tools_sig=old)])
+        changed = make_view(perm="read", tools=("read",), tools_sig=old)
+        note = runtime.permission_note_for(changed)
+        self.assertIn("已降低", note)
+        self.assertEqual(self.stored_notice(), note, "变化提醒必须落进会话元数据")
+
+        sig = runtime.tools_signature(changed)
+        later = make_view(perm="read", tools=("read",), tools_sig=sig, tools_notice=note)
+        self.assertEqual(runtime.permission_note_for(later), "", "没变化就不再打展示标记")
+        self.assertEqual(runtime.tools_notice_for(later), note,
+                         "没变化也沿用持久化的说明，模型下一轮仍能看到")
+        system = prompt_mod.assemble(system="你是助手。", perm_note=runtime.tools_notice_for(later))[0]
+        self.assertIn("已降低", system["content"])
+        self.assertIn("当前可用工具：read", system["content"])
+
+    def test_first_sight_has_no_notice_even_if_stale_notice_was_left(self):
+        self.write_convs([self._conv()])
+        self.assertTrue(panelsess.set_conv_tools_state("w8c1", "", "陈旧提醒"))
+        self.assertEqual(self.stored_notice(), "陈旧提醒")
+        first = make_view(tools_sig="", tools_notice="陈旧提醒")
+        self.assertEqual(runtime.permission_note_for(first), "")
+        self.assertEqual(self.stored_notice(), "", "首次记录签名时清掉没有签名的陈旧提醒")
+        self.assertEqual(runtime.tools_notice_for(first, ""), "",
+                         "还没有 toolsSig 的会话不能沿用陈旧说明")
+
+    def test_trust_only_change_keeps_the_last_permission_notice(self):
+        old = runtime.tools_signature(make_view(
+            perm="full", tools=("read", "write", "shell"), tools_sig=""))
+        self.write_convs([self._conv(perm="full", tools_sig=old)])
+        changed = make_view(perm="read", tools=("read",), tools_sig=old)
+        note = runtime.permission_note_for(changed)
+        sig = runtime.tools_signature(changed)
+        # 只改信任等级：签名变化（重置已问过），但没有新的权限文案
+        trust_changed = make_view(perm="read", tools=("read",), tools_sig=sig, trust="lenient")
+        self.assertNotEqual(runtime.tools_signature(trust_changed), sig)
+        self.assertEqual(runtime.permission_note_for(trust_changed), "")
+        self.assertEqual(self.stored_notice(), note, "没有新文案时保留仍然准确的旧说明")
+        later = make_view(perm="read", tools=("read",),
+                          tools_sig=runtime.tools_signature(trust_changed), tools_notice=note)
+        self.assertEqual(runtime.tools_notice_for(later), note)
+
+    def test_next_change_replaces_the_persisted_notice(self):
+        full = runtime.tools_signature(make_view(perm="full", tools=("read", "write", "shell"), tools_sig=""))
+        self.write_convs([self._conv(perm="full", tools_sig=full)])
+        first = runtime.permission_note_for(make_view(perm="read", tools=("read",), tools_sig=full))
+        self.assertIn("已降低", first)
+        mid = make_view(perm="read", tools=("read",), tools_sig=runtime.tools_signature(make_view(perm="read", tools=("read",))))
+        second = runtime.permission_note_for(make_view(perm="full", tools=("read", "write", "shell"),
+                                                        tools_sig=runtime.tools_signature(mid)))
+        self.assertIn("已提升", second)
+        self.assertEqual(self.stored_notice(), second, "新的权限变化应替换旧提醒")
+        self.assertNotEqual(self.stored_notice(), first)
+
+    def test_no_save_read_only_does_not_touch_store(self):
+        old = runtime.tools_signature(make_view(perm="full", tools=("read", "write", "shell"), tools_sig=""))
+        self.write_convs([self._conv(perm="full", tools_sig=old)])
+        view = make_view(perm="read", tools=("read",), tools_sig=old)
+        note = runtime.permission_note_for(view, persist=False)
+        self.assertIn("已降低", note)
+        self.assertEqual(self.stored_sig(), old)
+        self.assertEqual(self.stored_notice(), "")
+
+
 class SystemPromptWiringCase(W8StoreCase):
     def test_full_to_read_next_system_message_has_new_tools(self):
         old = runtime.tools_signature(make_view(
@@ -281,6 +359,49 @@ class SystemPromptWiringCase(W8StoreCase):
         user_msgs = [m for m in appended if m.get("role") == "user"]
         self.assertTrue(user_msgs and user_msgs[0].get("perm_changed"))
         self.assertNotIn("perm_changed", json.dumps(captured["messages"], ensure_ascii=False))
+
+    def test_next_turn_still_includes_persisted_notice_without_a_new_marker(self):
+        """变化后的下一轮：没有新标记，但 system 里仍带上一条权限说明。"""
+        old = runtime.tools_signature(make_view(
+            perm="full", tools=("read", "write", "shell"), tools_sig=""))
+        self.write_convs([self._conv(perm="full", tools_sig=old)])
+        changed = make_view("read", ("read",), tools_sig=old)
+        schema = [{"type": "function", "function": {"name": "read"}}]
+        resolved = {"view": changed}
+        patches = [
+            mock.patch.object(api_agent.runtime, "resolve_view", lambda conv="": resolved["view"]),
+            mock.patch.object(api_agent.runtime, "prompt_input_for",
+                              lambda v: PromptInput(model_prompt="你是助手。")),
+            mock.patch.object(api_agent.runtime, "tools_schema",
+                              lambda v, lang="zh", level="": schema),
+            mock.patch.object(api_agent.runtime, "thinking_kwargs", lambda v: None),
+            mock.patch.object(api_agent.runtime, "make_transport", lambda *a, **k: object()),
+            mock.patch.object(api_agent.runtime, "make_executor", lambda *a, **k: object()),
+            mock.patch.object(api_agent, "_make_session", lambda conv, title="": None),
+            mock.patch.object(api_agent, "_maybe_summarize", lambda view, history: ("", 0)),
+            mock.patch("agent.sessions.load_messages", lambda conv: []),
+        ]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+
+        first = api_agent._prepare({"prompt": "第一条", "conv": "w8c1"}, persist_user=False)
+        self.assertTrue(first["user_message"].get("perm_changed"))
+        self.assertIn("已降低", first["perm_note"])
+        self.assertEqual(self.stored_notice(), first["perm_note"])
+
+        sig = runtime.tools_signature(changed)
+        resolved["view"] = make_view("read", ("read",), tools_sig=sig,
+                                     tools_notice=self.stored_notice())
+        second = api_agent._prepare({"prompt": "第二条", "conv": "w8c1"}, persist_user=False)
+        self.assertFalse(second["user_message"].get("perm_changed"),
+                         "没有新的变化就不该在第二条提问上重复打标记")
+        self.assertEqual(second["perm_note"], first["perm_note"],
+                         "下一轮仍要把已持久化的权限说明带进 system")
+
+        messages = prompt_mod.assemble(system="你是助手。", perm_note=second["perm_note"])
+        self.assertIn("已降低", messages[0]["content"])
+        self.assertEqual(messages[0]["role"], "system")
 
     def test_marker_is_not_sent_to_model(self):
         self.assertEqual(

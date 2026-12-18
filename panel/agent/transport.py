@@ -102,10 +102,14 @@ def parse_line(raw: str | bytes) -> dict[str, Any] | None:
     if not isinstance(choice, dict):
         choice = {}
     delta = choice.get("delta")
+    timings = payload.get("timings")
     return {
         "usage": payload.get("usage") or None,
         "finish": choice.get("finish_reason") or None,
         "delta": delta if isinstance(delta, dict) else {},
+        # llama.cpp 在最后一个 chunk 里和 usage 一起给 timings；不能在这里丢掉，
+        # 否则 StreamEnd.timings / _Timing.upstream 永远收不到，速度只能退回墙钟。
+        "timings": timings if isinstance(timings, Mapping) else None,
     }
 
 
@@ -144,7 +148,7 @@ def merge_tool_calls(calls: list[dict[str, Any]], deltas: Any) -> list[dict[str,
 
 
 class SseParser:
-    """增量 SSE 解析器：喂字节，吐若干 `{usage, finish, delta}`。
+    """增量 SSE 解析器：喂字节，吐若干 `{usage, finish, delta, timings}`。
 
     等价于 `tools.js:129-152` 里那段 `buf += decode(...); lines = buf.split("\n")`。
     """

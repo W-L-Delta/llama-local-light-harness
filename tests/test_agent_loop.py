@@ -562,6 +562,44 @@ class UsageCase(unittest.TestCase):
         events, _, _ = run(t, executor=ex, tools=TOOLS)
         self.assertEqual(len([e for e in events if e.type == "usage"]), 1)
 
+    def test_final_meta_and_usage_event_use_the_answer_round(self):
+        """工具轮的 usage 不能拿来配最终回答的 timing（否则调用工具时 tok/s 极低）。"""
+        first_usage = {"prompt_tokens": 100, "completion_tokens": 50}
+        final_usage = {"prompt_tokens": 120, "completion_tokens": 10}
+        t = FakeTransport([
+            [StreamEnd(finish_reason="tool_calls", tool_calls=[call()], usage=first_usage,
+                       timings={"predicted_per_second": 10.0, "prompt_ms": 100})],
+            [delta("答"), StreamEnd(finish_reason="stop", usage=final_usage,
+                                    timings={"predicted_per_second": 42.5, "prompt_ms": 90})],
+        ])
+        ex = FakeExecutor([ToolOutcome(ok=True, output="x")])
+        events, _, _ = run(t, executor=ex, tools=TOOLS)
+        done = events[-1]
+        self.assertEqual(done.finish_reason, "stop")
+        meta = done.message["meta"]
+        self.assertEqual((meta["p"], meta["c"], meta["t"]), (120, 10, 130))
+        self.assertAlmostEqual(meta["spd"], 42.5, places=1)
+        self.assertEqual(meta["ttft"], 90)
+        usage_events = [e for e in events if e.type == "usage"]
+        self.assertEqual(len(usage_events), 1)
+        self.assertEqual((usage_events[0].prompt_tokens, usage_events[0].completion_tokens),
+                         (120, 10))
+        self.assertEqual((done.usage["prompt_tokens"], done.usage["completion_tokens"]),
+                         (120, 10))
+
+    def test_final_round_without_usage_does_not_reuse_tool_round_usage(self):
+        """同轮配对：最后一轮没上报 usage 就显示 0，不借上一轮的 token 数。"""
+        t = FakeTransport([
+            [StreamEnd(finish_reason="tool_calls", tool_calls=[call()],
+                       usage={"prompt_tokens": 100, "completion_tokens": 50})],
+            [delta("答"), StreamEnd(finish_reason="stop")],
+        ])
+        ex = FakeExecutor([ToolOutcome(ok=True, output="x")])
+        events, _, _ = run(t, executor=ex, tools=TOOLS)
+        meta = events[-1].message["meta"]
+        self.assertEqual((meta["p"], meta["c"], meta["t"]), (0, 0, 0))
+        self.assertFalse([e for e in events if e.type == "usage"])
+
     def test_no_usage_when_upstream_omits_it(self):
         t = FakeTransport([[StreamEnd(finish_reason="stop")]])
         events, _, _ = run(t)

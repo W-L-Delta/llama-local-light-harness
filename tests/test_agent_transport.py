@@ -160,6 +160,21 @@ class ParseLineCase(unittest.TestCase):
             {"content": "x"},
         )
 
+    def test_timings_are_kept_for_the_usage_chunk(self):
+        """llama.cpp 把 timings 和 usage 放在同一个末尾 chunk；解析层不能丢掉。"""
+        raw = sse_line({
+            "choices": [{"delta": {}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 12, "completion_tokens": 3},
+            "timings": {"prompt_ms": 177.1, "predicted_ms": 1459.9,
+                        "predicted_per_second": 54.1, "predicted_n": 3},
+        })
+        parsed = transport.parse_line(raw)
+        self.assertEqual(parsed["timings"]["predicted_per_second"], 54.1)
+        self.assertEqual(parsed["timings"]["prompt_ms"], 177.1)
+        self.assertEqual(parsed["usage"]["completion_tokens"], 3)
+        self.assertIsNone(transport.parse_line(sse_line(
+            {"choices": [], "timings": "not-a-map"}))["timings"])
+
 
 class MergeToolCallsCase(unittest.TestCase):
     def test_fragments_are_concatenated(self):
@@ -246,6 +261,26 @@ class HttpTransportCase(unittest.TestCase):
         self.assertEqual(end.usage["completion_tokens"], 22)
         self.assertEqual(end.tool_calls[0]["function"]["arguments"], '{"path":"README.md"}')
         self.assertEqual([e.text for e in out[:-1]], ["先想一下", "，再读文件。", "好，", "我看看 🚀", "。"])
+
+    def test_stream_end_carries_upstream_timings(self):
+        """真实 HTTP 流：末尾 chunk 的 timings 必须变成 StreamEnd.timings。"""
+        parts = [
+            delta_line(content="好"),
+            sse_line({
+                "choices": [{"delta": {}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 12, "completion_tokens": 3},
+                "timings": {"prompt_ms": 177.1, "predicted_ms": 1459.9,
+                            "predicted_per_second": 54.1, "predicted_n": 3},
+            }),
+        ]
+        out = list(self._transport(parts).stream({"model": "m"}))
+        end = out[-1]
+        self.assertIsInstance(end, transport.StreamEnd)
+        self.assertEqual(end.usage["completion_tokens"], 3)
+        self.assertIsNotNone(end.timings)
+        self.assertAlmostEqual(end.timings["predicted_per_second"], 54.1, places=1)
+        self.assertEqual(end.timings["prompt_ms"], 177.1)
+        self.assertEqual(end.timings["predicted_n"], 3.0)
 
     def test_http_error_carries_status_and_message(self):
         body = json.dumps({"error": {"message": "context is full"}})
