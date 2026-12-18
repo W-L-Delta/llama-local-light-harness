@@ -72,8 +72,8 @@ window.UI_I18N_ADVICE = {
     "Flash Attn is off; when supported by llama.cpp, enabling it usually saves VRAM and improves speed.",
   "检测到 MoE（{experts} experts）；可试 --n-cpu-moe 把专家放内存，显存降、速度也会降。":
     "MoE detected ({experts} experts); try --n-cpu-moe to keep experts in RAM — lower VRAM, lower speed.",
-  "已使用 --n-cpu-moe：专家在 CPU，优先保证注意力层在 GPU。":
-    "--n-cpu-moe is active: experts are on CPU; keep the attention layers on the GPU.",
+  "已启用 CPU MoE（--cpu-moe / --n-cpu-moe）：专家在 CPU，优先保证注意力层在 GPU。":
+    "CPU MoE is enabled (--cpu-moe / --n-cpu-moe): experts are on CPU; keep the attention layers on the GPU.",
   "并发 {parallel} × 每会话 ctx = 总上下文 {ctx}；并发越高总 KV 越大。":
     "Parallel {parallel} × per-session ctx = total context {ctx}; more slots means a larger total KV cache.",
   // F-02：Engram 调参建议（render-status.js TIP_TEXT 的动态 code 值，之前缺英文）
