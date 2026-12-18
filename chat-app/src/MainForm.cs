@@ -326,7 +326,17 @@ namespace LlamaChat
 
         private void UpdateMenuState()
         {
-            if (floatItem != null) floatItem.Text = Program.ConsoleFloated ? "收回控制台" : "浮出控制台";
+            if (floatItem == null) return;
+            // 状态切换（浮出 / 收回 / 切回聊天）也会走到这里：必须跟随当前语言，
+            // 否则英文模式下点一次「浮出控制台」就被改回中文（实测反馈）。
+            if (langEn)
+            {
+                floatItem.Text = Program.ConsoleFloated ? "Dock console" : "Float console";
+            }
+            else
+            {
+                floatItem.Text = Program.ConsoleFloated ? "收回控制台" : "浮出控制台";
+            }
         }
 
         private static Color ColorFromHex(string hex, Color fallback)
@@ -344,8 +354,9 @@ namespace LlamaChat
             langEn = en;
             if (miChat != null) miChat.Text = en ? "Chat" : "聊天";
             if (miConsole != null) miConsole.Text = en ? "Console" : "控制台";
-            if (floatItem != null) floatItem.Text = en ? "Float console" : "浮出控制台";
             if (miRefresh != null) miRefresh.Text = en ? "Refresh" : "刷新";
+            // 「浮出/收回」还取决于 ConsoleFloated，不能在这里写死成 Float console。
+            UpdateMenuState();
             UpdateTitle();
             Program.ApplyConsoleLang(en);
         }
