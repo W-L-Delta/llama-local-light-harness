@@ -303,8 +303,18 @@
   .rec-table { width: 100%; border-collapse: collapse; font-size: 12px; }
   .rec-table th { text-align: left; color: var(--dim2); font-weight: 500; padding: 4px 6px;
     border-bottom: 1px solid var(--line); }
-  .rec-table td { padding: 4px 6px; border-bottom: 1px solid var(--line); }
-  .rec-table input, .rec-table select { width: 108px; }
+  .rec-table td { padding: 4px 6px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  /* 文本/数字/下拉保持统一宽度；复选框必须走自己的小尺寸，不能被 width:108px 撑成
+     居中大勾（Linux 上尤其明显）。布尔值用标准左对齐复选框 + 动态「开/关」标签。 */
+  .rec-table input:not([type="checkbox"]), .rec-table select { width: 108px; }
+  .rec-table input[type="checkbox"] {
+    width: 16px; height: 16px; margin: 0; padding: 0; flex: 0 0 auto;
+    accent-color: var(--accent); vertical-align: middle;
+  }
+  .rec-table .rec-check {
+    display: inline-flex; align-items: center; gap: 8px; min-height: 26px;
+    color: var(--dim); font-size: 12px; cursor: pointer; user-select: none; white-space: nowrap;
+  }
   .rec-table .wide input { width: 100%; }
   .rec-budget { font-size: 12px; line-height: 1.8; color: var(--dim); margin: 10px 0;
     padding: 10px 12px; background: var(--field); border: 1px solid var(--line); border-radius: 8px; }
