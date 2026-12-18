@@ -1,10 +1,12 @@
 # 安装契约（Windows / Linux 共用）
 
-> 两个发行包**仍然分开**：Windows 包（当前 `scripts/release_pack.py` 产物名为
-> `dist/llama-local-chat-<tag>.zip`）不带 Linux 安装/启动脚本；Linux 包
-> （`dist/llama-local-chat-<tag>-linux.zip`）带 `install-linux.sh`、`setup-linux.sh`、
-> `start-llama.sh`、systemd 单元与桌面入口。最终的 tag/资产命名（`v0.3` 还是 `v0.3.0`、
-> `llama-local-chat-*` 还是 `TLH-*`）属发版待定项 R-10/R-11，本批未改；Linux 侧当前常用入口是
+> 两个发行包**仍然分开**。v0.3.0 起采用混合发布，资产统一用 `TLH-` 前缀：
+> - Windows tag `v0.3.0-win`（main 分支）：`TLH-v0.3.0-win.zip` 是预编译外壳包（仍需 Python 3.10+、
+>   WebView2 Runtime 和 llama.cpp），`TLH-v0.3.0-win-src.zip` 是源码包；两者都不带 Linux 安装/启动脚本。
+> - Linux tag `v0.3.0-linux`（linux 分支）：`TLH-v0.3.0-linux.zip` 是带 `install-linux.sh`、
+>   `setup-linux.sh`、`start-llama.sh`、systemd 单元与桌面入口的安装源码包（仍依赖系统 Python 与 systemd）。
+>
+> 二进制打包脚本与 release workflow 在发版前收尾（R-10/R-11）；Linux 侧常用入口仍是
 > `scripts/install-linux.sh`（clone 仓库后调用 `setup-linux.sh`）。这份文档约束的是**两个安装器
 > 的行为约定**，不是打包方式。
 
@@ -140,10 +142,180 @@ CI 使用固定版本，安装器取 NuGet 最新稳定版）。
 
 ## 当前边界与待定项（如实说明）
 
-- 发行包命名、tag 规则、是否保留 source zip、双线资产归属、release notes、代码签名/校验发布流程：
-  未定/未做（R-10/R-11、R-07），本批未改；本文只描述当前脚本行为。
+- 发行包命名与 tag 规则已定（混合发布，`TLH-` 前缀，`v0.3.0-win` / `v0.3.0-linux`，见开头）；
+  发布前仍需补齐 release notes、二进制打包与 release workflow、代码签名/发布校验（R-10/R-11、R-07）。
+  本文只描述当前安装器/打包脚本行为。
 - 安装/升级/卸载/回滚/旧 git 用户迁移：当前没有完整流程（R-08）；重跑安装器只补齐缺失项，
   不比较版本、不删除旧文件。干净机/无 Python/无 WebView2 等安装包冒烟未做（R-09）。
 - `sync-install.ps1` / `sync-linux-from-win.sh` 是本地开发同步工具（R-14），不参与安装包制作/安装；
   详见交接/审计文档。
-- 测试/CI 相关环境变量与测试矩阵属于开发说明，不在安装契约内（README 的测试节待用户重写时同步）。
+- 测试/CI 相关环境变量与测试矩阵属于开发说明，不在安装契约内；见 [DEVELOPMENT.md](DEVELOPMENT.md)。
+
+---
+
+## 用户安装指南（详细步骤）
+
+> 以下从旧 README 迁入，保留完整命令与国内网络/镜像说明。
+
+## 快速开始（Windows）
+
+### 一条命令
+
+```powershell
+powershell -ExecutionPolicy Bypass -File setup.ps1
+```
+
+> 前置：Windows 10/11 + **Python 3.10+**（装到 PATH；面板是 Python 写的，`setup.ps1` 会检查）。
+> 没有 Python 时安装脚本会明确提示，但界面无法启动。
+
+它会检查环境（PowerShell / Python / C# 编译器 / WebView2 / 显卡）→ 下载 llama.cpp 二进制
+（GitHub 失败自动换镜像）→ 下载 WebView2 托管库 → 编译 `tlh.exe` → 生成配置 → 自检。
+
+常用参数：
+
+```powershell
+# 指定模型和显存（决定默认 ngl / 上下文大小）
+setup.ps1 -Model D:\models\qwen3-8b-q4.gguf -VramGb 8
+
+# 没有 N 卡，用 Vulkan 后端（只下几十 MB，不需要 CUDA）
+setup.ps1 -Backend vulkan
+
+# 只是看看它会做什么
+setup.ps1 -DryRun
+```
+
+装好后放模型，然后：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\start-llama.ps1
+.\chat-app\tlh.exe
+```
+
+### 手动步骤
+
+1. **llama.cpp 二进制**：按 `bin/README.md` 下载解压到 `bin/cuda/`
+2. **模型**：GGUF 放进 `models/`
+3. **配置**：`copy scripts\llama.conf.example.ini scripts\llama.conf.ini`，改模型路径与 `[tools] workspace`
+4. **编译外壳**：`powershell -ExecutionPolicy Bypass -File chat-app\build.ps1`
+5. **启动**：见上面两条命令
+
+### 常驻保活（可选）
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\register-keepalive.ps1
+```
+
+注册每 3 分钟检查一次的计划任务，服务挂了自动拉起，且不会闪控制台窗口。
+
+> 任务动作必须是 `bin\windowless-runner.exe`（GUI 子系统启动器，否则每 3 分钟会闪一次黑框）。
+> `setup.ps1` 会自动编译它（csc 可用时）；如果你是手动安装，先跑一次：
+>
+> ```powershell
+> & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" `
+>     /nologo /target:winexe /out:"$PWD\bin\windowless-runner.exe" `
+>     "$PWD\scripts\windowless-runner.cs"
+> ```
+
+## Linux（`linux` 分支）
+
+Linux 上没有 WinForms 外壳。安装脚本装的是 **浏览器入口 + systemd 用户服务**；仓库里还带一个可选的 GTK 外壳（不会被安装脚本自动启用）：
+
+| 组件 | Windows | Linux |
+|---|---|---|
+| 对话界面 | 原生窗口 | 浏览器打开 `127.0.0.1:8090/chat`（或用可选 GTK 外壳） |
+| 控制台 | 程序内双面板，可浮出 | 浏览器新标签；GTK 外壳内是双面板 + 可浮出 |
+| 起服务 | `start-llama.ps1` | `start-llama.sh` |
+| 保活 | 计划任务（3 分钟） | systemd `Restart=on-failure`（秒级） |
+
+最省事：一条命令完成 clone + setup（参数会透传，例如 `| bash -s -- --backend vulkan`）：
+
+```bash
+curl -fsSL --proto '=https' --tlsv1.2 https://raw.githubusercontent.com/W-L-Delta/llama-local-light-harness/linux/scripts/install-linux.sh | bash
+```
+
+> 这条命令会执行远端脚本。想更稳就先下载、看一眼再运行：
+> `curl -fsSL --proto '=https' -o install.sh <上面的 URL> && less install.sh && bash install.sh`
+
+也可以手动 clone 后跑 `setup-linux.sh`：
+
+```bash
+git clone -b linux --depth 1 https://github.com/W-L-Delta/llama-local-light-harness.git ~/llama-local \
+  && bash ~/llama-local/scripts/setup-linux.sh
+```
+
+`setup-linux.sh` 会检测显卡（NVIDIA / AMD / Vulkan / CPU）→ 下载对应 llama.cpp 预编译包
+（强制校验 SHA-256）→ 生成配置 → 安装 systemd 用户服务与桌面入口。
+
+### 国内网络（GitHub 直连不通）
+
+`gh-proxy.com` 已验证可用于本仓库的 clone/fetch 和 llama.cpp release 下载；备用镜像
+`ghfast.top`（把下面命令里的域名换掉即可）。
+
+```bash
+# 全新安装：仓库走镜像
+LLAMA_REPO="https://gh-proxy.com/https://github.com/W-L-Delta/llama-local-light-harness.git" \
+  bash <(curl -fsSL --proto '=https' --tlsv1.2 \
+    https://gh-proxy.com/https://raw.githubusercontent.com/W-L-Delta/llama-local-light-harness/linux/scripts/install-linux.sh)
+
+# 已有安装：同步到最新的 push（不是 release）
+cd ~/llama-local
+git remote remove mirror 2>/dev/null || true
+git remote add mirror https://gh-proxy.com/https://github.com/W-L-Delta/llama-local-light-harness.git
+git fetch --depth 1 mirror linux
+git checkout -B linux FETCH_HEAD
+
+# 更新 llama.cpp：旧目录留档，--mirror-first 让 release API 和下载都走镜像
+BACKEND=cuda   # 按实际后端改：cuda / vulkan / rocm / cpu
+if [ -d "bin/$BACKEND" ]; then mv "bin/$BACKEND" "bin/$BACKEND.old-$(date +%Y%m%d-%H%M%S)"; fi
+./scripts/setup-linux.sh --backend "$BACKEND" --mirror-first
+systemctl --user daemon-reload
+systemctl --user restart tlh-server
+pkill -f 'panel/app.py' 2>/dev/null || true
+./scripts/open-panel.sh
+```
+
+> `git checkout -B linux FETCH_HEAD` 会覆盖仓库里的跟踪文件；本地改动先 `git stash`。
+> `scripts/llama.conf.ini`、`panel/data/`、`models/`、`bin/` 都是 gitignore 的，不受影响。
+
+如果 git 通过镜像仍然失败，可以下载最新 push 的快照覆盖（归档里不含被 ignore 的配置/模型/会话）：
+
+```bash
+tmp=$(mktemp -d)
+curl -fL --retry 3 -o "$tmp/repo.tar.gz" \
+  "https://gh-proxy.com/https://codeload.github.com/W-L-Delta/llama-local-light-harness/tar.gz/refs/heads/linux"
+tar -xzf "$tmp/repo.tar.gz" -C "$tmp"
+cp -a "$tmp"/*/. ~/llama-local/
+```
+
+```bash
+# 指定后端（cuda / vulkan / rocm / cpu）
+bash scripts/setup-linux.sh --backend vulkan
+# 只装环境 + 桌面入口，不动 systemd
+bash scripts/setup-linux.sh --no-service
+# 连桌面入口也不装
+bash scripts/setup-linux.sh --no-service --no-desktop
+# 先看它会做什么
+bash scripts/setup-linux.sh --dry-run
+```
+
+> `scripts/linux/` 只保留开发/自检用的三个脚本（`run.sh`、`06-check-server.sh`、`26-update-ui.sh`）；
+> 日常只用 `setup-linux.sh`、`open-panel.sh` 和 `systemctl --user …` 管服务；
+> `start-llama.sh` 只在没有 systemd 会话（SSH / 容器）或排障时用。
+
+装完：
+
+```bash
+cd ~/llama-local
+systemctl --user start tlh-server   # 起推理服务（安装时只 enable，不会自动启动）
+./scripts/open-panel.sh             # 打开界面（会确保面板在跑）
+systemctl --user status tlh-server  # 状态；换模型 / 改启动参数后 restart
+```
+
+> 服务由 systemd 用户单元 `tlh-server` 管着，**不要**再手动跑 `./scripts/start-llama.sh` 起服务：
+> 两份进程会抢 8080，单元还会被 `Restart=on-failure` 拉回来。换模型用控制台的「应用并重启」，
+> 或 `systemctl --user restart tlh-server`；脚本的 `--stop/--switch/--restart` 在单元 active 时
+> 也已经改走 systemd。
+
+Linux 上仍然保留：工具审批、信任等级、主题 / 聊天背景、Markdown / KaTeX、图片粘贴（浏览器能力）。
+默认浏览器入口没有原生窗口外观（暗色标题栏、窗口尺寸记忆）；需要窗口可以手动跑可选 GTK 外壳
+（`shell/tlh_shell.py`，先装 GTK3 / WebKit2 的 Python 依赖，具体排版以脚本内说明为准）。

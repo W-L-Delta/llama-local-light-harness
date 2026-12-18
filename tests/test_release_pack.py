@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""发布打包器（审计 §4.3）：用临时 git 仓库验证「剔除冗余 + README 逐字节 + 校验」。"""
+"""发布打包器（审计 §4.3）：临时 git 仓库验证「剔除冗余 + 示例图片永远不进包 + 校验」。"""
 import subprocess
 import sys
 import tempfile
@@ -61,14 +61,53 @@ class ReleasePackTest(unittest.TestCase):
                 check=True, capture_output=True).stdout
             self.assertEqual(zf.read("llama-local/README.md"), expected)
 
-    def test_verify_flags_image_reference(self):
-        (self.repo / "README.md").write_text("# TLH\n\n![shot](docs/img/old.png)\n", encoding="utf-8")
+    def test_pack_strips_example_images_from_readme_docs_but_keeps_runtime_icons(self):
+        """仓库 README 以后可以放截图；发布包必须是永远的纯文字版（体积考虑）。"""
+        (self.repo / "README.md").write_text(
+            "# TLH\n\nIntro text.\n\n![界面示例](docs/img/old.png)\n\n"
+            "![inline](docs/pic.png)\n\n<img src=\"screenshots/demo.png\" alt=\"demo\">\n\n"
+            "[打开截图](docs/pic.png)\n\nTail text.\n", encoding="utf-8")
+        (self.repo / "docs" / "guide.md").write_text(
+            "# Guide\n\n![指导图](docs/pic.png)\n", encoding="utf-8")
+        (self.repo / "docs" / "pic.png").write_bytes(b"png")
+        (self.repo / "screenshots").mkdir()
+        (self.repo / "screenshots" / "demo.png").write_bytes(b"png")
+        (self.repo / "web" / "assets").mkdir(parents=True)
+        (self.repo / "web" / "assets" / "app.png").write_bytes(b"runtime-icon")
         _git(self.repo, "add", "-A")
         _git(self.repo, "commit", "-qm", "img")
         _git(self.repo, "tag", "v0.0-img")
-        with self.assertRaises(SystemExit) as ctx:
-            release_pack.pack("v0.0-img", out_dir=self.tmp / "dist")
-        self.assertIn("图片引用", str(ctx.exception))
+
+        info = release_pack.pack("v0.0-img", out_dir=self.tmp / "dist")
+        with zipfile.ZipFile(info["path"]) as zf:
+            names = zf.namelist()
+            readme = zf.read("llama-local/README.md").decode("utf-8")
+            guide = zf.read("llama-local/docs/guide.md").decode("utf-8")
+        for name in names:
+            if name.startswith("llama-local/docs/") or "/screenshots/" in name:
+                self.assertFalse(name.lower().endswith((".png", ".jpg", ".jpeg", ".gif", ".webp")), name)
+        self.assertNotIn("llama-local/docs/img/old.png", names)
+        self.assertNotIn("llama-local/screenshots/demo.png", names)
+        self.assertNotIn("![", readme)
+        self.assertNotIn("<img", readme.lower())
+        self.assertIn("Intro text.", readme)
+        self.assertIn("Tail text.", readme)
+        self.assertNotIn("![", guide)
+        # 运行期图标属于功能资源，不是示例图片，不能误删
+        self.assertIn("llama-local/web/assets/app.png", names)
+
+    def test_strip_markdown_images_handles_inline_html_link_and_reference(self):
+        raw = ("A\n![alt one](docs/a.png \"title\")\n<img src=\"docs/b.png\" alt=\"x\">\n"
+               "![ref one][pic]\n[pic]: docs/c.png\n[open](docs/d.png)\nB\n")
+        out = release_pack.strip_markdown_images(raw)
+        self.assertNotIn("![", out)
+        self.assertNotIn("<img", out.lower())
+        self.assertNotIn("docs/", out)
+        self.assertIn("alt one", out)
+        self.assertIn("ref one", out)
+        self.assertIn("open", out)
+        self.assertIn("A", out)
+        self.assertIn("B", out)
 
 
 if __name__ == "__main__":

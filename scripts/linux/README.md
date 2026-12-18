@@ -4,7 +4,7 @@ Linux 版有两种用法，**普通用户只用第一种**：
 
 | 用法 | 入口 | 说明 |
 |---|---|---|
-| 安装 / 日常使用 | `scripts/setup-linux.sh`、`scripts/install-linux.sh`、`scripts/open-panel.sh`、`scripts/start-llama.sh` | 唯一受支持的入口，见仓库根目录 README 的「Linux」一节 |
+| 安装 / 日常使用 | `scripts/setup-linux.sh`、`scripts/install-linux.sh`、`scripts/open-panel.sh`、`scripts/start-llama.sh` | 唯一受支持的入口，见 `docs/INSTALL.md` 的 Linux 安装指南 |
 | 开发 / 排障 | `scripts/linux/run.sh <步骤>` | 作者在双系统环境里跑的自检与同步脚本 |
 
 ## 受支持的步骤

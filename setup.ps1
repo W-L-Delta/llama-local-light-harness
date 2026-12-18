@@ -409,7 +409,7 @@ if (-not (Test-Path $runnerSrc)) {
     New-Item -ItemType Directory -Force -Path (Join-Path $Root 'bin') | Out-Null
     & $csc /nologo /target:winexe "/out:$runnerExe" $runnerSrc
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path $runnerExe)) {
-        Warn "编译 bin\windowless-runner.exe 失败（保活任务需要它；编译命令见 README「常驻保活」）"
+        Warn "编译 bin\windowless-runner.exe 失败（保活任务需要它；编译命令见 docs/INSTALL.md「常驻保活（可选）」）"
     } else {
         Ok "已编译：bin\windowless-runner.exe"
     }
@@ -503,7 +503,7 @@ if ($DryRun) {
 } elseif (Test-Path $runnerExe) {
     Ok "保活启动器就绪：bin\windowless-runner.exe"
 } else {
-    Warn "缺 bin\windowless-runner.exe（后台保活任务需要它；见 README「常驻保活」）"
+    Warn "缺 bin\windowless-runner.exe（后台保活任务需要它；见 docs/INSTALL.md「常驻保活（可选）」）"
 }
 
 $gguf = Get-ChildItem (Join-Path $Root 'models') -Filter *.gguf -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -521,7 +521,7 @@ if ($fail -eq 0) {
     } elseif (Test-Path $runnerExe) {
         Say "  后台保活：powershell -ExecutionPolicy Bypass -File scripts\register-keepalive.ps1"
     } else {
-        Say "  后台保活：暂不可用（缺 bin\windowless-runner.exe，先按 README「常驻保活」编译）" 'Yellow'
+        Say "  后台保活：暂不可用（缺 bin\windowless-runner.exe，先按 docs/INSTALL.md「常驻保活（可选）」编译）" 'Yellow'
     }
 } else {
     Say "还有 $fail 项没完成，按上面提示处理后重跑 setup.ps1。" 'Yellow'

@@ -162,10 +162,12 @@ class WhitelistExampleSafetyTest(unittest.TestCase):
         conf = (ROOT / "docs" / "CONFIG.md").read_text(encoding="utf-8")
         self.assertIn("allow_cwd", conf)
         self.assertIn("不是沙箱", conf)
+        usage = (ROOT / "docs" / "USAGE.md").read_text(encoding="utf-8")
+        self.assertIn("shell 白名单不是沙箱", usage)
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("shell 白名单不是沙箱", readme)
+        self.assertIn("docs/USAGE.md", readme)
         readme_en = (ROOT / "README.en.md").read_text(encoding="utf-8")
-        self.assertIn("Shell whitelists are not a sandbox", readme_en)
+        self.assertIn("docs/USAGE.md", readme_en)
 
 
 class WhitelistBypassTest(unittest.TestCase):
