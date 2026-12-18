@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import release_pack  # noqa: E402
+import release_build  # noqa: E402
 
 
 def _git(repo, *args):
@@ -96,6 +97,22 @@ class ReleasePackTest(unittest.TestCase):
         # 运行期图标属于功能资源，不是示例图片，不能误删
         self.assertIn("llama-local/web/assets/app.png", names)
 
+    def test_pack_appends_prebuilt_artifacts_without_overwriting_source(self):
+        info = release_pack.pack(
+            "v0.0-test", out_dir=self.tmp / "dist",
+            extra_files={"chat-app/tlh.exe": b"exe", "chat-app/lib/WebView2Loader.dll": b"dll"},
+        )
+        with zipfile.ZipFile(info["path"]) as zf:
+            names = zf.namelist()
+            self.assertEqual(zf.read("llama-local/chat-app/tlh.exe"), b"exe")
+            self.assertEqual(zf.read("llama-local/chat-app/lib/WebView2Loader.dll"), b"dll")
+            self.assertIn("llama-local/panel/a.py", names)
+        self.assertEqual(sorted(info["extra"]), ["llama-local/chat-app/lib/WebView2Loader.dll",
+                                                 "llama-local/chat-app/tlh.exe"])
+        with self.assertRaises(SystemExit):
+            release_pack.pack("v0.0-test", out_dir=self.tmp / "dist",
+                              extra_files={"panel/a.py": b"evil"})
+
     def test_strip_markdown_images_handles_inline_html_link_and_reference(self):
         raw = ("A\n![alt one](docs/a.png \"title\")\n<img src=\"docs/b.png\" alt=\"x\">\n"
                "![ref one][pic]\n[pic]: docs/c.png\n[open](docs/d.png)\nB\n")
@@ -108,6 +125,16 @@ class ReleasePackTest(unittest.TestCase):
         self.assertIn("open", out)
         self.assertIn("A", out)
         self.assertIn("B", out)
+
+
+class ReleaseAssetNamesTest(unittest.TestCase):
+    def test_tlh_hybrid_asset_names(self):
+        self.assertEqual(
+            release_build.asset_names("v0.3.0-win", "v0.3.0-linux"),
+            ("TLH-v0.3.0-win.zip", "TLH-v0.3.0-win-src.zip", "TLH-v0.3.0-linux.zip"),
+        )
+        with self.assertRaises(ValueError):
+            release_build.asset_names("v0.3.0", "v0.3.0-linux")
 
 
 if __name__ == "__main__":
