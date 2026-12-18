@@ -272,7 +272,15 @@ def tuning_reference(role: str = "") -> dict:
     used = int(hw.get("vram_used_mb") or 0)
     used_pct = (used / total * 100.0) if total > 0 else 0.0
     extra = str(cur.get("extra_args") or "")
-    has_cpu_moe = bool(re.search(r"(?:^|\s)--(?:n-cpu-moe|cpu-moe)(?:\s|=|$)", extra))
+    # 一键推荐/控制台写的是卡的一等字段 cpu_moe / n_cpu_moe（在 build_models 的 info 里，
+    # card_settings 不含它们）；旧版 extra_args 的 --cpu-moe / --n-cpu-moe 继续兼容。
+    has_cpu_moe = (
+        bool(info.get("cpu_moe"))
+        or as_int(info.get("n_cpu_moe"), 0) > 0
+        or bool(cur.get("cpu_moe"))
+        or as_int(cur.get("n_cpu_moe"), 0) > 0
+        or bool(re.search(r"(?:^|\s)--(?:n-cpu-moe|cpu-moe)(?:\s|=|$)", extra))
+    )
 
     items = []
     def item(code, level, values=None):
