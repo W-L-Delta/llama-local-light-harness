@@ -46,11 +46,15 @@ class TunerStartRaceTest(unittest.TestCase):
         for p in patches:
             p.start()
             self.addCleanup(p.stop)
+        tuner_patch = mock.patch.object(tuner, "TUNER", t)
+        tuner_patch.start()
+        self.addCleanup(tuner_patch.stop)
         results = []
 
         def first():
             try:
-                results.append(("ok", t.start("base")))
+                # 走实际 API 控制器（post_18b_tune_start → A.tune_start → tune_start）
+                results.append(("ok", tuner.tune_start("base")))
             except BaseException as exc:  # noqa: BLE001 - 线程异常带回主线程断言
                 results.append(("err", type(exc).__name__, str(exc)))
 
@@ -59,7 +63,7 @@ class TunerStartRaceTest(unittest.TestCase):
         self.assertTrue(entered.wait(2), "第一个 start 没进入准备阶段")
         try:
             with self.assertRaises(tuner.TuneBusy):
-                t.start("base")
+                tuner.tune_start("base")
             self.assertEqual(len(calls), 1, "第二个请求不应再进入 parse_conf")
             self.assertTrue(t.snapshot().get("running"))
         finally:
@@ -67,7 +71,7 @@ class TunerStartRaceTest(unittest.TestCase):
             th.join(3)
         self.assertFalse(th.is_alive(), "第一个 start 没有返回")
         self.assertEqual(results[0][0], "ok", results)
-        self.assertTrue(results[0][1].get("running"))
+        self.assertTrue(results[0][1]["state"].get("running"))
 
     def test_validation_failure_rolls_back_slot(self):
         t = tuner.Tuner()

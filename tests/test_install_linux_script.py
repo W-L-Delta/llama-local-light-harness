@@ -236,10 +236,11 @@ class CiStaticChecksTest(unittest.TestCase):
         self.assertIn("ruff format --check panel tests shell || true", self.text)
         self.assertIn("continue-on-error: true", self.text)
 
-    def test_blocking_ruff_set_stays_hard_errors_only(self):
-        # 与 CI 的阻断集一致：语法/未定义名等硬错误 + F601 重复字典键（F-04）
+    def test_blocking_ruff_set_covers_hard_errors_and_bugbear(self):
+        # 2026-12-19 最终审计：在语法/未定义名等硬错误 + F601 基础上加入 flake8-bugbear（B）；
+        # B904 是「except 内 raise 必须 from」的异常契约静态守卫，B905 zip strict 也已清存量。
         pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('select = ["E9", "F63", "F7", "F82", "F601"]', pyproject)
+        self.assertIn('select = ["E9", "F63", "F7", "F82", "F601", "B"]', pyproject)
 
 
 class LinuxDevScriptsCleanupTest(unittest.TestCase):

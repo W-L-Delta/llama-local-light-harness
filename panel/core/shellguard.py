@@ -18,7 +18,7 @@ from pathlib import Path
 
 from core import auditlog
 from core.panelpaths import DATA_DIR
-from core.paths import inside
+from core.paths import inside, normalize_raw
 
 AUDIT_FILE = DATA_DIR / "shell-audit.log"
 AUDIT_MAX_BYTES = 4 * 1024 * 1024
@@ -132,7 +132,7 @@ def parse_allow(raw) -> list[str]:
     text = str(raw or "").strip()
     if not text:
         return []
-    return [p.strip().strip('"').strip("'") for p in re.split(r"[,;]+", text) if p.strip()]
+    return [normalize_raw(p) for p in re.split(r"[,;]+", text) if p.strip()]
 
 
 def command_programs(command: str) -> list[str]:
@@ -152,7 +152,7 @@ def command_programs(command: str) -> list[str]:
             first = seg[1:close] if close > 0 else seg[1:]
         else:
             first = seg.split()[0]
-        first = first.strip().strip('"').strip("'")
+        first = normalize_raw(first)
         if not first:
             continue
         base = first.replace("\\", "/").rsplit("/", 1)[-1].lower()

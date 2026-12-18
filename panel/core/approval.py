@@ -38,7 +38,7 @@ from pathlib import Path
 import tools as local_tools
 from core import auditlog, shellguard
 from core.panelpaths import DATA_DIR, log
-from core.paths import inside, normalize_raw
+from core.paths import is_outside, normalize_raw
 from models import card_settings
 
 STATE_FILE = DATA_DIR / "approval-state.json"
@@ -221,24 +221,12 @@ def _kind(name: str) -> str:
 
 
 def _outside(path_text, workspace: str) -> bool:
-    """路径是否越出工作区（和前端 outsideWorkspace 同语义）。
+    """路径是否越出工作区；真正的判定在 core.paths.is_outside（唯一入口）。
 
-    相对路径先按工作区拼成绝对路径，再走 realpath 后比较；绝对路径同样先 realpath。
-    以前只对「看起来是绝对路径」的字符串做判断，``../../etc/passwd`` 这种相对穿越
-    一律当成工作区内 —— 宽松（只问高危）模式下越界写因此被算成 mid、不弹窗（审计 P2-20）。
-    解析失败一律按越界处理（fail closed）。
+    这里只保留历史函数名给调用方/测试；禁止在审批层再写一套 normalize/拼路径逻辑，
+    否则又会漂移出「resolve_path 剥引号、_outside 不剥」这类绕过（审计 2026-12-19 #1）。
     """
-    raw = normalize_raw(path_text)
-    if not raw or not workspace:
-        return False
-    try:
-        root = Path(workspace).expanduser()
-        target = Path(raw).expanduser()
-        if not target.is_absolute():
-            target = root / target
-        return not inside(root, target)
-    except (OSError, RuntimeError, ValueError):
-        return True
+    return is_outside(workspace, path_text)
 
 
 def _outside_paths(name: str, args: dict, workspace: str) -> list[str]:

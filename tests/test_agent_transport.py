@@ -382,6 +382,79 @@ class HttpTransportCase(unittest.TestCase):
                         seen.append(event.text)
         self.assertEqual(seen, ["半截"], "已经收到的增量不能因为 IncompleteRead 丢失")
 
+    def test_real_http_fin_mid_body_becomes_stream_interrupted(self):
+        """真实 socket：Content-Length 没发满就 FIN，走同一 StreamInterrupted 契约。"""
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), _TruncatedHandler)
+        thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        base = f"http://127.0.0.1:{httpd.server_address[1]}"
+        seen = []
+        with self.assertRaises(transport.StreamInterrupted):
+            for event in transport.HttpTransport(base, timeout=5).stream({"model": "m"}):
+                if isinstance(event, MessageDelta):
+                    seen.append(event.text)
+        self.assertEqual(seen, ["半截"], "真实 FIN 断流也要保留已产出的增量")
+
+    def test_real_chunked_truncated_fin_becomes_stream_interrupted(self):
+        """真实 HTTP/1.1 chunked：声明 64 字节 chunk 后 FIN，IncompleteRead 必须被收口。"""
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), _ChunkedTruncatedHandler)
+        thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        base = f"http://127.0.0.1:{httpd.server_address[1]}"
+        seen = []
+        with self.assertRaises(transport.StreamInterrupted):
+            for event in transport.HttpTransport(base, timeout=5).stream({"model": "m"}):
+                if isinstance(event, MessageDelta):
+                    seen.append(event.text)
+        self.assertEqual(seen, ["半截"], "chunked 断流已产出的增量也不能丢")
+
+
+class _TruncatedHandler(BaseHTTPRequestHandler):
+    """真实 HTTP 故障注入：Content-Length 声明比实际发送多 64 字节，然后 FIN。"""
+
+    protocol_version = "HTTP/1.1"
+
+    def do_POST(self):  # noqa: N802 - BaseHTTPRequestHandler 的命名
+        length = int(self.headers.get("Content-Length") or 0)
+        self.rfile.read(length)
+        body = delta_line(content="半截").encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Content-Length", str(len(body) + 64))
+        self.end_headers()
+        self.wfile.write(body)
+        self.wfile.flush()
+        self.close_connection = True
+
+    def log_message(self, *args):
+        pass
+
+
+class _ChunkedTruncatedHandler(BaseHTTPRequestHandler):
+    """真实 HTTP/1.1 chunked 故障：发完一条 SSE 后声明 64 字节 chunk 却不发数据就 FIN。"""
+
+    protocol_version = "HTTP/1.1"
+
+    def do_POST(self):  # noqa: N802
+        length = int(self.headers.get("Content-Length") or 0)
+        self.rfile.read(length)
+        body = delta_line(content="半截").encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Transfer-Encoding", "chunked")
+        self.end_headers()
+        self.wfile.write(("%x\r\n" % len(body)).encode("ascii") + body + b"\r\n")
+        self.wfile.write(b"40\r\n")      # 声明 64 字节 chunk，实际不再发数据
+        self.wfile.flush()
+        self.close_connection = True
+
+    def log_message(self, *args):
+        pass
+
 
 class _ChunkedHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"

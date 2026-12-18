@@ -271,7 +271,7 @@ def duel_verdict(base_rounds: list[dict], cand_rounds: list[dict],
         return out
     per_probe: dict[str, list[float]] = {name: [] for name in PROBE_NAMES}
     overall: list[float] = []
-    for b_round, c_round in zip(base_rounds, cand_rounds):
+    for b_round, c_round in zip(base_rounds, cand_rounds, strict=True):
         bm = metrics_from_probes(b_round or {})
         cm = metrics_from_probes(c_round or {})
         ratios = {}
@@ -288,8 +288,8 @@ def duel_verdict(base_rounds: list[dict], cand_rounds: list[dict],
         {name: round(c / b, 5) for name, b, c in zip(
             PROBE_NAMES,
             [metrics_from_probes(br)[n] for n in PROBE_NAMES],
-            [metrics_from_probes(cr)[n] for n in PROBE_NAMES])}
-        for br, cr in zip(base_rounds, cand_rounds)
+            [metrics_from_probes(cr)[n] for n in PROBE_NAMES], strict=True)}
+        for br, cr in zip(base_rounds, cand_rounds, strict=True)
     ]
     med_overall = _median(overall)
     out["delta_pct"] = round((med_overall - 1.0) * 100.0, 2)

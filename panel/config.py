@@ -11,6 +11,8 @@ import threading
 from datetime import datetime
 from pathlib import Path
 
+from core.paths import normalize_raw
+
 ROOT = Path(os.environ.get("LLAMA_CPP_ROOT", str(Path(__file__).resolve().parent.parent)))
 CONF = Path(os.environ.get("LLAMA_PANEL_CONF", str(ROOT / "scripts" / "llama.conf.ini")))
 PANEL_DIR = Path(__file__).resolve().parent
@@ -216,5 +218,5 @@ def _update_conf_locked(updates: dict[str, dict[str, str]]) -> None:
 
 
 def resolve_path(value: str) -> Path:
-    path = Path(value)
+    path = Path(normalize_raw(value) or ".")
     return path if path.is_absolute() else ROOT / path

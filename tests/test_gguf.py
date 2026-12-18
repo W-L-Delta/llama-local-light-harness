@@ -122,6 +122,14 @@ class GgufMetaTest(unittest.TestCase):
         path = self._write(data[:-2])
         self.assertFalse(gguf_meta(path)["ok"])
 
+    def test_truncated_string_array(self):
+        """故障注入：词表字符串数组少最后一字节时不能让解析崩或误报 ok。"""
+        data = _build([_kv_str_array("tokenizer.ggml.tokens", ["a", "bb"])])
+        path = self._write(data[:-1])
+        meta = gguf_meta(path)
+        self.assertFalse(meta["ok"])
+        self.assertEqual(meta["layers"], 0)
+
     def test_missing(self):
         self.assertFalse(gguf_meta(str(Path(tempfile.gettempdir()) / "no-such-model.gguf"))["ok"])
         self.assertFalse(gguf_meta("")["ok"])

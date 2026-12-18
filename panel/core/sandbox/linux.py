@@ -473,13 +473,13 @@ class LinuxBackend:
             }, ensure_ascii=False).encode("utf-8") + b"\n"
             try:
                 out, err = proc.communicate(req, timeout=max(1.0, float(spec.timeout)))
-            except subprocess.TimeoutExpired:
+            except subprocess.TimeoutExpired as exc:
                 _kill_group(proc)
                 try:
                     proc.wait(timeout=5)
                 except subprocess.TimeoutExpired:
                     proc.kill()
-                raise SandboxError(f"沙箱执行超时（{spec.timeout:.0f}s）")
+                raise SandboxError(f"沙箱执行超时（{spec.timeout:.0f}s）") from exc
             _kill_group(proc)
             try:
                 proc.wait(timeout=5)

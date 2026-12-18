@@ -63,7 +63,8 @@ class InternalErrorTest(unittest.TestCase):
             handler = _FakeHandler()
             logged = []
             with mock.patch.object(app, "log",
-                                   lambda *a, **k: logged.append(" ".join(str(x) for x in a))):
+                                   lambda *a, _logged=logged, **k: _logged.append(
+                                       " ".join(str(x) for x in a))):
                 out = app.internal_error(handler, exc)
             self.assertIsNone(out, f"{exc!r} 不应再往断开的连接回 500")
             self.assertEqual(handler.calls, [])

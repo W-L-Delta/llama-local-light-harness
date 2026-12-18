@@ -296,6 +296,12 @@ class HttpTransport:
                     if not chunk:
                         if signal is not None and signal.aborted:
                             raise StreamAborted("用户取消", 0)
+                        # HTTPResponse.read1 在 Content-Length 未读满就 EOF 时会返回 b"" 而不是
+                        # 抛 IncompleteRead；这里显式检查剩余长度，避免把截断流当成正常完成。
+                        remaining = getattr(response, "length", None)
+                        if isinstance(remaining, int) and remaining > 0:
+                            raise StreamInterrupted(
+                                f"上游断流：响应体未读完（还差 {remaining} 字节）", 0)
                         break
                     for parsed in parser.feed(chunk):
                         usage, finish = _absorb(parsed, calls, usage, finish)

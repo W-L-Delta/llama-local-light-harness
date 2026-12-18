@@ -87,8 +87,8 @@ def exec_tool(payload: dict) -> dict:
     if isinstance(args, str):
         try:
             args = json.loads(args)
-        except Exception:
-            raise ValueError("args 不是合法 JSON")
+        except Exception as exc:
+            raise ValueError("args 不是合法 JSON") from exc
     st = tools_state()
     values = parse_conf()
     local_tools.set_web_config(web_cfg(values))
