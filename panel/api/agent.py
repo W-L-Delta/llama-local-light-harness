@@ -259,6 +259,10 @@ def _prepare(payload, *, interactive: bool = True, persist_user: bool = True) ->
 
     from agent import sessions
     history = sessions.load_messages(view.conv)
+    # 旧版本只持久化了 perm_changed 展示标记、没有 toolsNotice。只有这种「曾经真正
+    # 提醒过但说明没落盘」的会话才需要补发；新会话首轮只记录 toolsSig，第二轮没有
+    # 工具变化时不该凭空多出一条状态说明。
+    had_perm_marker = any(bool(m.get("perm_changed")) for m in history if isinstance(m, dict))
 
     if regen:
         # 重新生成：把最后一条 user 之后的回答（含工具往返）丢掉，复用那条提问。
@@ -321,6 +325,14 @@ def _prepare(payload, *, interactive: bool = True, persist_user: bool = True) ->
     # 展示标记只在本轮发生变化时打；给模型的说明则每轮都带：本轮变化用新文案，
     # 其余轮次沿用已持久化的上一条（模型下一轮再被问起时仍能看到）。
     tools_notice = runtime.tools_notice_for(view, change_note)
+    if change_note == "" and view.tools_sig and not view.tools_notice and tools_notice:
+        if had_perm_marker:
+            # 旧版本只存了展示标记、没存 toolsNotice：把当前有效工具状态补成持久说明。
+            runtime.remember_tools_notice(view, tools_notice)
+        else:
+            # 新会话没有发生过工具变化：不凭空注入一条状态说明。
+            tools_notice = ""
+    tools_notice = runtime.model_tools_notice(tools_notice)
 
     if change_note:
         if regen:

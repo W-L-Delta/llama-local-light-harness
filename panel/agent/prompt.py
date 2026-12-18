@@ -378,6 +378,18 @@ def _names(raw: Any) -> list[str]:
     return [str(x) for x in raw]
 
 
+def tools_state_notice(perm: str, tool_names: Sequence[str]) -> str:
+    """旧会话补发用的「当前生效工具状态」说明（没有上一轮签名可比时仍让模型知道现状）。"""
+    label = PERM_LABEL.get(str(perm or ""), str(perm or "未知"))
+    names = [str(name) for name in (tool_names or ()) if str(name or "")]
+    text = "本会话当前工具权限为「" + label + "」。"
+    if names:
+        text += "当前可用工具：" + "、".join(names) + "。"
+    else:
+        text += "当前没有可用工具。"
+    return "（系统提示：" + text + NOTICE_SUFFIX
+
+
 def _notice(*, perm: str, prev_tools: list[str], next_perm: str, next_tools: list[str]) -> str:
     perm_changed = perm != next_perm
     tools_changed = prev_tools != next_tools

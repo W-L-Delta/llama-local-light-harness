@@ -139,7 +139,10 @@
      复用 /ui-assets/ui/dropdown.js（TLSelect，控制台同一套）把 select 包成按钮 + 菜单；
      颜色全部走主题变量，类名与控制台 panel/assets/ui.css 的 .tlsel 一致。 */
   .tlsel{position:relative;display:inline-flex;vertical-align:middle;max-width:100%}
-  .tlsel > select{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+  .tlsel > select{position:absolute;width:1px;height:1px;padding:0;border:0;margin:0;opacity:0;pointer-events:none}
+  /* disabled 的模型选择器：`.top select:disabled`（opacity:.5）比上面的 opacity:0 更具体，
+     流式回答时会把隐藏的原生 select 画成左上角一个带箭头的小框。 */
+  .tlsel > select:disabled{opacity:0}
   .tlsel-btn{display:inline-flex;align-items:center;justify-content:space-between;gap:8px;
              width:100%;max-width:100%;min-width:80px;cursor:pointer}
   .tlsel-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -211,7 +214,9 @@
   .av.model{flex:0 0 32px;width:32px;padding:0;font-size:9.5px;letter-spacing:.2px;
             font-family:ui-monospace,Consolas,monospace;white-space:nowrap;overflow:hidden;
             text-overflow:ellipsis;cursor:default}
-  .row .body{display:flex;flex-direction:column;gap:3px;min-width:0;max-width:min(680px,78%)}
+  /* 只约束消息主体的直接列；details.think 里的 .body 是另一层节点，不能再吃到这条
+     （以前 `.row .body` 后代选择器把它也套上 max-width:78% + flex，思考框比正文窄一截）。 */
+  .row > .body{display:flex;flex-direction:column;gap:3px;min-width:0;max-width:min(680px,78%)}
   .row .name{font-size:11.5px;line-height:1.25;color:var(--dim);padding:0 2px;
              white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .row.user .name{text-align:right}
@@ -257,7 +262,7 @@
   .bub .katex-display{overflow-x:auto;overflow-y:hidden;padding:2px 0}
   details.think{margin:0 0 9px;border-left:2px solid var(--line2);padding-left:10px;color:var(--dim)}
   details.think summary{cursor:pointer;font-size:11.5px;color:var(--dim2);outline:none}
-  details.think .body{white-space:pre-wrap;font-size:12.5px;margin-top:6px}
+  details.think .body{white-space:pre-wrap;font-size:12.5px;margin-top:6px;display:block;max-width:none;min-width:0;gap:0}
   /* 每条回答末尾的用量条：复制 / 用量 / 速度 / 完成时间（跟思考过程一样存进消息，刷新后还在） */
   .amsg-meta{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px;padding-top:8px;
     border-top:1px solid var(--line);font-size:11px;color:var(--dim2);
