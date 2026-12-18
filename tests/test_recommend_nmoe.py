@@ -18,7 +18,8 @@ from core import panelhwinfo, tuning  # noqa: E402
 
 SIZE_BYTES = 30 * 1024 ** 3
 LAYERS = 48
-KV_8192_48 = (8192 / 1024.0) * LAYERS * 0.45  # 172.8 MiB
+# 0.45 是 f16 KV 基线；estimate_vram_mb 默认 q8_0/q8_0 → 乘 1.0625/2。
+KV_8192_48 = (8192 / 1024.0) * LAYERS * 0.45 * 1.0625 / 2
 SIZE_MB = 30 * 1024.0  # 30720 MiB
 
 
@@ -95,21 +96,43 @@ class RecommendCardMoeDefaultTest(unittest.TestCase):
              mock.patch.object(tuning, "load_bench", return_value={}):
             return tuning.recommend_card({"model": "base", "answers": answers or self.ANSWERS})
 
-    def test_moe_card_gets_cpu_moe_field(self):
-        p = self._recommend("--threads 8 --n-cpu-moe 37")["proposed"]
-        self.assertEqual(p["cpu_moe"], "true", "MoE 装不下时应该勾「专家放内存」")
+    def test_moe_must_fit_does_not_put_experts_in_memory(self):
+        r = self._recommend("--threads 8 --n-cpu-moe 37")
+        p = r["proposed"]
+        self.assertEqual(p["cpu_moe"], "false", "取消「允许溢出到内存」后不能把专家塞进内存")
         self.assertEqual(p["n_cpu_moe"], "0")
-        self.assertEqual(p["n_gpu_layers"], str(LAYERS), "注意力层应该全在 GPU")
+        self.assertLess(int(p["n_gpu_layers"]), LAYERS)
         # 旧 flag 必须清掉：留着会被启动器的「手写优先」拿去盖掉字段
         self.assertEqual(p["extra_args"], "--threads 8")
         self.assertNotIn("--n-cpu-moe", p["extra_args"])
+        self.assertFalse(r["budget"]["fits"], "部分层在 CPU 时不能再显示绿色装得下")
+        self.assertTrue(r["budget"]["vram_fits"])
+        self.assertIn("必须全上显存", " ".join(r["notes"]))
 
     def test_recommend_twice_is_idempotent(self):
         first = self._recommend("--threads 8 --n-cpu-moe=37")["proposed"]
         second = self._recommend(first["extra_args"])["proposed"]
         self.assertEqual(second["extra_args"], first["extra_args"])
-        self.assertEqual(second["cpu_moe"], "true")
+        self.assertEqual(second["cpu_moe"], "false")
         self.assertEqual(second["n_cpu_moe"], "0")
+
+    def test_rec_moe_warns_if_experts_go_to_ram_despite_must_fit(self):
+        notes = []
+        tuning._rec_moe(256, 8, LAYERS, LAYERS, LAYERS, False, notes)
+        joined = " ".join(notes)
+        self.assertIn("必须全上显存", joined)
+        self.assertIn("专家", joined)
+
+    def test_missing_metadata_uses_shared_default_layers_for_kv_and_proposed(self):
+        from core.recommend import kv_cache_mb
+        meta = {"ok": False}
+        r = self._recommend("", meta=meta)
+        p, budget = r["proposed"], r["budget"]
+        self.assertEqual(budget["kv_mb"], round(kv_cache_mb(meta, 32768, "q8_0", "q4_0")))
+        ngl = int(p["n_gpu_layers"])
+        self.assertNotEqual(p["n_gpu_layers"], "99")
+        self.assertLessEqual(ngl, 32, "元数据缺失时 recommend 的默认层数应与 KV 回退同为 32")
+        self.assertAlmostEqual(budget["gpu_share"], round(ngl / 32.0, 3), places=3)
 
     def test_non_moe_card_keeps_experts_on_gpu(self):
         meta = dict(self.META, experts=0, experts_used=0)

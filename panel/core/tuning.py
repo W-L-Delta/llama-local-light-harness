@@ -44,6 +44,7 @@ from core.recommend import (
     estimate_tps,
     gpu_share,
     kv_cache_mb,
+    layer_count,
     moe_ram_budget,
     mtp_mb,
     need_mb as gpu_need_mb,
@@ -240,7 +241,7 @@ def tuning_reference(role: str = "") -> dict:
     meta = gguf_meta(info.get("path") or "")
     cur = card_settings(values, role)
     hw = hardware_snapshot(exclude_role=role)
-    layers = int(meta.get("layers") or 0)
+    layers = layer_count(meta)
     experts = int(meta.get("experts") or 0)
     experts_used = int(meta.get("experts_used") or 0)
     ctx_train = int(meta.get("ctx_train") or 0)
@@ -442,7 +443,7 @@ def recommend_card(payload: dict) -> dict:
                                   sessions, offload_ok, want_vision, want_web, hw, meta,
                                   ram_reserve_gb)
     avail = hw["vram_free_mb"]
-    layers = int(meta.get("layers") or 0) or 99
+    layers = layer_count(meta)
     experts = int(meta.get("experts") or 0)
     experts_used = int(meta.get("experts_used") or 0)
     cur_engram = str(info.get("engram_mode") or "").strip().lower()
@@ -498,8 +499,8 @@ def recommend_card(payload: dict) -> dict:
     tier = quality_tier(pb)
 
     vram_fits = bool(avail <= 0 or peak <= avail)
-    # 「必须全上显存」时，光 vram 装得下不算数，得真的每层都在 GPU 上
-    fits = bool(vram_fits and (offload_ok or ngl >= layers))
+    # 「必须全上显存」时，光 vram 装得下不算数，得真的每层都在 GPU 上（专家也不能在内存）
+    fits = bool(vram_fits and (offload_ok or (ngl >= layers and not nmoe)))
     proposed = _rec_proposed(profile, ngl, ctx, sessions, ctk, ctv, cpu_moe,
                              n_cpu_moe, extra, vision, want_web, auto_engram,
                              moe_cache_mib=moe_cache_mib,

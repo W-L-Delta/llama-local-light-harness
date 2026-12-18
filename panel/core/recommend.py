@@ -10,6 +10,14 @@ KV_BYTES = {"f16": 2.0, "bf16": 2.0, "q8_0": 1.0625, "q5_1": 0.75, "q5_0": 0.687
             "q4_1": 0.625, "q4_0": 0.5625, "iq4_nl": 0.5625}
 QUANT_BPP = (("q2", 0.36), ("q3", 0.45), ("q4", 0.58), ("q5", 0.72),
              ("q6", 0.85), ("q8", 1.10), ("f16", 2.0), ("bf16", 2.0))
+# GGUF 头读不到层数时的共享默认值：KV 回退与 recommend_card 的 layers 必须用同一个数，
+# 否则元数据缺失时一个按 32 层、一个按 99 层，估算口径漂移（2026-12-19 审计）。
+DEFAULT_LAYERS = 32
+
+
+def layer_count(meta: dict) -> int:
+    """模型层数；元数据缺失时用与 KV 回退共享的 DEFAULT_LAYERS。"""
+    return int((meta or {}).get("layers") or 0) or DEFAULT_LAYERS
 
 
 def kv_cache_mb(meta: dict, ctx: int, ctk: str, ctv: str) -> float:
@@ -28,8 +36,15 @@ def kv_cache_mb(meta: dict, ctx: int, ctk: str, ctv: str) -> float:
     embd = int(meta.get("embd") or 0)
     hkv = int(meta.get("heads_kv") or heads)
     if not (layers and heads and embd):
-        # 退回经验公式：0.45 MiB /（1024 ctx × 1 层）
-        return (ctx / 1024.0) * max(1, layers or 32) * 0.45
+        # 退回经验公式：0.45 MiB /（1024 ctx × 1 层）是 **f16 K+V** 的基线。
+        # 元数据缺失时也必须随 K/V 量化缩放，否则 q8_0/q4_0 会被当成 f16 的 460 MiB，
+        # 严重低估真实 KV（2026-12-19 审计）。同量化时等价于 `* KV_BYTES[ctk] / 2`；
+        # 混合量化按 K/V 两种字节数的平均缩放 `(k_bytes + v_bytes) / 4`。
+        # 层数沿用共享的 DEFAULT_LAYERS（与 recommend_card 一致，不能另算 99 层）。
+        base_layers = max(1, layers or DEFAULT_LAYERS)
+        k_bytes = KV_BYTES.get(str(ctk or "").strip().lower(), 1.0)
+        v_bytes = KV_BYTES.get(str(ctv or "").strip().lower(), 1.0)
+        return (ctx / 1024.0) * base_layers * 0.45 * ((k_bytes + v_bytes) / 4.0)
     k_dim = int(meta.get("key_len") or 0) or max(1, round(embd / heads))
     v_dim = int(meta.get("value_len") or 0) or k_dim
     k_bytes = KV_BYTES.get(ctk, 1.0)
@@ -151,7 +166,9 @@ def pick_offload(weights_mb: float, kv_total_mb: float, layers: int, experts: in
     2. 装不下且是 MoE 且允许溢出 → 从 1 层起找**最小** ``--n-cpu-moe N``：
        注意力层全留 GPU，尽量把专家层留在卡上，剩下的才放内存；
        Strata 的 fitOn 也是「experts fill VRAM first, then RAM, rest SSD」；
-    3. 不允许溢出时保持旧口径：能全放内存就选 ``cpu_moe``；
+    3. 不允许溢出（「必须全上显存」）：**不再把专家放进内存**（``cpu_moe`` 也是溢出），
+       也不为 MoE 特判整层 ngl；继续走下面普通模型的「从满层往下降」，返回的 ngl < layers
+       会让推荐显示 red / fits=False，并明确提示必须全上显存放不下；
     4. 普通模型维持原来的「从满层往下降」。
 
     返回 {"ngl": int, "nmoe": int}；装不下返回 None（调用方决定缩 ctx 还是放弃）。
@@ -167,15 +184,15 @@ def pick_offload(weights_mb: float, kv_total_mb: float, layers: int, experts: in
         return {"ngl": layers, "nmoe": 0}
 
     # 2. MoE 装不下：显存优先，尽量多留专家层；剩余才去 RAM/SSD。
-    if experts:
-        if allow_offload:
-            for nmoe_try in range(1, layers + 1):
-                if fits(layers, nmoe_try):
-                    return {"ngl": layers, "nmoe": nmoe_try}
-        elif fits(layers, layers):
-            return {"ngl": layers, "nmoe": layers}
+    #    allow_offload=False 时 `--cpu-moe` / `--n-cpu-moe` 同样是把权重放到内存，
+    #    不能走这条“全上显存”的捷径（否则 ngl==layers 会被误判为 fits，审计 2026-12-19）。
+    if experts and allow_offload:
+        for nmoe_try in range(1, layers + 1):
+            if fits(layers, nmoe_try):
+                return {"ngl": layers, "nmoe": nmoe_try}
 
-    # 3. 普通模型：从满层往下降
+    # 3. 普通模型：从满层往下降。allow_offload=False 的 MoE 也走这里：
+    #    返回 ngl<layers 的部分卸载方案，fits 会是 False 并带「必须全上显存」告警。
     for ngl_try in range(layers, -1, -1):
         if fits(ngl_try, 0):
             return {"ngl": ngl_try, "nmoe": 0}

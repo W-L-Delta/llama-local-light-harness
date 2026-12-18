@@ -147,9 +147,16 @@ def _rec_moe(experts: int, experts_used: int, layers: int, nmoe: int, ngl: int,
     elif nmoe and experts:
         notes.append(f"检测到 MoE（{experts} 专家 / {experts_used} 激活）：显存优先放专家，"
                      f"剩余 --n-cpu-moe {nmoe}/{layers} 层专家放内存，注意力层仍全在 GPU")
+    elif is_moe and ngl < layers:
+        notes.append(f"检测到 MoE（{experts} 专家 / {experts_used} 激活）：整模型装不下显存，"
+                     f"只有 {ngl}/{layers} 层上 GPU，其余层（含专家）走 CPU")
     if ngl < layers and not nmoe:
         notes.append(f"显存只够 {ngl}/{layers} 层上 GPU，其余走 CPU")
-    if not offload_ok and ngl < layers:
+    if not offload_ok and nmoe:
+        notes.append("按「必须全上显存」放不下：需要把 %d/%d 层 MoE 专家放到内存，"
+                     "这违反了你不允许溢出到内存的选择；请允许溢出或换更小的量化"
+                     % (nmoe, layers))
+    elif not offload_ok and ngl < layers:
         notes.append("按「必须全上显存」放不下：最多只能 %d/%d 层。建议允许溢出到内存，或换更小的量化"
                      % (ngl, layers))
     return is_moe, cpu_moe, n_cpu_moe, share
