@@ -711,6 +711,9 @@ def write_candidate_conf(dst: Path, conf_path: Path, role: str, params: dict) ->
 
 
 def _free_port(values: dict, start: int = 18090) -> int:
+    # 仅在单个 Tuner 的唯一候选流程里调用（Tuner.start 已先占位串行化，审计 #2），
+    # 因此不会有两个精调线程同时“查空闲→启动”。外部进程在探测后抢占端口的窗口
+    # 属于 OS 级固有 TOCTOU，启动失败会由候选进程提前退出的错误路径暴露。
     taken = {server_port(values)}
     try:
         pool = pool_cfg(values)
@@ -1175,60 +1178,79 @@ class Tuner:
         from models import all_roles as _all_roles
         options = options or {}
         role = str(role or "").strip().lower()
+        # 先在锁内占住唯一槽位：parse_conf / build_models / _search_flags_in_extra 可能要读
+        # GGUF 元数据、耗时几百毫秒。若把 running 置位留到这些工作之后，两个并发 start
+        # 会同时通过检查并各自启动一个精调线程（审计 2026-12-19 #2）。
         with self._lock:
             if self._state.get("running"):
                 raise TuneBusy("已有精调在进行中")
-        if JOB.snapshot().get("running"):
-            raise TuneBusy("后台有启动/重启任务在进行，稍后再精调")
-        values = parse_conf()
-        if role not in _all_roles(values):
-            raise TuneError("未知模型：" + role)
-        info = build_models(values).get(role) or {}
-        if not info.get("exists"):
-            raise TuneError("这张模型卡没有可用的模型文件")
-        flags = _search_flags_in_extra(values, role)
-        if flags:
-            raise TuneError("额外启动参数里手写了 %s；它们会覆盖模型卡字段，请先从 "
-                            "extra_args（或 [extra] args）删掉再精调" % " / ".join(flags))
-        try:
-            minutes = max(0.5, min(120.0, float(options.get("minutes", DEFAULT_MINUTES))))
-        except (TypeError, ValueError):
-            minutes = DEFAULT_MINUTES
-        try:
-            max_candidates = max(1, min(40, int(options.get("max_candidates",
-                                                               DEFAULT_MAX_CANDIDATES))))
-        except (TypeError, ValueError):
-            max_candidates = DEFAULT_MAX_CANDIDATES
-        try:
-            duel_rounds = max(1, min(5, int(options.get("duel_rounds",
-                                                          DEFAULT_DUEL_ROUNDS))))
-        except (TypeError, ValueError):
-            duel_rounds = DEFAULT_DUEL_ROUNDS
-        try:
-            threshold = max(0.0, min(50.0, float(options.get(
-                "threshold_pct", DEFAULT_THRESHOLD_PCT))))
-        except (TypeError, ValueError):
-            threshold = DEFAULT_THRESHOLD_PCT
-        try:
-            reserve = max(0.0, min(256.0, float(options.get("ram_reserve_gb", 3.0))))
-        except (TypeError, ValueError):
-            reserve = 3.0
-        opts = {"minutes": minutes, "max_candidates": max_candidates,
-                "duel_rounds": duel_rounds, "threshold_pct": threshold,
-                "ram_reserve_gb": reserve,
-                "stop_service": bool(options.get("stop_service", True))}
-        with self._lock:
-            self._cancel = threading.Event()
-            self._state = {
+            previous_state = self._state
+            previous_cancel = self._cancel
+            previous_thread = self._thread
+            reserved_state = {
                 "running": True, "role": role, "phase": "准备", "used": 0,
-                "max_candidates": max_candidates, "log": [], "result": None,
+                "max_candidates": DEFAULT_MAX_CANDIDATES, "log": [], "result": None,
                 "error": "", "started": time.time(), "finished": 0,
                 "cancelling": False, "phase_finished": False,
             }
-            thread = threading.Thread(target=self._run, args=(role, opts),
-                                      name="tlh-tuner", daemon=True)
-            self._thread = thread
-            thread.start()
+            reserved_cancel = threading.Event()
+            self._state = reserved_state
+            self._cancel = reserved_cancel
+        try:
+            if JOB.snapshot().get("running"):
+                raise TuneBusy("后台有启动/重启任务在进行，稍后再精调")
+            values = parse_conf()
+            if role not in _all_roles(values):
+                raise TuneError("未知模型：" + role)
+            info = build_models(values).get(role) or {}
+            if not info.get("exists"):
+                raise TuneError("这张模型卡没有可用的模型文件")
+            flags = _search_flags_in_extra(values, role)
+            if flags:
+                raise TuneError("额外启动参数里手写了 %s；它们会覆盖模型卡字段，请先从 "
+                                "extra_args（或 [extra] args）删掉再精调" % " / ".join(flags))
+            try:
+                minutes = max(0.5, min(120.0, float(options.get("minutes", DEFAULT_MINUTES))))
+            except (TypeError, ValueError):
+                minutes = DEFAULT_MINUTES
+            try:
+                max_candidates = max(1, min(40, int(options.get("max_candidates",
+                                                                   DEFAULT_MAX_CANDIDATES))))
+            except (TypeError, ValueError):
+                max_candidates = DEFAULT_MAX_CANDIDATES
+            try:
+                duel_rounds = max(1, min(5, int(options.get("duel_rounds",
+                                                              DEFAULT_DUEL_ROUNDS))))
+            except (TypeError, ValueError):
+                duel_rounds = DEFAULT_DUEL_ROUNDS
+            try:
+                threshold = max(0.0, min(50.0, float(options.get(
+                    "threshold_pct", DEFAULT_THRESHOLD_PCT))))
+            except (TypeError, ValueError):
+                threshold = DEFAULT_THRESHOLD_PCT
+            try:
+                reserve = max(0.0, min(256.0, float(options.get("ram_reserve_gb", 3.0))))
+            except (TypeError, ValueError):
+                reserve = 3.0
+            opts = {"minutes": minutes, "max_candidates": max_candidates,
+                    "duel_rounds": duel_rounds, "threshold_pct": threshold,
+                    "ram_reserve_gb": reserve,
+                    "stop_service": bool(options.get("stop_service", True))}
+            with self._lock:
+                # 校验期间只可能是 cancel() 修改过 cancelling；占位状态仍是同一个对象。
+                reserved_state["max_candidates"] = max_candidates
+                thread = threading.Thread(target=self._run, args=(role, opts),
+                                          name="tlh-tuner", daemon=True)
+                self._thread = thread
+                thread.start()
+        except BaseException:
+            with self._lock:
+                # 只回滚自己占的槽位；异常路径不能把别人后来设置的状态覆盖掉。
+                if self._state is reserved_state:
+                    self._state = previous_state
+                    self._cancel = previous_cancel
+                    self._thread = previous_thread
+            raise
         return self.snapshot()
 
     def cancel(self) -> dict:

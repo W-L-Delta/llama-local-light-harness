@@ -23,6 +23,16 @@ def inside(root: Path, target: Path, *, resolve: bool = True) -> bool:
         return False
 
 
+def normalize_raw(rel) -> str:
+    """工具参数里的路径文本统一归一化（去首尾空白和包裹的双引号）。
+
+    ``resolve_path`` 真正解析落点时用它；``core.approval`` 判断『是否越界要不要
+    弹窗』时也必须调用同一个函数，否则 `"/etc/passwd"` 这种带引号的绝对路径会被
+    审批层当成工作区内相对路径，而执行层剥掉引号后落到工作区外（审计 2026-12-19 #1）。
+    """
+    return str(rel or "").strip().strip('"')
+
+
 def resolve_path(workspace: str, rel: str, *, allow_outside: bool = False) -> Path:
     """把工具参数里的路径解析成绝对路径；非 full 权限时禁止越界。
 
@@ -30,7 +40,7 @@ def resolve_path(workspace: str, rel: str, *, allow_outside: bool = False) -> Pa
     - 绝对路径原样使用，但非 full 权限必须仍在 workspace 内
     """
     root = Path(workspace or ".").expanduser()
-    raw = (rel or ".").strip().strip('"')
+    raw = normalize_raw(rel) or "."
     p = Path(raw)
     target = p if p.is_absolute() else (root / raw)
     if not allow_outside and not inside(root, target):

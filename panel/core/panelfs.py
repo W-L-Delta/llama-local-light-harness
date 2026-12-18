@@ -39,13 +39,8 @@ def fs_attach(path_value: str) -> dict:
         raise ValueError(f"无法展开用户目录：{raw}") from None
     if not p.is_absolute():
         raise ValueError("必须是绝对路径")
-    if not p.is_file():
-        raise FileNotFoundError(f"文件不存在: {p}")
-    if p.stat().st_size > ATTACH_MAX:
-        raise ValueError(f"图片太大（上限 {ATTACH_MAX // (1024 * 1024)} MB）")
-    mime = CAPTURE_MIME.get(p.suffix.lower(), "")
-    if not mime:
-        raise ValueError("不是支持的图片格式（png/jpg/webp/gif/bmp）")
+    # 权限判定必须在 is_file()/stat() 之前（审计 2026-12-19）：否则对任意越界路径
+    # 反复调用就能从“不存在/不是文件/太大/格式不对”的差异推断存在性和大小。
     allowed = [Path.home().resolve()]
     try:
         ws = tools_state().get("workspace")
@@ -56,6 +51,13 @@ def fs_attach(path_value: str) -> dict:
     rp = p.resolve()
     if not any(inside(a, rp) for a in allowed):
         raise PermissionError(f"只允许读取家目录或工作区内的图片: {rp}")
+    if not rp.is_file():
+        raise FileNotFoundError(f"文件不存在: {rp}")
+    if rp.stat().st_size > ATTACH_MAX:
+        raise ValueError(f"图片太大（上限 {ATTACH_MAX // (1024 * 1024)} MB）")
+    mime = CAPTURE_MIME.get(rp.suffix.lower(), "")
+    if not mime:
+        raise ValueError("不是支持的图片格式（png/jpg/webp/gif/bmp）")
     data = base64.b64encode(rp.read_bytes()).decode("ascii")
     return {"name": rp.name, "mime": mime, "size": rp.stat().st_size,
             "url": f"data:{mime};base64,{data}"}

@@ -29,6 +29,7 @@
 from __future__ import annotations
 
 import codecs
+import http.client
 import json
 import socket
 import threading
@@ -212,7 +213,8 @@ class HttpTransport:
         except urllib.error.HTTPError as exc:
             detail = _error_detail(exc)
             raise TransportError(detail, exc.code) from exc
-        except (urllib.error.URLError, socket.timeout, ConnectionError, OSError) as exc:
+        except (urllib.error.URLError, socket.timeout, ConnectionError, OSError,
+                http.client.HTTPException) as exc:
             raise TransportError(f"连接上游失败：{_reason(exc)}", 0) from exc
         try:
             data = json.loads(raw.decode("utf-8", "replace"))
@@ -249,7 +251,8 @@ class HttpTransport:
         except urllib.error.HTTPError as exc:  # 4xx/5xx：先把错误体读出来给人看
             detail = _error_detail(exc)
             raise TransportError(detail, exc.code) from exc
-        except (urllib.error.URLError, socket.timeout, ConnectionError, OSError) as exc:
+        except (urllib.error.URLError, socket.timeout, ConnectionError, OSError,
+                http.client.HTTPException) as exc:
             raise TransportError(f"连接上游失败：{_reason(exc)}", 0) from exc
 
         parser = SseParser()
@@ -283,7 +286,10 @@ class HttpTransport:
                         if signal is not None and signal.aborted:
                             raise StreamAborted("用户取消", 0) from exc
                         raise StreamInterrupted("上游读超时", 0) from exc
-                    except (ConnectionError, OSError, ValueError) as exc:
+                    except (ConnectionError, OSError, ValueError,
+                            http.client.HTTPException) as exc:
+                        # IncompleteRead 属于 HTTPException 而非 OSError（审计 2026-12-19 #3）：
+                        # 上游声明了长度却少发字节时也要按断流契约收尾，不能穿透成内部错误。
                         if signal is not None and signal.aborted:
                             raise StreamAborted("用户取消", 0) from exc
                         raise StreamInterrupted(f"上游断流：{_reason(exc)}", 0) from exc

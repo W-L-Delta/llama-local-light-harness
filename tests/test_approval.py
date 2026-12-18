@@ -14,7 +14,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "panel"))
 
-from core import approval  # noqa: E402
+from core import approval, shellguard  # noqa: E402
 
 
 class ApprovalCase(unittest.TestCase):
@@ -247,6 +247,57 @@ class AskedAccountingTest(ApprovalCase):
         self.ask = "risk"
         approval._conv_rec("c1", create=True)["asked"].append("write!")
         self.assertTrue(self.check("write", self._outside_args())["needs_confirm"])
+
+
+class ShellRiskLabelTest(ApprovalCase):
+    """2026-12-19 审计 #4：审批弹窗的高危命令风险标签不能空。"""
+
+    def test_check_shell_carries_risk_reasons(self):
+        for command, label in (("rm -rf /", "递归删除根目录"),
+                               ("mkfs.ext4 /dev/sda1", "格式化文件系统")):
+            self.ask = "always"
+            verdict = self.check("shell", {"command": command}, level="full")
+            self.assertEqual(verdict.get("risks"), shellguard.risk_reasons(command))
+            self.assertIn(label, verdict.get("risks") or [])
+
+    def test_request_keeps_risks_for_tool_approval_event(self):
+        self.ask = "always"
+        command = "rm -rf /"
+        req = approval.request("c1", "shell", {"command": command}, "full", "", str(self.workspace))
+        self.assertTrue(req.get("ticket"), req)
+        self.assertEqual(req.get("risks"), shellguard.risk_reasons(command))
+
+    def test_safe_shell_and_other_tools_have_empty_risks(self):
+        self.ask = "always"
+        self.assertEqual(self.check("shell", {"command": "echo hi"}, level="full")["risks"], [])
+        self.assertEqual(self.check("write", {"path": "a.txt"}, level="write")["risks"], [])
+
+
+class PathQuoteBypassTest(ApprovalCase):
+    """2026-12-19 审计 #1：引号包裹的工作区外路径不能绕过越界确认。"""
+
+    def test_quoted_outside_path_always_requires_confirmation(self):
+        victim = self.tmp / "victim.txt"
+        victim.write_text("secret", encoding="utf-8")
+        quoted = [f'  "{victim}"  ', f'"../victim.txt"']  # 绝对 + 相对穿越
+        for ask in ("never", "kind", "risk", "always"):
+            self.ask = ask
+            for raw in quoted:
+                verdict = self.check("write", {"path": raw, "content": "x"}, level="full")
+                self.assertTrue(verdict.get("outside"), (ask, raw, verdict))
+                self.assertTrue(verdict.get("needs_confirm"), (ask, raw, verdict))
+                self.assertTrue(verdict.get("outside_paths"), (ask, raw, verdict))
+                self.assertEqual(Path(verdict["outside_paths"][0]).resolve(), victim.resolve(),
+                                 (ask, raw, verdict))
+
+    def test_quoted_outside_request_carries_paths_in_ticket(self):
+        self.ask = "never"
+        victim = self.tmp / "victim.txt"
+        req = approval.request("c1", "write", {"path": f'"{victim}"', "content": "x"},
+                               "full", "", str(self.workspace))
+        self.assertTrue(req.get("ticket"), req)
+        self.assertTrue(req.get("outside"), req)
+        self.assertEqual(Path(req["outside_paths"][0]).resolve(), victim.resolve())
 
 
 class TicketTest(ApprovalCase):

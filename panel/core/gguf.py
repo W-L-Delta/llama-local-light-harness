@@ -15,6 +15,10 @@ from core.ggml import tensor_bytes, type_name
 GGUF_TYPES = {0: "B", 1: "b", 2: "H", 3: "h", 4: "I", 5: "i",
               6: "f", 7: "?", 10: "Q", 11: "q", 12: "d"}
 
+# 单个 GGUF string 的字节上限（审计 2026-12-19：字符串数组的跳过路径也要设限，
+# 否则恶意文件可以声明超大元素让面板一次性分配大缓冲）。
+_MAX_STRING_BYTES = 64 * 1024 * 1024
+
 # 分片命名：foo-00001-of-00002.gguf；元数据只在第一片，读后几片时回退
 _SPLIT_RE = re.compile(r"[-_.](\d{5})-of-(\d{5})$", re.I)
 
@@ -49,7 +53,7 @@ def _cache_put(key, value) -> None:
 def _read_str(fh) -> str:
     """读 GGUF string（uint64 长度 + UTF-8 字节）。"""
     n, = struct.unpack("<Q", fh.read(8))
-    if int(n) > 64 * 1024 * 1024:
+    if int(n) > _MAX_STRING_BYTES:
         raise ValueError("string too large")
     return fh.read(int(n)).decode("utf-8", "replace")
 
@@ -80,7 +84,10 @@ def _skip_val(fh, vtype) -> None:
                     pos = 0
                     if len(buf) < 8:
                         raise ValueError("truncated array")
-                need = 8 + struct.unpack_from("<Q", buf, pos)[0]
+                slen = int(struct.unpack_from("<Q", buf, pos)[0])
+                if slen > _MAX_STRING_BYTES:
+                    raise ValueError("string too large")
+                need = 8 + slen
                 if len(buf) - pos < need:
                     buf = buf[pos:] + fh.read(max(262144, need - (len(buf) - pos)))
                     pos = 0

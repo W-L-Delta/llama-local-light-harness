@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "panel"))
-from core.paths import inside, resolve_path  # noqa: E402
+from core.paths import inside, normalize_raw, resolve_path  # noqa: E402
 
 
 class ResolvePathTest(unittest.TestCase):
@@ -41,6 +41,13 @@ class ResolvePathTest(unittest.TestCase):
 
     def test_quoted_path(self):
         self.assertEqual(resolve_path(str(self.root), '"a.txt"'), self.root / "a.txt")
+
+    def test_normalize_raw_is_shared_spelling(self):
+        self.assertEqual(normalize_raw('  "a.txt"  '), "a.txt")
+        self.assertEqual(normalize_raw(None), "")
+        # 审批层必须和 resolve_path 用同一种引号归一化：带引号的绝对越界路径仍须拒绝。
+        with self.assertRaises(PermissionError):
+            resolve_path(str(self.root), f'"{self.outside / "b.txt"}"')
 
     def test_inside(self):
         self.assertTrue(inside(self.root, self.root / "a.txt"))

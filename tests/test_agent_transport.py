@@ -8,6 +8,7 @@
 验证非 2xx、取消、断流三种异常映射，以及 `tool_calls` 的最终合并结果。
 """
 
+import http.client
 import json
 import socket
 import sys
@@ -350,6 +351,36 @@ class HttpTransportCase(unittest.TestCase):
                     if isinstance(event, MessageDelta):
                         seen.append(event.text)
         self.assertEqual(seen, ["半截"])
+
+    def test_incomplete_read_becomes_stream_interrupted(self):
+        """IncompleteRead（HTTPException，不是 OSError）也必须按断流契约收尾。"""
+        class _Incomplete:
+            def __init__(self):
+                self.calls = 0
+
+            def read(self, _n):
+                self.calls += 1
+                if self.calls == 1:
+                    return delta_line(content="半截").encode("utf-8")
+                raise http.client.IncompleteRead(b"", 64)
+
+            def close(self):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        with mock.patch.object(transport.urllib.request, "urlopen", return_value=_Incomplete()):
+            client = transport.HttpTransport("http://127.0.0.1:1")
+            seen = []
+            with self.assertRaises(transport.StreamInterrupted):
+                for event in client.stream({"model": "m"}):
+                    if isinstance(event, MessageDelta):
+                        seen.append(event.text)
+        self.assertEqual(seen, ["半截"], "已经收到的增量不能因为 IncompleteRead 丢失")
 
 
 class _ChunkedHandler(BaseHTTPRequestHandler):
