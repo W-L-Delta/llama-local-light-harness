@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from core.paths import normalize_raw
+
 
 def _resolved(path, A):
     """把工作区/目标解析成真实路径；非法路径返回 None。"""
@@ -528,7 +530,7 @@ def post_llama_server_exe(h, path, payload, A):
             return h._error(str(checked.get("error") or "可执行文件无效"), 400)
         store = str(checked.get("raw") or raw)
     old = str(A.cfg_get(A.parse_conf(), "llama", "server_exe", "") or "").strip()
-    old_clean = old.strip('"').strip("'")
+    old_clean = normalize_raw(old)
     changed = old_clean != store
     if changed:
         A.backup_conf()

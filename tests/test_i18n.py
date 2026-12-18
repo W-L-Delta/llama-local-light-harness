@@ -129,7 +129,7 @@ class I18nTests(unittest.TestCase):
         """每条 PATTERN 都用真实消息验证可命中且输出英文（新增规则必须补样本）。"""
         self.assertEqual(len(i18n.PATTERNS), len(PATTERN_SAMPLES),
                          "PATTERNS 与样本数不一致：新增/删除规则时同步 PATTERN_SAMPLES")
-        for (pattern, _repl), (source, expected) in zip(i18n.PATTERNS, PATTERN_SAMPLES):
+        for (pattern, _repl), (source, expected) in zip(i18n.PATTERNS, PATTERN_SAMPLES, strict=True):
             self.assertRegex(source, pattern.pattern)
             self.assertEqual(i18n.translate(source, "en"), expected, source)
             self.assertFalse(re.search(r"[\u4e00-\u9fff]", i18n.translate(source, "en")),

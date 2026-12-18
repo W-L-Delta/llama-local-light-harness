@@ -28,6 +28,7 @@ from pathlib import Path
 from config import ROOT, cfg_get, parse_conf
 from core.panelhwinfo import decode_bytes
 from core.panelpaths import CREATE_NO_WINDOW, IS_WIN
+from core.paths import normalize_raw
 
 BACKEND_ORDER = ("cuda", "vulkan", "rocm", "cpu")
 PROBE_TIMEOUT = 5.0
@@ -49,7 +50,7 @@ def _root(root=None) -> Path:
 
 
 def _clean(raw) -> str:
-    return str(raw or "").strip().strip('"').strip("'")
+    return normalize_raw(raw)
 
 
 def _absolute(path: Path) -> Path:

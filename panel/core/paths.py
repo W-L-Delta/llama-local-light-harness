@@ -24,13 +24,38 @@ def inside(root: Path, target: Path, *, resolve: bool = True) -> bool:
 
 
 def normalize_raw(rel) -> str:
-    """工具参数里的路径文本统一归一化（去首尾空白和包裹的双引号）。
+    """路径文本统一归一化（去首尾空白及包裹的引号）——唯一入口。
 
-    ``resolve_path`` 真正解析落点时用它；``core.approval`` 判断『是否越界要不要
-    弹窗』时也必须调用同一个函数，否则 `"/etc/passwd"` 这种带引号的绝对路径会被
-    审批层当成工作区内相对路径，而执行层剥掉引号后落到工作区外（审计 2026-12-19 #1）。
+    必须**幂等**：`resolve_path` 会先归一化一次，随后交给 `is_outside` 时可能再次
+    调用；如果 ``strip().strip('"')`` 只做一轮，`" /../sub"` 第一次留下前导空格、
+    第二次才露出绝对路径，两层判定就会漂移。循环到稳定即可（生成式不变量测试锁住）。
     """
-    return str(rel or "").strip().strip('"')
+    text = str(rel or "")
+    while True:
+        new = text.strip().strip("\"'").strip()
+        if new == text:
+            return new
+        text = new
+
+
+def is_outside(workspace: str, rel) -> bool:
+    """路径是否越出工作区（审批与执行共用的唯一「越界判定」入口）。
+
+    与 ``resolve_path`` 使用同一个 ``normalize_raw`` 和同一套 root/target 语义；
+    调用方不应再自己 ``strip('"')`` 或重复拼 root/.. 判断（审计 2026-12-19 #1）。
+    空路径 / 空工作区保持 approval 原有语义：不判越界（交给调用方默认处理）。
+    """
+    raw = normalize_raw(rel)
+    if not raw or not workspace:
+        return False
+    try:
+        root = Path(workspace).expanduser()
+        target = Path(raw).expanduser()
+        if not target.is_absolute():
+            target = root / target
+        return not inside(root, target)
+    except (OSError, RuntimeError, ValueError):
+        return True
 
 
 def resolve_path(workspace: str, rel: str, *, allow_outside: bool = False) -> Path:
@@ -41,8 +66,13 @@ def resolve_path(workspace: str, rel: str, *, allow_outside: bool = False) -> Pa
     """
     root = Path(workspace or ".").expanduser()
     raw = normalize_raw(rel) or "."
-    p = Path(raw)
-    target = p if p.is_absolute() else (root / raw)
-    if not allow_outside and not inside(root, target):
-        raise PermissionError(f"路径越界：{raw} 不在工作区 {root} 内")
+    # 审批判定（is_outside）会对目标做 expanduser；执行解析也必须一致，
+    # 否则 "~/..." 会被当成工作区内的相对目录（生成式不变量测试发现的同类漂移）。
+    p = Path(raw).expanduser()
+    target = p if p.is_absolute() else (root / p)
+    if not allow_outside:
+        # 非空 workspace 时和审批共用 is_outside；空 workspace 保留旧的 root="." 语义。
+        outside = is_outside(workspace, raw) if workspace else not inside(root, target)
+        if outside:
+            raise PermissionError(f"路径越界：{raw} 不在工作区 {root} 内")
     return target

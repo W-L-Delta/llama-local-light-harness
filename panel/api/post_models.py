@@ -6,6 +6,7 @@ from pathlib import Path
 
 from config import model_section, resolve_path
 from core.engram import validate_external
+from core.paths import normalize_raw
 from trust import DEFAULT_LIMITS
 
 def _mmproj_warnings(model_path: Path, mm_path: Path, A, label: str) -> list[str]:
@@ -101,7 +102,7 @@ def post_model_file(h, path, payload, A):
     if role not in roles:
         return h._error("没有这个槽位：" + role, 400)
     file_key = str((roles.get(role) or {}).get("file_key") or role)
-    raw = str(payload.get("file") or "").strip().strip('"')
+    raw = normalize_raw(payload.get("file"))
     if not raw:
         return h._error("模型文件不能为空", 400)
     target = A.resolve_path(raw)
@@ -481,7 +482,7 @@ def post_9_model_auto_mmproj(h, path, payload, A):
     if not model_path.is_file():
         return h._error("模型文件不存在：" + str(model_path), 400)
 
-    manual = str(payload.get("path") or "").strip().strip('"')
+    manual = normalize_raw(payload.get("path"))
     if "path" in payload and not manual:
         return h._error("请选择投影文件", 400)
     if manual:

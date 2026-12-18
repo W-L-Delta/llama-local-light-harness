@@ -22,6 +22,7 @@ import subprocess
 from pathlib import Path
 
 from core.panelpaths import CREATE_NO_WINDOW, IS_WIN
+from core.paths import normalize_raw
 
 KINDS = ("model", "mtp", "engram", "mmproj", "server")
 TITLES = {
@@ -48,7 +49,7 @@ def _decode(data: bytes | None) -> str:
 
 def _start_dir(raw: str) -> str:
     """归一化初始目录；输入是文件时取它的父目录，不合法就当没给。"""
-    text = str(raw or "").strip().strip('"').strip("'")
+    text = normalize_raw(raw)
     if not text:
         return ""
     try:

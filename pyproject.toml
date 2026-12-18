@@ -47,7 +47,9 @@ extend-exclude = [
 # 想本地看存量：`ruff check --select E,F,W,I panel tests shell --statistics`
 # （2026-12-14 实测 150 条：I001 63 / E501 44 / F401 16 / E702 11 / F841 7 / E741 4 / F601 3 / E731 2；
 #  2026-12-15 P2：3 条 F601 存量已清，F601 纳入阻断集，W4-23 的“ruff 无重复键告警”从此真实生效）。
-select = ["E9", "F63", "F7", "F82", "F601"]
+select = ["E9", "F63", "F7", "F82", "F601", "B"]
+# 2026-12-19 最终审计：把 flake8-bugbear（B）纳入阻断集。B904 是「except 内 raise 必须
+# from」的静态守卫（异常契约的隐式习惯）；同时清掉 B905（zip 缺 strict）等全部 B 存量。
 
 [tool.ruff.lint.per-file-ignores]
 # 测试里允许用 assert / 私有名，不做额外限制（当前规则集下本来也没触发）

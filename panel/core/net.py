@@ -76,7 +76,7 @@ def _resolve_checked(host: str, port: int) -> list[str]:
     try:
         infos = socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
     except socket.gaierror as exc:
-        raise ValueError(f"域名解析失败：{host}（{exc}）")
+        raise ValueError(f"域名解析失败：{host}（{exc}）") from exc
     addrs: list[str] = []
     for info in infos:
         addr = info[4][0]
