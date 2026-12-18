@@ -49,7 +49,7 @@ powershell -ExecutionPolicy Bypass -File scripts\start-llama.ps1
 
 Prerequisites: x86_64 Linux, Python 3.10+, a browser, preferably a systemd user session.
 
-Download `TLH-v0.3.0-linux.zip` from the `v0.3.0-linux` Release, or clone directly:
+Download `TLH-v0.3.0-linux.zip` from the [v0.3.0 Release](https://github.com/W-L-Delta/llama-local-light-harness/releases/tag/v0.3.0), or clone directly:
 
 ```bash
 git clone -b linux --depth 1 https://github.com/W-L-Delta/llama-local-light-harness.git ~/llama-local

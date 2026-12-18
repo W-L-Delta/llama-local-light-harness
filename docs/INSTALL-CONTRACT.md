@@ -1,10 +1,12 @@
 # 安装契约（Windows / Linux 共用）
 
-> 两个发行包**仍然分开**。v0.3.0 起采用混合发布，资产统一用 `TLH-` 前缀（构建见 [RELEASING.md](RELEASING.md)）：
-> - Windows tag `v0.3.0-win`（main 分支）：`TLH-v0.3.0-win.zip` 是预编译外壳包（仍需 Python 3.10+、
->   WebView2 Runtime 和 llama.cpp），`TLH-v0.3.0-win-src.zip` 是源码包；两者都不带 Linux 安装/启动脚本。
-> - Linux tag `v0.3.0-linux`（linux 分支）：`TLH-v0.3.0-linux.zip` 是带 `install-linux.sh`、
->   `setup-linux.sh`、`start-llama.sh`、systemd 单元与桌面入口的安装源码包（仍依赖系统 Python 与 systemd）。
+> 两个发行包**仍然分开**（但两者挂在同一个 Release tag `v0.3.0` 下，与 v0.2.5 的习惯一致）。
+> v0.3.0 起采用混合发布，资产统一用 `TLH-` 前缀（构建见 [RELEASING.md](RELEASING.md)）：
+> - Windows 资产：`TLH-v0.3.0-win.zip` 是预编译外壳包（仍需 Python 3.10+、WebView2 Runtime 和 llama.cpp），
+>   `TLH-v0.3.0-win-src.zip` 是源码包；两者都不带 Linux 安装/启动脚本。
+> - Linux 资产：`TLH-v0.3.0-linux.zip`（源码来自 linux 分支的 `v0.3.0-linux` tag，不单独建 Release）是带
+>   `install-linux.sh`、`setup-linux.sh`、`start-llama.sh`、systemd 单元与桌面入口的安装源码包
+>   （仍依赖系统 Python 与 systemd）。
 >
 > Linux 侧常用入口仍是 `scripts/install-linux.sh`（clone 仓库后调用 `setup-linux.sh`）。
 > 这份文档约束的是**两个安装器的行为约定**，不是打包方式；日常安装步骤见 [INSTALL.md](INSTALL.md)。

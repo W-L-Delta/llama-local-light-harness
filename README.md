@@ -49,7 +49,7 @@ powershell -ExecutionPolicy Bypass -File scripts\start-llama.ps1
 
 准备：x86_64 Linux、Python 3.10+、浏览器，推荐有 systemd 用户会话。
 
-从 `v0.3.0-linux` Release 下载 `TLH-v0.3.0-linux.zip`，或直接 clone：
+从 [v0.3.0 Release](https://github.com/W-L-Delta/llama-local-light-harness/releases/tag/v0.3.0) 下载 `TLH-v0.3.0-linux.zip`，或直接 clone：
 
 ```bash
 git clone -b linux --depth 1 https://github.com/W-L-Delta/llama-local-light-harness.git ~/llama-local

@@ -128,13 +128,16 @@ class ReleasePackTest(unittest.TestCase):
 
 
 class ReleaseAssetNamesTest(unittest.TestCase):
-    def test_tlh_hybrid_asset_names(self):
+    def test_tlh_hybrid_asset_names_share_one_release_tag(self):
+        # 一个 Release tag v0.3.0 挂三个资产；linux tag 只是源码出处（沿用 v0.2.5 惯例）。
         self.assertEqual(
-            release_build.asset_names("v0.3.0-win", "v0.3.0-linux"),
+            release_build.asset_names("v0.3.0", "v0.3.0-linux"),
             ("TLH-v0.3.0-win.zip", "TLH-v0.3.0-win-src.zip", "TLH-v0.3.0-linux.zip"),
         )
         with self.assertRaises(ValueError):
-            release_build.asset_names("v0.3.0", "v0.3.0-linux")
+            release_build.asset_names("v0.3.0-win", "v0.3.0-linux")
+        with self.assertRaises(ValueError):
+            release_build.asset_names("v0.3.0", "v0.3.0")
 
 
 if __name__ == "__main__":

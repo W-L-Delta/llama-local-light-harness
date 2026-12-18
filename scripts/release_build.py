@@ -2,8 +2,9 @@
 # -*- coding: utf-8 -*-
 """构建 v0.3.0 及后续同类版本的混合发布资产（docs/RELEASING.md）。
 
-Windows tag → 预编译外壳包（TLH-<tag>.zip）+ 源码包（TLH-<tag>-src.zip）
-Linux tag   → 安装源码包（TLH-<linux-tag>.zip）
+同一个 Release tag（如 v0.3.0，main）下：
+  预编译外壳包 TLH-<tag>-win.zip + 源码包 TLH-<tag>-win-src.zip +
+  Linux 安装源码包（linux 分支 tag v0.3.0-linux）TLH-<tag>-linux.zip
 
 预编译外壳包 = tag 里的完整源码 + 构建输出（不入库）：
   chat-app/tlh.exe、chat-app/*WebView2*.dll、chat-app/WebView2Loader.dll、
@@ -23,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import release_pack  # noqa: E402
 
-DEFAULT_WIN_TAG = "v0.3.0-win"
+DEFAULT_RELEASE_TAG = "v0.3.0"
 DEFAULT_LINUX_TAG = "v0.3.0-linux"
 WIN_EXTRA = (
     "chat-app/tlh.exe",
@@ -42,11 +43,16 @@ WEBVIEW_DLLS = (
 )
 
 
-def asset_names(win_tag: str, linux_tag: str) -> tuple[str, str, str]:
-    """返回 (Windows 预编译, Windows 源码, Linux 源码/安装) 文件名。"""
-    if not win_tag.endswith("-win") or not linux_tag.endswith("-linux"):
-        raise ValueError("tag 必须形如 v0.3.0-win / v0.3.0-linux")
-    return (f"TLH-{win_tag}.zip", f"TLH-{win_tag}-src.zip", f"TLH-{linux_tag}.zip")
+def asset_names(release_tag: str, linux_tag: str) -> tuple[str, str, str]:
+    """返回 (Windows 预编译, Windows 源码, Linux 安装包) 文件名。
+
+    同一个 Release tag（v0.3.0，main）挂全部三个资产；linux 分支另有
+    v0.3.0-linux tag 作为源码出处（沿用 v0.2.5 / v0.2.5-linux 的约定）。
+    """
+    if not release_tag or release_tag.endswith(("-win", "-linux")) or linux_tag != release_tag + "-linux":
+        raise ValueError("需要 release_tag（如 v0.3.0）与同版本 linux_tag（v0.3.0-linux）")
+    return (f"TLH-{release_tag}-win.zip", f"TLH-{release_tag}-win-src.zip",
+            f"TLH-{release_tag}-linux.zip")
 
 
 def _run(cmd: list[str], *, cwd: Path | None = None) -> None:
@@ -75,16 +81,16 @@ def _ensure_win_build() -> None:
               str(ROOT / "scripts" / "windowless-runner.cs")])
 
 
-def build_assets(out_dir: Path | None = None, *, win_tag: str = DEFAULT_WIN_TAG,
+def build_assets(out_dir: Path | None = None, *, release_tag: str = DEFAULT_RELEASE_TAG,
                  linux_tag: str = DEFAULT_LINUX_TAG, build_win_shell: bool = False,
                  include_win_prebuilt: bool = True) -> list[dict]:
     out_dir = Path(out_dir or (ROOT / "dist"))
-    prebuilt, win_src, linux_pkg = asset_names(win_tag, linux_tag)
+    prebuilt, win_src, linux_pkg = asset_names(release_tag, linux_tag)
     if include_win_prebuilt and build_win_shell:
         _ensure_win_build()
     results: list[dict] = []
-    # 1. Windows 源码包：供仍然想自己编译/走 git 安装流程的用户
-    results.append(release_pack.pack(win_tag, out_dir=out_dir, name=win_src))
+    # 1. Windows 源码包：供仍然想自己编译/走 git 安装流程的用户（main / release tag）
+    results.append(release_pack.pack(release_tag, out_dir=out_dir, name=win_src))
     # 2. Windows 预编译外壳包：同一 tag + 不跟踪的构建产物
     if include_win_prebuilt:
         extra_dir = ROOT if build_win_shell else out_dir / "win-build"
@@ -93,23 +99,24 @@ def build_assets(out_dir: Path | None = None, *, win_tag: str = DEFAULT_WIN_TAG,
         if missing:
             raise SystemExit("Windows 预编译包缺少构建产物：" + ", ".join(missing)
                              + "；先在 Windows 上编好（或加 --build-win-shell）再试。")
-        results.append(release_pack.pack(win_tag, out_dir=out_dir, name=prebuilt,
+        results.append(release_pack.pack(release_tag, out_dir=out_dir, name=prebuilt,
                                          extra_files=extra))
-    # 3. Linux 安装源码包（linux 分支 tag）
+    # 3. Linux 安装源码包（linux 分支 tag；作为同一 Release 的第三个资产）
     results.append(release_pack.pack(linux_tag, out_dir=out_dir, name=linux_pkg))
     manifest = {
-        "win_tag": win_tag, "linux_tag": linux_tag,
+        "release_tag": release_tag, "linux_tag": linux_tag,
         "assets": [{"name": r["path"].name, "bytes": r["bytes"], "sha256": r["sha256"]}
                    for r in results],
     }
-    (out_dir / f"TLH-{win_tag}-release-manifest.json").write_text(
+    (out_dir / f"TLH-{release_tag}-release-manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return results
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="构建 TLH 混合发布包（Windows 预编译 + 各平台源码）")
-    ap.add_argument("--win-tag", default=DEFAULT_WIN_TAG)
+    ap.add_argument("--release-tag", default=DEFAULT_RELEASE_TAG,
+                    help="main 上的 Release tag（默认 v0.3.0）；同 Release 挂三个资产")
     ap.add_argument("--linux-tag", default=DEFAULT_LINUX_TAG)
     ap.add_argument("--out-dir", default="")
     ap.add_argument("--build-win-shell", action="store_true",
@@ -118,7 +125,7 @@ def main(argv=None) -> int:
                     help="只打源码包（Linux/无 Windows 构建环境时用）")
     args = ap.parse_args(argv)
     out_dir = Path(args.out_dir) if args.out_dir else None
-    results = build_assets(out_dir, win_tag=args.win_tag, linux_tag=args.linux_tag,
+    results = build_assets(out_dir, release_tag=args.release_tag, linux_tag=args.linux_tag,
                            build_win_shell=args.build_win_shell,
                            include_win_prebuilt=not args.no_win_prebuilt)
     for r in results:
