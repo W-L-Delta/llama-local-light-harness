@@ -70,13 +70,33 @@ def permission_note_for(view: SessionView, *, perm: str = "",
 def tools_notice_for(view: SessionView, change_note: str = "") -> str:
     """本轮请求要拼进 system 的权限说明：本次变化优先，否则沿用持久化的上一条。
 
-    兼容旧会话：首次见到（还没有 toolsSig）时没有可沿用的说明。
+    兼容旧会话：首次见到（还没有 toolsSig）时没有可沿用的说明；已有 toolsSig
+    但还没有 toolsNotice（旧版本升级上来）时，用当前有效工具状态补一条。
     """
     if change_note:
         return str(change_note)
     if not str(view.tools_sig or ""):
         return ""
-    return str(getattr(view, "tools_notice", "") or "")
+    notice = str(getattr(view, "tools_notice", "") or "")
+    if notice:
+        return notice
+    return prompt_mod.tools_state_notice(view.effective_perm, view.tool_names)
+
+
+def remember_tools_notice(view: SessionView, notice: str) -> bool:
+    """把旧会话补发的当前状态说明落盘（不改变签名，已有说明时不覆盖）。"""
+    if not view.tools_sig or view.tools_notice or not notice:
+        return False
+    return _store_tools_state(view.conv, view.tools_sig, notice)
+
+
+def model_tools_notice(text: str) -> str:
+    """给模型的说明加一个显式「系统提醒」抬头，避免淹没在长 system 提示里。"""
+    value = str(text or "").strip()
+    if not value:
+        return ""
+    heading = "【系统提醒】工具设置通知：\n"
+    return heading + value if not value.startswith(heading) else value
 
 
 def _store_tools_state(conv: str, signature: str, notice: str | None = None) -> bool:

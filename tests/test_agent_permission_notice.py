@@ -307,6 +307,31 @@ class PersistentNoticeCase(W8StoreCase):
         self.assertEqual(self.stored_sig(), old)
         self.assertEqual(self.stored_notice(), "")
 
+    def test_legacy_session_without_notice_gets_current_state_reminder(self):
+        """旧版只存了 toolsSig（没 toolsNotice）：升级后不能沉默，要补发当前工具状态。"""
+        sig = runtime.tools_signature(make_view(perm="read", tools=("read",), tools_sig=""))
+        self.write_convs([self._conv(perm="read", tools_sig=sig)])
+        legacy = make_view(perm="read", tools=("read",), tools_sig=sig, tools_notice="")
+        self.assertEqual(runtime.permission_note_for(legacy), "",
+                         "没有新的变化，不应伪造 perm_changed 标记")
+        notice = runtime.tools_notice_for(legacy)
+        self.assertIn("当前工具权限为「只读」", notice)
+        self.assertIn("当前可用工具：read", notice)
+        self.assertNotIn("已提醒", notice)
+        self.assertTrue(runtime.remember_tools_notice(legacy, notice))
+        self.assertEqual(self.stored_notice(), notice)
+        later = make_view(perm="read", tools=("read",), tools_sig=sig, tools_notice=notice)
+        self.assertEqual(runtime.tools_notice_for(later), notice)
+
+    def test_model_notice_has_explicit_reminder_heading_once(self):
+        text = runtime.tools_notice_for(
+            make_view(perm="read", tools=("read",), tools_sig="S", tools_notice="补发说明"))
+        prefixed = runtime.model_tools_notice(text)
+        self.assertTrue(prefixed.startswith("【系统提醒】工具设置通知：\n"))
+        self.assertIn("补发说明", prefixed)
+        self.assertEqual(runtime.model_tools_notice(prefixed), prefixed)
+        self.assertEqual(runtime.model_tools_notice(""), "")
+
 
 class SystemPromptWiringCase(W8StoreCase):
     def test_full_to_read_next_system_message_has_new_tools(self):
@@ -388,7 +413,7 @@ class SystemPromptWiringCase(W8StoreCase):
         first = api_agent._prepare({"prompt": "第一条", "conv": "w8c1"}, persist_user=False)
         self.assertTrue(first["user_message"].get("perm_changed"))
         self.assertIn("已降低", first["perm_note"])
-        self.assertEqual(self.stored_notice(), first["perm_note"])
+        self.assertEqual(runtime.model_tools_notice(self.stored_notice()), first["perm_note"])
 
         sig = runtime.tools_signature(changed)
         resolved["view"] = make_view("read", ("read",), tools_sig=sig,
@@ -402,6 +427,76 @@ class SystemPromptWiringCase(W8StoreCase):
         messages = prompt_mod.assemble(system="你是助手。", perm_note=second["perm_note"])
         self.assertIn("已降低", messages[0]["content"])
         self.assertEqual(messages[0]["role"], "system")
+
+    def test_legacy_session_gets_persisted_state_notice_on_next_turn(self):
+        """升级前只有 toolsSig 的会话：第一轮就要补发并落盘 toolsNotice，之后沿用。"""
+        sig = runtime.tools_signature(make_view(perm="read", tools=("read",), tools_sig=""))
+        self.write_convs([self._conv(perm="read", tools_sig=sig)])
+        current = make_view("read", ("read",), tools_sig=sig)   # tools_notice 为空（旧会话）
+        schema = [{"type": "function", "function": {"name": "read"}}]
+        slot = {"view": current}
+        patches = [
+            mock.patch.object(api_agent.runtime, "resolve_view", lambda conv="": slot["view"]),
+            mock.patch.object(api_agent.runtime, "prompt_input_for",
+                              lambda v: PromptInput(model_prompt="你是助手。")),
+            mock.patch.object(api_agent.runtime, "tools_schema",
+                              lambda v, lang="zh", level="": schema),
+            mock.patch.object(api_agent.runtime, "thinking_kwargs", lambda v: None),
+            mock.patch.object(api_agent.runtime, "make_transport", lambda *a, **k: object()),
+            mock.patch.object(api_agent.runtime, "make_executor", lambda *a, **k: object()),
+            mock.patch.object(api_agent, "_make_session", lambda conv, title="": None),
+            mock.patch.object(api_agent, "_maybe_summarize", lambda view, history: ("", 0)),
+            mock.patch("agent.sessions.load_messages",
+                       lambda conv: [{"role": "user", "content": "旧问题", "perm_changed": True}]),
+        ]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+
+        first = api_agent._prepare({"prompt": "继续说", "conv": "w8c1"}, persist_user=False)
+        self.assertFalse(first["user_message"].get("perm_changed"),
+                         "旧会话补状态说明不应伪造本轮变化标记")
+        self.assertTrue(first["perm_note"].startswith("【系统提醒】工具设置通知：\n"))
+        self.assertIn("当前工具权限为「只读」", first["perm_note"])
+        self.assertIn("当前可用工具：read", first["perm_note"])
+        self.assertEqual(runtime.model_tools_notice(self.stored_notice()), first["perm_note"])
+        self.assertTrue(self.stored_notice(), "补发的说明必须落盘，后续轮次继续沿用")
+
+        slot["view"] = make_view("read", ("read",), tools_sig=sig,
+                                 tools_notice=self.stored_notice())
+        second = api_agent._prepare({"prompt": "再问一次", "conv": "w8c1"}, persist_user=False)
+        self.assertEqual(second["perm_note"], first["perm_note"])
+        self.assertEqual(second["perm_note"].count("【系统提醒】"), 1)
+
+    def test_fresh_session_without_tool_change_gets_no_unsolicited_state_notice(self):
+        """新会话首轮只记录 toolsSig：第二轮没工具变化时不该凭空冒出 system 提醒。"""
+        sig = runtime.tools_signature(make_view(perm="read", tools=("read",), tools_sig=""))
+        self.write_convs([self._conv(perm="read", tools_sig=sig)])
+        current = make_view("read", ("read",), tools_sig=sig)   # 新代码首轮记录后的状态
+        schema = [{"type": "function", "function": {"name": "read"}}]
+        patches = [
+            mock.patch.object(api_agent.runtime, "resolve_view", lambda conv="": current),
+            mock.patch.object(api_agent.runtime, "prompt_input_for",
+                              lambda v: PromptInput(model_prompt="你是助手。")),
+            mock.patch.object(api_agent.runtime, "tools_schema",
+                              lambda v, lang="zh", level="": schema),
+            mock.patch.object(api_agent.runtime, "thinking_kwargs", lambda v: None),
+            mock.patch.object(api_agent.runtime, "make_transport", lambda *a, **k: object()),
+            mock.patch.object(api_agent.runtime, "make_executor", lambda *a, **k: object()),
+            mock.patch.object(api_agent, "_make_session", lambda conv, title="": None),
+            mock.patch.object(api_agent, "_maybe_summarize", lambda view, history: ("", 0)),
+            mock.patch("agent.sessions.load_messages",
+                       lambda conv: [{"role": "user", "content": "上一轮"},
+                                     {"role": "assistant", "content": "上一轮回答"}]),
+        ]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+
+        ctx = api_agent._prepare({"prompt": "再问一句", "conv": "w8c1"}, persist_user=False)
+        self.assertEqual(ctx["perm_note"], "")
+        self.assertFalse(ctx["user_message"].get("perm_changed"))
+        self.assertEqual(self.stored_notice(), "")
 
     def test_marker_is_not_sent_to_model(self):
         self.assertEqual(

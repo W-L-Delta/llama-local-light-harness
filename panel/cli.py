@@ -111,6 +111,10 @@ def main(argv: list[str] | None = None, *, transport=None, executor=None,
             tools=runtime.schema_tool_names(tools),
             persist=bool(getattr(args, "save", False)))
         perm_note = runtime.tools_notice_for(view, change_note)
+        if (getattr(args, "save", False) and not change_note
+                and view.tools_sig and not view.tools_notice and perm_note):
+            runtime.remember_tools_notice(view, perm_note)
+        perm_note = runtime.model_tools_notice(perm_note)
 
     user_message = {"role": "user", "content": args.prompt}
     if turn_session is not None:
