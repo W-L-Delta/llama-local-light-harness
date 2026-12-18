@@ -2,9 +2,11 @@
 # -*- coding: utf-8 -*-
 """打发布包（审计 §4.3）：把「临时脚本手工打包」固化成仓库里的工具。
 
-    python scripts/release_pack.py v0.3 v0.3-linux
+    python scripts/release_pack.py v0.3.0-win v0.3.0-linux
 
-产物：dist/llama-local-chat-<tag>.zip（Windows）与 -linux.zip。
+产物：dist/TLH-<tag>.zip（源码包；v0.3.0 起资产统一用 TLH- 前缀）。
+Windows 预编译外壳包由 scripts/release_build.py 在源码包基础上叠加
+chat-app/tlh.exe、WebView2 DLL、bin/windowless-runner.exe（见 docs/RELEASING.md）。
 规则：
 * 用 `git archive` 打 tag 里的内容（不是工作区，防脏改动混进包）；
 * 删掉 `docs/img/`、`__pycache__/`、`.pyc`、`.pytest_cache/`、外壳运行产物；
@@ -153,32 +155,50 @@ def verify(zip_path: Path, ref: str) -> list[str]:
     return problems
 
 
-def pack(ref: str, out_dir: Path | None = None, name: str | None = None) -> dict:
+def _append_extra_files(zip_path: Path, extra_files: dict[str, Path | bytes]) -> list[str]:
+    """把本地构建产物（不跟踪的 exe/DLL）追加进源码包；绝不允许覆盖 tag 中已有文件。"""
+    if not extra_files:
+        return []
+    with zipfile.ZipFile(zip_path) as zf:
+        existing = set(zf.namelist())
+    added: list[str] = []
+    with zipfile.ZipFile(zip_path, "a", zipfile.ZIP_DEFLATED) as zf:
+        for rel, source in extra_files.items():
+            rel = str(rel).replace("\\", "/").lstrip("/")
+            entry = rel if rel.startswith(PREFIX) else PREFIX + rel
+            if entry in existing:
+                raise SystemExit(f"附加文件会覆盖 tag 里已有的文件：{entry}")
+            data = Path(source).read_bytes() if isinstance(source, (str, Path)) else bytes(source)
+            zf.writestr(entry, data)
+            added.append(entry)
+    return added
+
+
+def pack(ref: str, out_dir: Path | None = None, name: str | None = None,
+         extra_files: dict[str, Path | bytes] | None = None) -> dict:
     out_dir = Path(out_dir or (ROOT / "dist"))
     out_dir.mkdir(parents=True, exist_ok=True)
-    out = out_dir / (name or f"llama-local-chat-{ref}.zip")
+    out = out_dir / (name or f"TLH-{ref}.zip")
     if out.exists():
         out.unlink()
     _git("archive", "--format=zip", f"--prefix={PREFIX}", "-o", str(out), ref)
     removed = sanitize(out, ref)
+    extra = _append_extra_files(out, extra_files or {})
     problems = verify(out, ref)
     if problems:
         raise SystemExit("打包校验失败：\n  " + "\n  ".join(problems))
     return {"path": out, "bytes": out.stat().st_size, "sha256": _sha256(out),
-            "removed": removed}
+            "removed": removed, "extra": extra}
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description="打 TLH 发布包")
-    ap.add_argument("refs", nargs="+", help="1 个（Windows）或 2 个（再打一个 -linux）tag")
+    ap = argparse.ArgumentParser(description="打 TLH 源码包（预编译外壳包见 release_build.py）")
+    ap.add_argument("refs", nargs="+", help="tag，如 v0.3.0-win / v0.3.0-linux")
     ap.add_argument("--out-dir", default="", help="输出目录（默认 dist/）")
     args = ap.parse_args(argv)
     out_dir = Path(args.out_dir) if args.out_dir else None
-    for index, ref in enumerate(args.refs):
-        name = None
-        if index == 1:
-            name = f"llama-local-chat-{ref}.zip"
-        info = pack(ref, out_dir=out_dir, name=name)
+    for ref in args.refs:
+        info = pack(ref, out_dir=out_dir)
         print(f"{info['path'].name}  {info['bytes']} B  sha256 {info['sha256']}")
         if info["removed"]:
             print(f"  已剔除 {len(info['removed'])} 个冗余文件")

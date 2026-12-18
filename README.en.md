@@ -110,13 +110,14 @@ Linux has no WinForms shell by default: `open-panel.sh` opens the browser UI. Th
 
 | Document | Contents |
 |---|---|
-| [docs/INSTALL.md](docs/INSTALL.md) | Windows / Linux setup, prerequisites, mirrors, manual install, exit codes, installer boundaries |
+| [docs/README.md](docs/README.md) | Documentation index: user guides and maintainer docs |
+| [docs/INSTALL.md](docs/INSTALL.md) | Windows / Linux setup, release packages, prerequisites, mirrors, manual steps |
+| [docs/USAGE.md](docs/USAGE.md) | Detailed features, web search strategy, multi-model residency, shortcuts, security details, appearance, known limitations |
 | [docs/CONFIG.md](docs/CONFIG.md) | Config sections and keys, sampling, MoE / MTP / Engram, model pool, auto-tuning, environment variables |
 | [docs/TOOLS.md](docs/TOOLS.md) | Tool list, permissions and trust, approvals and reminders |
-| [docs/USAGE.md](docs/USAGE.md) | Detailed features, web search strategy, multi-model residency, shortcuts, security details, appearance, known limitations |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Architecture, data flow, server-side control plane, front-end and security design |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | Repository layout, tests, and engineering notes |
-| [docs/agent-mode-verification.md](docs/agent-mode-verification.md) | Acceptance checklist and regression baselines for the server-side control plane |
+| [docs/RELEASING.md](docs/RELEASING.md) | Release asset naming, build and release checklist (maintainers) |
 
 ## Notes
 

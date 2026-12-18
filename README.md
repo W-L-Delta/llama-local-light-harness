@@ -110,13 +110,14 @@ Linux 默认没有 WinForms 外壳：`open-panel.sh` 会打开浏览器界面。
 
 | 文档 | 内容 |
 |---|---|
-| [docs/INSTALL.md](docs/INSTALL.md) | Windows / Linux 安装、依赖、镜像、手动安装、退出码与安装器边界 |
+| [docs/README.md](docs/README.md) | 文档索引：用户文档与维护文档的分类入口 |
+| [docs/INSTALL.md](docs/INSTALL.md) | Windows / Linux 安装、发行包、依赖、镜像与手动步骤 |
+| [docs/USAGE.md](docs/USAGE.md) | 功能详解、联网策略、多模型常驻、快捷键、安全细节、外观与已知限制 |
 | [docs/CONFIG.md](docs/CONFIG.md) | 配置文件各段与键、采样、MoE / MTP / Engram、模型池、自动精调、环境变量 |
 | [docs/TOOLS.md](docs/TOOLS.md) | 工具清单、权限与信任、审批与提醒 |
-| [docs/USAGE.md](docs/USAGE.md) | 功能详解、联网策略、多模型常驻、快捷键、安全细节、外观与已知限制 |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 架构、数据流、服务端控制面、前端与安全设计 |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | 目录结构、测试与工程说明 |
-| [docs/agent-mode-verification.md](docs/agent-mode-verification.md) | 服务端控制面的验收清单与回归基线 |
+| [docs/RELEASING.md](docs/RELEASING.md) | 发布资产命名、构建与发布检查清单（维护者） |
 
 ## 说明
 

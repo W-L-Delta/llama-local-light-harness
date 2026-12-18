@@ -306,7 +306,7 @@ draft_n_min =              ; --spec-draft-n-min；空 = 不传（默认 0）
 - 面板日志会记录请求异常；浏览器关页/刷新/取消导致的客户端断连（WinError 10053/10054 等）只记一行
   「客户端已断开 …」，不再写「内部错误」Traceback；其它异常仍按 500 错误号 + Traceback 记录。
 - 安装器自己的环境变量（`LLAMA_DIR`、`LLAMA_REF`、`LLAMA_API`、`LLAMA_MIRROR`、`LLAMA_SKIP_DOWNLOAD`、
-  `TLH_NUGET_INDEX` 等）见 `docs/INSTALL.md`。
+  `TLH_NUGET_INDEX` 等）见 `docs/INSTALL-CONTRACT.md`。
 
 例：起一个不碰真实数据的测试面板
 

@@ -50,7 +50,10 @@ python -m unittest discover -s tests -v
 
 ## 发布打包与示例图片
 
-- 仓库里的 README / docs 之后可以放示例截图（建议放在 `docs/` 下，如 `docs/img/`）。
+发布资产（v0.3.0 起的混合发布、tag/资产命名、Windows 预编译包与上传检查清单）见 [RELEASING.md](RELEASING.md)。
+本页只记打包器的两条硬约束：
+
+- 仓库里的 README / docs 可以放示例截图（建议放在 `docs/` 下，如 `docs/img/`）。
 - **发布包永远不带示例图片**（体积考虑）：`scripts/release_pack.py` 打包时会把 Markdown/HTML 的图片嵌入剥掉、
   删除 `docs/`、`screenshots/`、`examples/` 下的图片文件；README 与 tag 的「去图版本」比对。
 - 运行期图标（`web/assets/`、`web/skins/`、`chat-app/assets/`）不属于示例图片，会保留。
