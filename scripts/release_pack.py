@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """打发布包（审计 §4.3）：把「临时脚本手工打包」固化成仓库里的工具。
 
-    python scripts/release_pack.py v0.3.0-win v0.3.0-linux
+    python scripts/release_pack.py v0.3.0 v0.3.0-linux
 
 产物：dist/TLH-<tag>.zip（源码包；v0.3.0 起资产统一用 TLH- 前缀）。
 Windows 预编译外壳包由 scripts/release_build.py 在源码包基础上叠加
@@ -193,7 +193,7 @@ def pack(ref: str, out_dir: Path | None = None, name: str | None = None,
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="打 TLH 源码包（预编译外壳包见 release_build.py）")
-    ap.add_argument("refs", nargs="+", help="tag，如 v0.3.0-win / v0.3.0-linux")
+    ap.add_argument("refs", nargs="+", help="tag，如 v0.3.0（main）/ v0.3.0-linux（linux）")
     ap.add_argument("--out-dir", default="", help="输出目录（默认 dist/）")
     args = ap.parse_args(argv)
     out_dir = Path(args.out_dir) if args.out_dir else None
