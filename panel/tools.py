@@ -672,6 +672,6 @@ def run(name: str, args: dict, level: str, workspace: str, web_ok: bool | None =
     except PermissionError as exc:
         return _err(name, str(exc), "路径越界：工作区外的路径需要 full 权限，或改用工作区内的相对路径")
     except subprocess.TimeoutExpired:
-        return _err(name, "命令超时（60 秒）", "把命令拆小；递归/管道类命令容易超时")
+        return _err(name, f"命令超时（{SHELL_TIMEOUT} 秒）", "把命令拆小；递归/管道类命令容易超时")
     except Exception as exc:  # noqa: BLE001
         return _err(name, f"{type(exc).__name__}: {exc}", "看看参数类型对不对；不确定就先 list/read 探一下")

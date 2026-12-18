@@ -156,7 +156,7 @@ def resolve(
         role=role,
         alias=alias,
         tool_limits={str(k): int(v) for k, v in (card.get("trust_limits") or {}).items()},
-    max_rounds=clamp_rounds(tool_state.get("max_rounds")),
+        max_rounds=clamp_rounds(tool_state.get("max_rounds")),
         max_tokens=_int_or(card.get("max_tokens"), DEFAULT_MAX_TOKENS),
         tool_names=names,
         all_tools=all_names,

@@ -36,9 +36,9 @@ import time
 from pathlib import Path
 
 import tools as local_tools
-from core import auditlog
+from core import auditlog, shellguard
 from core.panelpaths import DATA_DIR, log
-from core.paths import inside
+from core.paths import inside, normalize_raw
 from models import card_settings
 
 STATE_FILE = DATA_DIR / "approval-state.json"
@@ -228,7 +228,7 @@ def _outside(path_text, workspace: str) -> bool:
     一律当成工作区内 —— 宽松（只问高危）模式下越界写因此被算成 mid、不弹窗（审计 P2-20）。
     解析失败一律按越界处理（fail closed）。
     """
-    raw = str(path_text or "").strip()
+    raw = normalize_raw(path_text)
     if not raw or not workspace:
         return False
     try:
@@ -247,16 +247,16 @@ def _outside_paths(name: str, args: dict, workspace: str) -> list[str]:
         return []
     out = []
     for key in ("path", "file", "dir", "rel"):
-        raw = args.get(key)
-        if not _outside(raw, workspace):
+        raw = normalize_raw(args.get(key))
+        if not raw or not _outside(raw, workspace):
             continue
         try:
-            target = Path(str(raw)).expanduser()
+            target = Path(raw).expanduser()
             if not target.is_absolute():
                 target = Path(workspace).expanduser() / target
             out.append(str(target.resolve()))
         except (OSError, RuntimeError, ValueError):
-            out.append(str(raw))
+            out.append(raw)
     return out
 
 
@@ -309,6 +309,9 @@ def check(conv: str, name: str, args: dict, level: str, role: str,
         "kind_label": _KIND_LABEL.get(kind, "其它"),
         "risk": risk,
         "risk_label": _RISK_LABEL.get(risk, risk),
+        # shell 的高危命令标签（审计 2026-12-19 #4）：审批弹窗靠 verdict['risks']
+        # 标红，不能只在 ctl 的拒绝路径里算。executor._pending() 原样读这个键。
+        "risks": shellguard.risk_reasons(args.get("command") or "") if kind == "exec" else [],
         "reason": "",
         "ask_key": _ask_key(kind, risk),
     }
