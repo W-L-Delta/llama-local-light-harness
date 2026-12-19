@@ -44,6 +44,11 @@ class WelcomeStateTest(unittest.TestCase):
         self.assertIn('I18N.t("你好，这里是 TL Harness")', read("render-msg.js"))
         self.assertIn('"你好，这里是 TL Harness": "Hi, this is TL Harness"', read("i18n.js"))
 
+    def test_penrose_mark_rotates_slowly_clockwise(self):
+        self.assertIn("animation: welcomeSpin 24s linear infinite", CSS)
+        self.assertIn("@keyframes welcomeSpin", CSS)
+        self.assertIn("to { transform: rotate(360deg); }", CSS)
+
     def test_welcome_does_not_add_suggestion_cards(self):
         src = read("render-msg.js") + HTML
         self.assertNotIn("suggest-grid", src)
