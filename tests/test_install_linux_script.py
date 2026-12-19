@@ -41,6 +41,13 @@ class InstallLinuxTest(unittest.TestCase):
     def test_fetch_uses_ref(self):
         self.assertIn('git -C "$DIR" fetch origin "$REF" --depth 1', self.text)
 
+    def test_default_dir_is_full_name_and_old_dir_migrates(self):
+        self.assertIn('DIR="$HOME/llama-local-light-harness"', self.text)
+        self.assertIn('OLD_DIR="$HOME/llama-local"', self.text)
+        self.assertIn('mv "$OLD_DIR" "$DIR"', self.text)
+        self.assertIn("TLH_DIR:-$LLAMA_DIR", self.text)
+        self.assertIn("TLH_REF:-${LLAMA_REF:-$BRANCH}", self.text)
+
 
 class LinuxScriptSyntaxTest(unittest.TestCase):
     def test_bash_n(self):
