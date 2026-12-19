@@ -92,3 +92,36 @@
       } catch (_) {}
     }
   })();
+
+  // 窄屏侧栏抽屉 + Ctrl/Cmd+K 新建会话（按钮上的 kbd 提示必须有真实快捷键）。
+  (function initMobileChrome() {
+    const menu = $("mobileMenu"), scrim = $("sideScrim");
+    function setSidebar(open) {
+      document.body.classList.toggle("sidebar-open", !!open);
+      if (scrim) scrim.setAttribute("aria-hidden", open ? "false" : "true");
+    }
+    if (menu) menu.addEventListener("click", () => setSidebar(!document.body.classList.contains("sidebar-open")));
+    if (scrim) scrim.addEventListener("click", () => setSidebar(false));
+    const closeOnPick = () => { if (window.innerWidth <= 960) setSidebar(false); };
+    ["convList", "wsList"].forEach((id) => {
+      const el = $(id);
+      if (el) el.addEventListener("click", closeOnPick);
+    });
+    const newBtn = $("convNew");
+    if (newBtn) newBtn.addEventListener("click", closeOnPick);
+    window.addEventListener("resize", () => {
+      if (window.innerWidth > 960) setSidebar(false);
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && document.body.classList.contains("sidebar-open")) {
+        setSidebar(false);
+        return;
+      }
+      const mod = e.ctrlKey || e.metaKey;
+      if (!mod || e.altKey || e.shiftKey || (e.key !== "k" && e.key !== "K")) return;
+      const modals = Array.from(document.querySelectorAll(".dlg-mask"));
+      if (modals.some((m) => m.style.display !== "none")) return;
+      e.preventDefault();
+      if (newBtn) newBtn.click();
+    });
+  })();

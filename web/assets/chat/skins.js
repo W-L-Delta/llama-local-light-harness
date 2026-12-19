@@ -65,7 +65,12 @@
     "--accent-strong", "--accent-border", "--accent-faint",
     "--danger-bg", "--danger-line", "--danger-fg", "--stripe",
     // 语义色也要跟着主题重算：以前硬写在 :root，浅色主题下对比度不足（审计 P2-16）
-    "--red", "--amber", "--green"];
+    "--red", "--amber", "--green",
+    // 代码块与语法高亮：随主题明暗自适应的同一套 token，不再固定深色
+    "--code-bg", "--code-head", "--code-text",
+    "--tok-kw", "--tok-control", "--tok-str", "--tok-com", "--tok-num", "--tok-hex",
+    "--tok-fn", "--tok-type", "--tok-var", "--tok-key", "--tok-attr", "--tok-prop",
+    "--tok-tag", "--tok-at", "--tok-sel"];
 
   // 语义色两套取值：浅色主题用压深的版本，保证白底上 ≥ AA 4.5:1。
   function semanticColors(light) {
@@ -190,11 +195,32 @@
       "--danger-line": light ? "#e8b4b4" : "#6b2a2a",
       "--danger-fg": light ? "#a01f1f" : "#ffb3b3",
       "--stripe": light ? "rgba(15,17,21,0.04)" : "rgba(255,255,255,0.05)",
+      ...codePalette(light),
+    };
+  }
+
+  // 代码块与语法高亮 token：浅色主题用浅底深字，深色主题用深底浅字。
+  function codePalette(light) {
+    return light ? {
+      "--code-bg": "#f6f8fd", "--code-head": "#edf1fa", "--code-text": "#27314c",
+      "--tok-kw": "#7c4dcc", "--tok-control": "#7c4dcc", "--tok-str": "#1a8a64",
+      "--tok-com": "#7b879f", "--tok-num": "#b35d1a", "--tok-hex": "#b35d1a",
+      "--tok-fn": "#2d58c9", "--tok-type": "#1a7f8f", "--tok-var": "#2d58c9",
+      "--tok-key": "#2d58c9", "--tok-attr": "#b35d1a", "--tok-prop": "#2d58c9",
+      "--tok-tag": "#c14869", "--tok-at": "#b35d1a", "--tok-sel": "#b35d1a",
+    } : {
+      "--code-bg": "#0d1320", "--code-head": "#171f30", "--code-text": "#d7def0",
+      "--tok-kw": "#c5a1ff", "--tok-control": "#c5a1ff", "--tok-str": "#83d9b3",
+      "--tok-com": "#7f8aa3", "--tok-num": "#ffc07d", "--tok-hex": "#ffc07d",
+      "--tok-fn": "#93b3ff", "--tok-type": "#7ad4d1", "--tok-var": "#93b3ff",
+      "--tok-key": "#93b3ff", "--tok-attr": "#ffc07d", "--tok-prop": "#93b3ff",
+      "--tok-tag": "#ff9fbd", "--tok-at": "#c5a1ff", "--tok-sel": "#ffc07d",
     };
   }
 
   // 默认主题（没设主题色）时的整份变量，来自 /api/skins 的 default 家族
   function defaultVars(skin) {
+    const light = relLum(normHex(skin.bg0 || "#ffffff")) > 0.35;
     return {
       "--bg": skin.bg0,
       "--bg0": skin.bg0,
@@ -224,6 +250,7 @@
       "--danger-line": skin.dangerLine || "#5c2a2a",
       "--danger-fg": skin.dangerFg || "#ff9d95",
       "--stripe": skin.stripe || "rgba(255, 255, 255, 0.02)",
+      ...codePalette(light),
     };
   }
 
@@ -323,6 +350,9 @@
       brandName.textContent = label;
       brandName.title = model ? (label + " · " + model) : label;
     }
+    // 空态磨砂/彭罗斯只在「没有模型卡背景图」时启用；render-msg.js 的 syncWelcomeState 决定 class。
+    window.__hasModelBackground = !!imageUrl;
+    if (typeof window.syncWelcomeState === "function") window.syncWelcomeState();
     const key = themeColor + "|" + accentColor + "|" + imageUrl + "|" + (skin.caption || "");
     if (key === curKey) return;
     curKey = key;

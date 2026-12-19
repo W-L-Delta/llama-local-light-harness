@@ -15,6 +15,12 @@
     --accent-strong:#2448ff; --accent-border:hsla(230,100%,65%,.45); --accent-faint:hsla(230,100%,65%,.06);
     --danger-bg:#fdecec; --danger-line:#e8b4b4; --danger-fg:#a01f1f;
     --stripe:rgba(15,17,21,.04); --border:#d1d1d1; --caption:#ffffff;
+    /* 代码块与语法高亮：默认浅色；skins.js 会按主题明暗重算 */
+    --code-bg:#f6f8fd; --code-head:#edf1fa; --code-text:#27314c;
+    --tok-kw:#7c4dcc; --tok-control:#7c4dcc; --tok-str:#1a8a64; --tok-com:#7b879f;
+    --tok-num:#b35d1a; --tok-hex:#b35d1a; --tok-fn:#2d58c9; --tok-type:#1a7f8f;
+    --tok-var:#2d58c9; --tok-key:#2d58c9; --tok-attr:#b35d1a; --tok-prop:#2d58c9;
+    --tok-tag:#c14869; --tok-at:#b35d1a; --tok-sel:#b35d1a;
   }
   *{box-sizing:border-box}
   html,body{height:100%}

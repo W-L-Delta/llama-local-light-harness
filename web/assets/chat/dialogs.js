@@ -13,13 +13,13 @@
   }
 
   // ---------------- 弹窗 ----------------
-  function dialog({ title, body, ok = I18N.t("确定"), cancel = I18N.t("取消"), danger = false, onOpen }) {
+  function dialog({ title, body, ok = I18N.t("确定"), cancel = I18N.t("取消"), danger = false, onOpen, className = "" }) {
     return new Promise((resolve) => {
       const mask = document.createElement("div");
       mask.className = "dlg-mask";
       const titleId = "dlg-h-" + Math.random().toString(36).slice(2, 8);
       // 无障碍（审计 P3-18）：role/aria-modal/aria-labelledby + Tab 焦点陷阱
-      mask.innerHTML = `<div class="dlg" role="dialog" aria-modal="true" aria-labelledby="${titleId}">
+      mask.innerHTML = `<div class="dlg${className ? " " + className : ""}" role="dialog" aria-modal="true" aria-labelledby="${titleId}">
         <div class="dlg-h" id="${titleId}">${esc(title)}</div>
         <div class="dlg-b">${body}</div>
         <div class="dlg-f">
@@ -78,6 +78,7 @@
              <div class="pick-list" id="pkList"><div class="pick-empty">${esc(I18N.t("正在读取…"))}</div></div>
              <div class="hintx">${esc(I18N.t("只读浏览，不会修改目录内容。双击进入子目录。"))}</div>`,
       ok: I18N.t("选择此文件夹"),
+      className: "picker-dlg",
       onOpen(b, close) {
         const list = b.querySelector("#pkList");
         const input = b.querySelector("#pkPath");
@@ -107,7 +108,7 @@
             rows.forEach((r) => {
               const it = document.createElement("div");
               it.className = "pick-item";
-              it.innerHTML = '<span class="ico">▸</span><span></span>';
+              it.innerHTML = '<span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4l1.8 2.2h7.2A1.5 1.5 0 0 1 19 9.7v7.8A1.5 1.5 0 0 1 17.5 19h-13A1.5 1.5 0 0 1 3 17.5z"/></svg></span><span></span>';
               it.querySelector("span:last-child").textContent = r.label;
               bind(it, () => show(r.go));
               list.appendChild(it);
@@ -117,7 +118,11 @@
           }
         }
         b.querySelector("#pkGo").onclick = () => show(input.value.trim());
-        input.addEventListener("keydown", (e) => { if (e.key === "Enter") show(input.value.trim()); });
+        input.addEventListener("keydown", (e) => {
+          if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
+          e.preventDefault();
+          show(input.value.trim());
+        });
         b.querySelector("[data-yes]").onclick = () => close(chosen ? { path: chosen } : null);
         show(start || "");
       },

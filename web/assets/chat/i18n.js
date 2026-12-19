@@ -447,4 +447,13 @@ I18N.register({
   "附件上传失败：": "Failed to attach: ",
   "已开启：目录清单会进入上下文": "Directory listing enabled: it will be added to the context",
   "已关闭目录清单": "Directory listing disabled",
+  "本地 · 私密 · LLAMA.CPP": "LOCAL · PRIVATE · LLAMA.CPP",
+  "你好，我是 TL Harness": "Hi, I'm TL Harness",
+  "在下面输入问题，或把文件拖进来开始对话。": "Type below, or drop a file to start a conversation.",
+  "刚刚": "just now",
+  "{n} 分钟前": "{n} min ago",
+  "{n} 小时前": "{n} h ago",
+  "{n} 天前": "{n} d ago",
+  "Enter 换行 · Ctrl+Enter 发送": "Enter for newline · Ctrl+Enter to send",
+  "打开侧边栏": "Open sidebar",
 });

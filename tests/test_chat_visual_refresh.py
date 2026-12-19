@@ -1,0 +1,129 @@
+# -*- coding: utf-8 -*-
+"""v0.3.1 P0 chat visual refresh guards: welcome, sidebar, composer, mobile, code palette."""
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+CHAT = ROOT / "web" / "assets" / "chat"
+CSS = ((ROOT / "web" / "assets" / "chat.css").read_text(encoding="utf-8") + "\n" +
+       (ROOT / "web" / "assets" / "chat-refresh.css").read_text(encoding="utf-8"))
+HTML = (ROOT / "web" / "chat.html").read_text(encoding="utf-8")
+
+
+def read(name):
+    return (CHAT / name).read_text(encoding="utf-8")
+
+
+class WelcomeStateTest(unittest.TestCase):
+    def test_empty_state_uses_penrose_mark_and_large_heading(self):
+        src = read("render-msg.js")
+        self.assertIn('class="empty welcome"', src)
+        self.assertIn('src="/assets/app.png"', src)
+        self.assertIn('class="welcome-mark"', src)
+        self.assertIn('class="welcome-eyebrow"', src)
+        self.assertIn('I18N.t("你好，我是 TL Harness")', src)
+        self.assertIn(".empty.welcome b", CSS)
+        self.assertIn("font-size: clamp(28px, 4vw, 38px)", CSS)
+
+    def test_penrose_and_frost_only_without_background_and_empty(self):
+        render = read("render-msg.js")
+        skins = read("skins.js")
+        self.assertIn('app.classList.toggle("welcome-empty", !!thread.querySelector(".empty") && !window.__hasModelBackground)', render)
+        self.assertIn("window.__hasModelBackground = !!imageUrl", skins)
+        self.assertIn("window.syncWelcomeState", skins)
+        self.assertIn("#app.welcome-empty .welcome-ambient", CSS)
+        self.assertIn("#app.welcome-empty .empty.welcome .welcome-mark", CSS)
+        self.assertIn("#app:not(.welcome-empty) #tint", CSS)
+        self.assertIn("transition: opacity .6s ease", CSS)
+
+    def test_welcome_does_not_add_suggestion_cards(self):
+        src = read("render-msg.js") + HTML
+        self.assertNotIn("suggest-grid", src)
+        self.assertNotIn("suggest-card", src)
+
+    def test_add_row_still_clears_empty_placeholder(self):
+        src = read("render-msg.js")
+        block = src[src.index("function addRow("):]
+        block = block[:2000]
+        self.assertIn('.querySelector(".empty")', block)
+        self.assertIn("empty.remove()", block)
+        self.assertIn("syncWelcomeState()", block)
+
+
+class SidebarRefreshTest(unittest.TestCase):
+    def test_new_chat_button_and_kbd_hint(self):
+        self.assertIn('class="new-chat" id="convNew"', HTML)
+        self.assertIn('data-i18n="新建会话"', HTML)
+        self.assertIn("<kbd>Ctrl K</kbd>", HTML)
+        self.assertNotIn('id="convNew" title="新建会话" data-i18n-title="新建会话">＋', HTML)
+
+    def test_conversation_preview_and_relative_time(self):
+        src = read("render-sidebar.js")
+        self.assertIn("function convPreviewText(", src)
+        self.assertIn("function fmtRelativeTime(", src)
+        self.assertIn('class="conv-glyph"', src)
+        self.assertIn('class="conv-sub"', src)
+        self.assertIn('I18N.t("刚刚")', src)
+        self.assertIn(".conv-sub", CSS)
+
+    def test_status_card_and_mobile_drawer(self):
+        src = read("render-sidebar.js")
+        render = read("render.js")
+        init = read("init.js")
+        self.assertIn('id="sideStatus"', HTML)
+        self.assertIn('id="sync"', HTML)
+        self.assertIn('id="sideScrim"', HTML)
+        self.assertIn('id="mobileMenu"', HTML)
+        self.assertIn("window.renderSideStatus = renderSideStatus", src)
+        self.assertIn("window.renderSideStatus()", render)
+        self.assertIn('document.body.classList.toggle("sidebar-open"', init)
+        self.assertIn("e.key !== \"k\"", init)
+        self.assertIn("@media (max-width: 960px)", CSS)
+        self.assertIn("@media (max-height: 720px)", CSS)
+
+    def test_icons_are_inline_svg_not_glyph_swap_points(self):
+        src = read("render-sidebar.js")
+        self.assertIn("const WS_ICON = '<span class=\"ws-ico\" aria-hidden=\"true\"><svg", src)
+        self.assertIn("const ICON_RENAME = '<svg", src)
+        self.assertIn("const ICON_DELETE = '<svg", src)
+        self.assertIn("<svg viewBox=\"0 0 24 24\" width=\"15\" height=\"15\"", HTML)
+
+
+class VisualTokenTest(unittest.TestCase):
+    def test_message_and_composer_token_refresh_present(self):
+        self.assertIn("border-radius: 17px 17px 6px 17px", CSS)
+        self.assertIn(".composer .inner {", CSS)
+        self.assertIn("box-shadow: 0 10px 38px var(--accent-soft)", CSS)
+        self.assertIn(".bub details.think {", CSS)
+        self.assertIn("background: var(--panel2)", CSS)
+        self.assertIn('class="composer-foot"', HTML)
+        self.assertIn('data-i18n="Enter 换行 · Ctrl+Enter 发送"', HTML)
+
+    def test_enter_behavior_is_unchanged(self):
+        self.assertIn('placeholder="发消息…（Enter 换行，Ctrl+Enter 发送）"', HTML)
+        events = read("events-input.js")
+        self.assertIn('e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.shiftKey', events)
+
+    def test_code_block_palette_follows_skin_tokens(self):
+        skins = read("skins.js")
+        self.assertIn("function codePalette(light)", skins)
+        for token in ('"--code-bg"', '"--code-text"', '"--tok-kw"', '"--tok-str"'):
+            self.assertIn(token, skins)
+        self.assertIn(".bub .code-wrap pre {", CSS)
+        self.assertIn("background: var(--code-bg)", CSS)
+        self.assertIn("color: var(--tok-kw)", CSS)
+        self.assertNotIn("background:#1e1e1e", CSS.split("v0.3.1 P0")[1])
+
+
+class PickerConsistencyTest(unittest.TestCase):
+    def test_app_folder_picker_has_shared_visual_class_and_svg_rows(self):
+        src = read("dialogs.js")
+        self.assertIn("className = \"\"", src)
+        self.assertIn('className: "picker-dlg"', src)
+        self.assertIn('class="ico" aria-hidden="true"><svg', src)
+        self.assertIn(".dlg.picker-dlg", CSS)
+        self.assertIn(".pick-list {", CSS)
+
+
+if __name__ == "__main__":
+    unittest.main()

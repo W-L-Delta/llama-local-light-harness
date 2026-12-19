@@ -97,11 +97,13 @@
       $("dot").classList.add("on");
       const stat = $("stat");
       if (stat) { stat.setAttribute("data-i18n-dynamic", "1"); stat.textContent = I18N.t("已连接"); }
+      if (typeof window.renderSideStatus === "function") window.renderSideStatus();
       modelMisses = 0;
     } catch (e) {
       $("dot").classList.remove("on");
       const stat = $("stat");
       if (stat) { stat.setAttribute("data-i18n-dynamic", "1"); stat.textContent = I18N.t("未连接"); }
+      if (typeof window.renderSideStatus === "function") window.renderSideStatus();
       modelMisses++;
       // 连续两次拿不到模型（服务停了 / 没加载模型）→ 清空下拉，皮肤回落成全黑
       if (modelMisses >= 2 && !poolCfg.enabled) {
