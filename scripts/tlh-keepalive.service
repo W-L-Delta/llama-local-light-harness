@@ -4,6 +4,6 @@ After=network.target
 
 [Service]
 Type=oneshot
-WorkingDirectory=%h/llama-local
-ExecStart=/usr/bin/env bash "%h/llama-local/scripts/start-llama.sh" --ensure
+WorkingDirectory=%h/llama-local-light-harness
+ExecStart=/usr/bin/env bash "%h/llama-local-light-harness/scripts/start-llama.sh" --ensure
 TimeoutStartSec=300

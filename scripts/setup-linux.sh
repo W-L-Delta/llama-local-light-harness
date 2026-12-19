@@ -197,7 +197,7 @@ PY
   if [ -z "${LLAMA_API:-}" ] && [ "$MIRROR_FIRST" = "1" ] && [ -n "$MIRROR" ]; then
     API_URL="${MIRROR%/}/$API"
   fi
-  JSON="$( [ "$DRY" = "1" ] && echo '' || curl -fsSL --max-time 40 -H 'User-Agent: llama-local-setup' "$API_URL" )" \
+  JSON="$( [ "$DRY" = "1" ] && echo '' || curl -fsSL --max-time 40 -H 'User-Agent: tlh-setup' "$API_URL" )" \
     || die "查询版本失败：$API_URL（可用 LLAMA_API=... 指定镜像）"
 
   if [ "$DRY" = "1" ]; then
@@ -399,9 +399,9 @@ if [ "$DRY" = "0" ] && { [ "$INSTALL_SERVICE" = "1" ] || [ "$INSTALL_DESKTOP" = 
       rm -f "$UNIT_DIR/llama-server.service"
     fi
     render_template "$ROOT/scripts/tlh-server.service" "$UNIT_DIR/tlh-server.service" \
-      "%h/llama-local" "$ROOT" "%BACKEND%" "$BACKEND"
+      "%h/llama-local-light-harness" "$ROOT" "%BACKEND%" "$BACKEND"
     render_template "$ROOT/scripts/tlh-keepalive.service" "$UNIT_DIR/tlh-keepalive.service" \
-      "%h/llama-local" "$ROOT"
+      "%h/llama-local-light-harness" "$ROOT"
     render_template "$ROOT/scripts/tlh-keepalive.timer" "$UNIT_DIR/tlh-keepalive.timer"
     ok "已写入 $UNIT_DIR/tlh-server.service、tlh-keepalive.service、tlh-keepalive.timer"
 
