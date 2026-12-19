@@ -238,7 +238,7 @@ I18N.register({
   "；已确认当前降级风险": "; current downgrade risk accepted",
   "；Windows 构建较旧：沙箱内 PowerShell 模块可能不可用，详情见控制台": "; older Windows build: PowerShell modules may be unavailable in the sandbox; see the console for details",
   " · 沙箱状态读取失败": " · Could not read sandbox status",
-  " · 单个会话的权限在输入框左边的 🔒 按钮里改": " · Change per-conversation permission with the 🔒 button left of the composer",
+  " · 单个会话的权限在顶栏的 🔒 按钮里改": " · Change per-conversation permission with the 🔒 button in the top bar",
   "读取": "Read",
   "写入": "Write",
   "执行命令": "Run command",
