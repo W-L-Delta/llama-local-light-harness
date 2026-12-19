@@ -206,7 +206,16 @@
       });
       $("#mTps").textContent = r.tps || "—";
       $("#mTokens").textContent = r.completion_tokens ?? "—";
-      $("#mMs").textContent = r.elapsed_ms;
+      $("#mMs").textContent = r.decode_ms ?? r.elapsed_ms;
+      const summary = $("#testSummary");
+      if (summary) {
+        summary.textContent = r.sample_count
+          ? T("中位 {tps} tok/s · 范围 {lo}–{hi} tok/s · {n} 次采样 · 总墙钟 {ms} ms · 实测深度约 {depth} tokens", {
+              tps: r.tps, lo: r.tps_min, hi: r.tps_max, n: r.sample_count,
+              ms: r.elapsed_ms, depth: r.tested_depth,
+            })
+          : "";
+      }
       $("#testText").textContent = (r.text || "").trim() || T("（空响应）");
       toast(T("生成完成：{tps} tok/s", { tps: r.tps }));
     } catch (e) {

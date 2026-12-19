@@ -245,7 +245,11 @@
   function appendMsgMeta(bub, meta, text, isLast, canDelete) {
     if (canDelete === undefined) canDelete = isLast;
     if (!bub || !meta) return;
-    const tok = Math.max(0, Number(meta.t) || 0);
+    // ⚡ 与 tok/s 都只用 completion：prompt 另计，避免把总数和纯解码速度并排误解。
+    const totalTok = Math.max(0, Number(meta.t) || 0);
+    const pTok = Number(meta.p) || 0;
+    const cTok = Number(meta.c) || 0;
+    const tok = cTok > 0 ? cTok : totalTok;
     const ms = Math.max(0, Number(meta.ms) || 0);
     // 优先用落库时算好的解码速度（不含 prompt 预填充/工具往返）；老消息回退到旧口径
     const spd = Number(meta.spd) > 0 ? Number(meta.spd)
@@ -253,8 +257,6 @@
     const spdTitle = Number(meta.spd) > 0
       ? I18N.t("completion ÷ 解码耗时（不含 prompt 预填充与工具往返）")
       : I18N.t("completion ÷ 本轮耗时（旧消息：可能含预填充）");
-    const pTok = Number(meta.p) || 0;
-    const cTok = Number(meta.c) || 0;
     const box = document.createElement("div");
     box.className = "amsg-meta";
     box.innerHTML =
@@ -265,7 +267,7 @@
                   + '">↻ ' + esc(I18N.t("重新生成")) + "</button>" : "")
       + (canDelete ? '<button class="act del" type="button" title="' + esc(I18N.t("删除这一轮（提问+回答）"))
                   + '">✕ ' + esc(I18N.t("删除本轮")) + "</button>" : "")
-      + (tok ? '<span class="tok" title="' + esc(I18N.t("prompt {p} · completion {c}", { p: pTok, c: cTok }))
+      + (tok ? '<span class="tok" title="' + esc(I18N.t("⚡ 为 completion tokens（{c}）；prompt {p} 另计", { p: pTok, c: cTok }))
               + '">⚡ ' + fmtTok(tok) + " tok</span>" : "")
       + (spd ? '<span class="spd" title="' + esc(spdTitle) + '">' + spd.toFixed(1) + " tok/s</span>" : "")
       + '<span class="spacer"></span>'

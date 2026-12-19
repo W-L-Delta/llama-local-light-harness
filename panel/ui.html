@@ -72,7 +72,7 @@
       <div class="fact"><div class="lab" data-i18n="并发会话">并发会话</div><div class="val" id="fParallel">—</div></div>
       <div class="fact"><div class="lab" data-i18n="量化 / 参数量">量化 / 参数量</div><div class="val" id="fQuant">—</div></div>
       <div class="fact"><div class="lab" data-i18n="进程 PID">进程 PID</div><div class="val" id="fPid">—</div></div>
-      <div class="fact"><div class="lab" data-i18n="上次生成速度">上次生成速度</div><div class="val" id="fTps">—</div></div>
+      <div class="fact"><div class="lab" data-i18n="最近日志速度">最近日志速度</div><div class="val" id="fTps" data-i18n-title="从 llama-server 日志尾部抓取的最近一条 eval 记录（可能是任意请求，不是本次测速）" title="从 llama-server 日志尾部抓取的最近一条 eval 记录（可能是任意请求，不是本次测速）">—</div></div>
       <div class="fact"><div class="lab" data-i18n="保活任务">保活任务</div><div class="val" id="fKeepalive">—</div></div>
       <div class="fact"><div class="lab" data-i18n="下次检查">下次检查</div><div class="val" id="fNextRun">—</div></div>
     </div>
@@ -100,7 +100,7 @@
   <section class="card" id="testCard">
     <div class="card-head">
       <h2 data-i18n="对话测速">对话测速</h2>
-      <span class="hint" data-i18n="调完参数跑一次，验证稳定性与速度">调完参数跑一次，验证稳定性与速度</span>
+      <span class="hint" data-i18n="3 次采样取中位，短文本解码抽检；不代表长上下文速度">3 次采样取中位，短文本解码抽检；不代表长上下文速度</span>
     </div>
     <div class="test-row">
       <input type="text" id="testPrompt" value="用一句话介绍你自己。" maxlength="500">
@@ -109,8 +109,9 @@
     <div class="test-result">
       <div class="metric"><div class="v" id="mTps">—</div><div class="l" data-i18n="生成 tok/s">生成 tok/s</div></div>
       <div class="metric"><div class="v" id="mTokens">—</div><div class="l" data-i18n="生成 tokens">生成 tokens</div></div>
-      <div class="metric"><div class="v" id="mMs">—</div><div class="l" data-i18n="总耗时 ms">总耗时 ms</div></div>
+      <div class="metric"><div class="v" id="mMs">—</div><div class="l" data-i18n="解码 ms">解码 ms</div></div>
     </div>
+    <div class="hint" id="testSummary"></div>
     <pre id="testText" class="empty">结果会显示在这里</pre>
   </section>
 

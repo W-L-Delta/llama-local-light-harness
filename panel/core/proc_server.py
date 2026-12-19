@@ -390,7 +390,8 @@ def set_keepalive(enabled: bool) -> dict:
 
 
 def last_eval():
-    text = tail_text(LOGS / "llama-server.err.log")
+    log_path = LOGS / "llama-server.err.log"
+    text = tail_text(log_path)
     if not text:
         return None
     # (?<!prompt ) 避免把 "prompt eval time" 也当成生成速度
@@ -407,4 +408,9 @@ def last_eval():
     if prompt:
         result["prompt_tps"] = float(prompt[-1][2])
         result["prompt_tokens"] = int(prompt[-1][1])
+    try:
+        # 时间取自日志最后写入时间：只用于提示这条记录有多旧，不对应某次请求。
+        result["at"] = int(log_path.stat().st_mtime * 1000)
+    except OSError:
+        pass
     return result
