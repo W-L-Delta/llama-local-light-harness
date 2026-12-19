@@ -289,3 +289,11 @@ button:focus-visible, .chip:focus-visible, .ws:focus-visible, .conv:focus-visibl
 /* ---- welcome copy is decorative: no text selection or image dragging ---- */
 .empty.welcome, .empty.welcome * { -webkit-user-select: none; user-select: none; }
 .empty.welcome .welcome-mark { pointer-events: none; -webkit-user-drag: none; user-drag: none; }
+
+
+/* ---- streaming answer: only newly arrived chunks fade light -> dark ---- */
+.bub .stream-raw .stream-chunk { animation: streamChunkIn .62s cubic-bezier(.22, .8, .24, 1) both; }
+@keyframes streamChunkIn { from { opacity: .26; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .bub .stream-raw .stream-chunk { animation: none !important; opacity: 1 !important; }
+}

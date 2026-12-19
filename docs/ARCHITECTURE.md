@@ -306,6 +306,14 @@ extra_args = --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU
 - 控制台旧的 `#thinking` / `fillThinkingSelect` / change 监听已移除，避免两处入口同时写同一张卡；后端 API 与所有模型卡字段保留
 - P0 底栏整理：`#btnPerm` 移到 `.top`（权限菜单优先在按钮下方展开），`#btnImg` + `#fileImg` 移到 `.inputrow` 右侧；`.composer-tools` 仅保留 `#btnCode`，底部行不再堆叠权限/导入
 
+### 流式正文淡入（v0.3.1，避免 Strata 式整段重绘闪烁）
+
+- `agent-render.js` 正文 delta 不再往一个 Answer TextNode 里 `appendData` 后等待收尾；改为 `appendStreamChunk(answerSpan, text)`：每个 delta 只 `document.createElement("span")`、`textContent = text`、`appendChild` 到当前 `.stream-raw`，绝不触碰已生成的旧 chunk，也不再对 `bubble`/`.stream-raw` 整段 `innerHTML` 重绘
+- `chat-refresh.css` 只对 `.bub .stream-raw .stream-chunk` 做 `animation: streamChunkIn .62s cubic-bezier(.22,.8,.24,1) both`；`@keyframes streamChunkIn { from {opacity:.26} to {opacity:1} }`。只动画 opacity（不做 transform/layout），已有 chunk 的动画结束后保持 opacity 1；新 delta 才新建 chunk 从 .26 淡入
+- 思考 `thinkText.appendData(text)` 路径原样保留，没有 `.stream-chunk` class；最终定稿仍只在流式结束/换轮时 `bubble.innerHTML = buildThink(...) + window.md(text)` 一次，再 `enhanceCode`
+- `prefers-reduced-motion: reduce` 显式 `animation:none; opacity:1` 覆盖；`tests/test_chat_stream_ui.py::StreamingAnswerFadeTest` 守住新增/旧节点不动/思考不淡入/reduced-motion 四条
+- 浏览器 DOM 模拟验证：`animationName=streamChunkIn`, duration .62s；首 chunk start opacity .26 → 700ms 后 1；追加第二 chunk 后首 chunk oldAfterAppend=1、oldMid=1、firstStillSame=true；第二 chunk start .26 → mid .8246 → end 1。以此对照 Strata docs/VERIFICATION §7 的教训（旧 `renderMessages()` 每次 `innerHTML` 重置导致 `.msg` 入场动画每个增量重播）
+
 ### 多模型常驻时的全局外观
 
 `[pool] enabled` 打开（多模型同时常驻）时，聊天页的**全局主题色/强调色强制使用

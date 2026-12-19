@@ -8,9 +8,6 @@
 // `tools.js` 的 `send()` 直接调它：浏览器侧只有这一条控制面路径。
 // 返回 false 只表示"这一轮没开始"（没选模型 / 忙 / 输入为空），不会回落到旧循环。
 
-  // 旧「开关打开了却回落到旧控制面」的兜底计数随旧控制面一起退役（DC-04）；
-  // 阶段 4 之后浏览器只有一条控制面，不存在回落路径。
-
   // 事件 → 动作（纯函数，node 里可测；st 累积本轮的正文与思考）
   function planAgentEvent(ev, st) {
     const state = st || { answer: "", reasoning: "", tools: {} };
@@ -64,6 +61,15 @@
   function el(id) {
     if (typeof $ === "function") return $(id);
     return document.getElementById(id);
+  }
+
+  // 新正文 delta 只 append 一个 chunk；旧节点/思考文本都不动，避免整段重播动画闪烁。
+  function appendStreamChunk(span, text) {
+    if (!text) return;
+    const chunk = document.createElement("span");
+    chunk.className = "stream-chunk";
+    chunk.textContent = text;
+    span.appendChild(chunk);
   }
 
   function t(key) {
@@ -195,7 +201,7 @@
     let serverMeta = null;   // turn.finished 里带回来的服务端 meta（含 tok/s）
     let rolledBack = false;  // 服务端已回滚提问
     let think = null, thinkBody = null;
-    let thinkText = null, answerSpan = null, answerText = null;
+    let thinkText = null, answerSpan = null;
     let scrollFrame = 0;
     let roundDone = false;   // tool.result 后换气泡
     const liveStream = !(window.state && window.state.settings
@@ -227,8 +233,6 @@
       if (answerSpan) return;
       answerSpan = document.createElement("span");
       answerSpan.className = "stream-raw";
-      answerText = document.createTextNode("");
-      answerSpan.appendChild(answerText);
       bubble.appendChild(answerSpan);
     };
     const appendLive = (kind, text) => {
@@ -238,7 +242,7 @@
         if (thinkText) thinkText.appendData(text);
       } else {
         ensureAnswer();
-        if (answerText) answerText.appendData(text);
+        if (answerSpan) appendStreamChunk(answerSpan, text);
       }
       scheduleScroll();
     };
@@ -252,7 +256,7 @@
         + (typeof window.md === "function" ? window.md(text) : "");
       if (typeof window.enhanceCode === "function") window.enhanceCode(bubble);
       think = null; thinkBody = null; thinkText = null;
-      answerSpan = null; answerText = null;
+      answerSpan = null;
     };
     // 下轮开始：收尾上一轮
     const startRound = () => {
@@ -265,7 +269,7 @@
       bubble = window.addRow("assistant", "", null, null, null, turnModel);
       roundAnswer = ""; roundReasoning = "";
       roundDone = false; think = null; thinkBody = null;
-      thinkText = null; answerSpan = null; answerText = null;
+      thinkText = null; answerSpan = null;
     };
 
     let usage = null, failure = "", finishReason = "stop";

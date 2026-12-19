@@ -12,6 +12,7 @@ RENDER = (CHAT / "agent-render.js").read_text(encoding="utf-8")
 MSG = (CHAT / "render-msg.js").read_text(encoding="utf-8")
 I18N = (CHAT / "i18n.js").read_text(encoding="utf-8")
 CSS = (ROOT / "web" / "assets" / "chat.css").read_text(encoding="utf-8")
+REFRESH_CSS = (ROOT / "web" / "assets" / "chat-refresh.css").read_text(encoding="utf-8")
 
 
 class ChatStreamSettingTest(unittest.TestCase):
@@ -39,6 +40,29 @@ class IncrementalRenderTest(unittest.TestCase):
         self.assertIn("window.md(text)", RENDER)
         self.assertIn("window.enhanceCode(bubble)", RENDER)
         self.assertIn(".bub .stream-raw{", CSS)
+
+
+class StreamingAnswerFadeTest(unittest.TestCase):
+    def test_new_answer_chunks_use_own_fade_span(self):
+        self.assertIn("function appendStreamChunk(span, text)", RENDER)
+        self.assertIn('chunk.className = "stream-chunk"', RENDER)
+        self.assertIn("span.appendChild(chunk)", RENDER)
+        self.assertIn("if (answerSpan) appendStreamChunk(answerSpan, text)", RENDER)
+        self.assertIn(".bub .stream-raw .stream-chunk { animation: streamChunkIn", REFRESH_CSS)
+        self.assertIn("@keyframes streamChunkIn", REFRESH_CSS)
+        self.assertIn("from { opacity: .26; } to { opacity: 1; }", REFRESH_CSS)
+        # 旧路径不能每帧整段替换正文，否则整条回答会重播动画（Strata 踩过的闪烁坑）
+        self.assertNotIn("answerSpan.innerHTML", RENDER)
+        self.assertNotIn("bubble.innerHTML = md(", RENDER)
+
+    def test_reasoning_stays_plain_text_and_is_not_faded(self):
+        self.assertIn("thinkText.appendData(text)", RENDER)
+        self.assertNotIn("thinkText.className", RENDER)
+        self.assertNotIn("stream-chunk", RENDER[RENDER.index("const ensureThink"):RENDER.index("const ensureAnswer")])
+
+    def test_reduced_motion_turns_chunk_fade_off(self):
+        self.assertIn("@media (prefers-reduced-motion: reduce)", REFRESH_CSS)
+        self.assertIn(".bub .stream-raw .stream-chunk { animation: none !important; opacity: 1 !important; }", REFRESH_CSS)
 
 
 class DeleteConfirmFreezeTest(unittest.TestCase):
