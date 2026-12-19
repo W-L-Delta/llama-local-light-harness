@@ -429,14 +429,17 @@ class OpsMixin:
                 tps = float(timings.get("predicted_per_second") or 0)
             except (TypeError, ValueError):
                 tps = 0.0
-            if not tps and completion and decode_ms > 0:
-                tps = completion / (decode_ms / 1000.0)
-            if not tps and completion and elapsed > 0:
-                tps = completion / elapsed
             if not decode_ms and tps > 0 and completion:
                 decode_ms = completion / tps * 1000.0
             if not decode_ms:
                 decode_ms = elapsed * 1000.0
+            # 同源可验算：tps = completion_tokens ÷ (decode_ms / 1000)。
+            # 服务端 predicted_per_second 按首 token 已在 prefill 产出会略低约 1–2%；
+            # 这里统一用页面展示的 completion tokens / decode_ms。
+            if completion and decode_ms > 0:
+                tps = completion / (decode_ms / 1000.0)
+            elif not tps and completion and elapsed > 0:
+                tps = completion / elapsed
             content = ""
             try:
                 message = result["choices"][0]["message"]

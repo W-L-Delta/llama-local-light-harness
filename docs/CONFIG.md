@@ -360,7 +360,7 @@ python panel\app.py --port 8091
 ## 测速口径
 
 - **对话气泡的 `⚡ tok` / `tok/s`**：`⚡` 只显示 completion tokens（prompt 另计）；`tok/s` 优先用 llama-server 的 `timings.predicted_per_second`（纯解码，不含 prompt prefill 与工具往返），缺 timings 才退回 `completion ÷ 本轮耗时`（旧消息口径）。
-- **控制台「对话测速」`POST /api/test`**：对已加载模型发同一段短提示，先预热一次，再默认采样 **3 次取中位**（`samples` 可在 1–5 调整）。`tps` 是服务端解码 tok/s；`decode_ms` 是对应的服务端解码耗时，`elapsed_ms` 是含 prefill/HTTP 的总墙钟，二者不要混着除。返回和 `bench.json` 都记录 `tested_depth`（prompt+completion tokens）与 `max_ctx`（模型加载上限）——**不是**把上限当实测上下文。它是短文本抽检，不代表长上下文速度。
+- **控制台「对话测速」`POST /api/test`**：对已加载模型发同一段短提示，先预热一次，再默认采样 **3 次取中位**（`samples` 可在 1–5 调整）。`tps` 统一按 `completion_tokens ÷ (decode_ms / 1000)` 计算（`decode_ms` 取服务端 `timings.predicted_ms`，缺时才用墙钟回退），页面上的 tokens、tok/s 与解码 ms 可以互相验算；`elapsed_ms` 是含 prefill/HTTP 的总墙钟，不要把它当解码耗时。返回和 `bench.json` 都记录 `tested_depth`（prompt+completion tokens）与 `max_ctx`（模型加载上限）——**不是**把上限当实测上下文。它是短文本抽检，不代表长上下文速度。
 - **`last_eval` / 状态栏「最近日志速度」**：从 `llama-server.err.log` 尾部正则抓最近一条 `eval time`，带日志 mtime（`at`）；可能是任意一次请求，仅作诊断。
 - **一键精调**：`short` = decode tok/s；`long` = √(decode×prefill)；`tools` = (prompt+completion)/总耗时；`score` 是三者几何平均的配置排序分。它们都不是可直接对外的 tok/s，只有 `delta_pct` 是相对基线的中位提升。
 - 想拿引擎上限对照可用 `llama-bench`（与 llama-server 同模型同 ngl/fa/KV/线程）；它绕过服务端采样/HTTP/mmproj 等，`tg128` 通常比服务端实际值高约 9–11%（本机实测），不是 TLH 计时应显示的“精确值”。
