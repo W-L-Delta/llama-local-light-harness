@@ -6,7 +6,6 @@
 from __future__ import annotations
 
 import os
-import statistics
 import time
 
 from config import backup_conf, cfg_get, parse_conf, resolve_path, update_conf
@@ -464,17 +463,18 @@ class OpsMixin:
             return self._error(f"请求失败: {exc}", 502)
 
         ordered = sorted(measured, key=lambda item: item[0]["tps"])
-        middle = ordered[len(ordered) // 2][0]
+        # 以中位速率的那个样本为展示基准：mTps / mTokens / decode_ms / text 同源，数字能互相验算。
+        middle_run = ordered[len(ordered) // 2][0]
         tps_values = [run["tps"] for run, _text in measured]
-        tps_med = round(statistics.median(tps_values), 1)
+        tps_med = round(middle_run["tps"], 1)
         tps_min = round(min(tps_values), 1)
         tps_max = round(max(tps_values), 1)
         if tps_med <= 0:
             return self._error("响应里没有可用的生成速度", 502)
-        completion_tokens = int(statistics.median([r["completion_tokens"] for r, _ in measured]))
-        prompt_tokens = int(statistics.median([r["prompt_tokens"] for r, _ in measured]))
-        decode_ms = int(round(statistics.median([r["decode_ms"] for r, _ in measured])))
-        elapsed_ms = int(round(statistics.median([r["elapsed_ms"] for r, _ in measured])))
+        completion_tokens = int(middle_run["completion_tokens"])
+        prompt_tokens = int(middle_run["prompt_tokens"])
+        decode_ms = int(round(middle_run["decode_ms"]))
+        elapsed_ms = int(round(middle_run["elapsed_ms"]))
         depth = prompt_tokens + completion_tokens
         max_ctx = int(loaded.get("n_ctx") or 0)
         text = ordered[len(ordered) // 2][1]
