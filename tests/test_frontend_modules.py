@@ -1,11 +1,12 @@
 # -*- coding: utf-8 -*-
 """前端模块化守卫：全局重名 / 加载顺序 / 模块同步。
 
-背景（§11.2）：聊天页和控制台都是 classic script，共享全局作用域，靠 HTML 里的
-<script> 顺序维系。这种结构有两个具体风险，这里都做成可回归的检查：
+对话页只有一个 `type="module"` 入口 `web/assets/chat/main.js`（纯副作用 import 图），
+叶子模块仍是 IIFE + 显式 window 导出清单；控制台仍是其 classic `<script>` 顺序。
+这里把可回归的风险做成检查：
 
 1. **跨文件重名**：两个文件都 `const X` → 后者静默覆盖前者（或直接报错）。
-2. **不同步**：新增前端模块必须同时改 HTML 与同步/安装清单，漏一处就会出现
+2. **不同步**：新增前端模块必须同时加入加载图/HTML 与同步/安装清单，漏一处就会出现
    「本地能跑、装完少文件」（同步走 `scripts/sync-install.ps1` 的整目录复制 +
    排除规则；旧的 `scripts/linux/26-update-ui.sh` 已随 P2 死脚本清理删除）。
 
@@ -15,6 +16,8 @@ import fnmatch
 import re
 import unittest
 from pathlib import Path
+
+from _chat_assets import loaded_scripts, loaded_urls, main_imports, script_tags, url_to_path
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -74,6 +77,8 @@ EXPORT_DEFINE = re.compile(r'^  Object\.defineProperty\(window,\s*"([A-Za-z_$][\
 # 这些文件本身就是一个完整闭包（主题引擎 / 词条表 / 启动脚本 / 首屏配色），不需要再包
 # theme-boot.js 还要在 <head> 里同步跑完，也不能等别的模块，所以不套统一的 IIFE + 导出清单
 SELF_ISOLATED = {"skins.js", "i18n.js", "init.js", "theme-boot.js"}
+# main.js 是唯一的 ES module 入口（只有 import 语句，见 test_chat_entry_is_explicit_es_module_graph），不套 IIFE
+MODULE_ENTRIES = {"main.js"}
 
 
 def is_wrapped(path: Path) -> bool:
@@ -92,7 +97,13 @@ def exported_names(path: Path) -> dict:
 
 
 def page_scripts(html: Path) -> list:
-    """按 HTML 里的出现顺序返回 (url, 磁盘路径)。"""
+    """按实际加载顺序返回 (url, 磁盘路径)。
+
+    对话页：chat.html 只有 theme-boot（首屏经典脚本）与 main.js（module 入口），
+    其余模块由 main.js 的静态 import 图展开；控制台仍按 ui.html 的 <script> 顺序。
+    """
+    if html.resolve() == (ROOT / "web" / "chat.html").resolve():
+        return loaded_scripts(html)
     text = html.read_text(encoding="utf-8")
     out = []
     for url in SCRIPT_SRC.findall(text):
@@ -108,6 +119,8 @@ class ChatGlobalsTest(unittest.TestCase):
         owners = {}
         dupes = []
         for url, path in page_scripts(ROOT / "web" / "chat.html"):
+            if not url.startswith("/assets/"):
+                continue          # 共享控制台脚本由 ConsoleGlobalsTest/前端引用守卫负责
             if not path.exists():
                 self.fail(f"chat.html 引用了不存在的脚本：{url}")
             for name, lineno in declared_names(path).items():
@@ -119,27 +132,25 @@ class ChatGlobalsTest(unittest.TestCase):
         self.assertEqual(dupes, [], "聊天页跨文件重名：\n  " + "\n  ".join(dupes))
 
     def test_every_module_is_referenced_by_html(self):
-        """拆出来的模块必须真的被 HTML 加载 —— 只加文件不加 <script> 会静默不生效。"""
-        pairs = [
-            (ROOT / "web" / "assets" / "chat", ROOT / "web" / "chat.html", "/assets/chat/"),
-            (ROOT / "panel" / "assets" / "ui", ROOT / "panel" / "ui.html", "/ui-assets/ui/"),
-        ]
-        for folder, page, prefix in pairs:
-            html = page.read_text(encoding="utf-8")
-            missing = []
+        """拆出来的模块必须真的被页面加载（对话页：HTML 标签或 main.js 的 import 图）。"""
+        loaded = {path.resolve() for _url, path in page_scripts(ROOT / "web" / "chat.html")}
+        ui_html = (ROOT / "panel" / "ui.html").read_text(encoding="utf-8")
+        ui_urls = re.findall(r'<script[^>]+src="(/ui-assets/[^"]+)"', ui_html)
+        loaded |= {(ROOT / "panel" / "assets" / url[len("/ui-assets/"):]).resolve()
+                   for url in ui_urls}
+        missing = []
+        for folder in (ROOT / "web" / "assets" / "chat", ROOT / "panel" / "assets" / "ui"):
             for path in sorted(folder.glob("*.js")):
-                if path.name in SELF_ISOLATED:
-                    continue
-                if f"{prefix}{path.name}" not in html:
-                    missing.append(path.name)
-            self.assertEqual(missing, [], f"{page.name} 没有引用：{missing}")
+                if path.resolve() not in loaded:
+                    missing.append(f"{folder.name}/{path.name}")
+        self.assertEqual(missing, [], f"页面没有加载这些模块：{missing}")
 
     def test_every_module_is_wrapped(self):
         """每个模块都必须包进 IIFE 并带显式导出清单（§11.2 的命名空间化）。"""
         chat = ROOT / "web" / "assets" / "chat"
         offenders = []
         for path in sorted(chat.glob("*.js")):
-            if path.name in SELF_ISOLATED:
+            if path.name in SELF_ISOLATED or path.name in MODULE_ENTRIES:
                 continue
             text = path.read_text(encoding="utf-8")
             if not is_wrapped(path):
@@ -170,6 +181,34 @@ class ChatGlobalsTest(unittest.TestCase):
                         urls.index("/assets/chat/tools.js"),
                         "tools-policy.js 必须在 tools.js 之前加载")
 
+    def test_chat_entry_is_explicit_es_module_graph(self):
+        """对话页只有一个 ES module 入口；依赖顺序集中在 main.js 的静态 import 里。"""
+        tags = script_tags(ROOT / "web" / "chat.html")
+        modules = [src for src, is_module in tags if is_module]
+        self.assertEqual(modules, ["/assets/chat/main.js"],
+                         "对话页应只有一个 type=module 入口")
+        self.assertIn("/assets/chat/theme-boot.js", [src for src, m in tags if not m])
+        entry = url_to_path("/assets/chat/main.js").read_text(encoding="utf-8")
+        self.assertIn("import \"./core.js\";", entry)
+        self.assertIn("import \"../../ui-assets/ui/dropdown.js\";", entry)
+        self.assertIn("import \"./init.js\";", entry)
+        imports = main_imports()
+        self.assertEqual(len(imports), len(set(imports)), "main.js 里不应重复 import")
+        for url in imports:
+            self.assertTrue(url_to_path(url).is_file(), "import 目标不存在：" + url)
+        order = loaded_urls(ROOT / "web" / "chat.html")
+        for before, after in (
+            ("/assets/i18n.js", "/assets/chat/i18n.js"),
+            ("/assets/chat/pure.js", "/assets/chat/core.js"),
+            ("/assets/chat/core.js", "/assets/chat/dialogs.js"),
+            ("/assets/chat/dialogs.js", "/assets/chat/state.js"),
+            ("/assets/chat/render.js", "/assets/chat/init.js"),
+            ("/assets/chat/init.js", "/assets/chat/skins.js"),
+            ("/assets/chat/core.js", "/assets/chat/events.js"),
+        ):
+            self.assertLess(order.index(before), order.index(after),
+                            f"{before} 应在 {after} 之前加载")
+
     def test_chat_modules_are_covered_by_sync_install(self):
         """聊天页用到的每个脚本都要能被同步/安装清单覆盖。
 
@@ -194,7 +233,13 @@ class ChatGlobalsTest(unittest.TestCase):
         modules = page_scripts(ROOT / "web" / "chat.html")
         self.assertGreaterEqual(len(modules), 20, "聊天页脚本清单突然变少，检查 chat.html 读对没有")
         for url, path in modules:
-            rel = "web/assets/" + url[len("/assets/"):]
+            if url.startswith("/assets/"):
+                rel = "web/assets/" + url[len("/assets/"):]
+            elif url.startswith("/ui-assets/"):
+                rel = "panel/assets/" + url[len("/ui-assets/"):]
+            else:
+                problems.append(f"{url}: 未知脚本前缀")
+                continue
             if not path.exists():
                 problems.append(f"{rel}: 磁盘上不存在")
                 continue
@@ -241,14 +286,31 @@ class SharedInvariantsTest(unittest.TestCase):
         self.assertIn("querySelector", ui_core)
 
     def test_chat_files_stay_classic_scripts(self):
-        """§11.2 的取舍：不引入构建。出现 import/export 说明有人改成了 ES module，
-        那会破坏 WebView2/browser 下「直接拷贝文件即可运行」的部署方式。"""
+        """除唯一的 module 入口 main.js 外，叶子模块不得出现 import/export。
+
+        无构建步骤的取舍不变：叶子 IIFE 可直接拷贝运行、也可被 Node vm 测试加载；
+        页面只通过 main.js 的原生 ES module import 图决定加载顺序。"""
         offenders = []
         for path in sorted((ROOT / "web" / "assets" / "chat").glob("*.js")):
+            if path.name in MODULE_ENTRIES:
+                continue
             for i, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
                 if re.match(r"^\s*(import\s+[\w{*]|export\s+(default|const|function|class)\b)", line):
                     offenders.append(f"{path.name}:{i}: {line.strip()[:60]}")
-        self.assertEqual(offenders, [], "聊天页应保持 classic script：\n  " + "\n  ".join(offenders))
+        self.assertEqual(offenders, [], "聊天页叶子模块应保持 classic IIFE：\n  " + "\n  ".join(offenders))
+
+    def test_chat_entry_only_contains_side_effect_imports(self):
+        """main.js 只做依赖排序：不能偷偷长出逻辑。"""
+        text = url_to_path("/assets/chat/main.js").read_text(encoding="utf-8")
+        code = []
+        for line in text.splitlines():
+            s = line.strip()
+            if not s or s.startswith("//"):
+                continue
+            code.append(s)
+        self.assertTrue(code, "main.js 是空的")
+        self.assertTrue(all(s.startswith("import \"") and s.endswith("\";") for s in code),
+                        "main.js 只应包含副作用 import 语句")
 
 
 if __name__ == "__main__":

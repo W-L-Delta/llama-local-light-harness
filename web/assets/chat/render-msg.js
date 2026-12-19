@@ -1,6 +1,6 @@
 (function () {
 // render-msg.js —— 消息渲染（气泡、思考过程、用量条、代码复制、重新生成/删除本轮）
-// 说明：与同目录模块共享全局作用域（classic script），加载顺序见 HTML。
+// 说明：与同目录模块共享全局作用域（classic script），加载顺序见 main.js 的 import 图。
 
   function modelAvatar(id) {
     if (!id) return "/skins/icons/default.png";

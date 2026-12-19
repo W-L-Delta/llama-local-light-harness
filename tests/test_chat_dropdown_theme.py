@@ -11,6 +11,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+from _chat_assets import loaded_urls
 CHAT_HTML = (ROOT / "web" / "chat.html").read_text(encoding="utf-8")
 CHAT_CSS = (ROOT / "web" / "assets" / "chat.css").read_text(encoding="utf-8")
 CONSOLE_CSS = (ROOT / "panel" / "assets" / "ui.css").read_text(encoding="utf-8")
@@ -25,7 +26,7 @@ def _css_block(css: str, marker: str) -> str:
 
 class ChatDropdownThemeTest(unittest.TestCase):
     def test_chat_loads_shared_dropdown(self):
-        self.assertIn('/ui-assets/ui/dropdown.js', CHAT_HTML)
+        self.assertIn('/ui-assets/ui/dropdown.js', loaded_urls())
         self.assertIn("window.TLSelect", DROPDOWN)
 
     def test_chat_css_defines_themed_dropdown(self):

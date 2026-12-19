@@ -16,6 +16,7 @@ except ImportError:  # 直接 `python tests/test_x.py` 时只有 tests 目录在
     from _console import actions_source
 
 ROOT = Path(__file__).resolve().parents[1]
+from _chat_assets import loaded_urls
 SKINS = (ROOT / "web" / "assets" / "chat" / "skins.js").read_text(encoding="utf-8")
 CHAT_HTML = (ROOT / "web" / "chat.html").read_text(encoding="utf-8")
 CHAT_CSS = (ROOT / "web" / "assets" / "chat.css").read_text(encoding="utf-8")
@@ -195,7 +196,7 @@ class QueueTest(unittest.TestCase):
 
     def test_dock_and_script_present(self):
         self.assertIn('id="queueDock"', CHAT_HTML)
-        self.assertIn("/assets/chat/queue.js", CHAT_HTML)
+        self.assertIn("/assets/chat/queue.js", loaded_urls())
 
     def test_busy_send_enqueues(self):
         events = (ROOT / "web/assets/chat/events.js").read_text(encoding="utf-8")
@@ -252,7 +253,7 @@ class TooltipTest(unittest.TestCase):
     """原生 title 黑框换成主题化胶囊提示：两个页面都要加载，标题要摘下来防黑框。"""
 
     def test_pages_load_tooltip_script(self):
-        self.assertIn("/assets/chat/tooltip.js", CHAT_HTML)
+        self.assertIn("/assets/chat/tooltip.js", loaded_urls())
         ui_html = (ROOT / "panel/ui.html").read_text(encoding="utf-8")
         self.assertIn("/ui-assets/ui/tooltip.js", ui_html)
 
@@ -374,7 +375,10 @@ class MmprojMetadataGuardTest(unittest.TestCase):
     """自动配对必须读 GGUF 元数据校验维度，并且同目录优先。"""
 
     def test_route_checks_dimension_and_dir_priority(self):
-        src = (ROOT / "panel/api/post_models.py").read_text(encoding="utf-8")
+        src = "".join(
+            (ROOT / "panel/api" / name).read_text(encoding="utf-8")
+            for name in ("post_models_cards.py", "post_models_meta.py")
+        )
         self.assertIn("投影维度与模型不匹配", src)
         self.assertIn("同目录优先", src)
         self.assertIn("mmproj_dim_ok", src)

@@ -1,0 +1,344 @@
+# -*- coding: utf-8 -*-
+"""AppContainer profile 记录与状态：本进程缓存、状态文件、注册表查询、授权/回收基础件。"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+import winreg
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Mapping
+
+from .contract import SandboxError
+from .win_alias import _alias_path, _alias_root, _ensure_alias
+from .win_api import CREATE_NO_WINDOW, PANEL_DIR, _grant, _icacls, _profile_sid, _userenv
+
+@dataclass(frozen=True)
+class _Profile:
+    name: str
+    sid: str
+    workspace: str
+    alias: str
+
+
+_PROFILE_LOCK = threading.Lock()
+_PROFILES: dict[str, _Profile] = {}
+
+# 本安装自己的沙箱资源账本（记录本安装创建过的 profile/SID/别名/工作区）。
+# 用来在启动/退出/测试 teardown 时只回收「本安装」的资源，不碰注册表里其它
+# 安装的 TLH profile，也不碰 DSH 或其它 AppContainer profile。
+# 写入失败只是丢记录（由进程内 _PROFILES 兜底），绝不阻塞沙箱运行。
+STATE_VERSION = 1
+_PROFILE_PREFIX = "TLHSandbox"
+_PROBE_PREFIX = "TLHProbe"
+_TLH_PREFIXES = ("tlhsandbox", "tlhprobe")
+_REG_MAPPINGS = (
+    r"Software\Classes\Local Settings\Software\Microsoft\Windows"
+    r"\CurrentVersion\AppContainer\Mappings"
+)
+
+
+def _state_path() -> Path:
+    data = os.environ.get("LLAMA_PANEL_DATA") or str(PANEL_DIR / "data")
+    return Path(data) / "sandbox-profiles.json"
+
+
+# 测试可临时覆盖 STATE_FILE 到临时目录，避免读写真实安装的状态文件。
+STATE_FILE = _state_path()
+_STATE_LOCK = threading.Lock()
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _read_state_file(path: str | os.PathLike[str] | None = None) -> dict[str, dict[str, Any]]:
+    """读状态文件；不存在/损坏一律当作空记录（不抛异常）。"""
+    p = Path(path) if path is not None else Path(STATE_FILE)
+    try:
+        raw = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    profiles = raw.get("profiles") if isinstance(raw, dict) else None
+    if not isinstance(profiles, dict):
+        return {}
+    out: dict[str, dict[str, Any]] = {}
+    for key, value in profiles.items():
+        if not isinstance(value, dict) or not value.get("sid"):
+            continue
+        rec = dict(value)
+        name = str(rec.get("name") or key)
+        rec["name"] = name
+        out[name] = rec
+    return out
+
+
+def _write_state_file(profiles: Mapping[str, Mapping[str, Any]],
+                      path: str | os.PathLike[str] | None = None) -> bool:
+    """原子写状态文件（同目录临时文件 + os.replace）；失败只返回 False。"""
+    p = Path(path) if path is not None else Path(STATE_FILE)
+    tmp = ""
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(prefix=p.name + ".", suffix=".tmp", dir=str(p.parent))
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(
+                {"version": STATE_VERSION, "updated": _now(),
+                 "profiles": {str(k): dict(v) for k, v in profiles.items()}},
+                fh, ensure_ascii=False, indent=2, sort_keys=True)
+            fh.write("\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, p)
+        return True
+    except Exception:  # noqa: BLE001 - 状态记录失败不能阻塞沙箱
+        if tmp:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+        return False
+
+
+def _state_add(prof: _Profile) -> bool:
+    with _STATE_LOCK:
+        records = _read_state_file()
+        old = records.get(prof.name) or {}
+        records[prof.name] = {
+            "name": prof.name,
+            "sid": prof.sid,
+            "workspace": prof.workspace,
+            "alias": prof.alias,
+            "created": old.get("created") or _now(),
+        }
+        return _write_state_file(records)
+
+
+def _state_remove_matching(*, names: set[str], sids: set[str],
+                           path: str | os.PathLike[str] | None = None) -> int:
+    """只从状态文件删掉 name/SID 命中的记录；其它记录原样保留。"""
+    if not names and not sids:
+        return 0
+    lower = {str(n).lower() for n in names if n}
+    with _STATE_LOCK:
+        records = _read_state_file(path)
+        keep: dict[str, dict[str, Any]] = {}
+        removed = 0
+        for key, rec in records.items():
+            rname = str(rec.get("name") or key)
+            rsid = str(rec.get("sid") or "")
+            if rname.lower() in lower or (rsid and rsid in sids):
+                removed += 1
+            else:
+                keep[key] = rec
+        if removed:
+            _write_state_file(keep, path)
+        return removed
+
+
+def _mapping_monikers() -> dict[str, str]:
+    """读 HKCU AppContainer Mappings：SID -> Moniker。失败返回空 dict。"""
+    out: dict[str, str] = {}
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _REG_MAPPINGS, 0, winreg.KEY_READ) as root:
+            index = 0
+            while True:
+                try:
+                    sid = winreg.EnumKey(root, index)
+                except OSError:
+                    break
+                index += 1
+                moniker = ""
+                try:
+                    with winreg.OpenKey(root, sid) as sub:
+                        moniker, _kind = winreg.QueryValueEx(sub, "Moniker")
+                except OSError:
+                    pass
+                out[str(sid)] = str(moniker or "")
+    except OSError:
+        pass
+    return out
+
+
+def _tlh_registry_profiles() -> list[dict[str, str]]:
+    """注册表里 Moniker 以 tlhsandbox/tlhprobe 开头的 TLH profile（只读）。"""
+    out: list[dict[str, str]] = []
+    for sid, moniker in sorted(_mapping_monikers().items()):
+        if str(moniker).lower().startswith(_TLH_PREFIXES):
+            out.append({"name": moniker, "sid": sid, "workspace": "", "alias": ""})
+    return out
+
+
+def _is_tlh_record(rec: Mapping[str, Any], mappings: Mapping[str, str] | None = None) -> bool:
+    if str(rec.get("name") or "").lower().startswith(_TLH_PREFIXES):
+        return True
+    sid = str(rec.get("sid") or "")
+    if not sid:
+        return False
+    if mappings is None:
+        mappings = _mapping_monikers()
+    return str(mappings.get(sid) or "").lower().startswith(_TLH_PREFIXES)
+
+
+def _profile_name(workspace: str) -> str:
+    key = os.path.normcase(os.path.abspath(workspace))
+    return _PROFILE_PREFIX + hashlib.sha256(key.encode("utf-8")).hexdigest()[:24]
+
+
+def _python_dirs() -> list[str]:
+    """运行 worker 所需只读/执行的 Python 目录（去重）。"""
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in (sys.base_prefix, sys.prefix, str(Path(sys.executable).parent)):
+        if not item or not os.path.isdir(item):
+            continue
+        path = os.path.abspath(item)
+        key = os.path.normcase(path)
+        if key not in seen:
+            seen.add(key)
+            out.append(path)
+    return out
+
+
+def _dedup_paths(paths: list[str]) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    for raw in paths:
+        if not raw:
+            continue
+        key = os.path.normcase(os.path.abspath(str(raw)))
+        if key not in seen:
+            seen.add(key)
+            out.append(str(raw))
+    return out
+
+
+def _panel_acl_targets(panel: Path) -> list[str]:
+    """面板安装目录的授权点：panel 根、panel/core、panel/*.py（icacls 自行展开通配符）。"""
+    out: list[str] = []
+    if os.path.lexists(panel):
+        out.append(str(panel))
+    core = panel / "core"
+    if core.is_dir():
+        out.append(str(core))
+    try:
+        if any(panel.glob("*.py")):
+            out.append(str(panel / "*.py"))
+    except OSError:
+        pass
+    return out
+
+
+def _shared_acl_targets(*, include_alias_root: bool = True) -> list[str]:
+    """本安装共享的授权点：面板代码目录、Python 运行时、别名根。"""
+    targets = _panel_acl_targets(PANEL_DIR)
+    targets.extend(_python_dirs())
+    if include_alias_root and os.path.lexists(_alias_root()):
+        targets.append(str(_alias_root()))
+    return _dedup_paths(targets)
+
+
+def _ensure_profile(workspace: str) -> _Profile:
+    ws = os.path.normcase(os.path.abspath(workspace))
+    if not os.path.isdir(ws):
+        raise SandboxError(f"沙箱工作区不存在：{workspace}")
+    with _PROFILE_LOCK:
+        cached = _PROFILES.get(ws)
+        if cached is not None:
+            return cached
+        name = _profile_name(ws)
+        sid = _profile_sid(name)
+        prof = _Profile(name=name, sid=sid, workspace=ws, alias=str(_alias_path(ws)))
+        try:
+            # 先记账再授权：授权/别名中途失败、或进程崩溃时都还能按记录回收。
+            _state_add(prof)
+            _grant(Path(ws), sid, "(OI)(CI)M")
+            # Python 运行时只读/执行；旧版 Windows 的 AppContainer 只认 SID ACL。
+            for py in _python_dirs():
+                _grant(Path(py), sid, "(OI)(CI)(RX)")
+            # 只读代码：core 目录 + panel 顶层 .py（不授权 data / backups / 配置文件）
+            # 顶层 panel 目录只给非继承的读/遍历（import 查找需要），不授权其子项；
+            # data / backups / 配置仍然是默认拒绝。
+            _grant(PANEL_DIR, sid, "(RX)")
+            core_dir = PANEL_DIR / "core"
+            if core_dir.is_dir():
+                _grant(core_dir, sid, "(OI)(CI)(RX)")
+            for py_file in sorted(PANEL_DIR.glob("*.py")):
+                _grant(py_file, sid, "(RX)")
+            alias = _ensure_alias(ws, sid)
+            prof = _Profile(name=name, sid=sid, workspace=ws, alias=alias)
+        except Exception:
+            # 半成品回收：撤掉这次已建的 profile/别名/ACE，避免失败一次就永久泄漏。
+            try:
+                from .win_cleanup import _cleanup_record
+                _cleanup_record({"name": name, "sid": sid, "workspace": ws,
+                                 "alias": str(prof.alias)}, prune_state=True,
+                                delete_alias=True)
+            except Exception:  # noqa: BLE001
+                pass
+            raise
+        _PROFILES[ws] = prof
+        return prof
+
+
+def _remove_sid_ace(path: str, sid: str) -> tuple[bool, str]:
+    """从单个路径移除该 SID 的显式 ACE（icacls /remove:g，不带 /T）。
+
+    对显式 (OI)(CI) 授权的目录，去掉父目录的 ACE 后 Windows 会自动重算子项
+    继承 ACE；ACE 本来不存在时 icacls 也返回 0。成功返回 (True, "")。
+    """
+    try:
+        r = subprocess.run(
+            [_icacls(), str(path), "/remove:g", f"*{sid}", "/C", "/Q"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=60, creationflags=CREATE_NO_WINDOW)
+    except Exception as exc:  # noqa: BLE001
+        return False, f"移除 ACL 失败（{path} / {sid}）：{exc}"
+    if r.returncode != 0:
+        detail = (r.stderr or r.stdout or "").strip()[-200:]
+        return False, (f"移除 ACL 失败（{path} / {sid}，exit {r.returncode}）："
+                       f"{detail or 'icacls failed'}")
+    return True, ""
+
+
+def _delete_profile(name: str, sid: str) -> tuple[bool, str]:
+    """删除 AppContainer profile；以注册表映射是否消失为准（本来就不存在算成功）。"""
+    err = ""
+    try:
+        hr = _userenv.DeleteAppContainerProfile(name)
+        unsigned = int(hr) & 0xFFFFFFFF
+        if unsigned != 0:
+            err = f"DeleteAppContainerProfile({name}) 失败：HRESULT=0x{unsigned:08x}"
+    except Exception as exc:  # noqa: BLE001
+        err = f"DeleteAppContainerProfile({name}) 异常：{exc}"
+    present = bool(sid) and sid in _mapping_monikers()
+    if present:
+        return False, err or f"profile 仍在注册表映射中：{sid}"
+    return True, ""
+
+
+def _record_acl_targets(rec: Mapping[str, Any],
+                        extra_targets: list[str] | None = None) -> list[str]:
+    """一条 profile 记录要撤 ACE 的路径：workspace、alias、共享目录、额外路径。"""
+    ws = str(rec.get("workspace") or "")
+    alias = str(rec.get("alias") or "")
+    if not alias and ws:
+        try:
+            alias = str(_alias_path(os.path.normcase(os.path.abspath(ws))))
+        except Exception:  # noqa: BLE001
+            alias = ""
+    targets: list[str] = []
+    for raw in (ws, alias):
+        if raw and os.path.lexists(raw):
+            targets.append(raw)
+    for raw in (extra_targets or []):
+        if raw and (os.path.lexists(raw) or "*" in str(raw)):
+            targets.append(str(raw))
+    targets.extend(_shared_acl_targets())
+    return _dedup_paths(targets)

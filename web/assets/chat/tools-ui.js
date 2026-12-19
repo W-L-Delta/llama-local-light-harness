@@ -1,6 +1,6 @@
 (function () {
 // tools-ui.js —— 对话页模块
-// 说明：与同目录模块共享全局作用域（classic script），加载顺序见 HTML。
+// 说明：与同目录模块共享全局作用域（classic script），加载顺序见 main.js 的 import 图。
 //
 // 工具审批弹窗 + 执行轨迹（trace）渲染，从 tools.js 拆出来；tools.js 只留工具循环。
 

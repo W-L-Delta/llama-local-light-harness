@@ -1,6 +1,6 @@
 (function () {
 // render-sidebar.js —— 工作区 / 会话列表 / 顶部栏的渲染与会话操作
-// 说明：与同目录模块共享全局作用域（classic script），加载顺序见 HTML。
+// 说明：与同目录模块共享全局作用域（classic script），加载顺序见 main.js 的 import 图。
 
   // 工作区图标：现在是一个文字符号。以后要换成图片，只改这一行即可，例如
   //   const WS_ICON = '<img class="ws-ico" src="/assets/chat/ws-icon.png" alt="">';

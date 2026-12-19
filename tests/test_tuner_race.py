@@ -13,7 +13,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "panel"))
 
-from core import tuner  # noqa: E402
+from core import tuner, tuner_runner  # noqa: E402
 
 
 class TunerStartRaceTest(unittest.TestCase):
@@ -22,11 +22,11 @@ class TunerStartRaceTest(unittest.TestCase):
         fake_job.snapshot.return_value = {"running": False}
         return [
             mock.patch("core.jobrunner.JOB", fake_job),
-            mock.patch.object(tuner, "parse_conf", parse),
-            mock.patch.object(tuner, "all_roles", lambda values: {"base": {}}),
-            mock.patch.object(tuner, "build_models",
+            mock.patch.object(tuner_runner, "parse_conf", parse),
+            mock.patch("models.all_roles", lambda values: {"base": {}}),
+            mock.patch.object(tuner_runner, "build_models",
                               lambda values: {"base": {"exists": True}}),
-            mock.patch.object(tuner, "_search_flags_in_extra", lambda values, role: []),
+            mock.patch.object(tuner_runner, "_search_flags_in_extra", lambda values, role: []),
         ]
 
     def test_second_start_rejected_while_first_is_preparing(self):

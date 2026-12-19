@@ -28,6 +28,7 @@ if sys.platform == "win32":
     from core import sandbox as sandbox_pkg
     from core.sandbox import engine as sandbox_engine
     from core.sandbox import win as win_mod
+    from core.sandbox import win_alias, win_profiles
     from core.sandbox.contract import RunSpec
     from core.sandbox.win import WindowsBackend
 
@@ -106,7 +107,7 @@ class WindowsSandboxTest(unittest.TestCase):
         cls._host_mappings_before = set(_mapping_entries())
         cls._host_tlh_before = _tlh_mappings()
         cls._host_junctions_before = _alias_junction_names()
-        cls._old_state_file = win_mod.STATE_FILE
+        cls._old_state_file = win_profiles.STATE_FILE
 
         cls.backend = WindowsBackend()
         cls.probe = cls.backend.probe()
@@ -116,7 +117,7 @@ class WindowsSandboxTest(unittest.TestCase):
         cls.root = Path(tempfile.mkdtemp(prefix=".tlh-sandbox-win-", dir=str(ROOT)))
         # 状态文件也放临时目录：绝不读写真实安装的 panel/data/sandbox-profiles.json。
         cls.state_file = cls.root / "sandbox-profiles.json"
-        win_mod.STATE_FILE = cls.state_file
+        win_profiles.STATE_FILE = cls.state_file
         cls.ws = cls.root / "ws"
         cls.ws.mkdir()
         (cls.ws / "inside.txt").write_text("inside sandbox\n", encoding="utf-8")
@@ -193,7 +194,7 @@ class WindowsSandboxTest(unittest.TestCase):
             shutil.rmtree(root, ignore_errors=True)
         old_state = getattr(cls, "_old_state_file", None)
         if old_state is not None:
-            win_mod.STATE_FILE = old_state
+            win_profiles.STATE_FILE = old_state
         if problems:
             raise AssertionError("；".join(problems))
 
@@ -366,7 +367,7 @@ class WindowsSandboxTest(unittest.TestCase):
 
     def test_junction_helpers_avoid_subprocess(self):
         """S-06 单元级：建/删 junction 走 Win32 API + os.rmdir，不调用任何外部命令。"""
-        src = Path(win_mod.__file__).read_text(encoding="utf-8")
+        src = Path(win_alias.__file__).read_text(encoding="utf-8")
         self.assertNotIn('"mklink"', src, "S-06：别名创建不得再走 cmd mklink")
         self.assertNotIn('"/c"', src, "S-06：不得再通过 cmd /c 做别名操作")
         self.assertNotIn('"rmdir"', src, "S-06：旧别名清理不得再走 cmd rmdir")
@@ -557,7 +558,7 @@ class WindowsSandboxTest(unittest.TestCase):
         startup2 = sandbox_pkg.cleanup_on_startup()
         self.assertEqual(startup2.get("profiles"), 0, startup2)
         self.assertEqual(startup2.get("errors"), [], startup2)
-        with mock.patch.object(win_mod, "STATE_FILE", self.root / "missing-state.json"):
+        with mock.patch.object(win_profiles, "STATE_FILE", self.root / "missing-state.json"):
             missing = sandbox_pkg.cleanup_on_startup()
         self.assertEqual(missing.get("profiles"), 0, missing)
         self.assertEqual(missing.get("errors"), [], missing)

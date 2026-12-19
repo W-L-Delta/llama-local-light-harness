@@ -1,7 +1,7 @@
 (function () {
 // events.js —— 对话页的事件绑定（工具提示、上下文环、控制台入口、新建工作区）
 // 说明：输入框相关、模型切换、设置弹窗已拆到 events-input / events-model / events-settings。
-//       共享全局作用域（classic script），加载顺序见 HTML。
+//       共享全局作用域（classic script），加载顺序见 main.js 的 import 图。
 
   // ---------------- 事件 ----------------
   function updateToolHint() {

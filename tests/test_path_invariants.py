@@ -94,8 +94,9 @@ class PathNormalizationArchitectureTest(unittest.TestCase):
 
     def test_other_path_text_consumers_use_the_shared_normalizer(self):
         consumers = (
-            "panel/api/post_models.py",
-            "panel/api/post_sys.py",
+            "panel/api/post_models_cards.py",
+            "panel/api/post_models_meta.py",
+            "panel/api/post_sys_files.py",
             "panel/config.py",
             "panel/core/llama_bin.py",
             "panel/core/pickfile.py",

@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "panel"))
 
 import ctl  # noqa: E402
-from core import tuning  # noqa: E402
+from core import tuning, tuning_apply  # noqa: E402
 
 UI = (ROOT / "panel" / "ui.html").read_text(encoding="utf-8")
 REC = (ROOT / "panel" / "assets" / "ui" / "recommend.js").read_text(encoding="utf-8")
@@ -78,13 +78,13 @@ class ApplyRecommendTest(unittest.TestCase):
             "max_tokens": "512", "cache_type_k": "q8_0", "cache_type_v": "q8_0",
             "flash_attn": "on", "vision": "false", "web": "false", "extra_args": "",
         }}
-        with mock.patch.object(tuning, "parse_conf", return_value=values), \
-             mock.patch.object(tuning, "all_roles", return_value=["base"]), \
-             mock.patch.object(tuning, "build_models", return_value={"base": {"vision_ok": False}}), \
-             mock.patch.object(tuning, "backup_conf"), \
-             mock.patch.object(tuning, "update_conf") as upd, \
-             mock.patch.object(tuning, "log"):
-            res = tuning.apply_recommend(payload)
+        with mock.patch.object(tuning_apply, "parse_conf", return_value=values), \
+             mock.patch.object(tuning_apply, "all_roles", return_value=["base"]), \
+             mock.patch.object(tuning_apply, "build_models", return_value={"base": {"vision_ok": False}}), \
+             mock.patch.object(tuning_apply, "backup_conf"), \
+             mock.patch.object(tuning_apply, "update_conf") as upd, \
+             mock.patch.object(tuning_apply, "log"):
+            res = tuning_apply.apply_recommend(payload)
         self.assertNotIn("tools_level", res["written"])
         self.assertNotIn("tools_level", upd.call_args[0][0]["gpu"])
 

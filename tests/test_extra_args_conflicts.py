@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "panel"))
 from _gguf import build  # noqa: E402
 import ops  # noqa: E402
 from api import post_sys  # noqa: E402
-from core import tuning  # noqa: E402
+from core import tuning, tuning_apply  # noqa: E402
 from core.extra_args import card_flags, conflicts, parse_extra  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -201,12 +201,12 @@ class RecommendApplyConflictTest(unittest.TestCase):
                      "threads_batch": "", "cont_batching": True, "mtp": False,
                      "mtp_model": "", "engram_mode": "", "engram_path_cfg": ""}
         patches = [
-            mock.patch.object(tuning, "parse_conf", lambda: {"models": {"active": "base"}}),
-            mock.patch.object(tuning, "all_roles", lambda v: {"base": {}}),
-            mock.patch.object(tuning, "build_models", lambda v: {"base": self.info}),
-            mock.patch.object(tuning, "backup_conf", lambda: None),
-            mock.patch.object(tuning, "update_conf", lambda upd: self.updates.append(upd)),
-            mock.patch.object(tuning, "log", lambda *a, **k: None),
+            mock.patch.object(tuning_apply, "parse_conf", lambda: {"models": {"active": "base"}}),
+            mock.patch.object(tuning_apply, "all_roles", lambda v: {"base": {}}),
+            mock.patch.object(tuning_apply, "build_models", lambda v: {"base": self.info}),
+            mock.patch.object(tuning_apply, "backup_conf", lambda: None),
+            mock.patch.object(tuning_apply, "update_conf", lambda upd: self.updates.append(upd)),
+            mock.patch.object(tuning_apply, "log", lambda *a, **k: None),
         ]
         for p in patches:
             p.start()
@@ -218,7 +218,7 @@ class RecommendApplyConflictTest(unittest.TestCase):
             "cache_type_k": "q8_0", "cache_type_v": "q8_0", "flash_attn": "on",
             "extra_args": extra,
         }}
-        return tuning.apply_recommend(payload)
+        return tuning_apply.apply_recommend(payload)
 
     def test_conflict_returns_need_confirm_without_writing(self):
         result = self._apply("--ctx-size 32768")

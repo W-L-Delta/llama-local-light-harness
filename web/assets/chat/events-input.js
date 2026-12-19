@@ -1,6 +1,6 @@
 (function () {
 // events-input.js —— 输入框相关：代码块包裹、粘贴自动识别、整窗拖放
-// 说明：与同目录模块共享全局作用域（classic script），加载顺序见 HTML。
+// 说明：与同目录模块共享全局作用域（classic script），加载顺序见 main.js 的 import 图。
 
   // ---- 代码块：手动包裹 + 粘贴自动识别 ----
   // 文本附件按扩展名选语言围栏的逻辑在服务端（panel/agent/prompt.py CODE_LANG）；
@@ -190,7 +190,7 @@
   });
 
   // ---- 显式导出：classic script 之间只通过这份清单通信 ----
-  window.fence = fence;
+  // 注意：window.fence 是浏览器 Fenced Frames 的只读属性；本函数只在本模块内使用，不导出。
   window.insertAtCursor = insertAtCursor;
   window.wrapAsCode = wrapAsCode;
   window.lineIndent = lineIndent;

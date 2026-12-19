@@ -1,7 +1,7 @@
 (function () {
 // render.js —— 对话页的渲染编排与连接
 // 说明：分块已拆到 render-sidebar.js / render-ctx.js / render-msg.js；
-//       这里只剩 renderAll() 与 /v1/models 连接逻辑。共享全局作用域，加载顺序见 HTML。
+//       这里只剩 renderAll() 与 /v1/models 连接逻辑。共享全局作用域，加载顺序见 main.js 的 import 图。
 
   function renderAll() {
     renderWs(); renderConvs(); renderHeader(); renderChat(); fillSettings(); updatePermChip(); refreshCtx();

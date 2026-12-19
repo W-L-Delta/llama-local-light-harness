@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1] / "web"
+from _chat_assets import loaded_urls
 CHAT = ROOT / "assets" / "chat"
 
 
@@ -18,12 +19,11 @@ def read(name):
 
 class CtxTrimTest(unittest.TestCase):
     def test_summarize_module_is_loaded(self):
-        html = (ROOT / "chat.html").read_text(encoding="utf-8")
-        self.assertIn("/assets/chat/summarize.js", html, "chat.html 没加载 summarize.js")
+        self.assertIn("/assets/chat/summarize.js", loaded_urls(), "页面没加载 summarize.js")
         self.assertTrue((CHAT / "summarize.js").exists(), "summarize.js 不见了")
-        urls = [l for l in html.splitlines() if 'src="/assets/chat/' in l]
-        idx = next(i for i, l in enumerate(urls) if "summarize.js" in l)
-        self.assertLess(idx, next(i for i, l in enumerate(urls) if "events.js" in l),
+        urls = loaded_urls()
+        self.assertLess(urls.index("/assets/chat/summarize.js"),
+                        urls.index("/assets/chat/events.js"),
                         "summarize.js 必须在 events.js 之前加载（按钮在加载时就绑定了）")
 
     def test_requests_slice_history_by_summary_cut(self):

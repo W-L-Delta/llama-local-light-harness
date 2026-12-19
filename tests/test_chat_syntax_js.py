@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+from _chat_assets import loaded_urls
 SCRIPT = ROOT / "tests" / "js" / "syntax.test.cjs"
 SYNTAX = ROOT / "web" / "assets" / "chat" / "syntax.js"
 CORE = ROOT / "web" / "assets" / "chat" / "core.js"
@@ -35,9 +36,9 @@ class ChatSyntaxJsTest(unittest.TestCase):
         self.assertIn("全部通过", proc.stdout)
 
     def test_chat_loads_syntax_before_core(self):
-        html = CHAT.read_text(encoding="utf-8")
-        self.assertIn('/assets/chat/syntax.js', html)
-        self.assertLess(html.index('/assets/chat/syntax.js'), html.index('/assets/chat/core.js'))
+        urls = loaded_urls()
+        self.assertIn('/assets/chat/syntax.js', urls)
+        self.assertLess(urls.index('/assets/chat/syntax.js'), urls.index('/assets/chat/core.js'))
 
     def test_markdown_uses_the_highlighter(self):
         core = CORE.read_text(encoding="utf-8")

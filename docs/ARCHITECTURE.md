@@ -336,6 +336,33 @@ AI 还在回答时，用户继续输入并点发送（或 Ctrl+Enter）不会开
 - 用户消息的 `at` 是**实际发出去/被模型收到**的时间；排队任务在出队发送时才记录，
   所以显示的是真正开始执行的时间而不是排队时间
 
+### 前端模块化与加载
+
+- 对话页 `web/chat.html` 现在只保留 3 个脚本标签：`<head>` 里同步执行的 `theme-boot.js`（首屏配色，经典脚本）、
+  第三方 `vendor/katex/katex.min.js`（经典脚本）、以及唯一的 `type="module"` 入口 `/assets/chat/main.js`。
+  原先把 31 个 `<script>` 平铺在 HTML 里、靠标签顺序维系依赖的方式已收口。
+- `web/assets/chat/main.js` 只包含副作用 `import`，是对话页依赖顺序的唯一来源；新增或调整模块只改这里。
+  叶子模块仍是 classic IIFE + 显式 `window` 导出清单，没有构建步骤、没有 `package.json`——同一份源码可直接
+  被 Node `vm` 测试加载，浏览器按原生 ES module 图求值（`type="module"` 等价于 defer）。只有 `main.js` 是
+  module 入口；`events-input.js` 的 `fence` 是模块内部函数，不再向 `window` 导出（`window.fence` 是浏览器只读内置属性）。
+- 守卫在 `tests/test_frontend_modules.py`：解析 `main.js` 的 import 图检查每个模块已被加载、无跨文件导出重名、
+  叶子模块 IIFE + 导出清单、import 目标存在、关键顺序、同步覆盖；`tests/_chat_assets.py` 是共用的加载顺序解析器。
+- 大文件拆分（2026-12-19，行为不变）：
+  - 前端：`web/assets/chat/core.js` 531 行，保留状态/流登记/主题外观/网络/基础工具；弹窗、文件夹选择、头像缩放
+    移到 `dialogs.js`（157 行）。
+  - 精调：`panel/core/tuner.py` 1650 行拆为门面（`tuner.py`）+ `tuner_types`（常量/异常）、`tuner_metrics`
+    （探针/指标/duel）、`tuner_search`（参数/候选/搜索）、`tuner_conf`（临时配置/进程参数/闸门）、
+    `tuner_session`（候选会话）、`tuner_runner`（Tuner 状态机）。
+  - 沙箱：`panel/core/sandbox/win.py` 1547 行拆为门面（`win.py`）+ `win_api`（Win32 绑定/句柄）、`win_alias`
+    （junction）、`win_profiles`（profile 状态账本）、`win_cleanup`（回收）。
+  - 其它：`tools.py` → `tools_catalog.py`（静态目录）；`modelcards_build.py` → `modelcards_thinking.py`；
+    `panelsess.py` → `panelsess_cfg.py`；`tuning.py` → `tuning_apply.py`；`loop.py` → `loop_finalize.py`；
+    `api/post_models.py` → `post_models_cards/meta/params.py`；`api/post_sys.py` → `post_sys_files.py`。
+  - 原模块仍是门面：`from core.tuner import ...`、`from tools import ...`、`post_models.ROUTES` 等旧导入点与
+    `ROUTES` 形状不变，名字显式 re-export；`mock.patch` 指向真正拥有符号的实现模块。
+- 控制台 `panel/ui.html` 仍按原有 classic `<script>` 顺序加载（23 个，`tests/_console.py` 守顺序），本次未迁移；
+  后续如需继续去全局化，可沿用对话页的 module 入口模式逐页改造。
+
 ### 浏览器安全头
 
 所有响应统一带（[httpbase.py](../panel/httpbase.py) 的 `_send()`）：

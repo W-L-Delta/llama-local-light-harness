@@ -11,6 +11,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+from _chat_assets import loaded_urls
 SCRIPT = ROOT / "tests" / "js" / "agent_client.test.cjs"
 MODULE = ROOT / "web" / "assets" / "chat" / "agent-client.js"
 
@@ -36,8 +37,7 @@ class AgentClientJsTest(unittest.TestCase):
 
     def test_module_is_loaded_by_chat_html(self):
         """新模块必须被页面引用，否则永远不会执行（前端没有构建步骤）。"""
-        html = (ROOT / "web" / "chat.html").read_text(encoding="utf-8")
-        self.assertIn("/assets/chat/agent-client.js", html)
+        self.assertIn("/assets/chat/agent-client.js", loaded_urls())
 
 
 if __name__ == "__main__":

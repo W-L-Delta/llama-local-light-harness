@@ -1,6 +1,6 @@
 (function () {
 // events-settings.js —— 设置弹窗（构造、Esc 关闭、旧路径迁移、保存与重置）
-// 说明：与同目录模块共享全局作用域（classic script），加载顺序见 HTML。
+// 说明：与同目录模块共享全局作用域（classic script），加载顺序见 main.js 的 import 图。
 
   // 设置弹窗
   const setMask = document.createElement("div");

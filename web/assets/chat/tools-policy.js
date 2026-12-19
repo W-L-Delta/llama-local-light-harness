@@ -1,7 +1,7 @@
 (function () {
 // tools-policy.js —— 工具策略与权限（分级 / 风险 / 信任等级 / 会话权限菜单）
 // 说明：与同目录模块共享全局作用域（classic script）。
-//       必须在 tools.js 之前加载（加载顺序见 chat.html；新增模块要同步进安装/更新清单）。
+//       必须在 tools.js 之前加载（加载顺序见 main.js 的 import 图；新增模块要同步进安装/更新清单）。
 
   // ---------------- 工具（照 DSH 分级） ----------------
   let toolCfg = { level: "off", tools: [], workspace: "", max_rounds: 8 };
