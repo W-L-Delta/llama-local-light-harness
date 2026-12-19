@@ -68,7 +68,7 @@ const LINUX_UA = "Mozilla/5.0 (X11; Linux x86_64)";
 
 // ---------------- Windows 语义 ----------------
 const win = makeSandbox(WINDOWS_UA);
-win.window.toolCfg = cfg("D:/llama-local/workspace");
+win.window.toolCfg = cfg("D:/tlh/workspace");
 const outside = win.window.outsideWorkspace;
 
 check("Windows：工作区内相对路径不算越界", () => {
@@ -85,10 +85,10 @@ check("Windows：../../ 相对穿越算越界", () => {
 });
 
 check("Windows：绝对路径先解析再判越界", () => {
-  assert.strictEqual(outside("D:\\llama-local\\workspace\\a.txt"), false);
-  assert.strictEqual(outside("D:/LLAMA-LOCAL/WORKSPACE/a.txt"), false, "Windows 不分大小写");
-  assert.strictEqual(outside("D:/llama-local/workspace"), false, "工作区根本身在内");
-  assert.strictEqual(outside("D:/llama-local/workspace2/a.txt"), true, "前缀相同但不是子目录");
+  assert.strictEqual(outside("D:\\tlh\\workspace\\a.txt"), false);
+  assert.strictEqual(outside("D:/TLH/WORKSPACE/a.txt"), false, "Windows 不分大小写");
+  assert.strictEqual(outside("D:/tlh/workspace"), false, "工作区根本身在内");
+  assert.strictEqual(outside("D:/tlh/workspace2/a.txt"), true, "前缀相同但不是子目录");
   assert.strictEqual(outside("C:/Windows/System32/x"), true);
 });
 
@@ -110,7 +110,7 @@ check("Windows：workspace 文件夹优先于默认工作区", () => {
   win.ws = () => ({ folder: "D:/other-ws" });
   try {
     assert.strictEqual(outside("a.txt"), false);
-    assert.strictEqual(outside("D:/llama-local/workspace/a.txt"), true);
+    assert.strictEqual(outside("D:/tlh/workspace/a.txt"), true);
     assert.strictEqual(outside("../../x"), true);
   } finally {
     win.ws = () => null;
@@ -122,7 +122,7 @@ check("Windows：没有沙箱根时一律按越界", () => {
   try {
     assert.strictEqual(outside("a.txt"), true);
   } finally {
-    win.window.toolCfg = cfg("D:/llama-local/workspace");
+    win.window.toolCfg = cfg("D:/tlh/workspace");
   }
 });
 

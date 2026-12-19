@@ -5,7 +5,7 @@
 ## 目录结构
 
 ```
-llama-local/
+llama-local-light-harness/
 ├── chat-app/            原生外壳（C# WinForms + WebView2）
 │   ├── src/*.cs         按类拆开：Program / MainForm / ConsoleForm / Dwm / WindowMemory / DarkMenuRenderer
 │   ├── build.ps1        编译 src/*.cs → tlh.exe
@@ -50,7 +50,7 @@ python -m unittest discover -s tests -v
 
 ## 发布打包与示例图片
 
-发布资产（v0.3.0 起的混合发布、tag/资产命名、Windows 预编译包与上传检查清单）见 [RELEASING.md](RELEASING.md)。
+发布资产（双平台源码发布、tag/资产命名与上传检查清单）见 [RELEASING.md](RELEASING.md)。
 本页只记打包器的两条硬约束：
 
 - 仓库里的 README / docs 可以放示例截图（建议放在 `docs/` 下，如 `docs/img/`）。

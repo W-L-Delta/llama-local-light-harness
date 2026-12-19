@@ -207,7 +207,7 @@ class SetupRenderingTest(unittest.TestCase):
         self._assert_any_alias(
             utext, 'ExecStart=/usr/bin/env bash "{p}/scripts/start-llama.sh" --foreground',
             self.root_alias, "unit 的 ExecStart 路径/引号被写坏")
-        self.assertNotIn("%h/llama-local", utext, "占位符没被替换")
+        self.assertNotIn("%h/llama-local-light-harness", utext, "占位符没被替换")
         self.assertNotIn("%BACKEND%", utext)
 
         kunit = self._keepalive_service_file()
@@ -216,7 +216,7 @@ class SetupRenderingTest(unittest.TestCase):
         self._assert_any_alias(
             ktext, 'ExecStart=/usr/bin/env bash "{p}/scripts/start-llama.sh" --ensure',
             self.root_alias, "保活 service 的 ExecStart 路径/引号被写坏")
-        self.assertNotIn("%h/llama-local", ktext)
+        self.assertNotIn("%h/llama-local-light-harness", ktext)
         timer = self._timer_file()
         self.assertTrue(timer.exists(), "保活 timer 没写进 unit 目录")
         ttext = timer.read_text(encoding="utf-8")

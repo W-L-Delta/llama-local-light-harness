@@ -146,8 +146,8 @@ class MonotonicTest(unittest.TestCase):
 class UnitTemplateTest(unittest.TestCase):
     """L-09：WorkingDirectory 带引号会被 systemd 判成「路径不是绝对路径」。
 
-    现场 `systemd-analyze verify` 实测：`WorkingDirectory="%h/llama-local"`
-    → `path is not absolute: "/home/.../llama-local"` + `bad unit file setting`，
+    现场 `systemd-analyze verify` 实测：`WorkingDirectory="%h/llama-local-light-harness"`
+    → `path is not absolute: "/home/.../llama-local-light-harness"` + `bad unit file setting`，
     单元根本起不来。Environment= / ExecStart= 的引号是 systemd 支持的，别一起删。
     """
 
@@ -156,11 +156,11 @@ class UnitTemplateTest(unittest.TestCase):
 
     def test_working_directory_not_quoted(self):
         self.assertNotIn('WorkingDirectory="', self.text)
-        self.assertIn("WorkingDirectory=%h/llama-local", self.text)
+        self.assertIn("WorkingDirectory=%h/llama-local-light-harness", self.text)
 
     def test_environment_and_execstart_keep_quotes(self):
         self.assertIn('Environment="LD_LIBRARY_PATH=', self.text)
-        self.assertIn('ExecStart=/usr/bin/env bash "%h/llama-local', self.text)
+        self.assertIn('ExecStart=/usr/bin/env bash "%h/llama-local-light-harness', self.text)
 
     def test_keepalive_is_a_separate_timer(self):
         self.assertNotIn("Restart=on-failure", self.text)

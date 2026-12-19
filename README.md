@@ -35,7 +35,7 @@
 
 准备：Python 3.10+、WebView2 Runtime（Windows 10/11 通常已自带）、一个 GGUF 模型。
 
-从 [Releases](https://github.com/W-L-Delta/llama-local-light-harness/releases) 下载 `TLH-v0.3.0-win.zip`（预编译外壳包；仍需要 Python 3.10+ 和 WebView2 Runtime）或 `TLH-v0.3.0-win-src.zip`（源码包），解压后在目录运行：
+从 [Releases](https://github.com/W-L-Delta/llama-local-light-harness/releases) 下载 `TLH-v0.3.0-win.zip`（Windows 源码包），解压后在目录运行：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File setup.ps1
@@ -52,11 +52,11 @@ powershell -ExecutionPolicy Bypass -File scripts\start-llama.ps1
 从 [v0.3.0 Release](https://github.com/W-L-Delta/llama-local-light-harness/releases/tag/v0.3.0) 下载 `TLH-v0.3.0-linux.zip`，或直接 clone：
 
 ```bash
-git clone -b linux --depth 1 https://github.com/W-L-Delta/llama-local-light-harness.git ~/llama-local
-bash ~/llama-local/scripts/setup-linux.sh
+git clone -b linux --depth 1 https://github.com/W-L-Delta/llama-local-light-harness.git ~/llama-local-light-harness
+bash ~/llama-local-light-harness/scripts/setup-linux.sh
 
 systemctl --user start tlh-server
-~/llama-local/scripts/open-panel.sh
+~/llama-local-light-harness/scripts/open-panel.sh
 ```
 
 Linux 默认没有 WinForms 外壳：`open-panel.sh` 会打开浏览器界面。仓库里还带有一个可选的 GTK 外壳（需要自己装 GTK3 / WebKit2 依赖，安装脚本不处理）。
@@ -68,7 +68,7 @@ Linux 默认没有 WinForms 外壳：`open-panel.sh` 会打开浏览器界面。
 >
 > 在站内搜索模型名 + GGUF，按显存选择量化版本（如 `Q4_K_M`）；下载后放到 `models/`，或在安装时用 `-Model` 指定。
 >
-> 预编译 Windows 包仍需 Python、WebView2 Runtime 和 llama.cpp；Linux 包仍依赖系统 Python 和 systemd。
+> Windows 源码包由 `setup.ps1` 检查环境并编译外壳，仍需 Python 3.10+、WebView2 Runtime 和 llama.cpp；Linux 包仍依赖系统 Python 和 systemd。
 > 后端选择、国内镜像、手动安装、升级与卸载等完整说明见 [docs/INSTALL.md](docs/INSTALL.md)。
 
 ## 功能速览

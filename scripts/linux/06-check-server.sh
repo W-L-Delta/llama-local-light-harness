@@ -11,7 +11,7 @@
 # ============================================================
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
-ROOT="$(cd "$HERE/../.." 2>/dev/null && pwd || echo "$HOME/llama-local")"
+ROOT="$(cd "$HERE/../.." 2>/dev/null && pwd || echo "$HOME/llama-local-light-harness")"
 CONF="${LLAMA_PANEL_CONF:-$ROOT/scripts/llama.conf.ini}"
 LOG="$ROOT/logs/llama-server.log"
 ERR_LOG="$ROOT/logs/llama-server.err.log"

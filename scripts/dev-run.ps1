@@ -1,6 +1,6 @@
 ﻿# dev-run.ps1 —— 开发模式：用仓库里的代码，读安装目录的配置/模型/会话
 #
-# 直接在仓库里跑 panel/app.py 会因为 D:\llama-local\scripts\llama.conf.ini 不存在而
+# 直接在仓库里跑 panel/app.py 会因为 D:\llama-local-light-harness\scripts\llama.conf.ini 不存在而
 # 报「找不到配置文件」。开发时应该「代码来自仓库、数据来自安装目录」：
 param([int]$Port = 8090, [string]$InstallRoot = 'D:\llama.cpp')
 

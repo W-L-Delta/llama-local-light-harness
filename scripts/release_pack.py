@@ -5,8 +5,8 @@
     python scripts/release_pack.py v0.3.0 v0.3.0-linux
 
 产物：dist/TLH-<tag>.zip（源码包；v0.3.0 起资产统一用 TLH- 前缀）。
-Windows 预编译外壳包由 scripts/release_build.py 在源码包基础上叠加
-chat-app/tlh.exe、WebView2 DLL、bin/windowless-runner.exe（见 docs/RELEASING.md）。
+Windows 与 Linux 的源码发布包由 scripts/release_build.py 统一构建：
+TLH-<tag>-win.zip / TLH-<tag>-linux.zip（见 docs/RELEASING.md）。
 规则：
 * 用 `git archive` 打 tag 里的内容（不是工作区，防脏改动混进包）；
 * 删掉 `docs/img/`、`__pycache__/`、`.pyc`、`.pytest_cache/`、外壳运行产物；
@@ -27,7 +27,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PREFIX = "llama-local/"
+PREFIX = "llama-local-light-harness/"
 BAD_PARTS = ("docs/img/", "__pycache__/", ".pytest_cache/")
 BAD_SUFFIX = (".pyc", ".pyo")
 BAD_NAMES = ("shell.lock", ".job-output.log", "step-report.txt")
@@ -192,7 +192,7 @@ def pack(ref: str, out_dir: Path | None = None, name: str | None = None,
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description="打 TLH 源码包（预编译外壳包见 release_build.py）")
+    ap = argparse.ArgumentParser(description="打 TLH 源码包（双平台发布构建见 release_build.py）")
     ap.add_argument("refs", nargs="+", help="tag，如 v0.3.0（main）/ v0.3.0-linux（linux）")
     ap.add_argument("--out-dir", default="", help="输出目录（默认 dist/）")
     args = ap.parse_args(argv)
