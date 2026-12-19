@@ -44,6 +44,11 @@ class WelcomeStateTest(unittest.TestCase):
         self.assertIn('I18N.t("你好，这里是 TL Harness")', read("render-msg.js"))
         self.assertIn('"你好，这里是 TL Harness": "Hi, this is TL Harness"', read("i18n.js"))
 
+    def test_welcome_text_is_not_selectable_or_draggable(self):
+        self.assertIn(".empty.welcome, .empty.welcome * { -webkit-user-select: none; user-select: none; }", CSS)
+        self.assertIn("pointer-events: none; -webkit-user-drag: none;", CSS)
+        self.assertIn('draggable="false"', read("render-msg.js"))
+
     def test_penrose_mark_rotates_slowly_clockwise(self):
         self.assertIn("animation: welcomeSpin 24s linear infinite", CSS)
         self.assertIn("@keyframes welcomeSpin", CSS)

@@ -284,3 +284,8 @@ button:focus-visible, .chip:focus-visible, .ws:focus-visible, .conv:focus-visibl
 /* ---- welcome Penrose mark: slow clockwise rotation ---- */
 .empty.welcome .welcome-mark { animation: welcomeSpin 24s linear infinite; transform-origin: 50% 50%; }
 @keyframes welcomeSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
+
+/* ---- welcome copy is decorative: no text selection or image dragging ---- */
+.empty.welcome, .empty.welcome * { -webkit-user-select: none; user-select: none; }
+.empty.welcome .welcome-mark { pointer-events: none; -webkit-user-drag: none; user-drag: none; }
