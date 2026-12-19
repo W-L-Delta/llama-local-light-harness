@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import os
+import statistics
 import time
 
 from config import backup_conf, cfg_get, parse_conf, resolve_path, update_conf
@@ -400,41 +401,85 @@ class OpsMixin:
 
         prompt = str(payload.get("prompt") or "用一句话介绍你自己。")[:2000]
         max_tokens = max(8, min(512, as_int(payload.get("max_tokens"), 64)))
-        started = time.time()
-        try:
+        sample_count = max(1, min(5, as_int(payload.get("samples"), 3)))
+        model_id = loaded["id"]
+
+        def _one(limit: int):
+            started = time.time()
             result = http_json(
                 f"http://127.0.0.1:{port}/v1/chat/completions",
                 timeout=300,
                 payload={
-                    "model": loaded["id"],
+                    "model": model_id,
                     "messages": [{"role": "user", "content": prompt}],
-                    "max_tokens": max_tokens,
+                    "max_tokens": limit,
                     "temperature": 0.2,
                     "stream": False,
                 },
             )
+            elapsed = time.time() - started
+            usage = result.get("usage") or {}
+            timings = result.get("timings") if isinstance(result.get("timings"), dict) else {}
+            completion = int(usage.get("completion_tokens") or timings.get("predicted_n") or 0)
+            prompt_tokens = int(usage.get("prompt_tokens") or timings.get("prompt_n") or 0)
+            try:
+                decode_ms = float(timings.get("predicted_ms") or 0)
+            except (TypeError, ValueError):
+                decode_ms = 0.0
+            try:
+                tps = float(timings.get("predicted_per_second") or 0)
+            except (TypeError, ValueError):
+                tps = 0.0
+            if not tps and completion and decode_ms > 0:
+                tps = completion / (decode_ms / 1000.0)
+            if not tps and completion and elapsed > 0:
+                tps = completion / elapsed
+            if not decode_ms and tps > 0 and completion:
+                decode_ms = completion / tps * 1000.0
+            if not decode_ms:
+                decode_ms = elapsed * 1000.0
+            content = ""
+            try:
+                message = result["choices"][0]["message"]
+                content = message.get("content") or ""
+                if not content.strip():
+                    reasoning = message.get("reasoning_content") or message.get("reasoning") or ""
+                    if reasoning.strip():
+                        content = "（思考过程）" + reasoning.strip()
+            except (KeyError, IndexError, TypeError):
+                pass
+            return {
+                "tps": float(tps),
+                "completion_tokens": completion,
+                "prompt_tokens": prompt_tokens,
+                "decode_ms": round(decode_ms, 1),
+                "elapsed_ms": round(elapsed * 1000.0),
+            }, content
+
+        try:
+            # 丢弃一次短预热，再取 N 次实测的中位；降低首请求/瞬时抖动的影响。
+            _one(max(8, min(16, max_tokens)))
+            measured = [_one(max_tokens) for _ in range(sample_count)]
         except Exception as exc:  # noqa: BLE001
             return self._error(f"请求失败: {exc}", 502)
 
-        elapsed = time.time() - started
-        usage = result.get("usage") or {}
-        timings = result.get("timings") or {}
-        completion = usage.get("completion_tokens") or 0
-        content = ""
-        try:
-            message = result["choices"][0]["message"]
-            content = message.get("content") or ""
-            if not content.strip():
-                # R1 这类推理模型在 max_tokens 较小时，正文可能为空，
-                # 内容全在 reasoning_content（思考过程）里。
-                reasoning = message.get("reasoning_content") or message.get("reasoning") or ""
-                if reasoning.strip():
-                    content = "（思考过程）" + reasoning.strip()
-        except (KeyError, IndexError, TypeError):
-            pass
-        tps_val = round(timings.get("predicted_per_second")
-                        or (completion / elapsed if elapsed else 0), 1)
-        # 记下这张卡的实测速度，一键推荐里优先用它（比按带宽估的准）
+        ordered = sorted(measured, key=lambda item: item[0]["tps"])
+        middle = ordered[len(ordered) // 2][0]
+        tps_values = [run["tps"] for run, _text in measured]
+        tps_med = round(statistics.median(tps_values), 1)
+        tps_min = round(min(tps_values), 1)
+        tps_max = round(max(tps_values), 1)
+        if tps_med <= 0:
+            return self._error("响应里没有可用的生成速度", 502)
+        completion_tokens = int(statistics.median([r["completion_tokens"] for r, _ in measured]))
+        prompt_tokens = int(statistics.median([r["prompt_tokens"] for r, _ in measured]))
+        decode_ms = int(round(statistics.median([r["decode_ms"] for r, _ in measured])))
+        elapsed_ms = int(round(statistics.median([r["elapsed_ms"] for r, _ in measured])))
+        depth = prompt_tokens + completion_tokens
+        max_ctx = int(loaded.get("n_ctx") or 0)
+        text = ordered[len(ordered) // 2][1]
+
+        # 记下这张卡的实测速度；同时记清实际测到的 token 深度（不是加载的最大上下文）。
         bench_role = str(payload.get("role") or "").strip().lower()
         if not bench_role:
             for r, m in (build_models(values) or {}).items():
@@ -452,10 +497,18 @@ class OpsMixin:
             info = (build_models(values) or {}).get(bench_role) or {}
             hw = hardware_snapshot(exclude_role=bench_role)
             fp = tuner_cache.make_fingerprint(
-                info, hw, props.get("build_info") or "", "manual-test-v1")
+                info, hw, props.get("build_info") or "", "manual-test-v2")
             tuner_cache.merge_entry(bench_role, {
-                "tps": tps_val,
-                "ctx": int(loaded.get("n_ctx") or 0),
+                "tps": tps_med,
+                "ctx": depth,
+                "tested_depth": depth,
+                "max_ctx": max_ctx,
+                "tested_prompt_tokens": prompt_tokens,
+                "tested_completion_tokens": completion_tokens,
+                "sample_count": len(measured),
+                "tps_min": tps_min,
+                "tps_max": tps_max,
+                "kind": "chat_quick",
                 "ts": int(time.time()),
                 **fp,
             })
@@ -463,13 +516,21 @@ class OpsMixin:
             pass
         return self._json({
             "ok": True,
-            "model": loaded["id"],
-            "elapsed_ms": round(elapsed * 1000),
-            "completion_tokens": completion,
-            "prompt_tokens": usage.get("prompt_tokens"),
-            "tps": tps_val,
-            "prompt_tps": round(timings.get("prompt_per_second") or 0, 1) or None,
-            "text": content[:400],
+            "model": model_id,
+            "tps": tps_med,
+            "tps_min": tps_min,
+            "tps_max": tps_max,
+            "sample_count": len(measured),
+            "completion_tokens": completion_tokens,
+            "prompt_tokens": prompt_tokens,
+            "decode_ms": decode_ms,
+            "elapsed_ms": elapsed_ms,
+            "tested_depth": depth,
+            "max_ctx": max_ctx,
+            "samples": [
+                {"tps": round(r["tps"], 1), "completion_tokens": r["completion_tokens"],
+                 "decode_ms": r["decode_ms"], "elapsed_ms": r["elapsed_ms"]}
+                for r, _ in measured
+            ],
+            "text": text[:400],
         })
-
-

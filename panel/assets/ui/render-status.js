@@ -335,7 +335,7 @@
     });
     set("#fPid", "—");
     set("#fTps", "—");
-    // 进程号、上次生成速度也属于本机数据
+    // 进程号、最近日志速度也属于本机数据
     document.querySelectorAll(".metric .v, .kv .v").forEach((el) => {
       if (/^\d+$/.test((el.textContent || "").trim())) el.textContent = "—";
     });
@@ -367,7 +367,7 @@
     engram_ssd: "Engram 表按 SSD 分页（{size} GB）：显存/内存都不计整张表，只留 {cache} MiB 行缓存（OS page cache 另算）。",
     engram_ram: "Engram 表常驻内存（{size} GB）：内存预算已加回。",
     engram_vram: "Engram 表常驻显存（{size} GB）：显存预算已加回，可能放不下；放不下会启动失败，建议改 SSD / 内存。",
-    bench: "最近一次测速：{tps} tok/s（记录于 ctx {ctx}）。",
+    bench: "最近一次测速：{tps} tok/s（短文本单次测速，实测深度约 {depth} tokens；不代表长上下文速度）。",
     recommend_hint: "需要按用途 / 质量 / 并发重算一套具体数值：点右上角「一键推荐」。",
   };
   const TIP_META = "本机 {gpu} · 显存已用 {used}/{total} MiB · {model} · ngl {ngl}/{layers} · ctx {ctx}";

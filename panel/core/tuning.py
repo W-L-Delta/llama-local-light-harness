@@ -323,7 +323,9 @@ def tuning_reference(role: str = "") -> dict:
             item("parallel", "info", {"parallel": parallel, "ctx": ctx})
         bench = load_bench().get(role) or {}
         if bench.get("tps"):
-            item("bench", "info", {"tps": round(float(bench["tps"]), 1), "ctx": bench.get("ctx") or "—"})
+            depth = bench.get("tested_depth")
+            item("bench", "info", {"tps": round(float(bench["tps"]), 1),
+                                    "depth": int(depth) if depth else "—"})
     # Engram（W3-05）：位置决定预算去向；没选位置也提示一句，避免按普通权重白算
     if split["engram_mb"] > 0:
         size_gb = round(split["engram_mb"] / 1024.0, 1)
@@ -410,10 +412,13 @@ def _rec_speed(role: str, info: dict, quant: str, weights_mb: float, experts: in
     tps = 0.0
     if bench.get("tps"):
         tps = float(bench["tps"])
-        bench_ctx = int(bench.get("ctx") or 0)
-        tps_src = f"实测（ctx {bench_ctx or '—'}）"
-        if ctx and bench_ctx and abs(bench_ctx - ctx) > max(4096, ctx // 4):
-            tps_src += "，与当前 ctx 不同"
+        depth = int(bench.get("tested_depth") or 0)
+        if depth > 0:
+            tps_src = f"短文本实测（约 {depth} tokens；不代表长上下文）"
+            if ctx and abs(ctx - depth) > max(4096, ctx // 4):
+                tps_src += f"；当前推荐 ctx {ctx} 未实测"
+        else:
+            tps_src = "短文本旧实测（测试长度未知；不代表长上下文）"
     else:
         active_mb = active_weights_mb(
             weights_mb, experts, experts_used,

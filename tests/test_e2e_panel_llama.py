@@ -32,6 +32,9 @@ class _FakeLlama(BaseHTTPRequestHandler):
     """只实现面板会碰的三个只读入口 + chat/completions。"""
 
     seen = []
+    # 按顺序消费的脚本：每项可设 completion_tokens / prompt_tokens / predicted_per_second / content；
+    # 为空时使用默认的 1-token "pong" 响应（契约测试用）。
+    plan = []
 
     def log_message(self, *args):   # 静音
         pass
@@ -48,7 +51,8 @@ class _FakeLlama(BaseHTTPRequestHandler):
         if self.path.startswith("/health"):
             return self._json({"status": "ok"})
         if self.path.startswith("/v1/models"):
-            return self._json({"object": "list", "data": [{"id": "fake-model", "object": "model"}]})
+            return self._json({"object": "list", "data": [{
+                "id": "fake-model", "object": "model", "meta": {"n_ctx": 2048}}]})
         if self.path.startswith("/props"):
             return self._json({"model_path": "fake.gguf", "model_alias": "fake-model"})
         return self._json({"error": "not found"}, 404)
@@ -58,11 +62,28 @@ class _FakeLlama(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(n) or b"{}")
         if self.path.startswith("/v1/chat/completions"):
             _FakeLlama.seen.append(body)
+            item = _FakeLlama.plan.pop(0) if _FakeLlama.plan else None
+            if item is None:
+                return self._json({
+                    "choices": [{"message": {"role": "assistant", "content": "pong"},
+                                 "finish_reason": "stop"}],
+                    "usage": {"prompt_tokens": 3, "completion_tokens": 1},
+                    "timings": {"predicted_ms": 1.0},
+                })
+            completion = int(item.get("completion_tokens", 1))
+            prompt_tokens = int(item.get("prompt_tokens", 3))
+            tps = item.get("predicted_per_second")
+            if tps:
+                timings = {"predicted_n": completion,
+                           "predicted_ms": completion / float(tps) * 1000.0,
+                           "predicted_per_second": float(tps)}
+            else:
+                timings = {"predicted_ms": float(item.get("predicted_ms", 1.0))}
             return self._json({
-                "choices": [{"message": {"role": "assistant", "content": "pong"},
+                "choices": [{"message": {"role": "assistant", "content": item.get("content", "pong")},
                              "finish_reason": "stop"}],
-                "usage": {"prompt_tokens": 3, "completion_tokens": 1},
-                "timings": {"predicted_ms": 1.0},
+                "usage": {"prompt_tokens": prompt_tokens, "completion_tokens": completion},
+                "timings": timings,
             })
         return self._json({"error": "not found"}, 404)
 
@@ -156,6 +177,38 @@ class PanelLlamaContractTest(unittest.TestCase):
         self.assertEqual(sent["messages"], [{"role": "user", "content": "ping"}])
         self.assertEqual(sent.get("max_tokens"), 16)
         self.assertIs(sent.get("stream"), False)               # 运维自检不走流式
+
+    def test_test_endpoint_medians_samples_and_records_actual_depth(self):
+        _FakeLlama.plan = [
+            {"completion_tokens": 8, "predicted_per_second": 100.0, "prompt_tokens": 4},   # warmup
+            {"completion_tokens": 16, "predicted_per_second": 30.0, "prompt_tokens": 4, "content": "a"},
+            {"completion_tokens": 16, "predicted_per_second": 50.0, "prompt_tokens": 4, "content": "b"},
+            {"completion_tokens": 16, "predicted_per_second": 40.0, "prompt_tokens": 4, "content": "c"},
+        ]
+        try:
+            status, body = self._post("/api/test", {"prompt": "ping", "max_tokens": 16})
+        finally:
+            _FakeLlama.plan = []
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body["sample_count"], 3)
+        self.assertEqual(body["tps"], 40.0)        # median(30, 50, 40) = 40
+        self.assertEqual(body["tps_min"], 30.0)
+        self.assertEqual(body["tps_max"], 50.0)
+        self.assertEqual(body["completion_tokens"], 16)
+        self.assertEqual(body["decode_ms"], 400)   # 16 tokens / 40 tok/s
+        self.assertEqual(body["tested_depth"], 20)  # 4 prompt + 16 completion
+        self.assertEqual(body["max_ctx"], 2048)
+        self.assertEqual(body["samples"][0]["tps"], 30.0)
+        bench = json.loads((self.tmp / "data" / "bench.json").read_text(encoding="utf-8"))
+        entry = bench["base"]
+        self.assertEqual(entry["tps"], 40.0)
+        self.assertEqual(entry["ctx"], 20)
+        self.assertEqual(entry["tested_depth"], 20)
+        self.assertEqual(entry["max_ctx"], 2048)
+        self.assertEqual(entry["sample_count"], 3)
+        self.assertEqual(entry["kind"], "chat_quick")
+        self.assertEqual(entry["tps_min"], 30.0)
+        self.assertEqual(entry["tps_max"], 50.0)
 
     def test_upstream_down_is_reported_not_crashed(self):
         # 把 conf 临时指向一个没人监听的端口：面板必须回 409/502，而不是 500 或挂住。

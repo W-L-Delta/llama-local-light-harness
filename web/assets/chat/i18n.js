@@ -325,7 +325,7 @@ I18N.register({
   "复制这条回答的原文": "Copy the original text of this answer",
   "重新生成这条回答": "Regenerate this answer",
   "删除这一轮（提问+回答）": "Delete this turn (question + answer)",
-  "prompt {p} · completion {c}": "prompt {p} · completion {c}",
+  "⚡ 为 completion tokens（{c}）；prompt {p} 另计": "⚡ is completion tokens ({c}); prompt ({p}) is counted separately",
   "completion ÷ 解码耗时（不含 prompt 预填充与工具往返）":
     "completion ÷ decode time (excludes prompt prefill and tool round-trips)",
   "completion ÷ 本轮耗时（旧消息：可能含预填充）":

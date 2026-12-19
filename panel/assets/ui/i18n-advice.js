@@ -85,8 +85,8 @@ window.UI_I18N_ADVICE = {
     "Engram table is resident in RAM ({size} GB): the RAM budget includes it again.",
   "Engram 表常驻显存（{size} GB）：显存预算已加回，可能放不下；放不下会启动失败，建议改 SSD / 内存。":
     "Engram table is resident in VRAM ({size} GB): the VRAM budget includes it again and may not fit; if it doesn't, startup fails — use SSD or RAM instead.",
-  "最近一次测速：{tps} tok/s（记录于 ctx {ctx}）。":
-    "Latest benchmark: {tps} tok/s (recorded at ctx {ctx}).",
+  "最近一次测速：{tps} tok/s（短文本单次测速，实测深度约 {depth} tokens；不代表长上下文速度）。":
+    "Latest benchmark: {tps} tok/s (short single-shot test at about {depth} tokens depth; not representative of long-context speed).",
   "需要按用途 / 质量 / 并发重算一套具体数值：点右上角「一键推荐」。":
     "To recalculate values for purpose / quality / concurrency, use “Recommend” at the top right.",
   "本机 {gpu} · 显存已用 {used}/{total} MiB · {model} · ngl {ngl}/{layers} · ctx {ctx}":
