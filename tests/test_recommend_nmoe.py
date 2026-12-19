@@ -14,7 +14,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "panel"))
 
-from core import panelhwinfo, tuning  # noqa: E402
+from core import panelhwinfo, tuning, tuning_apply  # noqa: E402
 
 SIZE_BYTES = 30 * 1024 ** 3
 LAYERS = 48
@@ -292,12 +292,12 @@ class RecommendApplyMoeFieldTest(unittest.TestCase):
                      "mtp_model": "", "engram_mode": "", "engram_path_cfg": "",
                      "cpu_moe": False, "n_cpu_moe": 0}
         patches = [
-            mock.patch.object(tuning, "parse_conf", lambda: {"models": {"active": "base"}}),
-            mock.patch.object(tuning, "all_roles", lambda v: {"base": {}}),
-            mock.patch.object(tuning, "build_models", lambda v: {"base": self.info}),
-            mock.patch.object(tuning, "backup_conf", lambda: None),
-            mock.patch.object(tuning, "update_conf", lambda upd: self.updates.append(upd)),
-            mock.patch.object(tuning, "log", lambda *a, **k: None),
+            mock.patch.object(tuning_apply, "parse_conf", lambda: {"models": {"active": "base"}}),
+            mock.patch.object(tuning_apply, "all_roles", lambda v: {"base": {}}),
+            mock.patch.object(tuning_apply, "build_models", lambda v: {"base": self.info}),
+            mock.patch.object(tuning_apply, "backup_conf", lambda: None),
+            mock.patch.object(tuning_apply, "update_conf", lambda upd: self.updates.append(upd)),
+            mock.patch.object(tuning_apply, "log", lambda *a, **k: None),
         ]
         for p in patches:
             p.start()
@@ -308,7 +308,7 @@ class RecommendApplyMoeFieldTest(unittest.TestCase):
                  "cache_type_k": "q8_0", "cache_type_v": "q4_0",
                  "flash_attn": "on", "extra_args": ""}
         apply.update(extra)
-        return tuning.apply_recommend({"model": "base", "apply": apply})
+        return tuning_apply.apply_recommend({"model": "base", "apply": apply})
 
     def test_writes_cpu_moe_field(self):
         result = self._apply(cpu_moe="true", n_cpu_moe="0")

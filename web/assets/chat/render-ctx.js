@@ -1,6 +1,6 @@
 (function () {
 // render-ctx.js —— 上下文占用环（圆环、明细浮层、估算）
-// 说明：与同目录模块共享全局作用域（classic script），加载顺序见 HTML。
+// 说明：与同目录模块共享全局作用域（classic script），加载顺序见 main.js 的 import 图。
 
   // ---------------- 上下文占用环 ----------------
   let ctxLimit = 0;

@@ -1,6 +1,6 @@
 (function () {
 // state.js —— 对话页模块
-// 说明：与同目录模块共享全局作用域（classic script），加载顺序见 HTML。
+// 说明：与同目录模块共享全局作用域（classic script），加载顺序见 main.js 的 import 图。
 
   // 历史默认值：服务端 merge_ui_state / 旧会话文件也按这几个中文哨兵识别，不能直接随
   // 界面语言改写；显示层用下面的 helper 翻译（W4-22）。

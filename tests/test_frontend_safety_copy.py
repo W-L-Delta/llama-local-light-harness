@@ -172,7 +172,7 @@ class B08VisionCopyTest(unittest.TestCase):
         self.assertIn('T("%s")' % key, rc)
         self.assertIn('"%s":' % key, I18N_EN)
         # 名字不匹配不再拦截创建；后端名字/维度只作为 warning
-        self.assertIn("仍可使用", (ROOT / "panel" / "api" / "post_models.py").read_text(encoding="utf-8"))
+        self.assertIn("仍可使用", (ROOT / "panel" / "api" / "post_models_cards.py").read_text(encoding="utf-8"))
         self.assertIn("仍可使用", (ROOT / "panel" / "modelcards_build.py").read_text(encoding="utf-8"))
         self.assertIn("投影与模型名不匹配", (ROOT / "panel" / "modelcards_build.py").read_text(encoding="utf-8"))
 

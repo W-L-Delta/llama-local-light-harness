@@ -11,7 +11,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "panel"))
 
-from core import tuner  # noqa: E402
+from core import tuner, tuner_conf, tuner_runner, tuning_apply  # noqa: E402
 
 
 def probes_for(metric: float) -> dict:
@@ -534,7 +534,7 @@ class GateTest(unittest.TestCase):
           "ram_total_gb": 64, "ram_used_gb": 8, "ram_bw_gbs": 50.0, "cpu_threads": 16}
 
     def _gate(self, ram_reserve=3.0):
-        with mock.patch.object(tuner, "card_settings", return_value={
+        with mock.patch.object(tuner_conf, "card_settings", return_value={
                 "vision": False, "flash_attn": True, "extra_args": ""}):
             return tuner._gate_context({"gpu": {}}, "base", self.INFO, self.META,
                                        self.HW, ram_reserve)
@@ -683,7 +683,7 @@ class TuneRevertTest(unittest.TestCase):
             mock.patch.object(tuner, "parse_conf", return_value={"models": {"active": "base"}}),
             mock.patch.object(tuner, "all_roles", return_value={"base": {}}),
             mock.patch.object(tuner, "build_models", return_value={"base": info}),
-            mock.patch.object(tuner, "card_settings", return_value={
+            mock.patch.object(tuner_runner, "card_settings", return_value={
                 "parallel": 1, "flash_attn": True, "vision": False, "web": False,
                 "extra_args": ""}),
             mock.patch.object(tuner.tuner_cache, "read_all",
@@ -726,7 +726,7 @@ class ApplyTunedFieldsTest(unittest.TestCase):
 
     def setUp(self):
         from core import tuning
-        self.tuning = tuning
+        self.tuning = tuning_apply
         self.updates = []
         self.info = {"path": "C:/models/m.gguf", "vision_ok": False, "sampling": {},
                      "threads": 8, "parallel": 1, "batch_size": "2048",
@@ -735,15 +735,15 @@ class ApplyTunedFieldsTest(unittest.TestCase):
                      "engram_path_cfg": "", "cpu_moe": False, "n_cpu_moe": 0,
                      "moe_cache_mib": 0, "moe_cache_cpu_share": ""}
         patches = [
-            mock.patch.object(tuning, "parse_conf",
+            mock.patch.object(tuning_apply, "parse_conf",
                               lambda: {"models": {"active": "base"}}),
-            mock.patch.object(tuning, "all_roles", lambda v: {"base": {}}),
-            mock.patch.object(tuning, "build_models",
+            mock.patch.object(tuning_apply, "all_roles", lambda v: {"base": {}}),
+            mock.patch.object(tuning_apply, "build_models",
                               lambda v: {"base": self.info}),
-            mock.patch.object(tuning, "backup_conf", lambda: None),
-            mock.patch.object(tuning, "update_conf",
+            mock.patch.object(tuning_apply, "backup_conf", lambda: None),
+            mock.patch.object(tuning_apply, "update_conf",
                               lambda upd: self.updates.append(upd)),
-            mock.patch.object(tuning, "log", lambda *a, **k: None),
+            mock.patch.object(tuning_apply, "log", lambda *a, **k: None),
         ]
         for p in patches:
             p.start()

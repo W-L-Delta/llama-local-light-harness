@@ -40,8 +40,8 @@ class I18nButtonTest(unittest.TestCase):
 
 
 class DialogStackTest(unittest.TestCase):
-    def test_core_owns_topmost_check(self):
-        src = _read("core.js")
+    def test_dialogs_module_owns_topmost_check(self):
+        src = _read("dialogs.js")
         self.assertIn("function topDialogMask(", src)
         self.assertIn("if (topDialogMask() !== mask) return;", src)
 

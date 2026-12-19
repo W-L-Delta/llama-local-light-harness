@@ -86,7 +86,7 @@ class AgentRenderJsTest(unittest.TestCase):
     def test_tool_descriptions_follow_the_language(self):
         """工具目录只有服务端一份；前端按界面语言在 desc / desc_en 里挑。"""
         policy = read("tools-policy.js")
-        tools = (ROOT / "panel" / "tools.py").read_text(encoding="utf-8")
+        tools = (ROOT / "panel" / "tools_catalog.py").read_text(encoding="utf-8")
         self.assertIn("t.desc_en", policy)
         self.assertIn("function toolDesc(t)", policy)
         self.assertIn('def tools_for(level: str, lang: str = "zh")', tools)

@@ -1,6 +1,6 @@
 (function () {
 // send.js —— 对话页模块
-// 说明：与同目录模块共享全局作用域（classic script），加载顺序见 HTML。
+// 说明：与同目录模块共享全局作用域（classic script），加载顺序见 main.js 的 import 图。
 
   // ---------------- 发送 ----------------
   let listingCache = { path: "", at: 0, text: "" };

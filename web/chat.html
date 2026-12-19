@@ -91,37 +91,9 @@
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="/assets/i18n.js"></script>
-<script src="/assets/chat/i18n.js"></script>
-<script src="/assets/chat/pure.js"></script>
-<script src="/assets/chat/syntax.js"></script>
-<script src="/assets/chat/core.js"></script>
-<script src="/ui-assets/ui/pick-file.js"></script>
-<script src="/assets/chat/tooltip.js"></script>
-<script src="/ui-assets/ui/dropdown.js"></script>
-<script src="/assets/chat/state.js"></script>
-<script src="/assets/chat/render-sidebar.js"></script>
-<script src="/assets/chat/render-ctx.js"></script>
-<script src="/assets/chat/render-msg.js"></script>
-<script src="/assets/chat/render.js"></script>
-<script src="/assets/chat/settings.js"></script>
-<script src="/assets/chat/workspaces.js"></script>
-<script src="/assets/chat/send.js"></script>
-<script src="/assets/chat/summarize.js"></script>
-<script src="/assets/chat/tools-policy.js"></script>
-<script src="/assets/chat/tools-ui.js"></script>
-<script src="/assets/chat/tools.js"></script>
-<script src="/assets/chat/agent-client.js"></script>
-<script src="/assets/chat/agent-render.js"></script>
-<script src="/assets/chat/queue.js"></script>
-<script src="/assets/chat/events-input.js"></script>
-<script src="/assets/chat/events-model.js"></script>
-<script src="/assets/chat/events-settings.js"></script>
-<script src="/assets/chat/events.js"></script>
-<script src="/assets/chat/init.js"></script>
-
+<!-- 对话页模块入口：显式依赖顺序见 /assets/chat/main.js；katex 是第三方经典脚本，须在模块前加载 -->
 <script src="/vendor/katex/katex.min.js"></script>
-<script src="/assets/chat/skins.js"></script>
+<script type="module" src="/assets/chat/main.js"></script>
   <div id="permMenu" class="perm-menu" style="display:none"></div>
   <div id="lightbox" title="点击关闭" data-i18n-title="点击关闭"><img alt=""></div>
 </body>

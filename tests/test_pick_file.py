@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
+from _chat_assets import loaded_urls
 sys.path.insert(0, str(ROOT / "panel"))
 
 from core import pickfile  # noqa: E402
@@ -361,7 +362,7 @@ class ManualMmprojTest(unittest.TestCase):
 class PickFileUiGuardTest(unittest.TestCase):
     def test_picker_is_loaded_by_both_pages(self):
         self.assertIn('/ui-assets/ui/pick-file.js', UI)
-        self.assertIn('/ui-assets/ui/pick-file.js', CHAT_HTML)
+        self.assertIn('/ui-assets/ui/pick-file.js', loaded_urls())
 
     def test_csharp_bridge_and_fallback(self):
         src = (ROOT / "chat-app" / "src" / "PickFile.cs").read_text(encoding="utf-8")

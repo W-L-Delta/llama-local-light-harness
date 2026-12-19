@@ -50,66 +50,10 @@ $ReadyTimeout = 240
 # --------------------------------------------------------------------------
 #  小工具
 # --------------------------------------------------------------------------
-function Say([string]$Message) {
-    # PrintArgs（两端一致性测试）时人类可读输出走 stderr，stdout 只留 argv
-    if ($PrintArgs) { [Console]::Error.WriteLine($Message); return }
-    Write-Host $Message
-}
 
-function Write-Guard([string]$Message) {
-    try {
-        if (-not (Test-Path $Logs)) { New-Item -ItemType Directory -Force -Path $Logs | Out-Null }
-        $line = '{0}  {1}' -f (Get-Date).ToString('yyyy-MM-dd HH:mm:ss'), $Message
-        Add-Content -LiteralPath $GuardLog -Value $line -Encoding UTF8
-    } catch { }
-}
+# 小工具/通用辅助在独立脚本里定义，点源进当前作用域（复用上面的脚本变量）
+. (Join-Path $ScriptDir 'start-llama-common.ps1')
 
-function Read-Ini([string]$Path) {
-    $conf = @{}
-    $section = 'global'
-    $conf[$section] = @{}
-    foreach ($line in Get-Content -LiteralPath $Path -Encoding UTF8) {
-        $text = $line.Trim()
-        if (-not $text) { continue }
-        if ($text[0] -eq '#' -or $text[0] -eq ';') { continue }
-        if ($text -match '^\[(.+)\]$') {
-            $section = $Matches[1].Trim().ToLowerInvariant()
-            if (-not $conf.ContainsKey($section)) { $conf[$section] = @{} }
-            continue
-        }
-        $idx = $text.IndexOf('=')
-        if ($idx -lt 1) { continue }
-        $key = $text.Substring(0, $idx).Trim().ToLowerInvariant()
-        $value = $text.Substring($idx + 1)
-        # 行内注释只认「空白 + #/;」或值本身以 #/; 开头：
-        # Windows 文件名合法包含 #，以前用 IndexOf('#') 会把 D:\m\qwen#4.gguf
-        # 截成 D:\m\qwen，启动时才报「模型文件不存在」（审计 P2-19）。
-        $value = $value -replace '\s[#;].*$', ''
-        if ($value -match '^[#;]') { $value = '' }
-        if (-not $conf.ContainsKey($section)) { $conf[$section] = @{} }
-        $conf[$section][$key] = $value.Trim()
-    }
-    return $conf
-}
-
-function Get-Val($Ini, [string]$Section, [string]$Key, [string]$Default = '') {
-    if ($Ini.ContainsKey($Section) -and $Ini[$Section].ContainsKey($Key)) {
-        $v = $Ini[$Section][$Key]
-        if ($v -ne '') { return $v }
-    }
-    return $Default
-}
-
-function To-Int([string]$Value, [int]$Default) {
-    $parsed = 0
-    if ([int]::TryParse($Value, [ref]$parsed)) { return $parsed }
-    return $Default
-}
-
-function Resolve-Rel([string]$Path) {
-    if ([System.IO.Path]::IsPathRooted($Path)) { return $Path }
-    return (Join-Path $Root $Path)
-}
 
 # 实际用哪个 llama-server：[llama] server_exe 非空时严格使用它，留空才自动探测。
 # 注意这里在启动互斥/停旧进程之前解析；显式路径不存在不会回退。
@@ -154,81 +98,6 @@ if ($PrintServer) {
     exit 0
 }
 
-function Test-Health([int]$Port) {
-    try {
-        $resp = Invoke-WebRequest -Uri ("http://127.0.0.1:$Port/health") -UseBasicParsing -TimeoutSec 2
-        return ($resp.StatusCode -eq 200 -and $resp.Content -match '"status"\s*:\s*"ok"')
-    } catch {
-        return $false
-    }
-}
-
-function Stop-Server {
-    $stopped = 0
-    if (Test-Path $PidFile) {
-        $raw = (Get-Content -LiteralPath $PidFile -Raw -ErrorAction SilentlyContinue)
-        $raw = if ($raw) { $raw.Trim() } else { '' }
-        if ($raw -match '^\d+$') {
-            $proc = Get-Process -Id ([int]$raw) -ErrorAction SilentlyContinue
-            # PID 会被复用：只有确实是 llama-server 才动手
-            if ($proc) {
-                try {
-                    $pname = [System.IO.Path]::GetFileNameWithoutExtension($proc.Path)
-                    if ($pname -notlike 'llama-server*') { $proc = $null }
-                } catch { $proc = $null }
-            }
-            if ($proc) {
-                Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
-                $stopped++
-            }
-        }
-    }
-    # 兜底: 任何从本目录启动的 llama-server
-    # 实例模式下不能扫全表，否则会把其它常驻实例一起杀掉
-    $instanceMode = ($InstancePort -gt 0 -or $StopInstance -gt 0)
-    $procs = if ($instanceMode) { @() } else { @(Get-Process -Name 'llama-server' -ErrorAction SilentlyContinue) }
-    foreach ($proc in $procs) {
-        try {
-            if ($proc.Path -and $proc.Path.StartsWith($Root, [System.StringComparison]::OrdinalIgnoreCase)) {
-                Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
-                $stopped++
-            }
-        } catch { }
-    }
-    Remove-Item -LiteralPath $PidFile -Force -ErrorAction SilentlyContinue
-    if ($stopped -gt 0) { Say "已停止 llama-server (进程数: $stopped)" }
-    return $stopped
-}
-
-function Set-ActiveModel([string]$Role) {
-    $raw = [System.IO.File]::ReadAllText($ConfPath)
-    $bom = $raw.Length -gt 0 -and $raw[0] -eq [char]0xFEFF
-    if ($bom) { $raw = $raw.Substring(1) }
-    $new = [regex]::new('(?m)^(\s*active\s*=\s*)\S+').Replace($raw, ('${1}' + $Role), 1)
-    if ($new -ne $raw) {
-        if ($bom) { $new = [char]0xFEFF + $new }
-        [System.IO.File]::WriteAllText($ConfPath, $new, (New-Object System.Text.UTF8Encoding($false)))
-    }
-}
-
-function Quote-Arg([string]$Value) {
-    if ($Value -match '[\s"]') { return '"' + ($Value -replace '"', '\"') + '"' }
-    return $Value
-}
-
-function Show-Tail([string]$Path, [int]$Lines = 12) {
-    if (Test-Path $Path) {
-        $tail = Get-Content -LiteralPath $Path -Tail $Lines -ErrorAction SilentlyContinue
-        if ($tail) { $tail | ForEach-Object { Say "  | $_" } }
-    }
-}
-
-$ROLE_MODEL_KEY = @{
-    'base'   = 'model'
-}
-$ROLE_ALIAS_KEY = @{
-    'base'   = 'alias'
-}
 
 # --------------------------------------------------------------------------
 #  主流程
