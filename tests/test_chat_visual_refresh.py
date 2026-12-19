@@ -36,6 +36,12 @@ class WelcomeStateTest(unittest.TestCase):
         self.assertIn("#app:not(.welcome-empty) #tint", CSS)
         self.assertIn("transition: opacity .6s ease", CSS)
 
+    def test_default_user_label_is_here_is(self):
+        self.assertIn('I18N.t("这里是")', read("render-msg.js"))
+        self.assertIn('data-i18n-placeholder="这里是"', read("events-settings.js"))
+        self.assertIn('"这里是": "This is me"', read("i18n.js"))
+        self.assertNotIn('\n  "我": "Me",', read("i18n.js"))
+
     def test_welcome_does_not_add_suggestion_cards(self):
         src = read("render-msg.js") + HTML
         self.assertNotIn("suggest-grid", src)

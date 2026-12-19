@@ -24,7 +24,10 @@ class LaunchParamsGroupingTest(unittest.TestCase):
     def test_think_max_tok_is_not_request_level(self):
         req = card("requestCard")
         self.assertNotIn("sThinkMax", req)
-        self.assertIn('id="thinking"', req, "思考档位仍是请求级")
+        # v0.3.1：思考档位从控制台移到了聊天输入区胶囊，控制台不再有 #thinking。
+        self.assertNotIn('id="thinking"', req)
+        chat_html = (ROOT / "web" / "chat.html").read_text(encoding="utf-8")
+        self.assertIn('id="thinkBtn"', chat_html)
 
     def test_no_separate_launch_card(self):
         self.assertNotIn('id="launchCard"', UI)

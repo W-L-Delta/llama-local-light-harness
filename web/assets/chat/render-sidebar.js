@@ -343,6 +343,129 @@
     if (dot) dot.classList.toggle("on", live);
   }
 
+  // ---- thinking-level pill in the composer ----
+  function currentThinkEntry() {
+    const id = String(window.modelId || modelId || "");
+    const list = window.modelCatalog || [];
+    for (let i = 0; i < list.length; i += 1) {
+      if (list[i] && String(list[i].id) === id) return list[i];
+    }
+    return null;
+  }
+  function thinkLevelText(v) {
+    if (v === "auto") return I18N.t("默认");
+    if (v === "off") return I18N.t("关闭");
+    if (v === "on") return I18N.t("开启");
+    if (v === "low") return I18N.t("低");
+    if (v === "medium") return I18N.t("中");
+    if (v === "high") return I18N.t("高");
+    if (v === "xhigh") return I18N.t("极高");
+    return String(v);
+  }
+  function thinkLevelHint(v) {
+    if (v === "auto") return I18N.t("跟随模型默认");
+    if (v === "off") return I18N.t("关闭思考");
+    if (v === "on") return I18N.t("开启思考");
+    if (v === "low") return I18N.t("少想一点，回答更快");
+    if (v === "medium") return I18N.t("平衡思考与速度");
+    if (v === "high") return I18N.t("多想一点，回答更稳");
+    if (v === "xhigh") return I18N.t("想得最久，适合难题");
+    return "";
+  }
+  function thinkLevelsOf(entry) {
+    const raw = entry && Array.isArray(entry.thinking_levels) ? entry.thinking_levels : [];
+    const out = [];
+    raw.forEach((v) => { if (v && v !== "auto" && out.indexOf(v) < 0) out.push(v); });
+    return out;
+  }
+  function fillThinkMenu(entry, levels, cur) {
+    const menu = $("thinkMenu");
+    if (!menu) return;
+    menu.innerHTML = "";
+    const title = document.createElement("div");
+    title.className = "think-menu-title";
+    title.textContent = I18N.t("思考强度");
+    menu.appendChild(title);
+    ["auto"].concat(levels).forEach((v) => {
+      const opt = document.createElement("button");
+      opt.type = "button";
+      opt.className = "think-option" + (v === cur ? " selected" : "");
+      opt.setAttribute("role", "option");
+      opt.setAttribute("aria-selected", v === cur ? "true" : "false");
+      opt.dataset.value = v;
+      const main = document.createElement("span");
+      main.className = "think-option-main";
+      main.textContent = thinkLevelText(v);
+      const hint = document.createElement("span");
+      hint.className = "think-option-hint";
+      hint.textContent = thinkLevelHint(v);
+      opt.appendChild(main);
+      if (hint.textContent) opt.appendChild(hint);
+      menu.appendChild(opt);
+    });
+    if (levels.indexOf("off") < 0) {
+      const note = document.createElement("div");
+      note.className = "think-menu-note";
+      note.textContent = I18N.t("该模型只能调档位，不能关闭思考");
+      menu.appendChild(note);
+    }
+  }
+  function closeThinkingMenu() {
+    const menu = $("thinkMenu"), btn = $("thinkBtn");
+    if (menu) menu.hidden = true;
+    if (btn) btn.setAttribute("aria-expanded", "false");
+  }
+  function openThinkingMenu() {
+    const btn = $("thinkBtn"), menu = $("thinkMenu"), entry = currentThinkEntry();
+    if (!btn || !menu || !entry) return;
+    const levels = thinkLevelsOf(entry);
+    if (!levels.length) return;
+    let cur = entry.thinking || "auto";
+    if (cur !== "auto" && levels.indexOf(cur) < 0) cur = "auto";
+    fillThinkMenu(entry, levels, cur);
+    menu.hidden = false;
+    btn.setAttribute("aria-expanded", "true");
+    const sel = menu.querySelector(".think-option.selected") || menu.querySelector(".think-option");
+    if (sel) setTimeout(() => { try { sel.focus(); } catch (e) {} }, 0);
+  }
+  function renderThinkingPill() {
+    const btn = $("thinkBtn"), lab = $("thinkLabel");
+    if (!btn || !lab) return;
+    const entry = currentThinkEntry(), levels = thinkLevelsOf(entry), supported = levels.length > 0;
+    let cur = (entry && entry.thinking) || "auto";
+    if (cur !== "auto" && levels.indexOf(cur) < 0) cur = "auto";
+    btn.disabled = !supported;
+    btn.classList.toggle("unsupported", !supported);
+    lab.textContent = supported ? I18N.t("思考：{level}", { level: thinkLevelText(cur) }) : I18N.t("思考：不支持");
+    lab.setAttribute("data-i18n-dynamic", "1");
+    btn.title = supported ? I18N.t("思考强度（当前模型）") : I18N.t("该模型模板不支持思考开关");
+    const menu = $("thinkMenu");
+    if (menu && !menu.hidden) {
+      if (!supported) closeThinkingMenu();
+      else fillThinkMenu(entry, levels, cur);
+    }
+    btn.setAttribute("aria-expanded", menu && !menu.hidden ? "true" : "false");
+  }
+  async function setThinkingLevel(value) {
+    const entry = currentThinkEntry();
+    if (!entry || !entry.role) return false;
+    const prev = entry.thinking || "auto";
+    if (value === prev) { closeThinkingMenu(); renderThinkingPill(); return true; }
+    try {
+      const r = await window.apiPost("/api/model/thinking", { model: entry.role, thinking: value });
+      entry.thinking = (r && r.thinking) || value;
+      if (r && Array.isArray(r.thinking_levels)) entry.thinking_levels = r.thinking_levels;
+      closeThinkingMenu();
+      renderThinkingPill();
+      toast(I18N.t("已保存：下一条消息生效（无需重启）"));
+      return true;
+    } catch (e) {
+      toast(I18N.t("保存失败：{msg}", { msg: e && e.message ? e.message : String(e) }));
+      renderThinkingPill();
+      return false;
+    }
+  }
+
   function renderHeader() {
     const w = ws(), c = conv();
     $("convTitle").textContent = convTitleText(c);
@@ -384,6 +507,7 @@
     updatePermChip();   // 换模型后工具上限/联网跟着这张卡变
     updateMaxtokInfo();
     renderSideStatus();
+    renderThinkingPill();
   }
 
   // ---- 显式导出：classic script 之间只通过这份清单通信 ----
@@ -398,4 +522,8 @@
   window.renderHeader = renderHeader;
   window.ICON_FOLDER = ICON_FOLDER;
   window.renderSideStatus = renderSideStatus;
+  window.renderThinkingPill = renderThinkingPill;
+  window.openThinkingMenu = openThinkingMenu;
+  window.closeThinkingMenu = closeThinkingMenu;
+  window.setThinkingLevel = setThinkingLevel;
 })();
