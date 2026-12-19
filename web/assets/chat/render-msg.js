@@ -478,7 +478,7 @@
     const c = conv();
     if (!c.messages.length) {
       box.innerHTML = '<div class="empty welcome">' +
-        '<img class="welcome-mark" src="/assets/app.png" alt="" aria-hidden="true">' +
+        '<img class="welcome-mark" src="/assets/app.png" alt="" aria-hidden="true" draggable="false">' +
         '<div class="welcome-eyebrow">' + esc(I18N.t("本地 · 私密 · LLAMA.CPP")) + '</div>' +
         '<b>' + esc(I18N.t("你好，这里是 TL Harness")) + '</b>' +
         '<p>' + esc(I18N.t("在下面输入问题，或把文件拖进来开始对话。")) + '</p>' +
