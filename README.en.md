@@ -35,7 +35,7 @@ Local model clients broadly fall into a few camps: all-in-one platforms such as 
 
 Prerequisites: Python 3.10+, WebView2 Runtime (usually included in Windows 10/11), and a GGUF model.
 
-Download `TLH-v0.3.0-win.zip` (prebuilt-shell package; still requires Python 3.10+ and WebView2 Runtime) or `TLH-v0.3.0-win-src.zip` (source package) from [Releases](https://github.com/W-L-Delta/llama-local-light-harness/releases), extract it, and run inside that directory:
+Download `TLH-v0.3.0-win.zip` (Windows source package) from [Releases](https://github.com/W-L-Delta/llama-local-light-harness/releases), extract it, and run inside that directory:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File setup.ps1
@@ -52,11 +52,11 @@ Prerequisites: x86_64 Linux, Python 3.10+, a browser, preferably a systemd user 
 Download `TLH-v0.3.0-linux.zip` from the [v0.3.0 Release](https://github.com/W-L-Delta/llama-local-light-harness/releases/tag/v0.3.0), or clone directly:
 
 ```bash
-git clone -b linux --depth 1 https://github.com/W-L-Delta/llama-local-light-harness.git ~/llama-local
-bash ~/llama-local/scripts/setup-linux.sh
+git clone -b linux --depth 1 https://github.com/W-L-Delta/llama-local-light-harness.git ~/llama-local-light-harness
+bash ~/llama-local-light-harness/scripts/setup-linux.sh
 
 systemctl --user start tlh-server
-~/llama-local/scripts/open-panel.sh
+~/llama-local-light-harness/scripts/open-panel.sh
 ```
 
 Linux has no WinForms shell by default: `open-panel.sh` opens the browser UI. The repository also includes an optional GTK shell (install GTK3 / WebKit2 dependencies yourself; setup does not do it).
@@ -68,7 +68,7 @@ Linux has no WinForms shell by default: `open-panel.sh` opens the browser UI. Th
 >
 > Search for the model name + GGUF and pick a quantisation that fits your VRAM (for example `Q4_K_M`); put it in `models/`, or pass `-Model` during setup.
 >
-> The prebuilt Windows package still requires Python, WebView2 Runtime, and llama.cpp; the Linux package still depends on system Python and systemd.
+> The Windows source package uses `setup.ps1` to check the environment and build the shell; it still requires Python 3.10+, WebView2 Runtime, and llama.cpp. The Linux package still depends on system Python and systemd.
 > Backend options, mirrors, manual setup, upgrades and uninstall are covered in [docs/INSTALL.md](docs/INSTALL.md).
 
 ## Feature overview

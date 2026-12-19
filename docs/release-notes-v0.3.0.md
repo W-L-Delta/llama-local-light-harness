@@ -4,6 +4,8 @@ v0.3.0 是 TL Harness 的一次大版本更新：控制面迁到面板，补齐�
 
 **Release tag：** `v0.3.0`（main；Linux 分支源码对应 `v0.3.0-linux` tag）。
 
+本次 Release 用最新代码重新打包（旧 `v0.3.0` Release 已撤回）：包含中文斜体修复、对话测速口径修复、命名统一（顶层目录 `llama-local-light-harness/`，其它标识使用 `tlh` / `TLH`）。只发布 Windows 与 Linux 两个源码包，不提供预编译外壳包。
+
 ## 主要变化
 
 - **控制面迁到面板**：prompt 组装、上下文裁剪、摘要、工具循环、流式解析和会话写入都在服务端完成，浏览器只负责渲染事件。
@@ -24,8 +26,7 @@ v0.3.0 是 TL Harness 的一次大版本更新：控制面迁到面板，补齐�
 
 | 资产 | 适用 | 说明 |
 |---|---|---|
-| `TLH-v0.3.0-win.zip` | Windows 10/11 x64 | 预编译外壳包，仍需要 Python 3.10+、WebView2 Runtime 和 llama.cpp |
-| `TLH-v0.3.0-win-src.zip` | Windows 10/11 x64 | 源码包 |
+| `TLH-v0.3.0-win.zip` | Windows 10/11 x64 | Windows 源码包：运行 `setup.ps1` 准备依赖并编译外壳；需要 Python 3.10+、WebView2 Runtime 和 llama.cpp |
 | `TLH-v0.3.0-linux.zip` | Linux（`linux` 分支） | 安装源码包，依赖系统 Python 与 systemd |
 
 模型权重不随仓库或发行包提供，请自备 GGUF。
@@ -34,4 +35,4 @@ v0.3.0 是 TL Harness 的一次大版本更新：控制面迁到面板，补齐�
 
 - Windows / Linux 的详细步骤、依赖、国内镜像与保活说明见 [INSTALL.md](INSTALL.md)。
 - 配置项见 [CONFIG.md](CONFIG.md)，工具与权限见 [TOOLS.md](TOOLS.md)，功能详解见 [USAGE.md](USAGE.md)。
-- Windows 预编译包已包含 `tlh.exe`、WebView2 托管 DLL 和保活启动器；解压后运行 `setup.ps1`，它会跳过编译并继续下载 llama.cpp 的后端。
+- Windows 源码包解压后运行 `setup.ps1`：它会检查环境、准备 WebView2 托管库与 llama.cpp 后端，并编译 `tlh.exe` 外壳；Linux 包解压后按 `INSTALL.md` 运行 `setup-linux.sh`。

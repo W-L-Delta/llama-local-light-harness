@@ -9,8 +9,7 @@ Windows 与 Linux 发行包**仍然分开**。v0.3.0 起资产统一用 `TLH-` �
 
 | 资产 | 适用 | 说明 |
 |---|---|---|
-| `TLH-v0.3.0-win.zip` | Windows 10/11 x64 | 预编译外壳包：带 `tlh.exe`、WebView2 托管 DLL、`windowless-runner.exe`；仍需 Python 3.10+、WebView2 Runtime 和 llama.cpp |
-| `TLH-v0.3.0-win-src.zip` | Windows 10/11 x64 | 源码包：自己编译，或按下面步骤让 `setup.ps1` 准备 |
+| `TLH-v0.3.0-win.zip` | Windows 10/11 x64 | 源码包：按下面步骤让 `setup.ps1` 检查环境、准备依赖并编译外壳；需要 Python 3.10+、WebView2 Runtime 和 llama.cpp |
 | `TLH-v0.3.0-linux.zip` | Linux（`linux` 分支） | 安装源码包：带 `install-linux.sh`、`setup-linux.sh`、systemd 单元与桌面入口；依赖系统 Python 与 systemd |
 
 两个安装器共用 `scripts/llama-assets.json` 的资产选择规则；完整性/下载失败采用**降级**而不是强行崩溃
@@ -100,8 +99,8 @@ curl -fsSL --proto '=https' --tlsv1.2 https://raw.githubusercontent.com/W-L-Delt
 也可以手动 clone 后跑 `setup-linux.sh`：
 
 ```bash
-git clone -b linux --depth 1 https://github.com/W-L-Delta/llama-local-light-harness.git ~/llama-local \
-  && bash ~/llama-local/scripts/setup-linux.sh
+git clone -b linux --depth 1 https://github.com/W-L-Delta/llama-local-light-harness.git ~/llama-local-light-harness \
+  && bash ~/llama-local-light-harness/scripts/setup-linux.sh
 ```
 
 `setup-linux.sh` 会检测显卡（NVIDIA / AMD / Vulkan / CPU）→ 下载对应 llama.cpp 预编译包
@@ -119,7 +118,7 @@ LLAMA_REPO="https://gh-proxy.com/https://github.com/W-L-Delta/llama-local-light-
     https://gh-proxy.com/https://raw.githubusercontent.com/W-L-Delta/llama-local-light-harness/linux/scripts/install-linux.sh)
 
 # 已有安装：同步到最新的 push（不是 release）
-cd ~/llama-local
+cd ~/llama-local-light-harness
 git remote remove mirror 2>/dev/null || true
 git remote add mirror https://gh-proxy.com/https://github.com/W-L-Delta/llama-local-light-harness.git
 git fetch --depth 1 mirror linux
@@ -145,7 +144,7 @@ tmp=$(mktemp -d)
 curl -fL --retry 3 -o "$tmp/repo.tar.gz" \
   "https://gh-proxy.com/https://codeload.github.com/W-L-Delta/llama-local-light-harness/tar.gz/refs/heads/linux"
 tar -xzf "$tmp/repo.tar.gz" -C "$tmp"
-cp -a "$tmp"/*/. ~/llama-local/
+cp -a "$tmp"/*/. ~/llama-local-light-harness/
 ```
 
 ```bash
@@ -166,7 +165,7 @@ bash scripts/setup-linux.sh --dry-run
 装完：
 
 ```bash
-cd ~/llama-local
+cd ~/llama-local-light-harness
 systemctl --user start tlh-server   # 起推理服务（安装时只 enable，不会自动启动）
 ./scripts/open-panel.sh             # 打开界面（会确保面板在跑）
 systemctl --user status tlh-server  # 状态；换模型 / 改启动参数后 restart

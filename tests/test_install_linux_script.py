@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """守卫：install-linux.sh 更新后必须停在分支上（L-12），Linux 脚本语法可解析。
 
-旧写法 `git checkout FETCH_HEAD` 会把 `~/llama-local` 变成 detached HEAD，
+旧写法 `git checkout FETCH_HEAD` 会把 `~/llama-local-light-harness` 变成 detached HEAD，
 之后 `git pull` / `git status` 都提示 not on any branch，下次同步容易懵。
 
 另外守住 P2 批的几条安装脚本约定（2026-12-06 审计）：
@@ -74,7 +74,7 @@ class SetupLinuxP2StaticTest(unittest.TestCase):
         self.assertIn('render_template "$ROOT/scripts/tlh.desktop"', SETUP)
         self.assertIn('"@ROOT@" "$ROOT"', SETUP)
         # 旧 sed 直接把 ROOT/HOME 代进替换串的三处全部清掉
-        self.assertNotIn('s#%h/llama-local#$ROOT#g', SETUP)
+        self.assertNotIn('s#%h/llama-local-light-harness#$ROOT#g', SETUP)
         self.assertNotIn('s#@ROOT@#$ROOT#g', SETUP)
         self.assertNotIn('s#^workspace .*#workspace  = $HOME/llama-workspace#', SETUP)
         # 配置生成也要走 python（HOME 里的 & # \\ 同样会写坏 conf）

@@ -1,9 +1,9 @@
 # 安装契约（Windows / Linux 共用）
 
 > 两个发行包**仍然分开**（但两者挂在同一个 Release tag `v0.3.0` 下，与 v0.2.5 的习惯一致）。
-> v0.3.0 起采用混合发布，资产统一用 `TLH-` 前缀（构建见 [RELEASING.md](RELEASING.md)）：
-> - Windows 资产：`TLH-v0.3.0-win.zip` 是预编译外壳包（仍需 Python 3.10+、WebView2 Runtime 和 llama.cpp），
->   `TLH-v0.3.0-win-src.zip` 是源码包；两者都不带 Linux 安装/启动脚本。
+> v0.3.0 起采用双平台源码发布，资产统一用 `TLH-` 前缀（构建见 [RELEASING.md](RELEASING.md)）：
+> - Windows 资产：`TLH-v0.3.0-win.zip` 是源码包，由 `setup.ps1` 检查环境、准备依赖并编译外壳
+>   （仍需 Python 3.10+、WebView2 Runtime 和 llama.cpp）；不带 Linux 安装/启动脚本。
 > - Linux 资产：`TLH-v0.3.0-linux.zip`（源码来自 linux 分支的 `v0.3.0-linux` tag，不单独建 Release）是带
 >   `install-linux.sh`、`setup-linux.sh`、`start-llama.sh`、systemd 单元与桌面入口的安装源码包
 >   （仍依赖系统 Python 与 systemd）。
@@ -94,9 +94,9 @@
 Linux 常用开关：`--backend cuda|vulkan|rocm|cpu`、`--no-service`、`--no-desktop`（两者独立，互不连带）、
 `--skip-download`、`--dry-run`、`--allow-unpinned`、`--mirror <前缀>`、`--mirror-first`；
 环境变量：`LLAMA_CPP_ROOT`、`LLAMA_API`、`LLAMA_MIRROR`、`LLAMA_MIRROR_FIRST`、`LLAMA_SKIP_DOWNLOAD`。
-一键入口 `scripts/install-linux.sh` 另用 `LLAMA_DIR`（安装目录，默认 `~/llama-local`）、`LLAMA_REF`
+一键入口 `scripts/install-linux.sh` 另用 `LLAMA_DIR`（安装目录，默认 `~/llama-local-light-harness`；旧默认 `~/llama-local` 会自动迁移）、`LLAMA_REF`
 （固定 tag/commit，默认等于分支）、`LLAMA_BRANCH`（默认 `linux`）、`LLAMA_REPO`（仓库地址）。
-Linux 会迁移旧单元 `llama-server` → `tlh-server`，清理旧桌面入口 `llama-local.desktop`；保活已从 `tlh-server` 的 `Restart=on-failure` 拆成独立的 `tlh-keepalive.timer`（每 3 分钟 `start-llama.sh --ensure`），面板开关只控制 timer，关闭时正在运行的服务保持运行。`sync-linux-from-win.sh` 更新时也会自动重装 systemd 单元；如果 timer 缺失但仓库模板在，面板上打开保活开关会从仓库模板自动补装。
+Linux 会迁移旧单元 `llama-server` → `tlh-server`，清理旧版桌面入口（`llama-local.desktop`）；保活已从 `tlh-server` 的 `Restart=on-failure` 拆成独立的 `tlh-keepalive.timer`（每 3 分钟 `start-llama.sh --ensure`），面板开关只控制 timer，关闭时正在运行的服务保持运行。`sync-linux-from-win.sh` 更新时也会自动重装 systemd 单元；如果 timer 缺失但仓库模板在，面板上打开保活开关会从仓库模板自动补装。
 
 ### Windows `setup.ps1` 常用开关与当前行为
 
@@ -143,7 +143,7 @@ CI 使用固定版本，安装器取 NuGet 最新稳定版）。
 
 ## 当前边界与未完成项（如实说明）
 
-- 发行包命名、tag 规则与混合发布打包已实现（见 [RELEASING.md](RELEASING.md)）；
+- 发行包命名、tag 规则与双平台源码打包已实现（见 [RELEASING.md](RELEASING.md)）；
   代码签名/发布校验仍待后续（R-07）。本文只描述当前安装器/打包脚本行为。
 - 安装/升级/卸载/回滚/旧 git 用户迁移：当前没有完整流程（R-08）；重跑安装器只补齐缺失项，
   不比较版本、不删除旧文件。干净机/无 Python/无 WebView2 等安装包冒烟未做（R-09）。

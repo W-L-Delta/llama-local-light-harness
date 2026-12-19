@@ -7,7 +7,7 @@
 # 版本号以 git tag 为准（v0.2.4 发布时打 tag）；这里的 version 跟着发版改。
 
 [project]
-name = "llama-local-chat"
+name = "tlh"
 version = "0.3.0"
 description = "本地 llama.cpp 对话程序 + 控制面板（Windows 外壳 / Linux 浏览器入口）"
 readme = "README.md"

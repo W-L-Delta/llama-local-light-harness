@@ -123,7 +123,7 @@ class ProtectedWorkspaceTest(_TmpDirCase):
             base = Path(os.environ.get("SystemRoot") or r"C:\Windows")
         else:
             base = Path("/usr")
-        candidate = base / "llama-local-should-not-exist"
+        candidate = base / "tlh-should-not-exist"
         if candidate.exists():                      # pragma: no cover - 环境异常
             self.skipTest(f"{candidate} 意外存在")
         with mock.patch.object(ctl, "update_conf") as upd:
