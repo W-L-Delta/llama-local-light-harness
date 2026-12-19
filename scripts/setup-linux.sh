@@ -197,7 +197,7 @@ PY
   if [ -z "${LLAMA_API:-}" ] && [ "$MIRROR_FIRST" = "1" ] && [ -n "$MIRROR" ]; then
     API_URL="${MIRROR%/}/$API"
   fi
-  JSON="$( [ "$DRY" = "1" ] && echo '' || curl -fsSL --max-time 40 -H 'User-Agent: tlh-setup' "$API_URL" )" \
+  JSON="$( [ "$DRY" = "1" ] && echo '' || curl -fsSL --max-time 40 -H 'User-Agent: TLH-setup' "$API_URL" )" \
     || die "查询版本失败：$API_URL（可用 LLAMA_API=... 指定镜像）"
 
   if [ "$DRY" = "1" ]; then
