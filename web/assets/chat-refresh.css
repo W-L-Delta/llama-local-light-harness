@@ -279,3 +279,8 @@ button:focus-visible, .chip:focus-visible, .ws:focus-visible, .conv:focus-visibl
 @media (max-width: 520px) {
   .top #chipFolder { display: none; }
 }
+
+
+/* ---- welcome Penrose mark: slow clockwise rotation ---- */
+.empty.welcome .welcome-mark { animation: welcomeSpin 24s linear infinite; transform-origin: 50% 50%; }
+@keyframes welcomeSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
