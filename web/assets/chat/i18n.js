@@ -211,7 +211,7 @@ I18N.register({
   "（这张卡上限 {perm}，已按上限收着）": " (card limit {perm}; clamped)",
 
   "自定义颜色": "Custom color",
-  "这里是": "This is me",
+  "我": "Me",
   "历史摘要：已关闭（在控制台开启）": "History summary: off (enable it in the console)",
   "删除工作区": "Delete workspace",
   "删除「{name}」及其 {n} 个会话？此操作不可撤销。": "Delete “{name}” and its {n} conversation(s)? This cannot be undone.",
@@ -448,7 +448,7 @@ I18N.register({
   "已开启：目录清单会进入上下文": "Directory listing enabled: it will be added to the context",
   "已关闭目录清单": "Directory listing disabled",
   "本地 · 私密 · LLAMA.CPP": "LOCAL · PRIVATE · LLAMA.CPP",
-  "你好，我是 TL Harness": "Hi, I'm TL Harness",
+  "你好，这里是 TL Harness": "Hi, this is TL Harness",
   "在下面输入问题，或把文件拖进来开始对话。": "Type below, or drop a file to start a conversation.",
   "刚刚": "just now",
   "{n} 分钟前": "{n} min ago",

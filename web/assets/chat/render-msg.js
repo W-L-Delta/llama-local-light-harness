@@ -53,7 +53,7 @@
     const row = document.createElement("div");
     row.className = "row " + role;
     const isUser = role === "user";
-    const userName = (state && state.settings && state.settings.userName) || I18N.t("这里是");
+    const userName = (state && state.settings && state.settings.userName) || I18N.t("我");
     // 名字行用完整显示名（太长由 CSS 省略号截断）；模型优先用卡上的自定义显示名。
     const label = isUser ? userName : (nameFor(model) || "AI");
     const av = isUser ? userAvatar() : modelAvatar(model);
@@ -480,7 +480,7 @@
       box.innerHTML = '<div class="empty welcome">' +
         '<img class="welcome-mark" src="/assets/app.png" alt="" aria-hidden="true">' +
         '<div class="welcome-eyebrow">' + esc(I18N.t("本地 · 私密 · LLAMA.CPP")) + '</div>' +
-        '<b>' + esc(I18N.t("你好，我是 TL Harness")) + '</b>' +
+        '<b>' + esc(I18N.t("你好，这里是 TL Harness")) + '</b>' +
         '<p>' + esc(I18N.t("在下面输入问题，或把文件拖进来开始对话。")) + '</p>' +
         '</div>';
       renderedConv = activeId;

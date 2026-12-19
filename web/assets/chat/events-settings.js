@@ -11,7 +11,7 @@
     <div class="dlg-b">
       <div class="profile-box">
         <div class="profile-head" data-i18n="我的资料">我的资料</div>
-        <div class="fld"><label data-i18n="名字">名字</label><input id="sUserName" maxlength="20" data-i18n-placeholder="这里是" placeholder="这里是"></div>
+        <div class="fld"><label data-i18n="名字">名字</label><input id="sUserName" maxlength="20" data-i18n-placeholder="我" placeholder="我"></div>
         <div class="fld"><label data-i18n="头像">头像</label>
           <div class="rowline">
             <img id="sUserAvatarImg" class="av-preview" alt="">
