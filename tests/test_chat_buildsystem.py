@@ -89,6 +89,12 @@ class BuildSystemOverrideTest(unittest.TestCase):
         # X-06：Linux 合成粗体/栅格化下中文字形局部叠画；关掉浏览器合成粗体，用几何精度排字。
         self.assertIn("font-synthesis:none;text-rendering:geometricPrecision", CSS)
 
+    def test_bubble_allows_italic_synthesis_for_chinese_emphasis(self):
+        # 渲染测试：中文字体没有 italic 字型；父级关闭合成粗体时只给 em 放开 style 合成，
+        # 让 *中文斜体* / ***中文粗斜体*** 真正倾斜，同时不恢复合成粗体。
+        self.assertIn(".bub em{font-synthesis:style}", CSS)
+        self.assertIn("font-synthesis:none;text-rendering:geometricPrecision", CSS)
+
     def test_inline_code_does_not_break_identifiers(self):
         # 渲染测试 1.4：超长行内标识符整体换行，不在中间断开。
         self.assertIn(".bub :not(pre) > code", CSS)
