@@ -170,7 +170,7 @@ function Invoke-MirrorQuery {
         try {
             Say "    查询 $Label（$tag）…"
             $sw = [System.Diagnostics.Stopwatch]::StartNew()
-            $resp = Invoke-RestMethod -Uri $try -Headers @{ 'User-Agent' = 'tlh-setup' } -TimeoutSec $TimeoutSec
+            $resp = Invoke-RestMethod -Uri $try -Headers @{ 'User-Agent' = 'TLH-setup' } -TimeoutSec $TimeoutSec
             Ok ("查询完成（{0:N0} 秒）" -f $sw.Elapsed.TotalSeconds)
             return $resp
         } catch {
