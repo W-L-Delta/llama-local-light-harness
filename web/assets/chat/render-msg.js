@@ -53,7 +53,7 @@
     const row = document.createElement("div");
     row.className = "row " + role;
     const isUser = role === "user";
-    const userName = (state && state.settings && state.settings.userName) || I18N.t("我");
+    const userName = (state && state.settings && state.settings.userName) || I18N.t("这里是");
     // 名字行用完整显示名（太长由 CSS 省略号截断）；模型优先用卡上的自定义显示名。
     const label = isUser ? userName : (nameFor(model) || "AI");
     const av = isUser ? userAvatar() : modelAvatar(model);

@@ -89,6 +89,7 @@
       if (modelId) sel.value = modelId;
       updatePermChip();   // modelId 定了之后按这张卡刷新权限/信任提示
       updateMaxtokInfo();
+      if (typeof window.renderThinkingPill === "function") window.renderThinkingPill();
       // 常驻实例知道自己真实的 ctx，比从 /v1/models 猜更准
       const instCtx = ((poolCfg.instances || {})[roleOfAlias(modelId)] || {}).ctx;
       const ctx = instCtx || (cur.meta || {}).n_ctx;
@@ -110,6 +111,7 @@
         const sel = $("model");
         if (sel) { sel.innerHTML = ""; delete sel.dataset.sig; }
         modelId = "";
+        if (typeof window.renderThinkingPill === "function") window.renderThinkingPill();
         ctxLimit = 0; refreshCtx();
       } else if (poolCfg.enabled) {
         // 常驻模式：8080 通常是停的，当前会话的模型也可能没常驻 —— 下拉框照样

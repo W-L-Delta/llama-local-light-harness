@@ -299,6 +299,12 @@ extra_args = --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU
 - 代码块/语法高亮用 `skins.js::codePalette(light)` 输出 `--code-bg / --code-head / --code-text / --tok-*`，放在 `VARS` 列表里随皮肤切换；`chat.css` 保留旧规则作兜底，`chat-refresh.css` 负责新外观覆盖
 - v0.3.1 P0 的样式单独放在 `web/assets/chat-refresh.css`（不挤大 `chat.css`，保持单文件预算），`chat.html` 在 `chat.css` 之后加载它
 
+### 思考等级胶囊（v0.3.1 从控制台迁移到聊天页）
+
+- `/api/state` 的模型字段 `thinking` / `thinking_levels` 经 `settings.js` 放进 `modelCatalog`；`render-sidebar.js::renderThinkingPill()` 按当前 `modelId` 显示胶囊，选项始终来自模型能力，不在前端写死档位
+- `setThinkingLevel(value)` POST `/api/model/thinking`（参数仍是模型卡 `role`），成功后更新本地目录并提示「下一条消息生效（无需重启）」；服务端 `runtime.thinking_kwargs` 在下一轮按新档位发给 llama-server
+- 控制台旧的 `#thinking` / `fillThinkingSelect` / change 监听已移除，避免两处入口同时写同一张卡；后端 API 与所有模型卡字段保留
+
 ### 多模型常驻时的全局外观
 
 `[pool] enabled` 打开（多模型同时常驻）时，聊天页的**全局主题色/强调色强制使用

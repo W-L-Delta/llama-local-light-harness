@@ -125,3 +125,48 @@
       if (newBtn) newBtn.click();
     });
   })();
+
+  // 思考等级胶囊：点开 listbox，选项来自当前模型的 thinking_levels，保存走 /api/model/thinking。
+  (function initThinkingMenu() {
+    const btn = $("thinkBtn"), menu = $("thinkMenu");
+    if (!btn || !menu) return;
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (btn.disabled) return;
+      if (menu.hidden) { if (window.openThinkingMenu) window.openThinkingMenu(); }
+      else if (window.closeThinkingMenu) window.closeThinkingMenu();
+    });
+    menu.addEventListener("click", async (e) => {
+      const opt = e.target.closest && e.target.closest(".think-option");
+      if (!opt) return;
+      e.stopPropagation();
+      if (window.setThinkingLevel) await window.setThinkingLevel(opt.dataset.value);
+    });
+    menu.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); if (window.closeThinkingMenu) window.closeThinkingMenu(); btn.focus(); return; }
+      const opts = Array.from(menu.querySelectorAll(".think-option"));
+      const i = opts.indexOf(document.activeElement);
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        if (!opts.length) return;
+        const n = e.key === "ArrowDown" ? (i + 1 + opts.length) % opts.length : (i - 1 + opts.length) % opts.length;
+        opts[n].focus();
+      } else if ((e.key === "Enter" || e.key === " ") && i >= 0) {
+        e.preventDefault();
+        opts[i].click();
+      }
+    });
+    document.addEventListener("click", (e) => {
+      if (!menu.hidden && !(e.target.closest && (e.target.closest("#thinkMenu") || e.target.closest("#thinkBtn")))) {
+        if (window.closeThinkingMenu) window.closeThinkingMenu();
+      }
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !menu.hidden) {
+        e.stopPropagation();
+        if (window.closeThinkingMenu) window.closeThinkingMenu();
+        btn.focus();
+      }
+    });
+    if (typeof window.renderThinkingPill === "function") window.renderThinkingPill();
+  })();

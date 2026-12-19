@@ -44,7 +44,10 @@
                    vision: !!m.vision, web: m.web !== false,
                    tools_level: m.tools_level || "off", parallel: m.parallel || 1,
                    trust: m.trust || "standard", trust_ask: m.trust_ask || "kind",
-                   trust_limits: m.trust_limits || {} });
+                   trust_limits: m.trust_limits || {},
+                   thinking: m.thinking || "auto",
+                   thinking_levels: Array.isArray(m.thinking_levels) ? m.thinking_levels.slice() : [],
+                   thinking_kwarg: m.thinking_kwarg || "" });
       });
       // 信任等级变了（可能改了卡）→ 本会话「已问过」记录作废，免得上一条的批准沿用到新等级。
       // 签名要持久化：只在内存里比较的话，每次刷新首次拉状态都会误判成“变了”，
@@ -59,6 +62,7 @@
         if (state && state.settings) { state.settings.trustSig = sig; save(); }
       }
       modelCatalog = cat;
+      if (typeof window.renderThinkingPill === "function") window.renderThinkingPill();
       updateMaxtokInfo();
       updatePermChip();   // 卡信息（信任/上限/联网）到位后重刷一次
       if (j.chat) chatCfg = j.chat;
