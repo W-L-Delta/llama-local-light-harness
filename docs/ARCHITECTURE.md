@@ -304,6 +304,7 @@ extra_args = --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU
 - `/api/state` 的模型字段 `thinking` / `thinking_levels` 经 `settings.js` 放进 `modelCatalog`；`render-sidebar.js::renderThinkingPill()` 按当前 `modelId` 显示胶囊，选项始终来自模型能力，不在前端写死档位
 - `setThinkingLevel(value)` POST `/api/model/thinking`（参数仍是模型卡 `role`），成功后更新本地目录并提示「下一条消息生效（无需重启）」；服务端 `runtime.thinking_kwargs` 在下一轮按新档位发给 llama-server
 - 控制台旧的 `#thinking` / `fillThinkingSelect` / change 监听已移除，避免两处入口同时写同一张卡；后端 API 与所有模型卡字段保留
+- P0 底栏整理：`#btnPerm` 移到 `.top`（权限菜单优先在按钮下方展开），`#btnImg` + `#fileImg` 移到 `.inputrow` 右侧；`.composer-tools` 仅保留 `#btnCode`，底部行不再堆叠权限/导入
 
 ### 多模型常驻时的全局外观
 

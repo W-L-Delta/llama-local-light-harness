@@ -53,6 +53,7 @@
       <h2 id="convTitle"></h2>
       <span class="chip" id="chipFolder" title="当前工作区目录（只读）" data-i18n-title="当前工作区目录（只读）">—</span>
       <span class="chip" id="chipListing" role="button" tabindex="0" title="把目录清单放进上下文" data-i18n="清单 关" data-i18n-title="把目录清单放进上下文">清单 关</span>
+      <button class="ghost" id="btnPerm" title="本会话的工具权限" data-i18n="关闭" data-i18n-title="本会话的工具权限">关闭</button>
       <div class="spacer"></div>
       <span class="status"><span class="dot" id="dot"></span><span id="stat" data-i18n="连接中…">连接中…</span></span>
       <span class="model-warn" id="modelWarn" style="display:none" title="" data-i18n="≠ 本会话原模型">≠ 本会话原模型</span>
@@ -73,13 +74,12 @@
           <div class="inputcol">
             <textarea id="input" rows="1" placeholder="发消息…（Enter 换行，Ctrl+Enter 发送）" data-i18n-placeholder="发消息…（Enter 换行，Ctrl+Enter 发送）"></textarea>
           </div>
+          <button class="ghost" id="btnImg" title="添加图片或文本文件（也可直接粘贴或拖入）" data-i18n-title="添加图片或文本文件（也可直接粘贴或拖入）"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+          <input type="file" id="fileImg" accept="image/*" multiple hidden>
         </div>
         <div class="composer-foot">
           <div class="composer-tools">
-            <button class="ghost" id="btnPerm" title="本会话的工具权限" data-i18n="关闭" data-i18n-title="本会话的工具权限">关闭</button>
             <button class="ghost" id="btnCode" title="插入代码块（选中文字后点：包住选中内容）" data-i18n-title="插入代码块（选中文字后点：包住选中内容）">&lt;/&gt;</button>
-            <button class="ghost" id="btnImg" title="添加图片或文本文件（也可直接粘贴或拖入）" data-i18n-title="添加图片或文本文件（也可直接粘贴或拖入）"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
-            <input type="file" id="fileImg" accept="image/*" multiple hidden>
           </div>
           <div class="meta">
             <button id="mCtx" class="ctx" type="button" title="上下文占用（点击看明细）" data-i18n-title="上下文占用（点击看明细）">
