@@ -113,7 +113,7 @@ git clone -b linux --depth 1 https://github.com/W-L-Delta/llama-local-light-harn
 
 ```bash
 # 全新安装：仓库走镜像
-LLAMA_REPO="https://gh-proxy.com/https://github.com/W-L-Delta/llama-local-light-harness.git" \
+TLH_REPO="https://gh-proxy.com/https://github.com/W-L-Delta/llama-local-light-harness.git" \
   bash <(curl -fsSL --proto '=https' --tlsv1.2 \
     https://gh-proxy.com/https://raw.githubusercontent.com/W-L-Delta/llama-local-light-harness/linux/scripts/install-linux.sh)
 
