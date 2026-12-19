@@ -4,7 +4,7 @@ v0.3.0 是 TL Harness 的一次大版本更新：控制面迁到面板，补齐�
 
 **Release tag：** `v0.3.0`（main；Linux 分支源码对应 `v0.3.0-linux` tag）。
 
-本次 Release 用最新代码重新打包（旧 `v0.3.0` Release 已撤回）：包含中文斜体修复、对话测速口径修复、命名统一（顶层目录 `llama-local-light-harness/`，其它标识使用 `tlh` / `TLH`）。只发布 Windows 与 Linux 两个源码包，不提供预编译外壳包。
+本次 Release 用最新代码重新打包（旧 `v0.3.0` Release 已撤回）：包含中文斜体修复、对话测速口径修复、命名统一（顶层目录 `llama-local-light-harness/`，其它名字使用大写 `TLH`；已有小写 `tlh` 技术标识如 `tlh.exe` / `tlh-server` 保持不变）。只发布 Windows 与 Linux 两个源码包，不提供预编译外壳包。
 
 ## 主要变化
 
