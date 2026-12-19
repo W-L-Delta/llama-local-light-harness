@@ -28,6 +28,11 @@
   // （renderChat 一次插入并只滚一次；逐行 scrollBottom 在长会话里会强制 N 次重排）。
   // Markdown 渲染结果按源文本缓存（审计 P3-21）：切换语言/重画长会话时
   // renderChat 会对每条消息重跑 md()，内容没变就没必要重算。
+  const ICON_COPY = '<svg class="btn-ico" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="11" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h2"/></svg>';
+  const ICON_REGEN = '<svg class="btn-ico" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0 1 4M20 4v7h-7"/></svg>';
+  const ICON_DEL = '<svg class="btn-ico" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13M10 11v5m4-5v5"/></svg>';
+  const ICON_OK = '<svg class="btn-ico" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 7"/></svg>';
+  const ICON_BAD = '<svg class="btn-ico" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>';
   const _mdCache = new Map();
   function mdCached(text) {
     const key = String(text || "");
@@ -44,6 +49,7 @@
     const threadBox = $("thread");
     const empty = threadBox && threadBox.querySelector(".empty");
     if (empty) empty.remove();
+    if (typeof syncWelcomeState === "function") syncWelcomeState();
     const row = document.createElement("div");
     row.className = "row " + role;
     const isUser = role === "user";
@@ -183,9 +189,9 @@
     const at = Number(msg.at) || 0;
     box.innerHTML =
       (at ? '<span class="atime" title="' + esc(I18N.t("发出时间")) + '">' + fmtClock(at) + "</span>" : "")
-      + '<button class="copy" type="button" title="' + esc(I18N.t("复制这条提问的原文")) + '">⧉ ' + esc(I18N.t("复制")) + "</button>"
+      + '<button class="copy" type="button" title="' + esc(I18N.t("复制这条提问的原文")) + '">' + ICON_COPY + " " + esc(I18N.t("复制")) + "</button>"
       + ((msg.interrupted || interruptedRound)
-        ? '<button class="act delq" type="button" title="' + esc(I18N.t("删除这条提问和未完成的回答，避免污染上下文")) + '">✕ '
+        ? '<button class="act delq" type="button" title="' + esc(I18N.t("删除这条提问和未完成的回答，避免污染上下文")) + '">' + ICON_DEL + " "
           + esc(I18N.t("删除这条提问")) + "</button>"
         : "");
     const copy = box.querySelector(".copy");
@@ -193,10 +199,10 @@
       copy.addEventListener("click", async () => {
         const ok = await copyText(msg.content);
         copy.classList.toggle("ok", ok);
-        copy.textContent = ok ? "✓ " + I18N.t("已复制") : "× " + I18N.t("复制失败");
+        copy.innerHTML = (ok ? ICON_OK : ICON_BAD) + " " + esc(I18N.t(ok ? "已复制" : "复制失败"));
         clearTimeout(copy._t);
         copy._t = setTimeout(() => {
-          copy.textContent = "⧉ " + I18N.t("复制");
+          copy.innerHTML = ICON_COPY + " " + esc(I18N.t("复制"));
           copy.classList.remove("ok");
         }, 1500);
       });
@@ -260,13 +266,13 @@
     const box = document.createElement("div");
     box.className = "amsg-meta";
     box.innerHTML =
-      '<button class="copy" type="button" title="' + esc(I18N.t("复制这条回答的原文")) + '">⧉ '
+      '<button class="copy" type="button" title="' + esc(I18N.t("复制这条回答的原文")) + '">' + ICON_COPY + " "
       + esc(I18N.t("复制")) + "</button>"
       // 只有最后一条回答能重新生成/删除：中间的轮次一改，后面的对话和工具调用就接不上了
       + (isLast ? '<button class="act regen" type="button" title="' + esc(I18N.t("重新生成这条回答"))
-                  + '">↻ ' + esc(I18N.t("重新生成")) + "</button>" : "")
+                  + '">' + ICON_REGEN + " " + esc(I18N.t("重新生成")) + "</button>" : "")
       + (canDelete ? '<button class="act del" type="button" title="' + esc(I18N.t("删除这一轮（提问+回答）"))
-                  + '">✕ ' + esc(I18N.t("删除本轮")) + "</button>" : "")
+                  + '">' + ICON_DEL + " " + esc(I18N.t("删除本轮")) + "</button>" : "")
       + (tok ? '<span class="tok" title="' + esc(I18N.t("⚡ 为 completion tokens（{c}）；prompt {p} 另计", { p: pTok, c: cTok }))
               + '">⚡ ' + fmtTok(tok) + " tok</span>" : "")
       + (spd ? '<span class="spd" title="' + esc(spdTitle) + '">' + spd.toFixed(1) + " tok/s</span>" : "")
@@ -277,10 +283,10 @@
       btn.addEventListener("click", async () => {
         const ok = await copyText(text);
         btn.classList.toggle("ok", ok);
-        btn.textContent = ok ? "✓ " + I18N.t("已复制") : "× " + I18N.t("复制失败");
+        btn.innerHTML = (ok ? ICON_OK : ICON_BAD) + " " + esc(I18N.t(ok ? "已复制" : "复制失败"));
         clearTimeout(btn._t);
         btn._t = setTimeout(() => {
-          btn.textContent = "⧉ " + I18N.t("复制");
+          btn.innerHTML = ICON_COPY + " " + esc(I18N.t("复制"));
           btn.classList.remove("ok");
         }, 1500);
       });
@@ -320,6 +326,13 @@
       wrap.appendChild(head);
       pre.replaceWith(wrap);
       wrap.appendChild(pre);
+      const langCls = Array.from(code.classList || []).find((c) => c.indexOf("lang-") === 0);
+      if (langCls && !/lang-(plain|text|auto)$/.test(langCls)) {
+        const label = document.createElement("span");
+        label.className = "code-lang";
+        label.textContent = langCls.slice(5).toUpperCase();
+        head.insertBefore(label, btn);
+      }
     });
   }
 
@@ -464,8 +477,14 @@
     box.innerHTML = "";
     const c = conv();
     if (!c.messages.length) {
-      box.innerHTML = '<div class="empty"><b>' + esc(I18N.t("开始新的对话")) + '</b></div>';
+      box.innerHTML = '<div class="empty welcome">' +
+        '<img class="welcome-mark" src="/assets/app.png" alt="" aria-hidden="true">' +
+        '<div class="welcome-eyebrow">' + esc(I18N.t("本地 · 私密 · LLAMA.CPP")) + '</div>' +
+        '<b>' + esc(I18N.t("你好，我是 TL Harness")) + '</b>' +
+        '<p>' + esc(I18N.t("在下面输入问题，或把文件拖进来开始对话。")) + '</p>' +
+        '</div>';
       renderedConv = activeId;
+      syncWelcomeState();
       return;
     }
     // 批量插入（P2-12）：行先进 DocumentFragment，末尾一次 append + 一次滚到底，
@@ -511,7 +530,15 @@
     });
     box.appendChild(frag);
     renderedConv = activeId;
+    syncWelcomeState();
     if (!(opts && opts.noScroll) && !isConvBusy(activeId)) scrollBottom();
+  }
+  // 新会话空态的磨砂氛围与彭罗斯三角只在「没有自定义模型卡背景 + 会话为空」时显示；
+  // 有一条消息就撤掉 class，让背景回到纯色并随皮肤切换。skins.js 在背景变化时也会调用这里。
+  function syncWelcomeState() {
+    const app = $("app"), thread = $("thread");
+    if (!app || !thread) return;
+    app.classList.toggle("welcome-empty", !!thread.querySelector(".empty") && !window.__hasModelBackground);
   }
   function scrollBottom() { const c = $("chatScroll"); if (c) c.scrollTop = c.scrollHeight; }
   // 流式跟随：只有操作者没有往上翻（stream.follow 未被滚动监听器关掉）且看的
@@ -544,6 +571,7 @@
   window.deleteRound = deleteRound;
   window.toApiMessage = toApiMessage;
   window.renderChat = renderChat;
+  window.syncWelcomeState = syncWelcomeState;
   // 回答结束后滚到哪：设置里可选「回答最底部」（默认）或「回答开头」。
   function scrollAfterReply(convId, allowScroll) {
     if (convId && window.conv && window.conv() && String(window.conv().id) !== String(convId)) return;

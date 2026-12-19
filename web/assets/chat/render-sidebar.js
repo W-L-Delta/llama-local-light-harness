@@ -2,10 +2,11 @@
 // render-sidebar.js —— 工作区 / 会话列表 / 顶部栏的渲染与会话操作
 // 说明：与同目录模块共享全局作用域（classic script），加载顺序见 main.js 的 import 图。
 
-  // 工作区图标：现在是一个文字符号。以后要换成图片，只改这一行即可，例如
-  //   const WS_ICON = '<img class="ws-ico" src="/assets/chat/ws-icon.png" alt="">';
-  // CSS 里 .ws .ws-ico 已经定好 14×14 的盒子，换成 img 不用再动样式。
-  const WS_ICON = '<span class="ws-ico" aria-hidden="true">▣</span>';
+  // 轻量内联 SVG 图标：统一 24 视口 / 线性笔画 / currentColor，随主题和皮肤走。
+  const WS_ICON = '<span class="ws-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4l1.8 2.2h7.2A1.5 1.5 0 0 1 19 9.7v7.8A1.5 1.5 0 0 1 17.5 19h-13A1.5 1.5 0 0 1 3 17.5z"/></svg></span>';
+  const ICON_CHAT = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 15a3 3 0 0 1-3 3H9l-4 3V6a3 3 0 0 1 3-3h9a3 3 0 0 1 3 3Z"/></svg>';
+  const ICON_RENAME = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 20 4.2-1 10.4-10.4a2 2 0 0 0-2.8-2.8L5.4 16.2 4 20Z"/><path d="m13.8 7.8 2.8 2.8"/></svg>';
+  const ICON_DELETE = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13M10 11v5m4-5v5"/></svg>';
 
   // ---------------- 渲染 ----------------
   function renderWs() {
@@ -18,9 +19,9 @@
       // 行内的重命名/删除也是独立可聚焦按钮（span 用 role=button 模拟）。
       el.innerHTML = WS_ICON + '<span class="nm"></span>'
         + '<span class="ren" role="button" tabindex="0" title="' + I18N.t("重命名工作区")
-        + '" aria-label="' + I18N.t("重命名工作区") + '">✎</span>'
+        + '" aria-label="' + I18N.t("重命名工作区") + '">' + ICON_RENAME + '</span>'
         + '<span class="del" role="button" tabindex="0" title="' + I18N.t("删除工作区")
-        + '" aria-label="' + I18N.t("删除工作区") + '">×</span>';
+        + '" aria-label="' + I18N.t("删除工作区") + '">' + ICON_DELETE + '</span>';
       el.querySelector(".nm").textContent = wsNameText(w);
       el.title = (w.folder || wsNameText(w)) + (w.legacy ? I18N.t("（旧路径）") : "");
       el.setAttribute("tabindex", "0");
@@ -196,6 +197,41 @@
     autoGrow();
   }
 
+  function convPreviewText(c) {
+    const msgs = (c.messages || []).filter((m) => m && m.role !== "system" && m.role !== "tool");
+    let text = "";
+    for (let i = msgs.length - 1; i >= 0; i -= 1) {
+      const raw = String(msgs[i].content || msgs[i].reasoning || "").trim();
+      if (raw) { text = raw; break; }
+    }
+    if (!text) text = String(c.draft || "").trim();
+    text = text.replace(/```[\s\S]*?```/g, " ")
+      .replace(/[#>*_`~\[\]()!|]/g, " ").replace(/-{2,}/g, " ").replace(/\s+/g, " ").trim();
+    if (!text) return I18N.t("开始新的对话");
+    return text.length > 72 ? text.slice(0, 72).trim() + "…" : text;
+  }
+  function convActivityAt(c) {
+    let at = Number(c.createdAt) || 0;
+    (c.messages || []).forEach((m) => {
+      if (!m) return;
+      at = Math.max(at, Number(m.at) || 0, Number(m.meta && m.meta.at) || 0);
+    });
+    return at;
+  }
+  function fmtRelativeTime(at) {
+    const ts = Number(at) || 0;
+    if (!ts) return "";
+    const diff = Math.max(0, Date.now() - ts);
+    const min = Math.floor(diff / 60000);
+    if (min < 1) return I18N.t("刚刚");
+    if (min < 60) return I18N.t("{n} 分钟前", { n: min });
+    const hr = Math.floor(min / 60);
+    if (hr < 24) return I18N.t("{n} 小时前", { n: hr });
+    const day = Math.floor(hr / 24);
+    if (day < 7) return I18N.t("{n} 天前", { n: day });
+    return fmtClock(ts);
+  }
+
   function renderConvs() {
     const box = $("convList");
     box.innerHTML = "";
@@ -203,15 +239,19 @@
       const el = document.createElement("div");
       el.className = "conv" + (c.id === state.activeConv ? " active" : "");
       const running = typeof window.convBusy === "function" && window.convBusy(c.id);
-      // 正在执行任务的会话在标题左侧显示转圈，单独占一格，不和标题/按钮重叠。
-      el.innerHTML = (running
+      // 正在执行任务的会话在图标上显示转圈，单独占一格，不和标题/按钮重叠。
+      el.innerHTML = '<span class="conv-glyph">' + ICON_CHAT + (running
         ? '<span class="conv-busy" role="status" aria-label="' + I18N.t("正在执行任务") + '"></span>'
-        : '') + '<span class="t"><span class="tt"></span></span>' +
-        '<span class="ren" role="button" tabindex="0" title="' + I18N.t("会话操作（重命名 / 复制 / 移动）")
-        + '" aria-label="' + I18N.t("会话操作（重命名 / 复制 / 移动）") + '">✎</span>'
+        : '') + '</span>'
+        + '<span class="t"><span class="tt"></span></span>'
+        + '<small class="conv-sub"></small>'
+        + '<span class="ren" role="button" tabindex="0" title="' + I18N.t("会话操作（重命名 / 复制 / 移动）")
+        + '" aria-label="' + I18N.t("会话操作（重命名 / 复制 / 移动）") + '">' + ICON_RENAME + '</span>'
         + '<span class="del" role="button" tabindex="0" title="' + I18N.t("删除会话")
-        + '" aria-label="' + I18N.t("删除会话") + '">×</span>';
+        + '" aria-label="' + I18N.t("删除会话") + '">' + ICON_DELETE + '</span>';
       el.querySelector(".tt").textContent = convTitleText(c);
+      const sub = el.querySelector(".conv-sub");
+      if (sub) sub.textContent = convPreviewText(c) + " · " + fmtRelativeTime(convActivityAt(c));
       el.setAttribute("tabindex", "0");
       el.setAttribute("role", "button");
       el.setAttribute("aria-label", I18N.t("会话：{name}", { name: convTitleText(c) }));
@@ -286,6 +326,23 @@
     '</svg>';
 
 
+  function renderSideStatus() {
+    const title = $("sideStatusTitle"), tag = $("sideStatusTag"), dot = $("sideStatusDot");
+    if (!title && !tag && !dot) return;
+    const live = !!($("dot") && $("dot").classList.contains("on"));
+    const modelName = modelId ? ((typeof window.nameFor === "function") ? window.nameFor(modelId) : modelId) : "";
+    if (title) {
+      title.textContent = modelName || "llama-server";
+      title.title = modelName || "llama-server";
+    }
+    if (tag) {
+      tag.textContent = live ? I18N.t("已连接") : I18N.t("未连接");
+      tag.classList.toggle("off", !live);
+      tag.setAttribute("data-i18n-dynamic", "1");
+    }
+    if (dot) dot.classList.toggle("on", live);
+  }
+
   function renderHeader() {
     const w = ws(), c = conv();
     $("convTitle").textContent = convTitleText(c);
@@ -326,6 +383,7 @@
     }
     updatePermChip();   // 换模型后工具上限/联网跟着这张卡变
     updateMaxtokInfo();
+    renderSideStatus();
   }
 
   // ---- 显式导出：classic script 之间只通过这份清单通信 ----
@@ -339,4 +397,5 @@
   window.renderConvs = renderConvs;
   window.renderHeader = renderHeader;
   window.ICON_FOLDER = ICON_FOLDER;
+  window.renderSideStatus = renderSideStatus;
 })();

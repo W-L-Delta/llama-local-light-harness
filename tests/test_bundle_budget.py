@@ -21,9 +21,14 @@ WEB = ROOT / "web"
 # 2026-12-16 实测：会话级并发/线程缓存/运行标记 + Markdown 行内解析/表格竖线修复后，
 # web 源码 388,843 字节，聊天页 338,409 字节。上限 = 实测 + 约 3% 余量。
 # 2026-12-12 基线：web 源码 362,252 字节，聊天页 317,139 字节。
-TOTAL_BUDGET = 401_000
-CHAT_BUDGET = 350_000
-MAX_SINGLE_FILE = 40_000        # 单个文件上限（现在最大是 chat.css 34KB）
+# 2026-12-19：v0.3.1 P0 视觉刷新（欢迎空态/彭罗斯与磨砂背景、侧栏品牌与状态卡、会话预览、
+# 消息/代码/表格/思考卡片的主题 token、输入区大卡片、窄屏抽屉与矮屏适配、文件夹选择器）后，
+# 实测 web 源码 430,252 字节，聊天页 356,315 字节；上限按实测 + 约 3% 余量显式上调，本次刷新
+# 的样式单独放在 assets/chat-refresh.css（20KB），chat.css 保持 <40KB，不改 MAX_SINGLE_FILE。
+# 后续新增体积仍需按此口径说明理由。
+TOTAL_BUDGET = 444_000
+CHAT_BUDGET = 368_000
+MAX_SINGLE_FILE = 40_000        # 单个文件上限（现在最大是 assets/chat.css 约 39.4KB）
 
 SOURCE_SUFFIXES = {".js", ".css", ".html"}
 

@@ -292,6 +292,13 @@ extra_args = --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU
   主窗口和浮出的控制台窗口都用它铺 `BackColor` / `WebView2.DefaultBackgroundColor`，
   收到新主题时同时更新，重启/浮出都不会先闪一下默认深色
 
+### 空态氛围与视觉 token（v0.3.1 P0）
+
+- `render-msg.js::syncWelcomeState()` 只在「当前会话为空 + 没有模型卡背景图」时给 `#app` 加 `welcome-empty`；`skins.js` 每次 `tick()` 更新 `window.__hasModelBackground` 后调用它
+- `welcome-empty` 打开 `chat-refresh.css` 的 `.welcome-ambient` 磨砂渐变与默认彭罗斯三角 `.welcome-mark`；有消息时 class 撤掉，`#tint` 淡出并回到纯色背景；有背景图时直接显示背景
+- 代码块/语法高亮用 `skins.js::codePalette(light)` 输出 `--code-bg / --code-head / --code-text / --tok-*`，放在 `VARS` 列表里随皮肤切换；`chat.css` 保留旧规则作兜底，`chat-refresh.css` 负责新外观覆盖
+- v0.3.1 P0 的样式单独放在 `web/assets/chat-refresh.css`（不挤大 `chat.css`，保持单文件预算），`chat.html` 在 `chat.css` 之后加载它
+
 ### 多模型常驻时的全局外观
 
 `[pool] enabled` 打开（多模型同时常驻）时，聊天页的**全局主题色/强调色强制使用
