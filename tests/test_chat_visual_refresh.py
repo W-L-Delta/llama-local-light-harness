@@ -21,7 +21,7 @@ class WelcomeStateTest(unittest.TestCase):
         self.assertIn('src="/assets/app.png"', src)
         self.assertIn('class="welcome-mark"', src)
         self.assertIn('class="welcome-eyebrow"', src)
-        self.assertIn('I18N.t("你好，我是 TL Harness")', src)
+        self.assertIn('I18N.t("你好，这里是 TL Harness")', src)
         self.assertIn(".empty.welcome b", CSS)
         self.assertIn("font-size: clamp(28px, 4vw, 38px)", CSS)
 
@@ -36,11 +36,13 @@ class WelcomeStateTest(unittest.TestCase):
         self.assertIn("#app:not(.welcome-empty) #tint", CSS)
         self.assertIn("transition: opacity .6s ease", CSS)
 
-    def test_default_user_label_is_here_is(self):
-        self.assertIn('I18N.t("这里是")', read("render-msg.js"))
-        self.assertIn('data-i18n-placeholder="这里是"', read("events-settings.js"))
-        self.assertIn('"这里是": "This is me"', read("i18n.js"))
-        self.assertNotIn('\n  "我": "Me",', read("i18n.js"))
+    def test_default_user_label_is_me_and_welcome_says_here_is(self):
+        self.assertIn('I18N.t("我")', read("render-msg.js"))
+        self.assertIn('data-i18n-placeholder="我"', read("events-settings.js"))
+        self.assertIn('"我": "Me"', read("i18n.js"))
+        self.assertNotIn('"这里是": "This is me"', read("i18n.js"))
+        self.assertIn('I18N.t("你好，这里是 TL Harness")', read("render-msg.js"))
+        self.assertIn('"你好，这里是 TL Harness": "Hi, this is TL Harness"', read("i18n.js"))
 
     def test_welcome_does_not_add_suggestion_cards(self):
         src = read("render-msg.js") + HTML
