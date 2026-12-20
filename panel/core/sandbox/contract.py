@@ -11,6 +11,9 @@ from typing import Any, Mapping, Protocol, Sequence
 
 OFF = "off"
 L0 = "L0"
+# 每次沙箱调用在工作区内创建的私有 TEMP/HOME 目录前缀。它是实现细节，不是用户文件：
+# 文件工具/目录清单必须隐藏它，否则模型会把正在运行的临时目录当成真实工作区内容。
+SANDBOX_TMP_PREFIX = ".tlh-sandbox-"
 LEVELS = ("L1", "L2", "L3")
 
 # 隔离强度：每一级都是最低保证；平台原生机制顺带更严没问题。

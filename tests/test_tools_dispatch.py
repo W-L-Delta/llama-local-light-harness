@@ -33,6 +33,41 @@ class ShellArgvTest(unittest.TestCase):
                                 "-Command", "dir"])
 
 
+class SandboxTempVisibilityTest(unittest.TestCase):
+    """沙箱自己的 .tlh-sandbox-* 临时目录不能出现在模型可见的文件工具结果里。"""
+
+    def test_list_glob_grep_hide_sandbox_temp_dirs(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "visible.txt").write_text("needle visible", encoding="utf-8")
+            tmp = root / ".tlh-sandbox-cawuwlt3"
+            tmp.mkdir()
+            (tmp / "secret.txt").write_text("needle hidden", encoding="utf-8")
+            listed = tools.run("list", {"path": "."}, "read", d)
+            self.assertTrue(listed["ok"], listed)
+            self.assertIn("visible.txt", listed["output"])
+            self.assertNotIn(".tlh-sandbox-", listed["output"])
+            globbed = tools.run("glob", {"pattern": "**/*.txt"}, "read", d)
+            self.assertTrue(globbed["ok"], globbed)
+            self.assertIn("visible.txt", globbed["output"])
+            self.assertNotIn(".tlh-sandbox-", globbed["output"])
+            grepped = tools.run("grep", {"pattern": "needle"}, "read", d)
+            self.assertTrue(grepped["ok"], grepped)
+            self.assertIn("visible.txt", grepped["output"])
+            self.assertNotIn("secret.txt", grepped["output"])
+
+    def test_prompt_directory_listing_hides_sandbox_temp_dirs(self):
+        from agent import runtime
+        from agent.prompt import PromptInput
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "visible.txt").write_text("ok", encoding="utf-8")
+            (root / ".tlh-sandbox-abc").mkdir()
+            text = runtime.listing_text(PromptInput(workspace_folder=d, include_listing=True))
+            self.assertIn("visible.txt", text)
+            self.assertNotIn(".tlh-sandbox-", text)
+
+
 class DispatchCoverageTest(unittest.TestCase):
     def test_every_catalog_tool_has_a_handler_and_vice_versa(self):
         self.assertEqual(set(tools.HANDLERS), set(tools.BY_NAME))

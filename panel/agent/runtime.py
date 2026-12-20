@@ -21,6 +21,7 @@ from agent.executor import Executor
 from agent.prompt import PromptInput
 from agent.transport import HttpTransport
 from agent.view import SessionView
+from core.sandbox.contract import SANDBOX_TMP_PREFIX
 
 DEFAULT_BASE = "http://127.0.0.1:8080"
 
@@ -210,7 +211,8 @@ def listing_text(prompt_input: PromptInput) -> str:
         return ""
     folder = prompt_input.workspace_folder
     try:
-        entries = list(os.scandir(folder))
+        with os.scandir(folder) as it:
+            entries = [e for e in it if not e.name.startswith(SANDBOX_TMP_PREFIX)]
     except OSError:
         return ""
     # 与浏览器不同，这里排序后再切：/api/fs 返回的是稳定顺序，scandir 不是

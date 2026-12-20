@@ -212,6 +212,39 @@ class TimingCase(unittest.TestCase):
         self.assertGreaterEqual(session.messages[-1]["meta"]["ms"], 1)
 
 
+class PermissionTailReminderCase(unittest.TestCase):
+    """权限提醒不只放 system 顶部；每条上游请求的最后还要有一份本轮临时提醒。"""
+
+    def test_reminder_is_at_tail_on_each_round_and_not_persisted(self):
+        note = "【系统提醒】工具设置通知：\n（系统提示：本会话工具权限已降低为「可写」。）"
+        session = FakeSession()
+        t = FakeTransport([
+            [StreamEnd(finish_reason="tool_calls", tool_calls=[call()])],
+            [delta("好"), StreamEnd(finish_reason="stop")],
+        ])
+        run(t, executor=FakeExecutor([ToolOutcome(ok=True, output="读到了")]),
+            session=session, tools=TOOLS, perm_note=note)
+        self.assertEqual(len(t.payloads), 2)
+        for payload in t.payloads:
+            msgs = payload["messages"]
+            self.assertEqual(msgs[0]["role"], "system")
+            self.assertIn("已降低", msgs[0]["content"])
+            self.assertEqual(msgs[-1]["role"], "user")
+            self.assertIn("本轮工具权限提醒", msgs[-1]["content"])
+            self.assertIn("已降低", msgs[-1]["content"])
+            self.assertIn("不要沿用历史消息里旧的权限", msgs[-1]["content"])
+        self.assertEqual(t.payloads[1]["messages"][-2]["role"], "tool")
+        saved = json.dumps(session.messages, ensure_ascii=False)
+        self.assertNotIn("本轮工具权限提醒", saved, "turn_msgs 是临时提醒，不能写进会话历史")
+
+    def test_no_permission_note_adds_no_trailing_reminder(self):
+        t = FakeTransport([[delta("好"), StreamEnd(finish_reason="stop")]])
+        run(t)
+        msgs = t.payloads[0]["messages"]
+        self.assertEqual([m["role"] for m in msgs], ["user"])
+        self.assertNotIn("本轮工具权限提醒", msgs[-1]["content"])
+
+
 class SingleRoundCase(unittest.TestCase):
     def test_plain_answer(self):
         session = FakeSession()

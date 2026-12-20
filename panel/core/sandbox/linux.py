@@ -23,7 +23,7 @@ import tempfile
 from pathlib import Path
 from typing import Any, Mapping
 
-from .contract import ProbeResult, RunSpec, SandboxError
+from .contract import ProbeResult, RunSpec, SandboxError, SANDBOX_TMP_PREFIX
 
 WORKER = Path(__file__).with_name("worker.py").resolve()
 PANEL_DIR = Path(__file__).resolve().parents[2]
@@ -458,7 +458,7 @@ class LinuxBackend:
         ws = os.path.abspath(spec.workspace)
         if not os.path.isdir(ws):
             raise SandboxError(f"沙箱工作区不存在：{spec.workspace}")
-        tmp = tempfile.mkdtemp(prefix=".tlh-sandbox-", dir=ws)
+        tmp = tempfile.mkdtemp(prefix=SANDBOX_TMP_PREFIX, dir=ws)
         env = _worker_env(tmp, spec)
         proc = None
         try:

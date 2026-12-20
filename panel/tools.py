@@ -34,6 +34,7 @@ from core.fetch import web_fetch
 from core.panelhwinfo import decode_bytes
 from core.paths import inside, resolve_path
 from core.platform import IS_WIN
+from core.sandbox.contract import SANDBOX_TMP_PREFIX
 # 这三个名字属于 tools 模块的对外表面：路由与 ctl/panelsess 通过
 # A.local_tools.<name> / local_tools.<name> 调用，本文件内部并不使用。
 from core.search import clear_search_cache, engine_status, web_search  # noqa: F401
@@ -59,6 +60,15 @@ from tools_catalog import (
 
 def _resolve(workspace: str, rel: str, level: str) -> Path:
     return resolve_path(workspace, rel, allow_outside=level_of(level) >= LEVELS["full"])
+
+
+def _is_sandbox_tmp(path: Path, root: Path) -> bool:
+    """路径是否落在沙箱内部临时目录里（任意层级）；这类目录不属于用户工作区。"""
+    try:
+        parts = path.relative_to(root).parts
+    except ValueError:
+        return False
+    return any(part.startswith(SANDBOX_TMP_PREFIX) for part in parts)
 
 
 def _clip(text: str, limit: int = MAX_OUTPUT) -> str:
@@ -158,7 +168,8 @@ def _tool_list(args: dict, workspace: str, level: str, web_ok: bool | None = Non
     target = _resolve(workspace, args.get("path") or ".", level)
     if not target.is_dir():
         return _err("list", f"不是目录：{target}", "先 list 它的上一级，或去掉路径里最后的文件名再试")
-    entries = sorted(target.iterdir(), key=lambda x: (x.is_file(), x.name.lower()))
+    entries = sorted((e for e in target.iterdir() if not e.name.startswith(SANDBOX_TMP_PREFIX)),
+                     key=lambda x: (x.is_file(), x.name.lower()))
     lines = []
     for entry in entries[:400]:
         # 坏软链/无权限条目会让 stat() 抛 OSError：跳过它，不要让整次列举失败
@@ -198,7 +209,8 @@ def _tool_read(args: dict, workspace: str, level: str, web_ok: bool | None = Non
 def _tool_glob(args: dict, workspace: str, level: str, web_ok: bool | None = None):
     root = _resolve(workspace, args.get("path") or ".", level)
     pattern = args.get("pattern") or "*"
-    hits = sorted(str(p.relative_to(root)).replace("\\", "/") for p in root.rglob(pattern) if p.is_file())
+    hits = sorted(str(p.relative_to(root)).replace("\\", "/") for p in root.rglob(pattern)
+                  if p.is_file() and not _is_sandbox_tmp(p, root))
     if not hits:
         return "（没有匹配）"
     if len(hits) <= 400:
@@ -220,6 +232,8 @@ def _tool_grep(args: dict, workspace: str, level: str, web_ok: bool | None = Non
         if full:
             break
         if not path.is_file():
+            continue
+        if _is_sandbox_tmp(path, root):  # 沙箱内部 TEMP/HOME 不参与用户文件搜索
             continue
         if not inside(root, path):      # is_file() 会跟随符号链接
             continue
