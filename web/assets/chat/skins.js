@@ -8,6 +8,8 @@
   const $ = (id) => document.getElementById(id);
   const LOGO_DIR = "/skins/";
   let manifest = null, curKey = "", curImage = "", active = 0, layers = [];
+  // 首屏配色由 theme-boot.js 的缓存负责；状态/模型外观还没到之前绝不能先套默认白/蓝并把缓存覆盖。
+  let ready = false;
 
   function setVar(k, v) { if (v) document.documentElement.style.setProperty(k, v); }
 
@@ -323,6 +325,7 @@
   }
 
   function tick() {
+    if (!ready) return;
     const skin = skinFor();
     if (!skin) return;
     const cfg = window.__skinCfg || {};
@@ -358,6 +361,13 @@
     curKey = key;
     applySkin(skin, themeColor, imageUrl, accentColor);
   }
+
+  function enableSkins() {
+    ready = true;
+    curKey = "";
+    tick();
+  }
+  window.__enableSkins = enableSkins;
 
   async function boot() {
     layers = [$("bgA"), $("bgB")].filter(Boolean);
