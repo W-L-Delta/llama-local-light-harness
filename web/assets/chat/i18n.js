@@ -78,7 +78,7 @@ I18N.register({
   "已加载模型": "Loaded model",
   "新会话": "New conversation",
   "发消息…（Enter 换行，Ctrl+Enter 发送）": "Message… (Enter for newline, Ctrl+Enter to send)",
-  "单轮回答 token 数上限：{n}": "Max tokens per reply: {n}",
+  "单轮上限：{n}": "Reply cap: {n}",
   "上下文占用（点击看明细）": "Context usage (click for details)",
   "上下文已用": "Context used",
   "系统提示词": "System prompt",
