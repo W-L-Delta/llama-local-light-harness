@@ -24,7 +24,7 @@ import uuid
 from ctypes import wintypes
 from typing import Any, Mapping
 
-from .contract import ProbeResult, RunSpec, SandboxError
+from .contract import ProbeResult, RunSpec, SandboxError, SANDBOX_TMP_PREFIX
 from .win_alias import (
     _alias_path,
     _alias_root,
@@ -230,7 +230,7 @@ class WindowsBackend:
         ws = os.path.abspath(spec.workspace)
         profile = _ensure_profile(ws)
         caps = list(_NETWORK_CAPS) if spec.sandbox_level == "L1" else []
-        tmp = tempfile.mkdtemp(prefix=".tlh-sandbox-", dir=ws)
+        tmp = tempfile.mkdtemp(prefix=SANDBOX_TMP_PREFIX, dir=ws)
         result: dict[str, Any] = {}
         self._launch(profile, spec, caps, tmp, result,
                      lpac=spec.sandbox_level == "L3", shell_workspace=profile.alias)

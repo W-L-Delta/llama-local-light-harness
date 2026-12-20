@@ -528,3 +528,10 @@ panel/cli.py        无头入口：python -m panel.cli --prompt "..."
   此前没加载成功会自动重载
 - 面板在索引元数据变化时留一份快照到 `panel/data/backups/`，最多保留 20 份
 - 保活任务（Windows 计划任务 / Linux `tlh-keepalive.timer`）检测到 `llama-server` 不在或健康检查持续失败就重启
+
+
+## 2026-12-20：沙箱内部目录与权限提醒可见性
+
+- 沙箱 worker 每次调用在工作区内创建 `.tlh-sandbox-*` 作为私有 TEMP/HOME（`SANDBOX_TMP_PREFIX`，见 `panel/core/sandbox/contract.py`）。这些实现细节不属于用户工作区：`panel/tools.py` 的 `list` / `glob` / `grep` 与 `panel/agent/runtime.py::listing_text()` 都统一隐藏该前缀，避免模型把正在运行的临时目录当成真实文件、写进已回收的路径。
+- 权限/工具变化提醒仍在 system prompt（`assemble(perm_note=…)`）中保留；另外 `panel/agent/loop.py::_Turn` 把 `perm_note` 作为本轮尾部临时 user 提醒（`turn_msgs`，每条工具往返请求都以它收尾，不落库），减少长对话里模型沿用历史旧权限/旧工具声明的概率。
+

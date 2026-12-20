@@ -102,7 +102,15 @@ class _Turn:
         self.turn = turn_id or f"t_{next(_TURN_IDS):04d}"
         self.max_rounds = max(1, _int_or((limits or {}).get("max_rounds"), view.max_rounds))
         self.counts: dict[str, int] = {}       # 本轮每个工具各自的调用次数
+        # 权限提醒原本只在 system 顶部；长对话里模型容易被历史中旧的权限/工具说法
+        # 带跑。这里保留 system 原提醒，同时在**每条上游请求的末尾**追加一条本轮
+        # 临时 user 提醒（turn_msgs 不落库），让模型以当前权限/当前 tools 为准。
         self.turn_msgs: list[dict[str, Any]] = []
+        if perm_note:
+            self.turn_msgs.append({"role": "user", "content":
+                "【本轮工具权限提醒｜请以此为准】\n" + str(perm_note)
+                + "\n\n（本轮临时提醒，不写入会话记录。不要沿用历史消息里旧的权限或工具声明；"
+                "只调用本轮 tools 定义中当前可用的工具。）"})
         self.msgs_history: list[dict[str, Any]] = list(history) + [dict(user_message)]
         self.usage: Mapping[str, Any] | None = None
         self.usage_sent = False
