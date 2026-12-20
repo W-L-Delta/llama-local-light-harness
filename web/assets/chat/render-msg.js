@@ -339,6 +339,16 @@
   // 工具输出截断/预算已服务端化（panel/agent/executor.py）；旧 clipToolOutput /
   // toolBudgetLeft 已删除（DC-02）。
 
+  // 最后一轮是否真正收尾：末尾必须有最终 assistant 消息（带落库 meta、无 tool_calls、
+  // 未被中断/失败）。工具调用链停在 assistant.tool_calls 或 tool 回执时没有 assistant
+  // 元信息可挂「删除本轮」，必须在最后一条用户提问上给删除入口（这次实测的缺口）。
+  function lastTurnCompleted(c) {
+    const ms = c && c.messages ? c.messages : [];
+    const tail = ms[ms.length - 1];
+    return !!(tail && tail.role === "assistant" && !tail.tool_calls
+      && !tail.interrupted && !tail.failed && tail.meta);
+  }
+
   // 「重新生成」和「删除本轮」都只作用于最后一轮：中间的轮次一动，后面的 tool_calls 配对就断了
   function lastUserIndex(c) {
     for (let i = c.messages.length - 1; i >= 0; i--) {
@@ -490,6 +500,7 @@
     // 批量插入（P2-12）：行先进 DocumentFragment，末尾一次 append + 一次滚到底，
     // 不再每加一行就强制 scrollBottom（长会话/长回答会让滚动和布局反复抖动）。
     const frag = document.createDocumentFragment();
+    const lastUser = lastUserIndex(c);
     c.messages.forEach((m, i) => {
       if (m.role === "tool" || m.role === "system") return;
       // W8-03：这一轮请求前权限/工具变了，模型已经收到新的工具列表（标记随提问落库）
@@ -516,7 +527,8 @@
         const next = c.messages[i + 1];
         // 末尾只有提问（停止时回答占位没落成/已被删）也算未完成，仍要给删除入口。
         const dangling = !next && i === c.messages.length - 1;
-        appendUserMeta(bub, m, dangling || !!(next && next.role === "assistant"
+        const unfinished = i === lastUser && !lastTurnCompleted(c);
+        appendUserMeta(bub, m, dangling || unfinished || !!(next && next.role === "assistant"
           && (next.interrupted || next.failed)));
       }
       if (bub && m.interrupted) appendInterruptedMark(bub, m);
