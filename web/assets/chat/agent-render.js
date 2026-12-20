@@ -373,7 +373,7 @@
     if (finishReason === "length" && lastRoundHadText) {
       const warn = document.createElement("div");
       warn.style.cssText = "color:var(--amber);font-size:11.5px;margin-top:8px";
-      warn.textContent = t("⚠ 达到 max_tokens 上限被截断（当前 {n}），可在控制台这张卡上改大")
+      warn.textContent = t("⚠ 达到 max_tokens 上限被截断（当前 {n}），可点输入区的单轮上限按钮调大")
         .replace("{n}", String(typeof window.maxtokFor === "function" ? window.maxtokFor(turnModel) : ""));
       bubble.appendChild(warn);
     }

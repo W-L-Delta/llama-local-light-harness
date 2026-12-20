@@ -145,7 +145,30 @@ class VisualTokenTest(unittest.TestCase):
         self.assertIn(".bub details.think {", CSS)
         self.assertIn("background: var(--panel2)", CSS)
         self.assertIn('class="composer-foot"', HTML)
-        self.assertIn('data-i18n="Enter 换行 · Ctrl+Enter 发送"', HTML)
+        # 底部重复的快捷键提示已删除；占位符仍保留同一句提示。
+        self.assertNotIn("kbd-hint", HTML)
+        self.assertNotIn("Enter 换行 · Ctrl+Enter 发送", HTML)
+
+    def test_composer_chrome_is_not_selectable_but_real_draft_is(self):
+        self.assertIn(".composer .inner, .composer .inner * { -webkit-user-select: none; user-select: none; }", CSS)
+        self.assertIn(".composer textarea#input:not(:placeholder-shown)", CSS)
+        self.assertIn("-webkit-user-select: text; user-select: text;", CSS)
+
+    def test_composer_controls_are_rearranged(self):
+        self.assertIn('id="maxtokInfo" class="maxtok-pill maxtok-info" type="button" aria-haspopup="dialog"', HTML)
+        top = HTML[HTML.index('<div class="top">'):HTML.index('<div class="chat">')]
+        tools = HTML[HTML.index('<div class="composer-tools">'):HTML.index('<div class="meta">')]
+        self.assertNotIn('id="btnPerm"', top)
+        self.assertIn('id="btnPerm"', tools)
+        self.assertNotIn('id="btnCode"', HTML)
+        self.assertNotIn("wrapAsCode", read("events-input.js"))
+        self.assertIn("function editMaxTokens()", read("settings.js"))
+        self.assertIn('apiPost("/api/model/request-params", { model: entry.role, max_tokens: n })', read("settings.js"))
+        self.assertIn("window.cfgMaxTok[id] = Number((r && r.max_tokens) || n);", read("settings.js"))
+        self.assertIn("window.editMaxTokens = editMaxTokens;", read("settings.js"))
+        self.assertIn("initMaxTokButton", read("init.js"))
+        self.assertIn('id="maxTokEdit"', read("settings.js"))
+        self.assertIn(".maxtok-pill { display: inline-flex;", CSS)
 
     def test_enter_behavior_is_unchanged(self):
         self.assertIn('placeholder="发消息…（Enter 换行，Ctrl+Enter 发送）"', HTML)

@@ -127,7 +127,6 @@ function fillForm() {
       const el = $("#" + advMap[k]);
       if (el && s[k] != null && s[k] !== "") el.value = s[k];
     });
-    $("#sMaxTok").value = m.max_tokens != null ? m.max_tokens : "";
     if ($("#sThinkMax")) $("#sThinkMax").value = (m && m.think_max_tok) || 0;
     const pool = d.pool || {};
     const poolOn = $("#poolOn");

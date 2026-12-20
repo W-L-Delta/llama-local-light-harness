@@ -307,6 +307,7 @@ extra_args = --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU
 - `setThinkingLevel(value)` POST `/api/model/thinking`（参数仍是模型卡 `role`），成功后更新本地目录并提示「下一条消息生效（无需重启）」；服务端 `runtime.thinking_kwargs` 在下一轮按新档位发给 llama-server
 - 控制台旧的 `#thinking` / `fillThinkingSelect` / change 监听已移除，避免两处入口同时写同一张卡；后端 API 与所有模型卡字段保留
 - P0 底栏整理：`#btnPerm` 移到 `.top`（权限菜单优先在按钮下方展开），`#btnImg` + `#fileImg` 移到 `.inputrow` 右侧；`.composer-tools` 仅保留 `#btnCode`，底部行不再堆叠权限/导入
+- 2026-12-20 调整：`#btnPerm` 移回 `.composer-tools`（位于输入区底部左侧）；删除插入代码块 `#btnCode` 及 `wrapAsCode`；底部重复的 `.kbd-hint` 删除，只留输入框 placeholder。输入区除真实草稿文字外 `user-select:none`（空 textarea 连 placeholder 也不可选中，有草稿时可选中/编辑）。`#maxtokInfo` 从纯文字改为 `.maxtok-pill` 按钮，点击弹 `#maxTokEdit` 数值框，保存走 `/api/model/request-params` 并即时更新 `cfgMaxTok`；控制台移除 `#sMaxTok/#sMaxTokSave`、apply 字段、推荐表行与覆盖（后端 `tuning_apply.apply_recommend` 在缺 `max_tokens` 时保留卡上原值）。
 
 ### 流式正文淡入（v0.3.1，避免 Strata 式整段重绘闪烁）
 

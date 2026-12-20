@@ -130,7 +130,7 @@ aside { width: 280px; flex-basis: 280px; }
 .composer-tools .ghost { min-width: 0; padding: 4px 8px; border: 1px solid transparent; border-radius: 8px; font-size: 11.5px; line-height: 1.5; color: var(--dim); }
 .composer-tools .ghost:hover { background: var(--hover); color: var(--text); border-color: var(--line); }
 .composer .meta { margin-top: 0; gap: 10px; flex: 1 1 auto; min-width: 0; }
-.composer .meta .maxtok-info { flex: 1 1 auto; }
+.composer .meta .maxtok-info { flex: 0 1 auto; }
 .composer-spacer { flex: 1; }
 .kbd-hint { color: var(--dim2); font-size: 10px; white-space: nowrap; }
 #btnSend { display: inline-flex; align-items: center; gap: 5px; height: 34px; padding: 0 13px; border: 0; border-radius: 10px; background: linear-gradient(135deg, var(--accent), var(--accent-strong)); color: var(--accent-fg); font-weight: 600; box-shadow: 0 5px 13px var(--accent-soft); transition: filter .15s ease, transform .15s ease; }
@@ -237,13 +237,12 @@ button:focus-visible, .chip:focus-visible, .ws:focus-visible, .conv:focus-visibl
 /* ---- composer footer polish: compact toolbar + aligned pills ---- */
 .composer-foot { gap: 7px; margin-top: 7px; }
 .composer-tools { align-items: center; gap: 3px; padding-right: 7px; border-right: 1px solid var(--line); }
-#btnPerm, #btnCode, #btnImg { height: 28px; min-width: 28px; padding: 0 8px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--dim); font-size: 11px; line-height: 1; display: inline-flex; align-items: center; justify-content: center; }
+#btnPerm, #btnImg { height: 28px; min-width: 28px; padding: 0 8px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--dim); font-size: 11px; line-height: 1; display: inline-flex; align-items: center; justify-content: center; }
 #btnPerm { min-width: 0; }
-#btnCode { padding: 0 7px; }
 #btnImg { padding: 0; width: 28px; }
-#btnPerm:hover, #btnCode:hover, #btnImg:hover { border-color: var(--line); background: var(--hover); color: var(--text); }
+#btnPerm:hover, #btnImg:hover { border-color: var(--line); background: var(--hover); color: var(--text); }
 .composer .meta { flex: 0 1 auto; gap: 7px; margin-top: 0; min-width: 0; }
-.composer .meta .maxtok-info { flex: 0 1 auto; max-width: 158px; font-size: 10px; line-height: 1.3; }
+.composer .meta .maxtok-info { flex: 0 1 auto; max-width: 230px; font-size: 11px; line-height: 1; }
 #mCtx { height: 26px; padding: 0 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--field); gap: 5px; }
 #mCtx:hover { border-color: var(--accent-border); background: var(--accent-faint); }
 #mCtx svg { width: 17px; height: 17px; flex: 0 0 17px; }
@@ -266,14 +265,14 @@ button:focus-visible, .chip:focus-visible, .ws:focus-visible, .conv:focus-visibl
 
 
 /* ---- relocated entries: permission in topbar, import inside inputrow ---- */
-.top #btnPerm { height: 24px; min-width: 0; padding: 0 9px; border: 1px solid var(--line); border-radius: 999px; background: var(--field); color: var(--dim); font-size: 10.5px; line-height: 1; white-space: nowrap; display: inline-flex; align-items: center; flex: 0 0 auto; }
-.top #btnPerm:hover { border-color: var(--accent-border); background: var(--accent-faint); color: var(--accent-text); }
-.top #btnPerm.on { color: var(--accent-text); border-color: var(--accent-border); background: var(--accent-soft); }
-.top #btnPerm.warn { color: var(--amber); border-color: rgba(210,153,34,.55); background: rgba(210,153,34,.10); }
+.composer-tools #btnPerm { height: 26px; min-width: 0; padding: 0 9px; border: 1px solid var(--line); border-radius: 999px; background: var(--field); color: var(--dim); font-size: 10.5px; line-height: 1; white-space: nowrap; display: inline-flex; align-items: center; flex: 0 0 auto; }
+.composer-tools #btnPerm:hover { border-color: var(--accent-border); background: var(--accent-faint); color: var(--accent-text); }
+.composer-tools #btnPerm.on { color: var(--accent-text); border-color: var(--accent-border); background: var(--accent-soft); }
+.composer-tools #btnPerm.warn { color: var(--amber); border-color: rgba(210,153,34,.55); background: rgba(210,153,34,.10); }
 .composer .inputrow { align-items: flex-start; }
 .composer .inputrow #btnImg { flex: 0 0 28px; margin-top: 1px; }
 @media (max-width: 680px) {
-  .top #btnPerm { padding: 0 7px; font-size: 9.5px; }
+  .composer-tools #btnPerm { padding: 0 7px; font-size: 9.5px; }
   .top #chipFolder { max-width: 90px; }
 }
 @media (max-width: 520px) {
@@ -317,3 +316,15 @@ button:focus-visible, .chip:focus-visible, .ws:focus-visible, .conv:focus-visibl
 .bub blockquote blockquote { margin: 6px 0 2px; border-left-color: var(--accent-border); }
 .bub li.task-item { list-style: none; }
 .bub .md-task { margin: 0 6px 0 0; vertical-align: -2px; cursor: default; }
+
+
+/* ---- composer chrome is not a document: only real draft text is selectable ---- */
+.composer .inner, .composer .inner * { -webkit-user-select: none; user-select: none; }
+.composer textarea#input:not(:placeholder-shown), .composer input, .composer textarea:not(#input) {
+  -webkit-user-select: text; user-select: text;
+}
+
+/* ---- editable max-token pill: same visual language as the thinking pill ---- */
+.maxtok-pill { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border: 1px solid var(--line); border-radius: 999px; background: var(--field); color: var(--dim); font-size: 10.5px; line-height: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: background .16s ease, border-color .16s ease, color .16s ease; }
+.maxtok-pill:hover:not(:disabled) { border-color: var(--accent-border); color: var(--accent-text); background: var(--accent-faint); }
+.maxtok-pill:disabled { opacity: .55; cursor: default; }

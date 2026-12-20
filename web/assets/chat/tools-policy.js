@@ -330,7 +330,7 @@
     menu.style.display = "block";
     const mw = menu.offsetWidth, mh = menu.offsetHeight;
     menu.style.left = Math.max(8, Math.min(r.left, window.innerWidth - mw - 8)) + "px";
-    // 权限入口在顶栏时上方放不下，优先在按钮下方展开；空间不够再夹回视口。
+    // 权限入口在输入区底栏：优先在按钮上方展开；空间不够再夹回视口。
     const above = r.top - mh - 8;
     const top = above >= 8 ? above : Math.min(window.innerHeight - mh - 8, r.bottom + 8);
     menu.style.top = Math.max(8, top) + "px";

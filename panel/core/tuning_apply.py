@@ -28,7 +28,11 @@ def apply_recommend(payload: dict) -> dict:
     ngl = _int("n_gpu_layers", 0, 256)
     ctx = _int("ctx_size", 512, 1048576)
     parallel = _int("parallel", 1, 16)
-    max_tokens = _int("max_tokens", 16, 32768)
+    info = build_models(values).get(role) or {}
+    # max_tokens 现在只在聊天输入区的胶囊里改；旧调用方/一键推荐不再带这个键时
+    # 保留卡上当前值，不能按 _int 的下限悄悄改成 16。
+    max_tokens = (_int("max_tokens", 16, 32768) if "max_tokens" in p
+                  else as_int(info.get("max_tokens"), 4096))
     ctk = str(p.get("cache_type_k") or "q8_0").lower()
     ctv = str(p.get("cache_type_v") or "q8_0").lower()
     if ctk not in CACHE_TYPES or ctv not in CACHE_TYPES:
@@ -40,7 +44,6 @@ def apply_recommend(payload: dict) -> dict:
     # 只在 payload 真带了这两个键时才覆盖，避免旧调用方把卡上已有的值清掉。
     want_cpu_moe = str(p.get("cpu_moe") or "false").strip().lower() in ("true", "1", "yes", "on")
     want_n_cpu_moe = _int("n_cpu_moe", 0, 256)
-    info = build_models(values).get(role) or {}
     eff_cpu_moe = want_cpu_moe if "cpu_moe" in p else bool(info.get("cpu_moe"))
     eff_n_cpu_moe = want_n_cpu_moe if "n_cpu_moe" in p else as_int(info.get("n_cpu_moe"), 0)
     if eff_cpu_moe and eff_n_cpu_moe:

@@ -96,7 +96,6 @@ I18N.register({
   "数字为估算；整段请求的实际用量以「用量条」里的 prompt 为准":
     "Numbers are estimates; the prompt value in the usage bar is authoritative.",
   "本会话的工具权限": "Tool permission for this session",
-  "插入代码块（选中文字后点：包住选中内容）": "Insert code block (select text to wrap it)",
   "添加图片或文本文件（也可直接粘贴或拖入）": "Attach image or text file (paste or drop)",
   "点击关闭": "Click to close",
   "≠ 本会话原模型": "≠ original model for this chat",
@@ -176,8 +175,8 @@ I18N.register({
   "请求失败：{msg}": "Request failed: {msg}",
   "（空回复，可能是 max_tokens 太小被思考吃光）":
     "(Empty reply; max_tokens may be too small and consumed by reasoning.)",
-  "⚠ 达到 max_tokens 上限被截断（当前 {n}），可在控制台这张卡上改大":
-    "⚠ Truncated at max_tokens ({n}); increase it on this model card in the console.",
+  "⚠ 达到 max_tokens 上限被截断（当前 {n}），可点输入区的单轮上限按钮调大":
+    "⚠ Truncated at max_tokens ({n}); increase it with the max-token pill in the composer.",
   "（未载入）": " (not loaded)",
   "（旧路径）": " (legacy)",
   "已载入：{id}": "Loaded: {id}",
@@ -238,7 +237,7 @@ I18N.register({
   "；已确认当前降级风险": "; current downgrade risk accepted",
   "；Windows 构建较旧：沙箱内 PowerShell 模块可能不可用，详情见控制台": "; older Windows build: PowerShell modules may be unavailable in the sandbox; see the console for details",
   " · 沙箱状态读取失败": " · Could not read sandbox status",
-  " · 单个会话的权限在顶栏的 🔒 按钮里改": " · Change per-conversation permission with the 🔒 button in the top bar",
+  " · 单个会话的权限在输入区底部的 🔒 按钮里改": " · Change per-conversation permission with the 🔒 button below the composer",
   "读取": "Read",
   "写入": "Write",
   "执行命令": "Run command",
@@ -320,8 +319,8 @@ I18N.register({
   "删除本轮": "Delete this turn",
   // ---- P2-9/12/13/15/16/19：失败落库、流式思考、键盘提示、回答底栏、队列 ----
   "思考中…": "Thinking…",
-  "看起来是模型输出被截断（单次生成上限 {n} token），工具调用参数不完整。可以把任务拆小（例如分章写入），或在设置里调大 max_tokens。":
-    "The model output looks truncated (max {n} tokens per reply), so the tool call arguments are incomplete. Split the task (e.g. write chapter by chapter) or raise max_tokens in Settings.",
+  "看起来是模型输出被截断（单次生成上限 {n} token），工具调用参数不完整。可以把任务拆小（例如分章写入），或点输入区的单轮上限按钮调大。":
+    "The model output looks truncated (max {n} tokens per reply), so the tool call arguments are incomplete. Split the task (e.g. write chapter by chapter) or raise the limit with the max-token pill in the composer.",
   "复制这条回答的原文": "Copy the original text of this answer",
   "重新生成这条回答": "Regenerate this answer",
   "删除这一轮（提问+回答）": "Delete this turn (question + answer)",
@@ -454,7 +453,6 @@ I18N.register({
   "{n} 分钟前": "{n} min ago",
   "{n} 小时前": "{n} h ago",
   "{n} 天前": "{n} d ago",
-  "Enter 换行 · Ctrl+Enter 发送": "Enter for newline · Ctrl+Enter to send",
   "打开侧边栏": "Open sidebar",
   "思考：默认": "Thinking: default",
   "思考：{level}": "Thinking: {level}",
@@ -477,4 +475,10 @@ I18N.register({
   "该模型只能调档位，不能关闭思考": "This model can adjust effort but cannot turn thinking off",
   "已保存：下一条消息生效（无需重启）": "Saved: takes effect on the next message (no restart needed)",
   "保存失败：{msg}": "Save failed: {msg}",
+  "修改单轮回答 token 数上限": "Change max tokens per reply",
+  "单轮回答 token 数上限": "Max tokens per reply",
+  "只影响当前模型卡；保存后下一条消息立即生效，无需重启。": "Only affects this model card; takes effect on the next message without a restart.",
+  "请输入 16–32768 之间的整数": "Enter an integer between 16 and 32768",
+  "点击修改单轮回答 token 数上限（下一条消息生效，无需重启）": "Click to change max tokens per reply (next message, no restart)",
+  "当前没有可用模型": "No model available",
 });

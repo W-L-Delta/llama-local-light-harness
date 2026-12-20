@@ -42,7 +42,6 @@ window.UI_I18N_ADVICE = {
   "无法连接面板后端：{msg}": "Cannot reach the panel backend: {msg}",
 
   // ---------------- 调参建议（对话测速 / 调参参考提示语） ----------------
-  "对话程序的默认上限": "Default cap for the chat app.",
 
   // ---------------- 调参参考条目（tips 长句） ----------------
   "未检测到": "Not detected",
