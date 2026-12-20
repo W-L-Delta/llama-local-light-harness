@@ -33,9 +33,11 @@ WEB = ROOT / "web"
 # 后实测 web 源码 448,180 B，聊天页 365,725 B；TOTAL 上限再上调 2KB 到 450,000（CHAT 368,000 不变）。
 # 随后修复刷新配色闪烁：skins.js 等 state/model-look 就绪（__enableSkins）才首次套色；实测 web 448,991 B，
 # 聊天页 366,536 B，仍在 450,000 / 368,000 内。
-# 后续新增体积仍需按此口径说明理由。
-TOTAL_BUDGET = 450_000
-CHAT_BUDGET = 368_000
+# 2026-12-20：按 TLH 渲染测试补齐 Markdown 功能（安全链接/自动链接/标题、嵌套引用、嵌套有序/无序列表、
+# 任务勾选框、表格列对齐）后实测 web 453,049 B / 聊天页 370,166 B；按约 3% 余量显式上调
+# TOTAL_BUDGET=458,000、CHAT_BUDGET=376,000；后续新增体积仍需说明理由。
+TOTAL_BUDGET = 458_000
+CHAT_BUDGET = 376_000
 MAX_SINGLE_FILE = 40_000        # 单个文件上限（现在最大是 assets/chat.css 约 39.4KB）
 
 SOURCE_SUFFIXES = {".js", ".css", ".html"}
