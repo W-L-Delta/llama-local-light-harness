@@ -29,8 +29,10 @@ WEB = ROOT / "web"
 # 控制台旧下拉移除、欢迎空态标题改成「你好，这里是 TL Harness」，并按布局反馈压缩输入区底栏、把权限移到顶栏、
 # 把附件导入移到输入行右侧；再加上欢迎彭罗斯慢转/文字不可选、流式正文自己的 chunk 淡入（agent-render.js 仍 <20KB）。
 # 最终实测 web 源码 447,396 B，聊天页 365,693 B；TOTAL 上限 448,000 / CHAT 368,000 仍覆盖。
+# 2026-12-20：表格修复（markdown 输出增加 .table-scroll 滚动容器，让 table 宽度 100% 填满外框）
+# 后实测 web 源码 448,180 B，聊天页 365,725 B；TOTAL 上限再上调 2KB 到 450,000（CHAT 368,000 不变）。
 # 后续新增体积仍需按此口径说明理由。
-TOTAL_BUDGET = 448_000
+TOTAL_BUDGET = 450_000
 CHAT_BUDGET = 368_000
 MAX_SINGLE_FILE = 40_000        # 单个文件上限（现在最大是 assets/chat.css 约 39.4KB）
 
