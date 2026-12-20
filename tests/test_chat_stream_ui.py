@@ -80,6 +80,14 @@ class DeleteConfirmFreezeTest(unittest.TestCase):
         self.assertIn("const dangling = !next && i === c.messages.length - 1;", MSG)
         self.assertIn("appendUserMeta(bub, m, dangling", MSG)
 
+    def test_last_turn_stuck_on_tool_chain_has_user_delete_entry(self):
+        self.assertIn("function lastTurnCompleted(c)", MSG)
+        self.assertIn("const lastUser = lastUserIndex(c);", MSG)
+        self.assertIn("const unfinished = i === lastUser && !lastTurnCompleted(c);", MSG)
+        self.assertIn("dangling || unfinished", MSG)
+        self.assertIn('tail.role === "assistant" && !tail.tool_calls', MSG)
+        self.assertIn("!tail.interrupted && !tail.failed && tail.meta", MSG)
+
     def test_stream_stays_busy_until_reload_finishes(self):
         self.assertIn("const releaseStream = () =>", RENDER)
         self.assertLess(RENDER.index("await window.reloadAfterTurn"),

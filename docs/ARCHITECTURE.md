@@ -530,6 +530,11 @@ panel/cli.py        无头入口：python -m panel.cli --prompt "..."
 - 保活任务（Windows 计划任务 / Linux `tlh-keepalive.timer`）检测到 `llama-server` 不在或健康检查持续失败就重启
 
 
+## 2026-12-20：工具链中途终止的最后一条提问可删除
+
+- `render-msg.js::lastTurnCompleted(c)` 要求末条消息是带 meta、无 tool_calls、未 interrupted/failed 的最终 assistant。若最后一轮停在 assistant.tool_calls 或 tool 回执（没有最终回答/元信息可挂「删除本轮」），最后一条 user 提问的底栏会显示「删除这条提问」。
+- 复用 `deleteInterruptedTurn` → `POST /api/agent/delete {conv,index}`；服务端按用户提问下标删除该轮到末尾的全部 assistant/tool 记录，确认/失焦保护不变。回归在 `test_chat_stream_ui.py::DeleteConfirmFreezeTest.test_last_turn_stuck_on_tool_chain_has_user_delete_entry`；无头 Edge 用停在 tool 回执的临时会话验证 `.umsg-meta .delq` 出现 1 个「删除这条提问」。
+
 ## 2026-12-20：沙箱内部目录与权限提醒可见性
 
 - 沙箱 worker 每次调用在工作区内创建 `.tlh-sandbox-*` 作为私有 TEMP/HOME（`SANDBOX_TMP_PREFIX`，见 `panel/core/sandbox/contract.py`）。这些实现细节不属于用户工作区：`panel/tools.py` 的 `list` / `glob` / `grep` 与 `panel/agent/runtime.py::listing_text()` 都统一隐藏该前缀，避免模型把正在运行的临时目录当成真实文件、写进已回收的路径。
