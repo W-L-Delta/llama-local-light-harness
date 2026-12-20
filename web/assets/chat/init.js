@@ -49,6 +49,9 @@
       await loadApproval();    // v0.2.5：本会话「始终允许」的后端状态，只用于显示
       syncSkinCfg();          // 启动时把外观设置交给皮肤引擎
   await loadModelLook();  // 每个模型卡自己的主题色/背景
+  // 此时 state.settings 与 model-look 都到齐了，才允许皮肤引擎首次套色；
+  // 在它之前 theme-boot.js 已同步贴好上次的整套调色板，不能先落回默认白/蓝。
+  if (typeof window.__enableSkins === "function") window.__enableSkins();
   // 一次聚焦只刷一次（审计 P3-19）：以前两个 focus 监听都调 loadTools()，
   // 一次聚焦打两次请求；页面隐藏时全部跳过。
   function refreshPeripheral() {
@@ -87,6 +90,8 @@
       try { toast(I18N.t("启动失败：{msg}", { msg: e && e.message ? e.message : e })); } catch (_) {}
       try { setSync(I18N.t("启动失败，请刷新或检查面板"), true); } catch (_) {}
       // 尽量把已有状态渲染出来，至少让设置/工作区还能操作
+      // 启动失败也允许皮肤引擎兜底，避免永远停在旧缓存；正常情况下上面 state/model-look 齐了才放行。
+      try { if (typeof window.__enableSkins === "function") window.__enableSkins(); } catch (_) {}
       try {
         if (state) { renderAll(); applyDraft(); connect(); }
       } catch (_) {}

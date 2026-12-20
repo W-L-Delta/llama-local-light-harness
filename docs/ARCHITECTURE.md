@@ -285,6 +285,7 @@ extra_args = --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU
 
 - `web/assets/chat/theme-boot.js` 在 `<head>` 里**同步**执行，把 `localStorage["llama-palette"]`
   里上次的整套调色板直接贴到 `<html>`；`skins.js` 每次应用主题后写回这份缓存
+- 首次套色由 `skins.js` 的 `ready` 门闩延后：`init.js` 在 `state` 与 `loadModelLook()` 都完成后调用 `window.__enableSkins()`；在那之前 `tick()` 直接 return，不会先套默认白/蓝并把缓存覆盖（修复刷新时先闪默认配色的竞态）。启动失败时 catch 分支也会放行 `__enableSkins()` 兜底
 - 控制台同样有一套：`panel/assets/ui/theme-boot.js`（读 `llama-console-palette`）+
   `theme.js` 写回缓存；`ui.css` 的 `:root` 兜底色也改成了新用户默认白/蓝
 - `chat.css` 的 `:root` 兜底色改成「新用户默认」白/蓝（不是旧的深色主题），缓存不可用时也不黑

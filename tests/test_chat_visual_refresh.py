@@ -107,6 +107,21 @@ class SidebarRefreshTest(unittest.TestCase):
         self.assertIn("<svg viewBox=\"0 0 24 24\" width=\"15\" height=\"15\"", HTML)
 
 
+class ThemeBootGateTest(unittest.TestCase):
+    def test_skins_wait_for_state_and_model_look_before_first_apply(self):
+        skins = read("skins.js")
+        init = read("init.js")
+        self.assertIn("let ready = false;", skins)
+        self.assertIn("if (!ready) return;", skins)
+        self.assertIn("window.__enableSkins = enableSkins;", skins)
+        self.assertIn('if (typeof window.__enableSkins === "function") window.__enableSkins();', init)
+        a = init.index("await loadModelLook();")
+        b = init.index("window.__enableSkins();", a)
+        self.assertLess(a, b)
+        # 状态到了之后首屏缓存写回仍由 applySkin 负责
+        self.assertIn('localStorage.setItem("llama-palette"', skins)
+
+
 class VisualTokenTest(unittest.TestCase):
     def test_tables_fill_their_scroll_border(self):
         core = read("core.js")

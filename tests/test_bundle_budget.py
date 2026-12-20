@@ -31,6 +31,8 @@ WEB = ROOT / "web"
 # 最终实测 web 源码 447,396 B，聊天页 365,693 B；TOTAL 上限 448,000 / CHAT 368,000 仍覆盖。
 # 2026-12-20：表格修复（markdown 输出增加 .table-scroll 滚动容器，让 table 宽度 100% 填满外框）
 # 后实测 web 源码 448,180 B，聊天页 365,725 B；TOTAL 上限再上调 2KB 到 450,000（CHAT 368,000 不变）。
+# 随后修复刷新配色闪烁：skins.js 等 state/model-look 就绪（__enableSkins）才首次套色；实测 web 448,991 B，
+# 聊天页 366,536 B，仍在 450,000 / 368,000 内。
 # 后续新增体积仍需按此口径说明理由。
 TOTAL_BUDGET = 450_000
 CHAT_BUDGET = 368_000
