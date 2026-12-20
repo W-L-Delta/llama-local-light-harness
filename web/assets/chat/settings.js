@@ -91,48 +91,59 @@
     el.title = entry
       ? I18N.t("点击修改单轮回答 token 数上限（下一条消息生效，无需重启）")
       : I18N.t("当前没有可用模型");
+    const menu = $("maxtokMenu");
+    el.setAttribute("aria-expanded", menu && !menu.hidden ? "true" : "false");
+    if (!entry) closeMaxTokMenu(false);
   }
 
-  // 输入区底部的单轮上限胶囊：点开就是这一张模型卡的 max_tokens，保存走原请求级接口。
-  async function editMaxTokens() {
-    const entry = currentMaxEntry();
-    if (!entry || !entry.role) return;
-    const id = String(entry.id);
-    let preset = maxtokFor(id);
-    let box = null, n = 0;
-    while (true) {
-      box = await dialog({
-        title: I18N.t("修改单轮回答 token 数上限"),
-        body: '<div class="fld"><label>' + esc(I18N.t("单轮回答 token 数上限")) + '</label>'
-          + '<input id="maxTokEdit" type="number" min="16" max="32768" step="512" value="' + esc(String(preset)) + '">'
-          + '<div class="hintx">' + esc(I18N.t("只影响当前模型卡；保存后下一条消息立即生效，无需重启。")) + "</div></div>",
-        ok: I18N.t("保存"),
-        onOpen(b) {
-          const input = b.querySelector("#maxTokEdit");
-          if (!input) return;
-          input.addEventListener("keydown", (e) => {
-            if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
-            e.preventDefault();
-            const yes = b.querySelector("[data-yes]");
-            if (yes) yes.click();
-          });
-        },
-      });
-      if (!box) return;
-      const input = box.querySelector("#maxTokEdit");
-      const raw = input ? input.value.trim() : "";
-      n = Number(raw);
-      if (raw !== "" && Number.isInteger(n) && n >= 16 && n <= 32768) break;
-      toast(I18N.t("请输入 16–32768 之间的整数"));
-      preset = raw;
+  // 输入区底部的单轮上限胶囊：点开是贴着胶囊的小浮层（不是全局模态），
+  // 和思考菜单同一种视觉语言；保存仍走原请求级接口。
+  function closeMaxTokMenu(restoreFocus) {
+    const menu = $("maxtokMenu"), btn = $("maxtokInfo");
+    if (menu) menu.hidden = true;
+    if (btn) btn.setAttribute("aria-expanded", "false");
+    if (restoreFocus && btn) { try { btn.focus(); } catch (e) {} }
+  }
+  function openMaxTokMenu() {
+    const btn = $("maxtokInfo"), menu = $("maxtokMenu"), entry = currentMaxEntry();
+    if (!btn || !menu || !entry || !entry.role || btn.disabled) return;
+    if (typeof window.closeThinkingMenu === "function") window.closeThinkingMenu();
+    const input = $("maxTokEdit");
+    if (input) input.value = String(maxtokFor(entry.id));
+    menu.hidden = false;
+    btn.setAttribute("aria-expanded", "true");
+    const inner = btn.closest(".composer .inner") || menu.parentElement;
+    if (inner) {
+      const br = btn.getBoundingClientRect(), ir = inner.getBoundingClientRect();
+      const mw = menu.offsetWidth || 268;
+      const maxLeft = Math.max(8, ir.width - mw - 8);
+      menu.style.left = Math.max(8, Math.min(br.left - ir.left, maxLeft)) + "px";
     }
+    if (input) setTimeout(() => { try { input.focus(); input.select(); } catch (e) {} }, 0);
+  }
+  // 保留既有函数名供 init/测试接线；现在打开的是输入区里的小浮层。
+  function editMaxTokens() { openMaxTokMenu(); }
+  async function saveMaxTokens() {
+    const entry = currentMaxEntry();
+    const input = $("maxTokEdit");
+    if (!entry || !entry.role || !input || input.disabled) return;
+    const raw = input.value.trim(), n = Number(raw);
+    if (raw === "" || !Number.isInteger(n) || n < 16 || n > 32768) {
+      toast(I18N.t("请输入 16–32768 之间的整数"));
+      try { input.focus(); input.select(); } catch (e) {}
+      return;
+    }
+    input.disabled = true;
     try {
       const r = await apiPost("/api/model/request-params", { model: entry.role, max_tokens: n });
-      window.cfgMaxTok[id] = Number((r && r.max_tokens) || n);
+      window.cfgMaxTok[String(entry.id)] = Number((r && r.max_tokens) || n);
       updateMaxtokInfo();
+      closeMaxTokMenu(true);
       toast(I18N.t("已保存：下一条消息生效（无需重启）"));
     } catch (e) {
       toast(I18N.t("保存失败：{msg}", { msg: e && e.message ? e.message : String(e) }));
+    } finally {
+      input.disabled = false;
     }
   }
 
@@ -193,6 +204,9 @@
   window.maxtokFor = maxtokFor;
   window.updateMaxtokInfo = updateMaxtokInfo;
   window.editMaxTokens = editMaxTokens;
+  window.openMaxTokMenu = openMaxTokMenu;
+  window.closeMaxTokMenu = closeMaxTokMenu;
+  window.saveMaxTokens = saveMaxTokens;
   window.fillSettings = fillSettings;
   window.refreshMigrateLegacyBtn = refreshMigrateLegacyBtn;
   // 可变量用访问器导出：别的文件赋值也能落到本文件的闭包里

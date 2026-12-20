@@ -92,7 +92,7 @@
               <span id="thinkLabel" data-i18n="思考：默认">思考：默认</span>
               <svg class="think-caret" viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
             </button>
-            <button id="maxtokInfo" class="maxtok-pill maxtok-info" type="button" aria-haspopup="dialog" title="修改单轮回答 token 数上限" data-i18n-title="修改单轮回答 token 数上限">—</button>
+            <button id="maxtokInfo" class="maxtok-pill maxtok-info" type="button" aria-expanded="false" aria-controls="maxtokMenu" title="修改单轮回答 token 数上限" data-i18n-title="修改单轮回答 token 数上限">—</button>
             <span id="btnSum" class="sumbtn" role="button" tabindex="0" title="立即把较早的对话压缩成要点（不会删除聊天记录）" data-i18n="摘要" data-i18n-title="立即把较早的对话压缩成要点（不会删除聊天记录）">摘要</span>
           </div>
           <span class="composer-spacer"></span>
@@ -100,6 +100,14 @@
           <button class="ghost" id="btnStop" disabled data-i18n="停止">停止</button>
         </div>
         <div id="thinkMenu" class="think-menu" role="listbox" aria-labelledby="thinkLabel" hidden></div>
+        <div id="maxtokMenu" class="maxtok-menu" role="dialog" aria-labelledby="maxtokMenuTitle" hidden>
+          <label class="maxtok-menu-title" id="maxtokMenuTitle" for="maxTokEdit" data-i18n="单轮上限">单轮上限</label>
+          <div class="maxtok-edit-row">
+            <input id="maxTokEdit" type="number" min="16" max="32768" step="512" inputmode="numeric">
+            <button id="maxTokSave" class="maxtok-save" type="button" data-i18n="保存">保存</button>
+          </div>
+          <div class="maxtok-menu-hint" data-i18n="16–32768 · 下一条消息生效，无需重启">16–32768 · 下一条消息生效，无需重启</div>
+        </div>
       </div>
     </div>
 

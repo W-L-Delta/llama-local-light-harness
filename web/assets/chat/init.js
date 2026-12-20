@@ -131,14 +131,38 @@
     });
   })();
 
-  // 输入区底部：单轮回答 token 数上限胶囊。点击弹数值编辑框，保存走 /api/model/request-params。
+  // 输入区底部：单轮回答 token 数上限胶囊。点开贴着胶囊的小浮层（不是全局模态），
+  // Enter 保存 / Esc 关闭 / 点外面关闭；保存走 /api/model/request-params。
   (function initMaxTokButton() {
-    const btn = $("maxtokInfo");
-    if (!btn) return;
+    const btn = $("maxtokInfo"), menu = $("maxtokMenu");
+    if (!btn || !menu) return;
     btn.addEventListener("click", (e) => {
       e.stopPropagation();
       if (btn.disabled) return;
-      if (typeof window.editMaxTokens === "function") window.editMaxTokens();
+      if (menu.hidden) { if (typeof window.editMaxTokens === "function") window.editMaxTokens(); }
+      else if (typeof window.closeMaxTokMenu === "function") window.closeMaxTokMenu();
+    });
+    const save = $("maxTokSave");
+    if (save) save.addEventListener("click", () => {
+      if (typeof window.saveMaxTokens === "function") window.saveMaxTokens();
+    });
+    const input = $("maxTokEdit");
+    if (input) input.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
+      e.preventDefault();
+      if (typeof window.saveMaxTokens === "function") window.saveMaxTokens();
+    });
+    document.addEventListener("click", (e) => {
+      if (menu.hidden) return;
+      if (e.target.closest && (e.target.closest("#maxtokMenu") || e.target.closest("#maxtokInfo"))) return;
+      if (typeof window.closeMaxTokMenu === "function") window.closeMaxTokMenu();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (!menu.hidden && e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        if (typeof window.closeMaxTokMenu === "function") window.closeMaxTokMenu(true);
+      }
     });
   })();
 
@@ -149,8 +173,10 @@
     btn.addEventListener("click", (e) => {
       e.stopPropagation();
       if (btn.disabled) return;
-      if (menu.hidden) { if (window.openThinkingMenu) window.openThinkingMenu(); }
-      else if (window.closeThinkingMenu) window.closeThinkingMenu();
+      if (menu.hidden) {
+        if (typeof window.closeMaxTokMenu === "function") window.closeMaxTokMenu();
+        if (window.openThinkingMenu) window.openThinkingMenu();
+      } else if (window.closeThinkingMenu) window.closeThinkingMenu();
     });
     menu.addEventListener("click", async (e) => {
       const opt = e.target.closest && e.target.closest(".think-option");
