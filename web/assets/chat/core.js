@@ -362,7 +362,32 @@ async function loadModelLook() {
     // 反斜杠转义放在数学之后：数学里的 \frac、\| 等原样交给 KaTeX。
     h = protectEscapes(h, stash);
 
-    const inline = (t) => inlineFormat(t, 0);
+    const restore = (html) => html.replace(/\u0000(\d+)\u0000/g, (_, n) => store[+n]);
+    const plainUrl = (s) => String(s || "").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+    const anchor = (target, labelHtml, title) => stash(
+      '<a href="' + target + '"' + (title ? ' title="' + title + '"' : "")
+      + ' target="_blank" rel="noopener noreferrer">' + labelHtml + "</a>");
+    const linkTarget = (raw) => {
+      let s = String(raw || "").trim(), title = "";
+      let mt = /^(.*\S)\s+&quot;([\s\S]*)&quot;$/.exec(s);
+      if (!mt) mt = /^(.*\S)\s+&#39;([\s\S]*)&#39;$/.exec(s);
+      if (mt) { s = mt[1].trim(); title = mt[2]; }
+      if (s.length > 1 && s[0] === "<" && s[s.length - 1] === ">") s = s.slice(1, -1);
+      if (!/^(https?:\/\/|mailto:)/i.test(plainUrl(s))) return null;
+      return { href: s, title: title };
+    };
+    const inline = (t) => {
+      let s = String(t);
+      s = s.replace(/(^|[^!])\[([^\]\n]+)\]\(([^)\n]+)\)/g, (m, pre, label, raw) => {
+        const target = linkTarget(raw);
+        if (!target) return m;
+        const labelHtml = restore(inlineFormat(restore(label), 0));
+        return pre + anchor(target.href, labelHtml, target.title);
+      });
+      s = s.replace(/&lt;((?:https?:\/\/|mailto:)[^\s&]+(?:&amp;[^\s&]+)*)&gt;/gi, (m, url) =>
+        anchor(url, url, ""));
+      return inlineFormat(s, 0);
+    };
 
     const isBlock = (l) => /^\s*(#{1,6}\s|>|&gt;|[-*+]\s|\d+\.\s)/.test(l) || /^\s*(---+|\*\*\*+|___+)\s*$/.test(l);
     const lines = h.split("\n");
@@ -375,6 +400,7 @@ async function loadModelLook() {
     };
     const out = [];
     let i = 0;
+    const listRe = /^(\s*)(?:([-*+])|(\d+)\.)\s+(.*)$/;
     while (i < lines.length) {
       const line = lines[i];
       if (!line.trim()) { i++; continue; }
@@ -387,27 +413,69 @@ async function loadModelLook() {
         i++; continue;
       }
       if (/^\s*(&gt;|>)\s?/.test(line)) {
-        const buf = [];
-        while (i < lines.length && /^\s*(&gt;|>)\s?/.test(lines[i])) {
-          buf.push(lines[i].replace(/^\s*(&gt;|>)\s?/, "")); i++;
+        const rows = [];
+        while (i < lines.length) {
+          let s = lines[i], depth = 0, mm;
+          while (true) {
+            mm = /^\s*(&gt;|>)\s?/.exec(s);
+            if (!mm) break;
+            s = s.slice(mm[0].length);
+            depth++;
+          }
+          if (!depth) break;
+          rows.push({ depth: depth, text: s });
+          i++;
         }
-        out.push("<blockquote>" + inline(buf.join("<br>")) + "</blockquote>");
+        let qi = 0;
+        const quote = (min) => {
+          let html = "";
+          while (qi < rows.length && rows[qi].depth >= min) {
+            if (rows[qi].depth === min) {
+              const group = [];
+              while (qi < rows.length && rows[qi].depth === min) { group.push(inline(rows[qi].text)); qi++; }
+              html += group.join("<br>");
+            } else {
+              const d = rows[qi].depth;
+              html += "<blockquote>" + quote(Math.min(d, min + 1)) + "</blockquote>";
+            }
+          }
+          return html;
+        };
+        out.push("<blockquote>" + quote(1) + "</blockquote>");
         continue;
       }
-      if (/^\s*[-*+]\s+/.test(line)) {
-        const items = [];
-        while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) {
-          items.push(inline(lines[i].replace(/^\s*[-*+]\s+/, ""))); i++;
-        }
-        out.push("<ul>" + items.map((x) => "<li>" + x + "</li>").join("") + "</ul>");
-        continue;
-      }
-      if (/^\s*\d+\.\s+/.test(line)) {
-        const items = [];
-        while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
-          items.push(inline(lines[i].replace(/^\s*\d+\.\s+/, ""))); i++;
-        }
-        out.push("<ol>" + items.map((x) => "<li>" + x + "</li>").join("") + "</ol>");
+      if (/^\s*(?:[-*+]\s+|\d+\.\s+)/.test(line)) {
+        const parseList = (baseIndent) => {
+          const first = listRe.exec(lines[i]);
+          const ordered = !!(first && first[3]);
+          let html = ordered ? "<ol>" : "<ul>";
+          while (i < lines.length) {
+            const item = listRe.exec(lines[i]);
+            if (!item) break;
+            const indent = item[1].length;
+            if (indent !== baseIndent || !!item[3] !== ordered) break;
+            let text = item[4], task = null, nested = "";
+            i++;
+            const tm = /^\[([ xX])\]\s+([\s\S]*)$/.exec(text);
+            if (tm) { task = tm[1].toLowerCase() === "x"; text = tm[2]; }
+            while (i < lines.length) {
+              const next = listRe.exec(lines[i]);
+              if (next) {
+                const nextIndent = next[1].length;
+                if (nextIndent > baseIndent) { nested += parseList(nextIndent); continue; }
+                break;
+              }
+              if (!lines[i].trim()) break;
+              const lead = /^\s*/.exec(lines[i])[0].length;
+              if (lead > baseIndent) { text += "<br>" + inline(lines[i].trim()); i++; continue; }
+              break;
+            }
+            const box = task === null ? "" : '<input class="md-task" type="checkbox" disabled' + (task ? " checked" : "") + ">";
+            html += '<li' + (task === null ? "" : ' class="task-item"') + ">" + box + inline(text) + nested + "</li>";
+          }
+          return html + (ordered ? "</ol>" : "</ul>");
+        };
+        out.push(parseList(/^\s*/.exec(line)[0].length));
         continue;
       }
       // 表格：| a | b | 且下一行是 |---|---|
@@ -421,14 +489,23 @@ async function loadModelLook() {
           }
           return cells.map((c) => inline(c.trim()));
         };
+        const alignCells = lines[i + 1].trim().replace(/^\|/, "").replace(/\|$/, "").split("|");
+        const aligns = alignCells.map((c) => {
+          const x = c.trim();
+          if (/^:.*:$/.test(x)) return "center";
+          if (/:$/.test(x)) return "right";
+          return "";
+        });
+        const cellAttr = (j) => aligns[j] === "center" ? ' style="text-align:center"'
+          : aligns[j] === "right" ? ' style="text-align:right"' : "";
         const head = splitRow(line);
         i += 2;
         const body = [];
         while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) {
           body.push(splitRow(lines[i], head.length)); i++;
         }
-        out.push('<div class="table-scroll"><table><thead><tr>' + head.map((c) => "<th>" + c + "</th>").join("") + "</tr></thead><tbody>"
-          + body.map((r) => "<tr>" + r.map((c) => "<td>" + c + "</td>").join("") + "</tr>").join("")
+        out.push('<div class="table-scroll"><table><thead><tr>' + head.map((c, j) => "<th" + cellAttr(j) + ">" + c + "</th>").join("") + "</tr></thead><tbody>"
+          + body.map((r) => "<tr>" + r.map((c, j) => "<td" + cellAttr(j) + ">" + c + "</td>").join("") + "</tr>").join("")
           + "</tbody></table></div>");
         continue;
       }

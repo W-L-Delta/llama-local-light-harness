@@ -309,3 +309,11 @@ button:focus-visible, .chip:focus-visible, .ws:focus-visible, .conv:focus-visibl
 .bub .table-scroll { width: 100%; margin: 8px 0; border: 1px solid var(--line); border-radius: 11px; overflow-x: auto; overflow-y: hidden; background: transparent; }
 .bub .table-scroll table { display: table; width: 100%; margin: 0; border: 0; border-radius: 0; overflow: visible; }
 .bub .table-scroll th, .bub .table-scroll td { box-sizing: border-box; }
+
+
+/* ---- markdown links, nested quotes and task lists ---- */
+.bub a { color: var(--accent-text); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+.bub a:hover { color: var(--accent); }
+.bub blockquote blockquote { margin: 6px 0 2px; border-left-color: var(--accent-border); }
+.bub li.task-item { list-style: none; }
+.bub .md-task { margin: 0 6px 0 0; vertical-align: -2px; cursor: default; }

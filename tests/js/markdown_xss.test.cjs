@@ -92,7 +92,7 @@ check("md：行内代码内容被转义", () => {
   assert.ok(out.includes("<code>&lt;b&gt;x&lt;/b&gt;</code>"));
 });
 
-check("md：链接语法不产出 <a> / javascript: href", () => {
+check("md：javascript: 链接被拒绝（不产出 <a>/href）", () => {
   const out = md("[click](javascript:alert(1))");
   noRawTags(out, ["<a ", "href="]);
   assert.ok(out.includes("javascript:alert(1)"));
