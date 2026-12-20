@@ -303,3 +303,9 @@ button:focus-visible, .chip:focus-visible, .ws:focus-visible, .conv:focus-visibl
 /* .chat-scroll has z-index:2 and .composer .inner creates a stacking context via backdrop-filter;
    without a z-index on .composer the thinking listbox (z-index:40) was painted under chat text. */
 .composer { position: relative; z-index: 20; }
+
+
+/* ---- table: scroll wrapper owns the rounded border; the grid fills it ---- */
+.bub .table-scroll { width: 100%; margin: 8px 0; border: 1px solid var(--line); border-radius: 11px; overflow-x: auto; overflow-y: hidden; background: transparent; }
+.bub .table-scroll table { display: table; width: 100%; margin: 0; border: 0; border-radius: 0; overflow: visible; }
+.bub .table-scroll th, .bub .table-scroll td { box-sizing: border-box; }

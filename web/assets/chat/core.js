@@ -427,9 +427,9 @@ async function loadModelLook() {
         while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) {
           body.push(splitRow(lines[i], head.length)); i++;
         }
-        out.push("<table><thead><tr>" + head.map((c) => "<th>" + c + "</th>").join("") + "</tr></thead><tbody>"
+        out.push('<div class="table-scroll"><table><thead><tr>' + head.map((c) => "<th>" + c + "</th>").join("") + "</tr></thead><tbody>"
           + body.map((r) => "<tr>" + r.map((c) => "<td>" + c + "</td>").join("") + "</tr>").join("")
-          + "</tbody></table>");
+          + "</tbody></table></div>");
         continue;
       }
       const buf = [];

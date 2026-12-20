@@ -108,6 +108,13 @@ class SidebarRefreshTest(unittest.TestCase):
 
 
 class VisualTokenTest(unittest.TestCase):
+    def test_tables_fill_their_scroll_border(self):
+        core = read("core.js")
+        self.assertIn('class="table-scroll"><table>', core)
+        self.assertIn("</table></div>", core)
+        self.assertIn(".bub .table-scroll { width: 100%;", CSS)
+        self.assertIn(".bub .table-scroll table { display: table; width: 100%;", CSS)
+
     def test_message_and_composer_token_refresh_present(self):
         self.assertIn("border-radius: 17px 17px 6px 17px", CSS)
         self.assertIn(".composer .inner {", CSS)
