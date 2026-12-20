@@ -476,9 +476,9 @@ I18N.register({
   "已保存：下一条消息生效（无需重启）": "Saved: takes effect on the next message (no restart needed)",
   "保存失败：{msg}": "Save failed: {msg}",
   "修改单轮回答 token 数上限": "Change max tokens per reply",
-  "单轮回答 token 数上限": "Max tokens per reply",
-  "只影响当前模型卡；保存后下一条消息立即生效，无需重启。": "Only affects this model card; takes effect on the next message without a restart.",
   "请输入 16–32768 之间的整数": "Enter an integer between 16 and 32768",
   "点击修改单轮回答 token 数上限（下一条消息生效，无需重启）": "Click to change max tokens per reply (next message, no restart)",
+  "单轮上限": "Reply token limit",
+  "16–32768 · 下一条消息生效，无需重启": "16–32768 · takes effect on the next message, no restart",
   "当前没有可用模型": "No model available",
 });
