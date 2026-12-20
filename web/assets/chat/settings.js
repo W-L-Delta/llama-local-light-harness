@@ -86,7 +86,8 @@
     const entry = currentMaxEntry();
     el.setAttribute("data-i18n-dynamic", "1");
     el.disabled = !entry;
-    el.textContent = I18N.t("单轮回答 token 数上限：{n}", { n: entry ? maxtokFor(modelId) : "—" });
+    // 胶囊上只留最短可读文案；完整说明放在 title 和编辑对话框里。
+    el.textContent = I18N.t("单轮上限：{n}", { n: entry ? maxtokFor(modelId) : "—" });
     el.title = entry
       ? I18N.t("点击修改单轮回答 token 数上限（下一条消息生效，无需重启）")
       : I18N.t("当前没有可用模型");
