@@ -545,12 +545,14 @@
     syncWelcomeState();
     if (!(opts && opts.noScroll) && !isConvBusy(activeId)) scrollBottom();
   }
-  // 新会话空态的磨砂氛围与彭罗斯三角只在「没有自定义模型卡背景 + 会话为空」时显示；
-  // 有一条消息就撤掉 class，让背景回到纯色并随皮肤切换。skins.js 在背景变化时也会调用这里。
+  // 欢迎空态（磨砂氛围 + 彭罗斯三角）只看会话是否为空，与有没有模型卡背景无关；
+  // has-model-bg 只是让样式知道该把背景图模糊成磨砂（而不是盖主题渐变）。
+  // 有一条消息就撤掉 welcome-empty，背景图从模糊渐变回清晰。skins.js 在背景变化时也会调用这里。
   function syncWelcomeState() {
     const app = $("app"), thread = $("thread");
     if (!app || !thread) return;
-    app.classList.toggle("welcome-empty", !!thread.querySelector(".empty") && !window.__hasModelBackground);
+    app.classList.toggle("welcome-empty", !!thread.querySelector(".empty"));
+    app.classList.toggle("has-model-bg", !!window.__hasModelBackground);
   }
   function scrollBottom() { const c = $("chatScroll"); if (c) c.scrollTop = c.scrollHeight; }
   // 流式跟随：只有操作者没有往上翻（stream.follow 未被滚动监听器关掉）且看的

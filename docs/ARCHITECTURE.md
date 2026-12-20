@@ -296,8 +296,8 @@ extra_args = --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU
 
 ### 空态氛围与视觉 token（v0.3.1 P0）
 
-- `render-msg.js::syncWelcomeState()` 只在「当前会话为空 + 没有模型卡背景图」时给 `#app` 加 `welcome-empty`；`skins.js` 每次 `tick()` 更新 `window.__hasModelBackground` 后调用它
-- `welcome-empty` 打开 `chat-refresh.css` 的 `.welcome-ambient` 磨砂渐变与默认彭罗斯三角 `.welcome-mark`；有消息时 class 撤掉，`#tint` 淡出并回到纯色背景；有背景图时直接显示背景
+- `render-msg.js::syncWelcomeState()` 只看「当前会话为空」给 `#app` 加 `welcome-empty`；同时按 `window.__hasModelBackground`（`skins.js` 每次 `tick()` 更新后调用它）切 `has-model-bg`
+- `welcome-empty` 打开 `chat-refresh.css` 的欢迎层与默认彭罗斯三角 `.welcome-mark`（有背景也显示）。没配背景时 `.welcome-ambient` 是磨砂主题渐变；配了背景图时 `.welcome-ambient` 只留很淡的主题色薄纱（`::before`，opacity .22），带 `has-model-bg` 的 `.bglayer` 加 `filter: blur(20px)` + `transform: scale(1.12)` 把背景图模糊成磨砂。有消息时撤掉 `welcome-empty`：欢迎层淡出、`#tint` 淡出（无背景回到纯色），背景图层的 filter/transform 用 0.9 秒过渡回清晰；`prefers-reduced-motion` 下过渡关闭
 - 代码块/语法高亮用 `skins.js::codePalette(light)` 输出 `--code-bg / --code-head / --code-text / --tok-*`，放在 `VARS` 列表里随皮肤切换；`chat.css` 保留旧规则作兜底，`chat-refresh.css` 负责新外观覆盖
 - v0.3.1 P0 的样式单独放在 `web/assets/chat-refresh.css`（不挤大 `chat.css`，保持单文件预算），`chat.html` 在 `chat.css` 之后加载它
 
