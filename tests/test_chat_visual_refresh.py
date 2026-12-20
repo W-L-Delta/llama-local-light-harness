@@ -25,16 +25,35 @@ class WelcomeStateTest(unittest.TestCase):
         self.assertIn(".empty.welcome b", CSS)
         self.assertIn("font-size: clamp(28px, 4vw, 38px)", CSS)
 
-    def test_penrose_and_frost_only_without_background_and_empty(self):
+    def test_penrose_shows_in_every_welcome_state(self):
+        # 彭罗斯三角是空会话的默认标记：有没有模型卡背景图都显示，只有离开欢迎空态才不显示。
+        render = read("render-msg.js")
+        self.assertIn('app.classList.toggle("welcome-empty", !!thread.querySelector(".empty"));', render)
+        self.assertNotIn('!!thread.querySelector(".empty") && !window.__hasModelBackground', render)
+        self.assertIn(".empty.welcome .welcome-mark { display: block;", CSS)
+        self.assertNotIn(".empty.welcome .welcome-mark { display: none;", CSS)
+        self.assertNotIn("#app.welcome-empty .empty.welcome .welcome-mark", CSS)
+
+    def test_background_is_blurred_while_empty_and_clears_when_content_arrives(self):
         render = read("render-msg.js")
         skins = read("skins.js")
-        self.assertIn('app.classList.toggle("welcome-empty", !!thread.querySelector(".empty") && !window.__hasModelBackground)', render)
+        # class 只看会话是否为空；has-model-bg 只决定背景是磨砂背景图还是主题渐变
+        self.assertIn('app.classList.toggle("has-model-bg", !!window.__hasModelBackground);', render)
         self.assertIn("window.__hasModelBackground = !!imageUrl", skins)
         self.assertIn("window.syncWelcomeState", skins)
-        self.assertIn("#app.welcome-empty .welcome-ambient", CSS)
-        self.assertIn("#app.welcome-empty .empty.welcome .welcome-mark", CSS)
-        self.assertIn("#app:not(.welcome-empty) #tint", CSS)
+        # 空会话里背景图层整体模糊并外扩盖住边缘；撤掉 welcome-empty 后 filter/transform 过渡回清晰
+        self.assertIn(".bglayer { transition: opacity .9s ease, filter .9s ease, transform .9s ease; }", CSS)
+        self.assertIn("#app.welcome-empty.has-model-bg .bglayer { filter: blur(20px); transform: scale(1.12); }", CSS)
+        # 有背景图且空会话时：欢迎层不再用不透明主题渐变盖住背景，改为半透明薄纱
+        self.assertIn("#app.welcome-empty.has-model-bg .welcome-ambient { background:", CSS)
+        self.assertIn("#app.welcome-empty.has-model-bg .welcome-ambient::before", CSS)
+        self.assertIn("opacity: .22;", CSS)
+        # 无背景图的空会话仍是原来的主题渐变氛围
+        self.assertIn("#app.welcome-empty .welcome-ambient { opacity: 1; }", CSS)
+        self.assertIn("#app:not(.welcome-empty) #tint { opacity: 0 !important; }", CSS)
         self.assertIn("transition: opacity .6s ease", CSS)
+        # reduced-motion 下背景模糊也不做过渡动画
+        self.assertIn(".welcome-ambient, .bglayer, .new-chat, #btnSend, .conv, .ws { transition-duration: .001ms !important; }", CSS)
 
     def test_default_user_label_is_me_and_welcome_says_here_is(self):
         self.assertIn('I18N.t("我")', read("render-msg.js"))

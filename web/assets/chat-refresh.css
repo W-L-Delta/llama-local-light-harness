@@ -57,11 +57,17 @@ aside { width: 280px; flex-basis: 280px; }
 .welcome-ambient { position: absolute; inset: 0; z-index: 1; pointer-events: none; opacity: 0; transition: opacity .6s ease; background: radial-gradient(56% 48% at 82% 4%, var(--accent-soft), transparent 68%), radial-gradient(50% 46% at 16% 100%, var(--accent-faint), transparent 72%), radial-gradient(38% 36% at 50% 48%, var(--accent-faint), transparent 72%), linear-gradient(180deg, var(--bg0), var(--bg1)); }
 .welcome-ambient::after { content: ""; position: absolute; inset: 0; opacity: .3; background-image: radial-gradient(rgba(255,255,255,.55) .55px, transparent .7px); background-size: 3px 3px; pointer-events: none; }
 #app.welcome-empty .welcome-ambient { opacity: 1; }
+/* 配了模型卡背景图时，欢迎空态不再盖主题渐变：背景图模糊成磨砂，叠一层很淡的主题色薄纱保证文字可读。 */
+#app.welcome-empty.has-model-bg .welcome-ambient { background: radial-gradient(56% 48% at 82% 4%, var(--accent-soft), transparent 68%), radial-gradient(50% 46% at 16% 100%, var(--accent-faint), transparent 72%), radial-gradient(38% 36% at 50% 48%, var(--accent-faint), transparent 72%); }
+#app.welcome-empty.has-model-bg .welcome-ambient::before { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, var(--bg0), var(--bg1)); opacity: .22; }
+#app.welcome-empty.has-model-bg .welcome-ambient::after { opacity: .14; }
+/* 空会话：背景图磨砂；发出第一条消息后 welcome-empty 撤掉，filter/transform 渐变回清晰。 */
+.bglayer { transition: opacity .9s ease, filter .9s ease, transform .9s ease; }
+#app.welcome-empty.has-model-bg .bglayer { filter: blur(20px); transform: scale(1.12); }
 #app:not(.welcome-empty) #tint { opacity: 0 !important; }
 .thread { min-height: 100%; }
 .empty.welcome { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; width: min(760px, 100%); min-height: 100%; margin: 0 auto; padding: 30px 24px 26px; color: var(--text); text-align: center; animation: welcomeRise .45s ease both; }
-.empty.welcome .welcome-mark { display: none; width: 68px; height: 68px; object-fit: contain; margin-bottom: 15px; border-radius: 19px; background: transparent; filter: drop-shadow(0 14px 26px var(--accent-soft)); }
-#app.welcome-empty .empty.welcome .welcome-mark { display: block; }
+.empty.welcome .welcome-mark { display: block; width: 68px; height: 68px; object-fit: contain; margin-bottom: 15px; border-radius: 19px; background: transparent; filter: drop-shadow(0 14px 26px var(--accent-soft)); }
 .empty.welcome .welcome-eyebrow { margin-bottom: 10px; color: var(--dim2); font: 9px/1.4 ui-monospace, "Cascadia Code", Consolas, monospace; letter-spacing: 1.35px; text-transform: uppercase; }
 .empty.welcome b { display: block; margin: 0; color: var(--text); font-size: clamp(28px, 4vw, 38px); font-weight: 730; line-height: 1.24; letter-spacing: -1px; }
 .empty.welcome p { margin: 13px 0 0; max-width: 520px; color: var(--dim); font-size: 13px; line-height: 1.8; }
@@ -143,7 +149,7 @@ button, .chip, .ws, .conv, .side-foot .row, .new-chat, .composer-tools .ghost { 
 button:focus-visible, .chip:focus-visible, .ws:focus-visible, .conv:focus-visible, .new-chat:focus-visible, .side-foot .row:focus-visible, .composer-tools .ghost:focus-visible, .code-copy:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .conv:focus-within .ren, .conv:focus-within .del, .ws:focus-within .ren, .ws:focus-within .del { visibility: visible; }
 @media (prefers-reduced-motion: reduce) {
-  .welcome-ambient, .new-chat, #btnSend, .conv, .ws { transition-duration: .001ms !important; }
+  .welcome-ambient, .bglayer, .new-chat, #btnSend, .conv, .ws { transition-duration: .001ms !important; }
 }
 
 /* ---- mobile sidebar drawer / short screens ---- */

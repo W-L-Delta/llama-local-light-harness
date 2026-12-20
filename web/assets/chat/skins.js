@@ -353,7 +353,7 @@
       brandName.textContent = label;
       brandName.title = model ? (label + " · " + model) : label;
     }
-    // 空态磨砂/彭罗斯只在「没有模型卡背景图」时启用；render-msg.js 的 syncWelcomeState 决定 class。
+    // 有没有模型卡背景图只决定空态背景是「磨砂背景图」还是主题渐变；欢迎层的 class 由 syncWelcomeState 决定。
     window.__hasModelBackground = !!imageUrl;
     if (typeof window.syncWelcomeState === "function") window.syncWelcomeState();
     const key = themeColor + "|" + accentColor + "|" + imageUrl + "|" + (skin.caption || "");
