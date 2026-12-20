@@ -169,6 +169,9 @@ class VisualTokenTest(unittest.TestCase):
         self.assertIn("initMaxTokButton", read("init.js"))
         self.assertIn('id="maxTokEdit"', read("settings.js"))
         self.assertIn(".maxtok-pill { display: inline-flex;", CSS)
+        self.assertIn("max-width: 260px; padding: 0 13px; font-size: 11px; line-height: 1;", CSS)
+        self.assertIn("#btnSum { display: inline-flex; align-items: center; justify-content: center; height: 26px;", CSS)
+        self.assertIn("border: 1px solid var(--line); border-radius: 999px; background: var(--field);", CSS)
 
     def test_enter_behavior_is_unchanged(self):
         self.assertIn('placeholder="发消息…（Enter 换行，Ctrl+Enter 发送）"', HTML)
