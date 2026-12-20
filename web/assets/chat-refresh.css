@@ -297,3 +297,9 @@ button:focus-visible, .chip:focus-visible, .ws:focus-visible, .conv:focus-visibl
 @media (prefers-reduced-motion: reduce) {
   .bub .stream-raw .stream-chunk { animation: none !important; opacity: 1 !important; }
 }
+
+
+/* ---- composer popovers must sit above the chat column ---- */
+/* .chat-scroll has z-index:2 and .composer .inner creates a stacking context via backdrop-filter;
+   without a z-index on .composer the thinking listbox (z-index:40) was painted under chat text. */
+.composer { position: relative; z-index: 20; }

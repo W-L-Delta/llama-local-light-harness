@@ -78,6 +78,10 @@ class ThinkingPillTest(unittest.TestCase):
         self.assertIn(".think-menu {", REFRESH_CSS)
         self.assertIn("@media (max-width: 680px)", REFRESH_CSS)
 
+    def test_composer_is_above_chat_scroll_for_menu(self):
+        # .chat-scroll has z-index:2; without this the thinking popover paints behind chat text.
+        self.assertIn(".composer { position: relative; z-index: 20; }", REFRESH_CSS)
+
     def test_effort_only_model_explains_missing_off(self):
         # 纯 effort 模板没有 off 档：菜单里仍要解释「关不掉」
         self.assertIn("该模型只能调档位，不能关闭思考", SIDEBAR)
