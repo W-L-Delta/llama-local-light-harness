@@ -141,26 +141,26 @@
     postTheme(shade(base, light ? 4 : -6), ink, accent, accent);
   }
 
-  let lastKey = "";
+  let lastKey = null;
   async function load() {
-    let settings = null;
+    let settings = null, ok = false;
     try {
       const r = await fetch("/api/sessions", { cache: "no-store" });
       if (r.ok) {
         const j = await r.json();
         settings = (j && j.data && j.data.settings) || null;
+        ok = true;
       }
     } catch (e) { /* 面板刚起时读不到，下一轮再试 */ }
-    if (!settings) return;
-    const key = String(settings.accent || "") + "|" + String(settings.accentColor || "");
+    // 等 settings 真的到齐才首次 apply：之前这里先 apply 默认白/蓝，
+    // 会把 <head> 里 theme-boot.js 贴好的上次配色覆盖掉，刷新就闪一下默认界面。
+    if (!ok) return;
+    const s = settings || {};
+    const key = String(s.accent || "") + "|" + String(s.accentColor || "");
     if (key === lastKey) return;
     lastKey = key;
-    apply(settings.accent, settings.accentColor);
+    apply(s.accent, s.accentColor);
   }
-
-  // 先按默认白/蓝渲染一帧：既避免深色闪一下，也让全新账户（还没有会话文件）
-  // 打开控制台时就是默认外观
-  apply(DEFAULT_THEME, DEFAULT_ACCENT);
 
   load();
   setInterval(load, 5000);   // 聊天设置里改完，控制台最迟 5 秒跟上

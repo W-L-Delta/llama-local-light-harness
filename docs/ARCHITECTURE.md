@@ -288,6 +288,7 @@ extra_args = --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU
 - 首次套色由 `skins.js` 的 `ready` 门闩延后：`init.js` 在 `state` 与 `loadModelLook()` 都完成后调用 `window.__enableSkins()`；在那之前 `tick()` 直接 return，不会先套默认白/蓝并把缓存覆盖（修复刷新时先闪默认配色的竞态）。启动失败时 catch 分支也会放行 `__enableSkins()` 兜底
 - 控制台同样有一套：`panel/assets/ui/theme-boot.js`（读 `llama-console-palette`）+
   `theme.js` 写回缓存；`ui.css` 的 `:root` 兜底色也改成了新用户默认白/蓝
+- 控制台 `theme.js` 不再在脚本同步阶段先 `apply` 默认白/蓝；等 `/api/sessions` 成功返回 settings 后才首次 apply（`ok` 门闩；失败返回空时默认白/蓝兜底），否则会覆盖 theme-boot 贴好的上次配色造成刷新闪默认。管理页（内嵌/浮出共用）都适用。
 - `chat.css` 的 `:root` 兜底色改成「新用户默认」白/蓝（不是旧的深色主题），缓存不可用时也不黑
 - 外壳把上次主题存 `%LOCALAPPDATA%\tlh\theme.txt`（bg,fg,accent），
   主窗口和浮出的控制台窗口都用它铺 `BackColor` / `WebView2.DefaultBackgroundColor`，

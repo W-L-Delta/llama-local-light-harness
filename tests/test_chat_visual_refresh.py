@@ -108,6 +108,14 @@ class SidebarRefreshTest(unittest.TestCase):
 
 
 class ThemeBootGateTest(unittest.TestCase):
+    def test_console_theme_does_not_apply_default_before_settings(self):
+        theme = (ROOT / "panel" / "assets" / "ui" / "theme.js").read_text(encoding="utf-8")
+        self.assertNotIn("  apply(DEFAULT_THEME, DEFAULT_ACCENT);\n\n  load();", theme)
+        self.assertIn("let lastKey = null;", theme)
+        self.assertIn("if (!ok) return;", theme)
+        self.assertIn("apply(s.accent, s.accentColor);", theme)
+        self.assertIn("const s = settings || {};", theme)
+
     def test_skins_wait_for_state_and_model_look_before_first_apply(self):
         skins = read("skins.js")
         init = read("init.js")
