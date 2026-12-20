@@ -72,10 +72,67 @@
     const v = Number(cfgMaxTok[model]);
     return v >= 16 ? v : 4096;
   }
+  function currentMaxEntry() {
+    const id = String(window.modelId || "");
+    const list = window.modelCatalog || modelCatalog || [];
+    for (let i = 0; i < list.length; i += 1) {
+      if (list[i] && String(list[i].id) === id) return list[i];
+    }
+    return null;
+  }
   function updateMaxtokInfo() {
     const el = $("maxtokInfo");
     if (!el) return;
-    el.textContent = I18N.t("单轮回答 token 数上限：{n}", { n: modelId ? maxtokFor(modelId) : "—" });
+    const entry = currentMaxEntry();
+    el.setAttribute("data-i18n-dynamic", "1");
+    el.disabled = !entry;
+    el.textContent = I18N.t("单轮回答 token 数上限：{n}", { n: entry ? maxtokFor(modelId) : "—" });
+    el.title = entry
+      ? I18N.t("点击修改单轮回答 token 数上限（下一条消息生效，无需重启）")
+      : I18N.t("当前没有可用模型");
+  }
+
+  // 输入区底部的单轮上限胶囊：点开就是这一张模型卡的 max_tokens，保存走原请求级接口。
+  async function editMaxTokens() {
+    const entry = currentMaxEntry();
+    if (!entry || !entry.role) return;
+    const id = String(entry.id);
+    let preset = maxtokFor(id);
+    let box = null, n = 0;
+    while (true) {
+      box = await dialog({
+        title: I18N.t("修改单轮回答 token 数上限"),
+        body: '<div class="fld"><label>' + esc(I18N.t("单轮回答 token 数上限")) + '</label>'
+          + '<input id="maxTokEdit" type="number" min="16" max="32768" step="512" value="' + esc(String(preset)) + '">'
+          + '<div class="hintx">' + esc(I18N.t("只影响当前模型卡；保存后下一条消息立即生效，无需重启。")) + "</div></div>",
+        ok: I18N.t("保存"),
+        onOpen(b) {
+          const input = b.querySelector("#maxTokEdit");
+          if (!input) return;
+          input.addEventListener("keydown", (e) => {
+            if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
+            e.preventDefault();
+            const yes = b.querySelector("[data-yes]");
+            if (yes) yes.click();
+          });
+        },
+      });
+      if (!box) return;
+      const input = box.querySelector("#maxTokEdit");
+      const raw = input ? input.value.trim() : "";
+      n = Number(raw);
+      if (raw !== "" && Number.isInteger(n) && n >= 16 && n <= 32768) break;
+      toast(I18N.t("请输入 16–32768 之间的整数"));
+      preset = raw;
+    }
+    try {
+      const r = await apiPost("/api/model/request-params", { model: entry.role, max_tokens: n });
+      window.cfgMaxTok[id] = Number((r && r.max_tokens) || n);
+      updateMaxtokInfo();
+      toast(I18N.t("已保存：下一条消息生效（无需重启）"));
+    } catch (e) {
+      toast(I18N.t("保存失败：{msg}", { msg: e && e.message ? e.message : String(e) }));
+    }
   }
 
   function fillSettings() {
@@ -134,6 +191,7 @@
   window.loadPanelDefaults = loadPanelDefaults;
   window.maxtokFor = maxtokFor;
   window.updateMaxtokInfo = updateMaxtokInfo;
+  window.editMaxTokens = editMaxTokens;
   window.fillSettings = fillSettings;
   window.refreshMigrateLegacyBtn = refreshMigrateLegacyBtn;
   // 可变量用访问器导出：别的文件赋值也能落到本文件的闭包里

@@ -71,6 +71,23 @@ class RequestParamsTest(unittest.TestCase):
         self.assertEqual(h.out[1], 400)
 
 
+class RecommendPreservesMaxTokensTest(unittest.TestCase):
+    def test_recommend_without_max_tokens_keeps_current_card_value(self):
+        from core import tuning_apply
+        apply = {"n_gpu_layers": "10", "ctx_size": "4096", "parallel": "1",
+                 "cache_type_k": "q8_0", "cache_type_v": "q8_0",
+                 "flash_attn": "on", "vision": "false", "web": "false", "extra_args": ""}
+        with mock.patch.object(tuning_apply, "parse_conf", return_value={"base": {}}), \
+             mock.patch.object(tuning_apply, "all_roles", return_value=["base"]), \
+             mock.patch.object(tuning_apply, "build_models", return_value={"base": {"vision_ok": False, "max_tokens": 12288}}), \
+             mock.patch.object(tuning_apply, "backup_conf"), \
+             mock.patch.object(tuning_apply, "update_conf") as upd, \
+             mock.patch.object(tuning_apply, "log"):
+            result = tuning_apply.apply_recommend({"model": "base", "apply": apply})
+        self.assertTrue(result.get("ok"), result)
+        self.assertEqual(upd.call_args[0][0]["gpu"]["max_tokens"], "12288")
+
+
 class ThinkMaxTokTest(unittest.TestCase):
     """W2-11：思考长度上限是请求级设置，0=不限，非法值 400 不落盘。"""
 

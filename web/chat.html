@@ -53,7 +53,6 @@
       <h2 id="convTitle"></h2>
       <span class="chip" id="chipFolder" title="当前工作区目录（只读）" data-i18n-title="当前工作区目录（只读）">—</span>
       <span class="chip" id="chipListing" role="button" tabindex="0" title="把目录清单放进上下文" data-i18n="清单 关" data-i18n-title="把目录清单放进上下文">清单 关</span>
-      <button class="ghost" id="btnPerm" title="本会话的工具权限" data-i18n="关闭" data-i18n-title="本会话的工具权限">关闭</button>
       <div class="spacer"></div>
       <span class="status"><span class="dot" id="dot"></span><span id="stat" data-i18n="连接中…">连接中…</span></span>
       <span class="model-warn" id="modelWarn" style="display:none" title="" data-i18n="≠ 本会话原模型">≠ 本会话原模型</span>
@@ -79,7 +78,7 @@
         </div>
         <div class="composer-foot">
           <div class="composer-tools">
-            <button class="ghost" id="btnCode" title="插入代码块（选中文字后点：包住选中内容）" data-i18n-title="插入代码块（选中文字后点：包住选中内容）">&lt;/&gt;</button>
+            <button class="ghost" id="btnPerm" type="button" title="本会话的工具权限" data-i18n="关闭" data-i18n-title="本会话的工具权限">关闭</button>
           </div>
           <div class="meta">
             <button id="mCtx" class="ctx" type="button" title="上下文占用（点击看明细）" data-i18n-title="上下文占用（点击看明细）">
@@ -93,11 +92,10 @@
               <span id="thinkLabel" data-i18n="思考：默认">思考：默认</span>
               <svg class="think-caret" viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
             </button>
-            <span class="maxtok-info" id="maxtokInfo"></span>
+            <button id="maxtokInfo" class="maxtok-pill maxtok-info" type="button" aria-haspopup="dialog" title="修改单轮回答 token 数上限" data-i18n-title="修改单轮回答 token 数上限">—</button>
             <span id="btnSum" class="sumbtn" role="button" tabindex="0" title="立即把较早的对话压缩成要点（不会删除聊天记录）" data-i18n="摘要" data-i18n-title="立即把较早的对话压缩成要点（不会删除聊天记录）">摘要</span>
           </div>
           <span class="composer-spacer"></span>
-          <span class="kbd-hint" data-i18n="Enter 换行 · Ctrl+Enter 发送">Enter 换行 · Ctrl+Enter 发送</span>
           <button class="primary" id="btnSend" data-i18n="发送">发送<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h13m-5-6 6 6-6 6"/></svg></button>
           <button class="ghost" id="btnStop" disabled data-i18n="停止">停止</button>
         </div>

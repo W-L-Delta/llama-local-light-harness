@@ -235,25 +235,6 @@
 
   $("#mtp").addEventListener("change", () => { $("#mtpLbl").textContent = $("#mtp").checked ? T("开启") : T("关闭"); });
 
-  // 请求级参数（max_tokens）单独保存：不启动任务、不重启模型，下一条消息立即生效。
-  // 审计 §11.2：以前只能跟着「应用并重启」走，改一次就重启 llama-server。
-  const maxTokSaveBtn = $("#sMaxTokSave");
-  if (maxTokSaveBtn) {
-    maxTokSaveBtn.addEventListener("click", async () => {
-      try {
-        const n = Number($("#sMaxTok").value);
-        await api("/api/model/request-params", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ model: state.selected, max_tokens: n }),
-        });
-        toast(T("已保存：下一条消息生效（无需重启）"));
-        await refresh();
-      } catch (e) {
-        toast(T("保存失败：{msg}", { msg: e.message }));
-      }
-    });
-  }
   // 思考长度上限（W2-11）：这是 **启动参数**（--reasoning-budget），
   // 和 max_tokens 的「下一条生效」不同，必须应用并重启模型才生效。
   const thinkMaxSaveBtn = $("#sThinkMaxSave");

@@ -53,10 +53,13 @@ class ConsoleInputTest(unittest.TestCase):
         self.assertIn('id="sThinkMaxSave"', UI)
         self.assertIn("应用并重启模型后生效", ACT)
 
-    def test_max_tokens_payload_is_not_mixed(self):
-        # max_tokens 的保存只发 max_tokens，两个参数各走各的按钮
-        self.assertIn("JSON.stringify({ model: state.selected, max_tokens: n })", ACT)
+    def test_max_tokens_editor_is_no_longer_in_console(self):
+        # max_tokens 的编辑入口已移到聊天输入区；控制台只保留自己的 think_max_tok 保存。
+        self.assertNotIn("sMaxTok", UI)
+        self.assertNotIn("max_tokens: n", ACT)
         self.assertIn("JSON.stringify({ model: state.selected, think_max_tok: t })", ACT)
+        cs = (ROOT / "web" / "assets" / "chat" / "settings.js").read_text(encoding="utf-8")
+        self.assertIn('apiPost("/api/model/request-params", { model: entry.role, max_tokens: n })', cs)
 
 
 if __name__ == "__main__":

@@ -131,6 +131,17 @@
     });
   })();
 
+  // 输入区底部：单轮回答 token 数上限胶囊。点击弹数值编辑框，保存走 /api/model/request-params。
+  (function initMaxTokButton() {
+    const btn = $("maxtokInfo");
+    if (!btn) return;
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (btn.disabled) return;
+      if (typeof window.editMaxTokens === "function") window.editMaxTokens();
+    });
+  })();
+
   // 思考等级胶囊：点开 listbox，选项来自当前模型的 thinking_levels，保存走 /api/model/thinking。
   (function initThinkingMenu() {
     const btn = $("thinkBtn"), menu = $("thinkMenu");

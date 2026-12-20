@@ -39,7 +39,6 @@ window.UI_I18N_EN = {
   // ---------------- 顶部 / 外壳 ----------------
   "TL Harness 控制台": "TL Harness Console",
   "也是启动参数（--temp / --top-p …），改完要重启": "Also startup parameters (--temp / --top-p …); restart required",
-  "请求参数 · 保存即生效": "Request parameters · applied on save",
   "检测到其它程序占用显存：推荐按当前状态给出，可能偏小；关掉后再点一次更准。": "Other programs are using VRAM: this recommendation reflects the current state and may be conservative; close them and re-probe for a better one.",
   "预算按点击时的瞬时状态计算，结果受当时开着什么程序影响。": "The budget is computed from an instantaneous snapshot and depends on what else is running.",
   "内存：CPU 侧专家约 {cpu} MiB / 可用 {room} MiB（总内存 {total} MiB − 已用 {used} MiB − 预留 {reserve} MiB）": "RAM: CPU experts use about {cpu} MiB / {room} MiB available (total {total} MiB − {used} MiB used − {reserve} MiB reserved)",
@@ -254,7 +253,6 @@ window.UI_I18N_EN = {
   "占用超过": "Trigger above",
   "% 时触发 · 保留最近": "% · keep last",
   "轮原文": "turns verbatim",
-  "单次上限": "Max tokens per request",
   "显示名": "Display name",
   "对话里显示的名字": "Name shown in chat",
   "留空则用模型 id，例如：小南": "Leave empty to use the model id, e.g. Xiaonan",
@@ -343,7 +341,6 @@ window.UI_I18N_EN = {
   "0 = 不限（默认）；启动参数，改完要点「应用并重启模型」": "0 = unlimited (default); launch flag, takes effect after Apply & restart",
   "保存上限": "Save limit",
   "已保存：应用并重启模型后生效（思考上限是启动参数）": "Saved: takes effect after applying and restarting the model (thinking limit is a launch flag)",
-  "已保存：下一条消息生效（无需重启）": "Saved: takes effect on the next message (no restart needed)",
   "正在启停常驻实例…": "Starting/stopping resident instance…",
   "已提交后台任务，稍后自动刷新状态": "Background job submitted; status will refresh automatically",
   "未设置访问口令：同一台电脑上的其它程序也能调用面板工具。多人共用这台机器时，请在 [panel] token 里设一个口令。": "No access token is set: other programs on this machine can call the panel's tools. If this machine is shared, set one in [panel] token.",

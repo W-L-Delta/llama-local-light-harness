@@ -141,7 +141,7 @@
     if (!FAILURE_TRUNCATED_RE.test(text)) return "";
     const n = typeof window.maxtokFor === "function"
       ? window.maxtokFor(msg.model || window.modelId) : "";
-    return I18N.t("看起来是模型输出被截断（单次生成上限 {n} token），工具调用参数不完整。可以把任务拆小（例如分章写入），或在设置里调大 max_tokens。", { n: n });
+    return I18N.t("看起来是模型输出被截断（单次生成上限 {n} token），工具调用参数不完整。可以把任务拆小（例如分章写入），或点输入区的单轮上限按钮调大。", { n: n });
   }
   function appendFailureMark(bub, msg) {
     if (!bub || !msg || bub.querySelector(".failure-mark")) return;

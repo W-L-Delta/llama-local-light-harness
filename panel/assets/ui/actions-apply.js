@@ -72,7 +72,6 @@
       dry_base: $("#sDryBase").value,
       dry_allowed_length: $("#sDryAllowed").value,
       dry_penalty_last_n: $("#sDryLastN").value,
-      max_tokens: $("#sMaxTok").value,
       extra_args: $("#extraArgs").value.trim(),
       mtp: $("#mtp").checked,
       mtp_model: $("#mtpModel").value.trim(),

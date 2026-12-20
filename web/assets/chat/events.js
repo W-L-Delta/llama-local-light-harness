@@ -34,7 +34,7 @@
     if (sb && sb.enabled && sb.details && sb.details.shell_note) {
       hint += I18N.t("；Windows 构建较旧：沙箱内 PowerShell 模块可能不可用，详情见控制台");
     }
-    hint += I18N.t(" · 单个会话的权限在顶栏的 🔒 按钮里改");
+    hint += I18N.t(" · 单个会话的权限在输入区底部的 🔒 按钮里改");
     $("toolHint").textContent = hint;
   }
   // 设置弹窗是后来注入的，用事件委托避免绑定时机问题
