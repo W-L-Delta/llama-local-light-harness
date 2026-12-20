@@ -242,13 +242,13 @@ button:focus-visible, .chip:focus-visible, .ws:focus-visible, .conv:focus-visibl
 #btnImg { padding: 0; width: 28px; }
 #btnPerm:hover, #btnImg:hover { border-color: var(--line); background: var(--hover); color: var(--text); }
 .composer .meta { flex: 0 1 auto; gap: 7px; margin-top: 0; min-width: 0; }
-.composer .meta .maxtok-info { flex: 0 1 auto; max-width: 230px; font-size: 11px; line-height: 1; }
+.composer .meta .maxtok-info { flex: 0 1 auto; max-width: 260px; padding: 0 13px; font-size: 11px; line-height: 1; }
 #mCtx { height: 26px; padding: 0 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--field); gap: 5px; }
 #mCtx:hover { border-color: var(--accent-border); background: var(--accent-faint); }
 #mCtx svg { width: 17px; height: 17px; flex: 0 0 17px; }
 #mCtx b { font-size: 10.5px; }
-#btnSum { margin-left: 0; padding: 3px 5px; border: 0; border-radius: 7px; background: transparent; color: var(--dim2); font-size: 10.5px; line-height: 1.3; }
-#btnSum:hover { background: var(--accent-faint); color: var(--accent-text); border-color: transparent; }
+#btnSum { display: inline-flex; align-items: center; justify-content: center; height: 26px; margin-left: 0; padding: 0 11px; border: 1px solid var(--line); border-radius: 999px; background: var(--field); color: var(--dim); font-size: 11px; line-height: 1; white-space: nowrap; }
+#btnSum:hover { border-color: var(--accent-border); background: var(--accent-faint); color: var(--accent-text); }
 .kbd-hint { font-size: 9.5px; letter-spacing: 0; }
 #btnSend { height: 31px; padding: 0 12px; border-radius: 9px; }
 #btnStop { height: 31px; padding: 0 10px; border: 1px solid transparent; border-radius: 9px; background: transparent; color: var(--dim2); font-size: 11.5px; font-weight: 500; }
