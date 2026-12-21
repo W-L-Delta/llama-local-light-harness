@@ -146,6 +146,32 @@ class RecommendCardMoeDefaultTest(unittest.TestCase):
         p = self._recommend("", hw=hw)["proposed"]
         self.assertEqual(p["cpu_moe"], "false", "装得下就全上卡，不要无谓地下放专家")
         self.assertEqual(p["n_gpu_layers"], str(LAYERS))
+        # 没用到 CPU 专家：不自动写 ubatch_size（dense/全上卡实测 ub 无收益还费显存）。
+        self.assertNotIn("ubatch_size", p)
+
+    def test_cpu_expert_moe_gets_budget_sized_ubatch(self):
+        hw = dict(self.HW, vram_free_mb=12000)
+        r = self._recommend("", hw=hw, answers=dict(self.ANSWERS, offload=True))
+        p = r["proposed"]
+        self.assertGreater(int(p["n_cpu_moe"]), 0, "fixture 应落到 CPU 专家方案")
+        self.assertEqual(p.get("ubatch_size"), "1024")
+        self.assertEqual(r["budget"]["buffer_mb"], 1024)
+        self.assertLessEqual(r["budget"]["peak_mb"], 12000)
+        self.assertTrue(r["budget"]["fits"])
+        self.assertIn("ubatch-size 1024", " ".join(r["notes"]))
+
+    def test_cpu_expert_moe_without_slack_keeps_default_ub512(self):
+        hw = dict(self.HW, vram_free_mb=7000)
+        r = self._recommend("", hw=hw, answers=dict(self.ANSWERS, offload=True))
+        p = r["proposed"]
+        self.assertGreater(int(p["n_cpu_moe"]), 0)
+        self.assertEqual(p.get("ubatch_size"), "512")
+        self.assertEqual(r["budget"]["buffer_mb"], 512)
+
+    def test_extra_args_batch_flags_disable_auto_ubatch(self):
+        hw = dict(self.HW, vram_free_mb=12000)
+        r = self._recommend("--ubatch-size 1024", hw=hw, answers=dict(self.ANSWERS, offload=True))
+        self.assertNotIn("ubatch_size", r["proposed"])
 
     def test_moe_offload_true_prefers_gpu_experts(self):
         """Strata 式：允许溢出时先填满显存，再让剩余专家去内存（partial nmoe）。"""

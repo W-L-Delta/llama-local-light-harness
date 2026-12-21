@@ -268,7 +268,6 @@ def _gate_context(values: dict, role: str, info: dict, meta: dict, hw: dict,
     if info.get("vision_ok") and info.get("mmproj") and cur.get("vision"):
         p = resolve_path(info["mmproj"])
         mmproj_mb = image_size(p) / (1024 * 1024) if p.exists() else 0.0
-    kv_total = kv_cache_mb(meta, ctx, ctk, ctv)
     avail = int(hw.get("vram_free_mb") or 0)
     ngl = int(info.get("ngl") or layers) or layers
     base_buffer = compute_buffer_mb(ctx)
@@ -278,7 +277,9 @@ def _gate_context(values: dict, role: str, info: dict, meta: dict, hw: dict,
         nmoe = layers if p["cpu_moe"] else p["n_cpu_moe"]
         ub = ubatch if ubatch is not None else (int(p["ubatch_size"]) if p["ubatch_size"].isdigit() else 512)
         buf = base_buffer * max(1.0, ub / 512.0)
-        return need_mb(weights_mb, kv_total, ngl, layers, nmoe=nmoe, experts=experts,
+        # SWA 模型的 KV 随 ubatch 增大（n_swa + n_ubatch cells），预算闸门要一起算。
+        kv_now = kv_cache_mb(meta, ctx, ctk, ctv, ubatch_size=ub)
+        return need_mb(weights_mb, kv_now, ngl, layers, nmoe=nmoe, experts=experts,
                        buffer_mb=buf, mmproj_mb=mmproj_mb,
                        extra_gpu_mb=float(split["gpu_mb"]), draft_mb=draft_mb,
                        moe_cache_mib=(p["moe_cache_mib"] if cache is None else cache))

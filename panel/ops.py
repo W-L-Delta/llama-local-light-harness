@@ -513,6 +513,14 @@ class OpsMixin:
                 "tps_max": tps_max,
                 "kind": "chat_quick",
                 "ts": int(time.time()),
+                # 实测速度绑定测时的运行参数：KV 类型不同可差 20–30%，旧记录不能
+                # 拿来给换了 KV 的卡当当前速度依据（_rec_speed 会核对 ctk/ctv）。
+                "ctk": str(info.get("ctk") or "").lower(),
+                "ctv": str(info.get("ctv") or "").lower(),
+                "ngl": as_int(info.get("ngl"), 0),
+                "flash_attn": bool(info.get("flash_attn")),
+                "ubatch_size": str(info.get("ubatch_size") or ""),
+                "threads": as_int(info.get("threads"), 0),
                 **fp,
             })
         except Exception:  # noqa: BLE001

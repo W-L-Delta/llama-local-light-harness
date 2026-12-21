@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT / "panel"))
 
 from core.gguf import gguf_meta  # noqa: E402
 from core.recommend import kv_cache_mb  # noqa: E402
-from _gguf import build, kv_bool_array, kv_str, kv_u32  # noqa: E402
+from _gguf import build, kv_bool_array, kv_str, kv_u32, kv_u32_array  # noqa: E402
 
 QWEN36 = dict(layers=40, heads=16, embd=2048, heads_kv=2,
               key_len=256, value_len=256, full_attn_interval=4)
@@ -27,6 +27,13 @@ GEMMA4 = dict(layers=30, heads=16, embd=2816, heads_kv=8,
               key_len=512, value_len=512, key_len_swa=256, value_len_swa=256,
               sliding_window=1024,
               sliding_window_pattern=([True] * 5 + [False]) * 5)
+# 真实 qwen4 gemma4 形状：48 层 = 40 SWA + 8 全注意力；head_count_kv 是逐层数组，
+# 全注意力层只有 1 个 KV 头（见 llama.cpp 启动日志 n_head_kv = [8,8,8,8,8,1,...]）。
+GEMMA4_PATTERN = ([True] * 5 + [False]) * 8
+GEMMA4_REAL = dict(layers=48, heads=16, embd=3840, heads_kv=8,
+                   heads_kv_layers=[8 if local else 1 for local in GEMMA4_PATTERN],
+                   key_len=512, value_len=512, key_len_swa=256, value_len_swa=256,
+                   sliding_window=1024, sliding_window_pattern=GEMMA4_PATTERN)
 
 
 class KvCacheTest(unittest.TestCase):
@@ -49,13 +56,47 @@ class KvCacheTest(unittest.TestCase):
         self.assertAlmostEqual(kv_cache_mb(meta, 1024, "f16", "f16"), 128.0, places=3)
 
     def test_gemma4_swa_uses_window_for_local_layers(self):
-        # 5 全注意力层 × 32K × 8 头 × 512 维 + 25 本地层 × 1024 × 8 头 × 256 维
-        # q4_0 k/v：全层 720 MiB + 本地层 56.25 MiB。
+        # 5 全注意力层 × 32K × 8 头 × 512 维 + 25 本地层 × (window1024+ubatch512) × 8 头 × 256 维
+        # q4_0 k/v：全层 720 MiB + 本地层 84.375 MiB。
         self.assertAlmostEqual(kv_cache_mb(GEMMA4, 32768, "q4_0", "q4_0"),
-                               776.25, places=3)
+                               804.375, places=3)
         # ctx 小于窗口时，本地层跟随 ctx，不会大于全长。
         self.assertLessEqual(kv_cache_mb(GEMMA4, 512, "q4_0", "q4_0"),
                              kv_cache_mb(GEMMA4, 1024, "q4_0", "q4_0"))
+
+    def test_gemma4_per_layer_kv_heads_and_swa_ubatch_cells(self):
+        # 对真实 gemma4 形状：16K f16 实际 KV = non-SWA 256 + SWA 480 = 736 MiB
+        # （llama.cpp verbose: 8 layers K/V 各128 + 40 layers K/V 各240，1536 SWA cells）。
+        self.assertAlmostEqual(kv_cache_mb(GEMMA4_REAL, 16384, "f16", "f16"), 736.0, places=3)
+        # 8K 时 non-SWA 减半为128，SWA 仍是 480（窗口+ubatch）→ 608 MiB。
+        self.assertAlmostEqual(kv_cache_mb(GEMMA4_REAL, 8192, "f16", "f16"), 608.0, places=3)
+        # ubatch 也会改变 SWA cells：1024+1024=2048 → SWA 640 + nonSWA 256 = 896 MiB。
+        self.assertAlmostEqual(kv_cache_mb(GEMMA4_REAL, 16384, "f16", "f16",
+                                           ubatch_size=1024), 896.0, places=3)
+
+    def test_gemma4_gguf_array_heads_and_kv_cache(self):
+        pairs = [
+            kv_str("general.architecture", "gemma4"),
+            kv_u32("gemma4.block_count", 48),
+            kv_u32("gemma4.attention.head_count", 16),
+            kv_u32("gemma4.embedding_length", 3840),
+            kv_u32_array("gemma4.attention.head_count_kv",
+                         [8 if local else 1 for local in GEMMA4_PATTERN]),
+            kv_u32("gemma4.attention.key_length", 512),
+            kv_u32("gemma4.attention.value_length", 512),
+            kv_u32("gemma4.attention.key_length_swa", 256),
+            kv_u32("gemma4.attention.value_length_swa", 256),
+            kv_u32("gemma4.attention.sliding_window", 1024),
+            kv_bool_array("gemma4.attention.sliding_window_pattern", GEMMA4_PATTERN),
+        ]
+        d = Path(tempfile.mkdtemp(prefix="gguf-gemma4-kv-"))
+        self.addCleanup(lambda: __import__("shutil").rmtree(d, ignore_errors=True))
+        p = d / "gemma4.gguf"
+        p.write_bytes(build(pairs=pairs))
+        m = gguf_meta(str(p))
+        self.assertEqual(m["heads_kv"], 8)
+        self.assertEqual(m["heads_kv_layers"], [8 if local else 1 for local in GEMMA4_PATTERN])
+        self.assertAlmostEqual(kv_cache_mb(m, 16384, "f16", "f16"), 736.0, places=3)
 
     def test_gemma4_pattern_parsed_from_gguf(self):
         pairs = [

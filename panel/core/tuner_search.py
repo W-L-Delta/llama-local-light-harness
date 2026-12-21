@@ -221,16 +221,19 @@ def run_search(base_params: dict, *, layers: int, moe: bool,
                  for n in nmoe_neighbors(nmoe_best, layers)]
         run_phase("爬坡", cands, "hill-climb")
 
-    # 3) ubatch：256/512/1024/2048，且不超过批大小与公式计算缓冲（fits 闸门）
-    ub_cands = []
-    for v in ubatch_candidates(current["ubatch_size"]):
-        try:
-            iv = int(v)
-        except ValueError:
-            continue
-        if 1 <= iv <= max(1, int(ubatch_max)):
-            ub_cands.append(make_candidate(current, ubatch=v))
-    run_phase("ubatch", ub_cands, "ubatch")
+    # 3) ubatch：256/512/1024/2048，且不超过批大小与公式计算缓冲（fits 闸门）。
+    # 只给 MoE 搜：实测 dense 全 GPU 在 ub>=512 后 prefill 已平台、加大 ub 只费显存；
+    # dense 的自动精调只测基线，跳过这一阶段以免白耗时间/误选更慢的 ub。
+    if moe:
+        ub_cands = []
+        for v in ubatch_candidates(current["ubatch_size"]):
+            try:
+                iv = int(v)
+            except ValueError:
+                continue
+            if 1 <= iv <= max(1, int(ubatch_max)):
+                ub_cands.append(make_candidate(current, ubatch=v))
+        run_phase("ubatch", ub_cands, "ubatch")
 
     # 4) 条件项：只在 MoE 且后端支持且启用了 cache 时搜
     if moe and share_supported and current["moe_cache_mib"] > 0:

@@ -200,7 +200,7 @@ def _rec_vision(info: dict, want_vision: bool, notes: list) -> tuple[float, bool
 def _rec_proposed(profile: dict, ngl: int, ctx: int, sessions: int, ctk: str, ctv: str,
                   cpu_moe: bool, n_cpu_moe: int, extra: str, vision: bool,
                   want_web: bool, auto_engram: str, moe_cache_mib: int = 0,
-                  moe_cache_cpu_share: str = "") -> dict:
+                  moe_cache_cpu_share: str = "", ubatch_size: str = "") -> dict:
     """一键推荐要写进配置卡段的值（采样参数按用途档追加）。"""
     proposed = {
         "n_gpu_layers": str(ngl),
@@ -219,6 +219,9 @@ def _rec_proposed(profile: dict, ngl: int, ctx: int, sessions: int, ctk: str, ct
         "vision": "true" if vision else "false",
         "web": "true" if want_web else "false",
     }
+    # 只有 CPU 专家 MoE 需要自动调 ub（dense 全 GPU / MoE 全上卡不写这个键）。
+    if ubatch_size:
+        proposed["ubatch_size"] = str(ubatch_size)
     proposed.update(profile["sampling"])
     if auto_engram:
         proposed["engram_mode"] = auto_engram
@@ -239,6 +242,7 @@ def _rec_current(info: dict, cur: dict, cur_engram: str) -> dict:
         "n_cpu_moe": str(as_int(info.get("n_cpu_moe"), 0)),
         "moe_cache_mib": str(as_int(info.get("moe_cache_mib"), 0)),
         "moe_cache_cpu_share": str(info.get("moe_cache_cpu_share") or ""),
+        "ubatch_size": str(info.get("ubatch_size") or ""),
         "engram_mode": cur_engram,
         "extra_args": cur.get("extra_args") or "",
         "vision": "true" if cur["vision"] else "false",
@@ -250,8 +254,9 @@ def _rec_current(info: dict, cur: dict, cur_engram: str) -> dict:
 def _rec_budget(hw: dict, avail: int, weights_mb: float, split: dict, share: float,
                 kv_total: float, ctx: int, mmproj_mb: float, draft_mb: float,
                 peak: float, fits: bool, vram_fits: bool,
-                moe_cache_mib: float = 0.0) -> dict:
+                moe_cache_mib: float = 0.0, buffer_mb: float | None = None) -> dict:
     """显存预算明细（界面「预算」一栏）。"""
+    buffer_used = compute_buffer_mb(ctx) if buffer_mb is None else buffer_mb
     return {
         "vram_total_mb": hw["vram_total_mb"],
         "vram_others_mb": hw["vram_others_mb"],
@@ -269,7 +274,7 @@ def _rec_budget(hw: dict, avail: int, weights_mb: float, split: dict, share: flo
         "weights_gpu_mb": round(weights_mb * share),
         "kv_mb": round(kv_total),
         "kv_gpu_mb": round(kv_total * share),
-        "buffer_mb": round(compute_buffer_mb(ctx)),
+        "buffer_mb": round(buffer_used),
         "mmproj_mb": round(mmproj_mb),
         "mtp_mb": round(draft_mb),
         "moe_cache_mib": round(float(moe_cache_mib or 0)),
