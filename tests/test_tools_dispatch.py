@@ -16,6 +16,7 @@ sys.path.insert(0, str(ROOT / "panel"))
 
 from core import todo as todo_mod  # noqa: E402
 import tools  # noqa: E402
+import tools_catalog  # noqa: E402
 
 
 class ShellArgvTest(unittest.TestCase):
@@ -31,6 +32,21 @@ class ShellArgvTest(unittest.TestCase):
             argv = tools._shell_argv("dir")
         self.assertEqual(argv, ["powershell.exe", "-NoProfile", "-NonInteractive",
                                 "-Command", "dir"])
+
+    def test_shell_description_documents_sandbox_environment_and_exit_semantics(self):
+        entry = next(t for t in tools_catalog.TOOLS if t["name"] == "shell")
+        zh, en = entry["desc"], tools_catalog.DESC_EN["shell"]
+        for desc in (zh, en):
+            self.assertIn("L2/L3", desc)
+            self.assertIn("exit", desc)
+            self.assertIn("try-catch", desc)
+        self.assertIn("请检查命令输出", zh)
+        self.assertIn("check the output", en)
+        if tools_catalog.IS_WIN:
+            for desc in (zh, en):
+                self.assertIn("curl", desc)
+                self.assertIn("node/git", desc)
+                self.assertIn("PowerShell", desc)
 
 
 class SandboxTempVisibilityTest(unittest.TestCase):

@@ -190,8 +190,12 @@ TOOLS = [
         "name": "shell",
         "level": "full",
         "approval": True,
-        "desc": ("在本机执行一条 PowerShell 命令（需要批准）" if IS_WIN
-             else "在本机执行一条 shell 命令（需要批准）"),
+        "desc": ("在本机执行一条 PowerShell 命令（需要批准）。环境提示："
+                 "沙箱可能断网（L2/L3），node/git 可能不在 PATH；Windows PowerShell 5.1 里 "
+                 "curl 是 Invoke-WebRequest 别名（可用 curl.exe）；exit 只是进程退出码，多语句/try-catch "
+                 "吞掉异常后仍可能为 0，请检查命令输出。" if IS_WIN
+             else "在本机执行一条 shell 命令（需要批准）。环境提示：沙箱可能断网（L2/L3）；"
+                 "exit 只是进程退出码，多语句/try-catch 吞掉异常后仍可能为 0，请检查命令输出。"),
         "params": {
             "type": "object",
             "properties": {"command": {"type": "string"}},
@@ -221,7 +225,8 @@ DESC_EN = {
     "edit": "Replace a snippet in a file",
     "apply_patch": "Apply a unified diff atomically to an existing file",
     "delete": "Delete a file or directory",
-    "shell": "Run a shell command",
+    "shell": ("Run a PowerShell command (approval required). Environment: sandbox may have no network (L2/L3); node/git may be absent from PATH; in Windows PowerShell 5.1 curl aliases Invoke-WebRequest (use curl.exe); exit is the process exit code only and may stay 0 after multi-statement/try-catch commands swallow errors—check the output." if IS_WIN
+              else "Run a shell command (approval required). Environment: sandbox may have no network (L2/L3); exit is the process exit code only and may stay 0 after multi-statement/try-catch commands swallow errors—check the output."),
     "web_search": "Search the web",
     "web_fetch": "Fetch a web page or PDF text",
 }
