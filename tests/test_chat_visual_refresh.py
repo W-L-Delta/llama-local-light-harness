@@ -56,14 +56,15 @@ class WelcomeStateTest(unittest.TestCase):
         self.assertIn(".welcome-ambient, .bglayer, .chat::after, .new-chat, #btnSend, .conv, .ws { transition-duration: .001ms !important; }", CSS)
 
     def test_custom_background_feathers_edges_into_theme_color(self):
-        # 自定义背景图在 .chat 四边用主题色(--bg0)向透明渐变羽化；只在 has-model-bg 时显示，
-        # 跟随背景存在/切换淡入淡出，且不遮住 z2 的聊天内容、不做边缘高斯模糊。
+        # 自定义背景图在 .chat 四边用主题色(--bg0)向透明渐变羽化；只在 has-model-bg 且非欢迎空态时显示，
+        # 有内容后随 welcome-empty 移除淡入，且不遮住 z2 的聊天内容、不做边缘高斯模糊。
         self.assertIn('.chat::after { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none; opacity: 0; transition: opacity .9s ease; background:', CSS)
-        self.assertIn("linear-gradient(to right, var(--bg0) 0%, transparent 11%)", CSS)
-        self.assertIn("linear-gradient(to left, var(--bg0) 0%, transparent 11%)", CSS)
-        self.assertIn("linear-gradient(to bottom, var(--bg0) 0%, transparent 9%)", CSS)
-        self.assertIn("linear-gradient(to top, var(--bg0) 0%, transparent 12%)", CSS)
-        self.assertIn("#app.has-model-bg .chat::after { opacity: 1; }", CSS)
+        self.assertIn("linear-gradient(to right, var(--bg0) 0%, transparent 7%)", CSS)
+        self.assertIn("linear-gradient(to left, var(--bg0) 0%, transparent 7%)", CSS)
+        self.assertIn("linear-gradient(to bottom, var(--bg0) 0%, transparent 5%)", CSS)
+        self.assertIn("linear-gradient(to top, var(--bg0) 0%, transparent 8%)", CSS)
+        self.assertIn("#app.has-model-bg:not(.welcome-empty) .chat::after { opacity: 1; }", CSS)
+        self.assertNotIn("#app.has-model-bg .chat::after { opacity: 1; }", CSS)
         self.assertNotIn("#app.welcome-empty .chat::after", CSS)
         self.assertIn(".chat-scroll{position:relative;z-index:2;", CSS)
 
@@ -195,6 +196,13 @@ class VisualTokenTest(unittest.TestCase):
         self.assertIn("#app.has-model-bg.bg-ink-light .chat .bub .code-wrap,", CSS)
         self.assertIn("#app.has-model-bg.bg-ink-light .chat .bub details.think,", CSS)
         self.assertIn("#app.has-model-bg.bg-ink-light .chat .bub table th,", CSS)
+        # 底栏的 copy / act 按钮（截图里「删除这条提问」等）底是不透明主题 --field，全部复位主题字色
+        self.assertIn("#app.has-model-bg.bg-ink-light .chat .amsg-meta .copy,", CSS)
+        self.assertIn("#app.has-model-bg.bg-ink-light .chat .umsg-meta .copy,", CSS)
+        self.assertIn("#app.has-model-bg.bg-ink-light .chat .amsg-meta .act,", CSS)
+        self.assertIn("#app.has-model-bg.bg-ink-light .chat .umsg-meta .act,", CSS)
+        self.assertIn("#app.has-model-bg.bg-ink-dark .chat .umsg-meta .act,", CSS)
+        self.assertNotIn(".amsg-meta .act:hover,", CSS)
         self.assertIn("#app.has-model-bg.bg-ink-light .chat .bub :not(pre) > code,", CSS)
         self.assertIn("--text: var(--theme-text); --dim: var(--theme-dim); --dim2: var(--theme-dim2); --accent-text: var(--theme-accent-text); text-shadow: none;", CSS)
         self.assertIn("color: var(--theme-text); }", CSS)
