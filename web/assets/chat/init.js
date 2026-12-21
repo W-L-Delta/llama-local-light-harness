@@ -114,6 +114,8 @@
     });
     const newBtn = $("convNew");
     if (newBtn) newBtn.addEventListener("click", closeOnPick);
+    const newHead = $("convNewHead");
+    if (newHead) newHead.addEventListener("click", closeOnPick);
     window.addEventListener("resize", () => {
       if (window.innerWidth > 960) setSidebar(false);
     });

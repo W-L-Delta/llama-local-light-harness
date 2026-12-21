@@ -23,6 +23,10 @@
       app.classList.toggle("bg-ink-dark", kind === "dark");
     }
     window.__bgInk = kind || "";
+    if (kind && typeof window.decorateInkChips === "function") {
+      const thread = document.getElementById("thread");
+      if (thread) window.decorateInkChips(thread);
+    }
   }
   function analyzeBgInk(url) {
     inkSeq += 1;

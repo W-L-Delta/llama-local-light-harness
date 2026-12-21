@@ -50,13 +50,10 @@
         <div class="rowline"><input id="sRootFolder"><button data-act="pickRoot" type="button" data-i18n="浏览…">浏览…</button><button id="sMigrateLegacy" type="button" disabled data-i18n="迁入旧路径">迁入旧路径</button></div>
         <div class="hintx" data-i18n="所有工作区都在这个目录下；修改时可选择是否迁移旧工作区。旧路径工作区也可以随时用右边按钮迁入当前总工作区。">所有工作区都在这个目录下；修改时可选择是否迁移旧工作区。旧路径工作区也可以随时用右边按钮迁入当前总工作区。</div>
       </div>
-      <label class="dlg-tip" style="display:flex;align-items:center;gap:7px;margin:-4px 0 14px">
-        <input type="checkbox" id="sWsListing"> <span data-i18n="把目录清单放进上下文">把目录清单放进上下文</span>
-      </label>
       <div class="fld"><label data-i18n="系统提示词">系统提示词</label><textarea id="sSystem" rows="3" style="width:100%"></textarea></div>
       <details class="sys-adv" id="sSysAdv">
         <summary><b data-i18n="buildSystem（高级）">buildSystem（高级）</b></summary>
-        <div class="hintx" data-i18n="警告：开启接管后，工作区说明、目录清单、工具与长文分章等内置提示都会被替换；文件工具可能找不到路径或行为异常。">警告：开启接管后，工作区说明、目录清单、工具与长文分章等内置提示都会被替换；文件工具可能找不到路径或行为异常。</div>
+        <div class="hintx" data-i18n="警告：开启接管后，工作区说明、工具与长文分章等内置提示都会被替换；文件工具可能找不到路径或行为异常。">警告：开启接管后，工作区说明、工具与长文分章等内置提示都会被替换；文件工具可能找不到路径或行为异常。</div>
         <label class="dlg-tip" style="display:flex;align-items:center;gap:7px;margin:6px 0">
           <input type="checkbox" id="sSysOverride"> <span data-i18n="完全接管 buildSystem">完全接管 buildSystem</span>
         </label>
@@ -501,7 +498,6 @@
         stream: $("sStream").checked,
         accent: accentCustom ? ($("sAccent").value || "") : "",
     accentColor: accentColorCustom ? ($("sAccentColor").value || "") : "",
-        includeListing: $("sWsListing").checked,
         language: $("sLang").value === "en" ? "en" : "zh",
       };
       const w = ws();
@@ -527,7 +523,6 @@
       s.accent = draft.accent;
     s.accentColor = draft.accentColor;
       s.language = draft.language;
-      w.includeListing = draft.includeListing;
       I18N.setLang(draft.language, { persist: true });
 
       save(); syncSkinCfg(); renderAll(); connect(); setClose();

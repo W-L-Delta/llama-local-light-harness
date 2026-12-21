@@ -107,6 +107,34 @@ class SidebarRefreshTest(unittest.TestCase):
         self.assertIn("<kbd>Ctrl K</kbd>", HTML)
         self.assertNotIn('id="convNew" title="新建会话" data-i18n-title="新建会话">＋', HTML)
 
+    def test_conversation_section_has_plus_button_to_create_in_active_workspace(self):
+        self.assertIn('id="convNewHead" type="button" title="新建会话" data-i18n-title="新建会话"', HTML)
+        header = HTML[HTML.index('class="side-head" style="margin-top:10px"'):HTML.index('<div id="convList">')]
+        self.assertIn('id="convHead" data-i18n="会话"', header)
+        self.assertIn('id="convNewHead"', header)
+        events = read("events.js")
+        self.assertIn("function newConversation() {", events)
+        self.assertIn('$("convNew").addEventListener("click", newConversation);', events)
+        self.assertIn('convNewHead.addEventListener("click", newConversation);', events)
+        block = events[events.index("function newConversation() {"):events.index('$("convNew").addEventListener')]
+        self.assertIn("ws().convs.unshift(c);", block)
+        self.assertIn("state.activeConv = c.id;", block)
+        init = read("init.js")
+        self.assertIn('const newHead = $("convNewHead");', init)
+        self.assertIn('newHead.addEventListener("click", closeOnPick);', init)
+        self.assertIn(".side-head .iconbtn { width: 23px; height: 23px;", CSS)
+
+    def test_directory_listing_feature_and_controls_are_removed(self):
+        self.assertNotIn("chipListing", HTML)
+        self.assertNotIn('id="sWsListing"', read("events-settings.js"))
+        self.assertNotIn("includeListing", read("state.js") + read("events.js") + read("events-settings.js") + read("settings.js"))
+        self.assertNotIn("chipListing", read("render-sidebar.js") + read("events.js") + read("settings.js"))
+        runtime = (ROOT / "panel" / "agent" / "runtime.py").read_text(encoding="utf-8")
+        view = (ROOT / "panel" / "agent" / "view.py").read_text(encoding="utf-8")
+        self.assertIn("include_listing=False,", runtime)
+        self.assertIn("include_listing=False,", view)
+        self.assertNotIn("listing_text(prompt_input)", runtime)
+
     def test_conversation_preview_and_relative_time(self):
         src = read("render-sidebar.js")
         self.assertIn("function convPreviewText(", src)
@@ -208,6 +236,28 @@ class VisualTokenTest(unittest.TestCase):
         self.assertIn("color: var(--theme-text); }", CSS)
         # 代码块底色仍是不透明的 --code-bg、文字仍用自己的 --code-text
         self.assertIn("background: var(--code-bg); color: var(--code-text);", CSS)
+
+    def test_adaptive_text_uses_fixed_color_ink_chips(self):
+        render = read("render-msg.js")
+        self.assertIn("function decorateInkChips(root)", render)
+        self.assertIn('chip.className = "ink-chip";', render)
+        self.assertIn('const INK_SKIP = ".ink-chip, pre, code, .code-wrap, details.think, .think, .approve-args, .file-chip, .file-pill, .trace-pill, .av, th, .katex, .katex-display, button, textarea, input, select, option, script, style, noscript";', render)
+        self.assertIn("window.decorateInkChips = decorateInkChips;", render)
+        self.assertIn("decorateInkChips(row);", render)
+        self.assertIn("decorateInkChips(box);", render)
+        self.assertIn("decorateInkChips(root);", render)
+        skins = read("skins.js")
+        self.assertIn("if (thread) window.decorateInkChips(thread);", skins)
+        # 固定色块：深底浅字→#0f1115 深色块；浅底深字→#ffffff 白色块；只在 bg-ink-* 下上样式
+        self.assertIn("--ink-chip-bg: #0f1115;", CSS)
+        self.assertIn("--ink-chip-bg: #ffffff;", CSS)
+        self.assertIn("#app.has-model-bg.bg-ink-light .chat .ink-chip,", CSS)
+        self.assertIn("#app.has-model-bg.bg-ink-light .chat .stream-chunk,", CSS)
+        self.assertIn("#app.has-model-bg.bg-ink-dark .chat .stream-chunk { background: var(--ink-chip-bg); border-radius: .3em; padding: 0 .16em; -webkit-box-decoration-break: clone; box-decoration-break: clone; text-shadow: none; }", CSS)
+        self.assertIn("#app.has-model-bg.bg-ink-light .chat .file-pill,", CSS)
+        self.assertIn("#app.has-model-bg.bg-ink-dark .chat .file-pill,", CSS)
+        # 流式增量块由 CSS 直接垫色块；定稿走 enhanceCode→decorateInkChips，不把 agent-render 撑过 20KB
+        self.assertIn(".bub .stream-raw .stream-chunk {", CSS)
 
     def test_tables_fill_their_scroll_border(self):
         core = read("core.js")

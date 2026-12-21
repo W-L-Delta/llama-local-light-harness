@@ -178,7 +178,6 @@
       : I18N.t("历史摘要：占用超过 {pct}% 时压缩旧对话，保留最近 {n} 轮（在控制台调整）",
                { pct: Math.round((chatCfg.sum_threshold || 0.75) * 100), n: chatCfg.sum_keep || 4 });
     $("sRootFolder").value = rootWorkspace();
-    $("sWsListing").checked = !!w.includeListing;
     refreshMigrateLegacyBtn();
     if (window.I18N) I18N.apply(document);
   }

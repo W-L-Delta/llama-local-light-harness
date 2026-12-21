@@ -12,7 +12,6 @@ CLI（阶段 1）和 HTTP API（阶段 2）需要的东西完全一样：会话�
 from __future__ import annotations
 
 import os
-from dataclasses import replace
 from typing import Any, Mapping, Sequence
 
 from agent import prompt as prompt_mod
@@ -172,21 +171,19 @@ def resolve_view(conv: str = "") -> SessionView:
 
 
 def prompt_input_for(view: SessionView) -> PromptInput:
-    """会话设置 + 模型卡提示词 + 目录清单 → `PromptInput`。"""
+    """会话设置 + 模型卡提示词 → `PromptInput`（目录清单功能已删除，不再自动注入）。"""
     settings, model_prompt = _settings_and_prompt(view)
-    prompt_input = PromptInput(
+    return PromptInput(
         model_prompt=model_prompt,
         user_system=str(settings.get("system") or ""),
         perm=view.perm,
         workspace_folder=view.workspace_folder,
-        include_listing=view.include_listing,
+        include_listing=False,
         dir_listing="",
         workspace_note=view.workspace_note,
         sys_override=bool(settings.get("sysOverride")),
         sys_override_text=str(settings.get("sysOverrideText") or ""),
     )
-    listing = listing_text(prompt_input)
-    return replace(prompt_input, dir_listing=listing) if listing else prompt_input
 
 
 def _settings_and_prompt(view: SessionView) -> tuple[Mapping[str, Any], str]:
