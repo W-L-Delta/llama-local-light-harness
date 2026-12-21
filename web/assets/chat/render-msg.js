@@ -553,6 +553,7 @@
     if (!app || !thread) return;
     app.classList.toggle("welcome-empty", !!thread.querySelector(".empty"));
     app.classList.toggle("has-model-bg", !!window.__hasModelBackground);
+    app.classList.toggle("no-text-outline", !!(state && state.settings && state.settings.textOutline === false));
   }
   function scrollBottom() { const c = $("chatScroll"); if (c) c.scrollTop = c.scrollHeight; }
   // 流式跟随：只有操作者没有往上翻（stream.follow 未被滚动监听器关掉）且看的

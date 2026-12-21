@@ -45,6 +45,8 @@ WEB = ROOT / "web"
 # chat.css 39,444 B；TOTAL 上限显式上调 6KB 到 474,000（CHAT 384,000 / 单文件 40,000 不变）。
 # 2026-12-21 晚续：删清单入口/会话区加号 + 自适应文字改为字周围轮廓（纯 text-shadow，撤掉色块 DOM）后
 # 实测 web 468,875 B / chat 377,192 B，agent-render.js 19,980 B，仍在 474,000 / 384,000 / 20,000 内。
+# 再加「背景图文字加淡轮廓」设置开关（#sTextOutline / state.settings.textOutline）后实测
+# web 470,144 B / chat 378,143 B，仍在预算内。
 TOTAL_BUDGET = 474_000
 CHAT_BUDGET = 384_000
 MAX_SINGLE_FILE = 40_000        # 单个文件上限（现在最大是 assets/chat.css 约 39.4KB）

@@ -260,6 +260,26 @@ class VisualTokenTest(unittest.TestCase):
         self.assertNotIn("decorateInkChips", renderer)
         self.assertLess(len(renderer.encode("utf-8")), 20_000)
 
+    def test_text_outline_setting_toggle_default_on(self):
+        core = read("core.js")
+        self.assertIn("textOutline: true", core)
+        settings_ui = read("events-settings.js")
+        self.assertIn('id="sTextOutline"', settings_ui)
+        self.assertIn('data-i18n="背景图文字加淡轮廓"', settings_ui)
+        self.assertIn('data-i18n="关闭后仍按背景明暗自动切换黑/白字"', settings_ui)
+        self.assertIn('textOutline: $("sTextOutline").checked,', settings_ui)
+        self.assertIn("s.textOutline = draft.textOutline;", settings_ui)
+        self.assertIn('$("sTextOutline").checked = s.textOutline !== false;', read("settings.js"))
+        render = read("render-msg.js")
+        self.assertIn('app.classList.toggle("no-text-outline", !!(state && state.settings && state.settings.textOutline === false));', render)
+        self.assertIn("#app.has-model-bg:not(.no-text-outline).bg-ink-light .chat { text-shadow:", CSS)
+        self.assertIn("#app.has-model-bg:not(.no-text-outline).bg-ink-dark .chat { text-shadow:", CSS)
+        # 关掉轮廓只移除 text-shadow；字色自适应仍照常保留（不含 text-shadow 的变量规则仍在）
+        self.assertIn("#app.has-model-bg.bg-ink-light .chat { --text: #f7f9fc; --dim: rgba(247,249,252,.82); --dim2: rgba(247,249,252,.66); --accent-text: var(--accent-text-on-dark); --red: #f85149; --amber: #d29922; --green: #3fb950; color: var(--text); }", CSS)
+        self.assertIn("#app.has-model-bg.bg-ink-dark .chat { --text: #0f1115; --dim: rgba(15,17,21,.78); --dim2: rgba(15,17,21,.58); --accent-text: var(--accent-text-on-light); --red: #b42318; --amber: #8a5a00; --green: #1a7f37; color: var(--text); }", CSS)
+        self.assertIn('"背景图文字加淡轮廓": "Add a faint outline to chat text over the background image"', read("i18n.js"))
+        self.assertIn('"关闭后仍按背景明暗自动切换黑/白字": "When off, text still switches between dark and light with the background"', read("i18n.js"))
+
     def test_tables_fill_their_scroll_border(self):
         core = read("core.js")
         self.assertIn('class="table-scroll"><table>', core)
