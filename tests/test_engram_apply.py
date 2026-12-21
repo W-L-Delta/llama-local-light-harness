@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """`/api/apply` 的 Engram 保存校验（W3-04）。
 
-只测接线：`ops._apply` 必须在写 conf 之前拒掉「内置表 + 外置表」冲突、坏路径和非法位置；
+只测接线：`ops._apply` 必须在写 conf 之前拒掉坏路径和非法位置；外置表可以替代内置表；
 老控制台不认识的键（没带 engram_*）不能把已有配置抹掉。
 """
 import shutil
@@ -69,7 +69,7 @@ class EngramApplyTest(unittest.TestCase):
         for p in self._patches:
             p.start()
             self.addCleanup(p.stop)
-        # 默认用「没有内置表」的普通模型；冲突用例再切到 split 组
+        # 默认用「没有内置表」的普通模型；替代内置表的用例再切到 split 组
         self.clean_model = self._write(
             "Qwen2-9B-Q4_K_M.gguf", [("blk.0.attn_q.weight", [8, 8], F16)],
             [kv_str("general.architecture", "qwen2")])
@@ -86,7 +86,7 @@ class EngramApplyTest(unittest.TestCase):
         return path
 
     def model_pair(self):
-        """主模型 split 1/2（无表）+ 2/2（有表），供冲突用例复用。"""
+        """主模型 split 1/2（无表）+ 2/2（有表），供外置表替代内置表的用例复用。"""
         self.part1 = self._write("Qwen4-UD-Q4_K_M-00001-of-00002.gguf",
                                  [("blk.0.attn_q.weight", [8, 8], F16)],
                                  [kv_str("general.architecture", "qwen4exp")])
@@ -115,13 +115,15 @@ class EngramApplyTest(unittest.TestCase):
         self.assertEqual(self.updates[0]["gpu"]["engram_path"], str(table))
         self.assertTrue(self.job_started)
 
-    def test_apply_rejects_embedded_plus_external_conflict(self):
+    def test_apply_accepts_external_table_overriding_embedded(self):
         table = self._table()
         self.model_path = self.part1        # split 组里带内置表
         result = self._apply(engram_mode="ram", engram_path=str(table))
-        self.assertEqual(result[0], "error", result)
-        self.assertIn("二选一", result[1])
-        self.assertEqual(self.updates, [])
+        self.assertEqual(result[0], "json", result)
+        self.assertEqual(result[2], 202)
+        self.assertEqual(self.updates[0]["gpu"]["engram_mode"], "ram")
+        self.assertEqual(self.updates[0]["gpu"]["engram_path"], str(table))
+        self.assertTrue(self.job_started)
 
     def test_apply_rejects_missing_table(self):
         missing = self.tmp / "nope.gguf"

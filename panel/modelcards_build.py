@@ -402,16 +402,23 @@ def _card_size(path, rel: str) -> int:
 def _engram_fields(values: dict, section: str, path, size: int):
     """Engram（W3-02/W3-04/W3-07）字段 + 主干权重，返回 (weights_size, 字段字典)。
 
-    内置表已经算进 size，主干权重要减掉；外置表不在模型文件里，不参与这个减法。
+    内置表已经算进 size，主干权重要减掉；外置表不在模型文件里，不在 size 里。
 
     B-07：`engram_mode` 为空/非法 = **禁用外置 Engram**。此时 `engram_path` 被忽略
     （启动器不发 `--ple`、预算不计表），`engram_path_cfg` 仍保留配置原值供表单回显；
     内置表不受影响（它随主模型分片加载，mode 只决定预算怎么拆）。
+
+    外置表启用（mode 非空）时**优先于内置表**：llama.cpp 的 `--ple` 是额外 GGUF
+    shard，只含 per_layer_token_embd.weight 的外部表会替换模型自带的那张表。
+    因此此时 engram_embedded=False、engram_path/size/quant 都取外置表，
+    engram_override_embedded=True；原内置表 tensor 不再加载，但文件 size 里仍包含它，
+    所以 weights_size 仍要扣掉原来那张内置表的大小，外置表大小另算进 engram_size。
     """
     # Qwen4 把表放在 split 2/2，所以 `size`（整组总量）里含表。
     # 检测只能读 tensor 段（part2 没有 arch）；gguf 层按 mtime 缓存，冷启动每张卡约 0.2s。
     engram = engram_info(str(path)) if (path and path.exists()) else {}
     embedded_present = bool(engram.get("present"))
+    embedded_size = int(engram.get("size") or 0) if embedded_present else 0
     engram_rel = str(cfg_get(values, section, "engram_path", "") or "").strip()
     engram_mode = str(cfg_get(values, section, "engram_mode", "") or "").strip().lower()
     if engram_mode not in ("ssd", "ram", "vram"):
@@ -422,24 +429,24 @@ def _engram_fields(values: dict, section: str, path, size: int):
     ext = external_table_info(str(engram_abs)) if engram_abs else {}
     # 外置表校验错误（保存时会被拒；手改 conf 时读侧也要能看见原因）
     engram_error = validate_external(str(path or ""), str(engram_abs or "")) if external_active else ""
-    engram_conflict = embedded_present and external_active
-    if embedded_present or not external_active:
-        # 内置表优先；A+B 同时存在时以内置为准，冲突由 engram_error 标出（保存路径拒绝）
+    override_embedded = bool(external_active and embedded_present)
+    if external_active:
+        # 外置表替代内置表（不再把内置表当生效表）；缺文件/坏表也不静默回退到内置表。
+        engram_present = bool(ext.get("present"))
+        engram_size = int(ext.get("size") or 0)
+        engram_quant = str(ext.get("quant") or "")
+        engram_path = str(engram_abs or "")
+        engram_ok = bool(ext.get("ok"))
+        engram_embedded = False
+    else:
         engram_present = embedded_present
         engram_size = int(engram.get("size") or 0)
         engram_quant = str(engram.get("quant") or "")
         engram_path = str(engram.get("path") or "")
         engram_ok = bool(engram.get("ok"))
         engram_embedded = embedded_present
-    else:
-        engram_present = bool(ext.get("present"))
-        engram_size = int(ext.get("size") or 0)
-        engram_quant = str(ext.get("quant") or "")
-        engram_path = str(engram_abs)
-        engram_ok = bool(ext.get("ok"))
-        engram_embedded = False
-    # 内置表已经算进 size，主干权重要减掉；外置表不在模型文件里，不参与这个减法
-    weights_size = size - engram_size if (engram_present and engram_embedded) else size
+    # 原内置表即使被外置表替代也不再加载，文件 size 里的那部分仍从主干权重扣掉。
+    weights_size = size - embedded_size if embedded_present else size
     if weights_size < 0:
         weights_size = 0
     fields = {
@@ -450,7 +457,10 @@ def _engram_fields(values: dict, section: str, path, size: int):
         "engram_embedded": engram_embedded,
         # 外置表是否**生效**（mode 非空才算）；配置原值见 engram_path_cfg
         "engram_external": external_active,
-        "engram_conflict": engram_conflict,
+        # 外置表已取代主模型自带的内置表（llama.cpp --ple 只含 PLE 的 shard 覆盖）
+        "engram_override_embedded": override_embedded,
+        # 兼容旧字段：现在不再有「外置/内置二选一」冲突，永远 false
+        "engram_conflict": False,
         "engram_error": engram_error,
         "engram_path": engram_path,
         # 配置里原样写的路径（外置表输入框回显用；engram_path 是解析后的实际文件）

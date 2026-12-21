@@ -159,11 +159,12 @@ def external_table_info(path_str: str) -> dict:
 def validate_external(model_path: str, table_path: str) -> str:
     """校验外置 Engram 表；返回错误文案，空串 = 通过（W3-04）。
 
-    规则（与 `P §9.4` 一致）：
+    规则（与 `P §9.4` 一致，外部表覆盖内置表的修正）：
     - 文件必须存在、是 `.gguf`、能解析出 `per_layer_token_embd.weight`；
     - 路径不能含引号/逗号/空格（`--ple` 会被命令行拆开）；
     - 不能是主模型文件本身，也不能是主模型的分片；
-    - 主模型分片里已有内置表时，**不允许**再配外置表（A+B 二选一）。
+    - 主模型带内置表时**允许**选别的外置表（llama.cpp --ple 只含 PLE tensor 的额外
+      shard 会替换模型自带的那张表）；是否启用由 engram_mode 决定。
     """
     if not table_path:
         return ""
@@ -191,8 +192,6 @@ def validate_external(model_path: str, table_path: str) -> str:
                 return "外置 Engram 表不能是主模型的分片：" + raw
         except OSError:
             pass
-        if engram_info(str(model_path)).get("present"):
-            return "主模型分片里已有内置 Engram 表，外置表与内置表只能二选一：" + raw
     info = external_table_info(raw)
     if not info["ok"]:
         return "外置 Engram 表读不出来（不是有效 GGUF）：" + raw

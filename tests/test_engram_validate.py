@@ -102,10 +102,11 @@ class ExternalTableValidateTest(unittest.TestCase):
         _p1, p2 = self._pair()
         self.assertIn("不能是主模型的分片", validate_external(str(_p1), str(p2)))
 
-    def test_conflict_with_embedded_table(self):
+    def test_external_table_may_override_embedded_table(self):
+        # 允许外置表替代内置表（llama.cpp --ple 的 PLE-only 额外 shard 会覆盖内置表）。
         p1, _p2 = self._pair(with_engram=True)
         msg = validate_external(str(p1), str(self._table()))
-        self.assertIn("二选一", msg)
+        self.assertEqual(msg, "")
 
     def test_model_without_embedded_table_accepts_external(self):
         p1, _p2 = self._pair(with_engram=False)

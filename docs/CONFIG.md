@@ -221,13 +221,20 @@ engram_path =           ; 外置 --ple 表；仅 engram_mode 非空时生效
 - **「配置文件空 mode」与「建卡 API 未传 mode」是两件事**：新建模型卡（`POST /api/models/new`）
   自动带出外置表时表单没有位置选择，**未传 `engram_mode` 键默认写 `ssd`**（建完即生效，预算最保守）；
   显式传 `engram_mode=""` 或之后在控制台 Engram 卡切回「不启用」= 写空 mode = 禁用。
+- **启用的外置表优先并替代内置表**：`engram_mode` 非空且 `engram_path` 指向有效表时，
+  即使主模型 split 里自带内置 Engram 表，也以外部表为生效表（llama.cpp `--ple` 额外 PLE-only shard
+  会替换内置表）；`engram_embedded=false`、`engram_external=true`、`engram_override_embedded=true`，
+  `engram_path/quant/size` 取外置表。原内置表不再加载，但模型文件大小仍含它，所以
+  `weights_size=size−内置表字节`（无内置表则=size），外置表字节另计 `engram_size`。
+  只有 mode 为空（禁用外置表）时才回落到内置表。新建卡时主模型带内置表也不再禁用 Engram 下拉/浏览：
+  留空=内置表；选择外置表（如 Qwen4 IQ4 主模型配 Q8_0 Engram 表）建卡即启用并替代内置表。
 - 外置表只在 `ssd/ram/vram` 时校验与加载：`POST /api/model/engram` 与 `/api/apply` 在空 mode 下
   不校验 `engram_path`（旧路径失效也不影响停用），保存只写 conf，点「应用并重启」后生效。
 - 启动器生成的 Engram 参数顺序固定在 `extra_args` **之前**；`extra_args` 里如果已经手写了
   `--lazy-mode` / `--load-mode` / `-ot` / `--ple` / MoE 或卸载 flag，同名字段会自动跳过并在日志里提示。
   `--ple` 只在 mode 非空时才被当作「卡片会传的 flag」参与冲突检测。
 - 控制台「Engram」卡可以直接选位置、填外置表路径（`POST /api/model/engram`）；外置表在保存时校验
-  （存在、是 GGUF、有表、不与内置表同时、不是主模型/分片）。
+  （存在、是 GGUF、有表、不是主模型/分片；允许替代内置表）。状态行会标「外置表替代内置表」并给出 `--ple` 路径。
 
 ## MTP / 草稿参数（按卡，W7-06）
 
