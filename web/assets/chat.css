@@ -11,6 +11,9 @@
     --bg0:#ffffff; --bg1:#f2f2f2;
     --field:hsla(0,0%,100%,.94); --hover:hsla(0,0%,95%,.92); --sunken:#e8e8e8;
     --accent-fg:#ffffff; --accent-text:#1f3bbd;
+    /* 背景图文字自适应的主题原字色副本 + 两种强调文字变体（skins.js 会按实际主题覆盖） */
+    --theme-text:#0f1115; --theme-dim:rgba(15,17,21,.70); --theme-dim2:rgba(15,17,21,.52);
+    --theme-accent-text:#1f3bbd; --accent-text-on-dark:#a9c8ff; --accent-text-on-light:#1f3bbd;
     /* 渐变档位（skins.js 会按主题/强调色重算；这里是拿不到皮肤时的兜底） */
     --accent-strong:#2448ff; --accent-border:hsla(230,100%,65%,.45); --accent-faint:hsla(230,100%,65%,.06);
     --danger-bg:#fdecec; --danger-line:#e8b4b4; --danger-fg:#a01f1f;

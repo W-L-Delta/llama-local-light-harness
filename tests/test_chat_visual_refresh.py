@@ -162,12 +162,44 @@ class ThemeBootGateTest(unittest.TestCase):
 
 
 class VisualTokenTest(unittest.TestCase):
-    def test_user_bubble_is_more_opaque_than_assistant_bubble(self):
-        # 用户气泡：accent 渐变叠在 --user-bg（0.85）底上（合成后约 0.86–0.89）；
-        # AI 回答气泡：--panel2（0.80）比原来的 --panel（0.88）稍透。
-        self.assertIn(".row.user .bub { border-color: var(--accent-border); border-radius: 17px 17px 6px 17px; background-color: var(--user-bg); background-image: linear-gradient(135deg, var(--accent-soft), var(--accent-faint)); }", CSS)
-        self.assertIn(".row.assistant .bub { border-color: var(--line); border-radius: 6px 17px 17px 17px; background: var(--panel2); }", CSS)
-        self.assertNotIn("border-radius: 17px 17px 6px 17px; background: linear-gradient(135deg, var(--accent-soft), var(--accent-faint)); }", CSS)
+    def test_both_bubbles_use_transparent_accent_gradient(self):
+        # 用户与 AI 的框都回到最初用户框的高透明 accent 渐变，文字改由背景图亮点自适应。
+        self.assertIn(".row.user .bub { border-color: var(--accent-border); border-radius: 17px 17px 6px 17px; background: linear-gradient(135deg, var(--accent-soft), var(--accent-faint)); }", CSS)
+        self.assertIn(".row.assistant .bub { border-color: var(--line); border-radius: 6px 17px 17px 17px; background: linear-gradient(135deg, var(--accent-soft), var(--accent-faint)); }", CSS)
+        self.assertNotIn("background-color: var(--user-bg); background-image:", CSS)
+        self.assertNotIn("border-radius: 6px 17px 17px 17px; background: var(--panel2); }", CSS)
+
+    def test_custom_background_adapts_chat_text_color(self):
+        skins = read("skins.js")
+        self.assertIn("function analyzeBgInk(url)", skins)
+        self.assertIn("analyzeBgInk(next_url);", skins)
+        self.assertIn('app.classList.toggle("bg-ink-light", kind === "light");', skins)
+        self.assertIn('app.classList.toggle("bg-ink-dark", kind === "dark");', skins)
+        self.assertIn("ctx.getImageData(0, 0, n, n).data", skins)
+        self.assertIn('darkOk >= lightOk ? "dark" : "light"', skins)
+        self.assertIn('window.__bgInk = kind || "";', skins)
+        self.assertIn("setBgInk(\"\");", skins)
+        self.assertIn("if (seq !== inkSeq || url !== curImage) return;", skins)
+        self.assertIn('vars["--theme-text"] = vars["--text"];', skins)
+        self.assertIn('vars["--theme-dim"] = vars["--dim"];', skins)
+        self.assertIn('vars["--theme-dim2"] = vars["--dim2"];', skins)
+        self.assertIn('vars["--theme-accent-text"] = vars["--accent-text"];', skins)
+        self.assertIn('vars["--accent-text-on-dark"] = accentTextFor(_bgAccent, false);', skins)
+        self.assertIn('vars["--accent-text-on-light"] = accentTextFor(_bgAccent, true);', skins)
+        self.assertIn("#app.has-model-bg.bg-ink-light .chat { --text: #f7f9fc;", CSS)
+        self.assertIn("#app.has-model-bg.bg-ink-dark .chat { --text: #0f1115;", CSS)
+        self.assertIn("--accent-text: var(--accent-text-on-dark);", CSS)
+        self.assertIn("--accent-text: var(--accent-text-on-light);", CSS)
+        # 不透明岛复位：代码块/思考框/表头/行内代码/审批参数/头像用回主题原字色并去掉阴影
+        self.assertIn("#app.has-model-bg.bg-ink-light .chat .bub pre,", CSS)
+        self.assertIn("#app.has-model-bg.bg-ink-light .chat .bub .code-wrap,", CSS)
+        self.assertIn("#app.has-model-bg.bg-ink-light .chat .bub details.think,", CSS)
+        self.assertIn("#app.has-model-bg.bg-ink-light .chat .bub table th,", CSS)
+        self.assertIn("#app.has-model-bg.bg-ink-light .chat .bub :not(pre) > code,", CSS)
+        self.assertIn("--text: var(--theme-text); --dim: var(--theme-dim); --dim2: var(--theme-dim2); --accent-text: var(--theme-accent-text); text-shadow: none;", CSS)
+        self.assertIn("color: var(--theme-text); }", CSS)
+        # 代码块底色仍是不透明的 --code-bg、文字仍用自己的 --code-text
+        self.assertIn("background: var(--code-bg); color: var(--code-text);", CSS)
 
     def test_tables_fill_their_scroll_border(self):
         core = read("core.js")

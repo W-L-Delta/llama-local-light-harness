@@ -40,7 +40,10 @@ WEB = ROOT / "web"
 # TOTAL_BUDGET=468,000、CHAT_BUDGET=384,000；后续新增体积仍需说明理由。
 # 2026-12-20：欢迎空态修正（彭罗斯在空会话始终显示；有模型卡背景时空态把背景图 blur(20px)、有消息 0.9s 过渡回清晰）
 # 实测 web 462,963 B / chat 376,037 B，仍在 TOTAL 468,000 / CHAT 384,000 内。
-TOTAL_BUDGET = 468_000
+# 2026-12-21：自定义背景四边主题色羽化（.chat::after）+ 聊天文字按背景图平均亮度自动切深/浅字
+# （skins.js 24×24 canvas 采样、主题字色副本与不透明岛复位）实测 web 469,768 B / chat 378,763 B，
+# chat.css 39,444 B；TOTAL 上限显式上调 6KB 到 474,000（CHAT 384,000 / 单文件 40,000 不变）。
+TOTAL_BUDGET = 474_000
 CHAT_BUDGET = 384_000
 MAX_SINGLE_FILE = 40_000        # 单个文件上限（现在最大是 assets/chat.css 约 39.4KB）
 

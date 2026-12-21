@@ -84,8 +84,45 @@ aside { width: 280px; flex-basis: 280px; }
 .row > .body { gap: 4px; }
 .row .name { color: var(--dim); font-size: 11.5px; line-height: 1.25; }
 .bub { padding: 11px 15px; border-radius: 17px; line-height: 1.72; box-shadow: 0 4px 18px rgba(15,23,42,.035); }
-.row.user .bub { border-color: var(--accent-border); border-radius: 17px 17px 6px 17px; background-color: var(--user-bg); background-image: linear-gradient(135deg, var(--accent-soft), var(--accent-faint)); }
-.row.assistant .bub { border-color: var(--line); border-radius: 6px 17px 17px 17px; background: var(--panel2); }
+.row.user .bub { border-color: var(--accent-border); border-radius: 17px 17px 6px 17px; background: linear-gradient(135deg, var(--accent-soft), var(--accent-faint)); }
+.row.assistant .bub { border-color: var(--line); border-radius: 6px 17px 17px 17px; background: linear-gradient(135deg, var(--accent-soft), var(--accent-faint)); }
+/* ---- 自定义背景图：文字按背景平均亮度切深/浅（skins.js 采样后给 #app 挂 bg-ink-light/dark） ----
+   只改 .chat 内文字：侧栏/顶栏/输入区仍用主题自己的字色。深底选浅字、浅底选深字；
+   加一点同向细阴影，让文字压在图片明暗交界处也读得清。 */
+#app.has-model-bg.bg-ink-light .chat { --text: #f7f9fc; --dim: rgba(247,249,252,.82); --dim2: rgba(247,249,252,.66); --accent-text: var(--accent-text-on-dark); --red: #f85149; --amber: #d29922; --green: #3fb950; color: var(--text); text-shadow: 0 1px 2px rgba(0,0,0,.5), 0 0 3px rgba(0,0,0,.28); }
+#app.has-model-bg.bg-ink-dark .chat { --text: #0f1115; --dim: rgba(15,17,21,.78); --dim2: rgba(15,17,21,.58); --accent-text: var(--accent-text-on-light); --red: #b42318; --amber: #8a5a00; --green: #1a7f37; color: var(--text); text-shadow: 0 1px 2px rgba(255,255,255,.55), 0 0 3px rgba(255,255,255,.3); }
+/* 本来就不透明的岛（代码块、思考框、表头、行内代码、审批参数、头像）不跟背景图换字色：
+   用原主题字色副本复位，并取掉自适应阴影；代码块仍走自己的 --code-* 配色、底仍不透明。 */
+#app.has-model-bg.bg-ink-light .chat .bub pre,
+#app.has-model-bg.bg-ink-light .chat .bub .code-wrap,
+#app.has-model-bg.bg-ink-light .chat .bub code,
+#app.has-model-bg.bg-ink-light .chat .bub details.think,
+#app.has-model-bg.bg-ink-light .chat .bub table th,
+#app.has-model-bg.bg-ink-light .chat .bub .approve-args,
+#app.has-model-bg.bg-ink-light .chat .bub .file-chip,
+#app.has-model-bg.bg-ink-light .chat .trace-pill,
+#app.has-model-bg.bg-ink-light .chat .amsg-meta .copy,
+#app.has-model-bg.bg-ink-light .chat .umsg-meta .copy,
+#app.has-model-bg.bg-ink-light .chat .amsg-meta .act:hover,
+#app.has-model-bg.bg-ink-light .chat .umsg-meta .act:hover,
+#app.has-model-bg.bg-ink-light .chat .av,
+#app.has-model-bg.bg-ink-dark .chat .bub pre,
+#app.has-model-bg.bg-ink-dark .chat .bub .code-wrap,
+#app.has-model-bg.bg-ink-dark .chat .bub code,
+#app.has-model-bg.bg-ink-dark .chat .bub details.think,
+#app.has-model-bg.bg-ink-dark .chat .bub table th,
+#app.has-model-bg.bg-ink-dark .chat .bub .approve-args,
+#app.has-model-bg.bg-ink-dark .chat .bub .file-chip,
+#app.has-model-bg.bg-ink-dark .chat .trace-pill,
+#app.has-model-bg.bg-ink-dark .chat .amsg-meta .copy,
+#app.has-model-bg.bg-ink-dark .chat .umsg-meta .copy,
+#app.has-model-bg.bg-ink-dark .chat .amsg-meta .act:hover,
+#app.has-model-bg.bg-ink-dark .chat .umsg-meta .act:hover,
+#app.has-model-bg.bg-ink-dark .chat .av { --text: var(--theme-text); --dim: var(--theme-dim); --dim2: var(--theme-dim2); --accent-text: var(--theme-accent-text); text-shadow: none; }
+#app.has-model-bg.bg-ink-light .chat .bub table th,
+#app.has-model-bg.bg-ink-dark .chat .bub table th,
+#app.has-model-bg.bg-ink-light .chat .bub :not(pre) > code,
+#app.has-model-bg.bg-ink-dark .chat .bub :not(pre) > code { color: var(--theme-text); }
 .amsg-meta, .umsg-meta { margin-top: 7px; padding-top: 4px; border-top: 0; gap: 8px; color: var(--dim2); font-size: 10px; }
 .amsg-meta .copy, .umsg-meta .copy, .amsg-meta .act, .umsg-meta .act { border-color: var(--line); border-radius: 7px; background: var(--field); transition: color .15s ease, border-color .15s ease, background .15s ease; }
 .amsg-meta .copy:hover, .umsg-meta .copy:hover { color: var(--accent-text); border-color: var(--accent-border); }
