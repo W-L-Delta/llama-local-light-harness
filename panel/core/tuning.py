@@ -465,6 +465,21 @@ def recommend_card(payload: dict) -> dict:
     moe_cache_share = str(info.get("moe_cache_cpu_share") or "").strip()
     if moe_cache_mib:
         notes.append(f"MoE 专家 GPU 缓存 {moe_cache_mib} MiB（--moe-cache-mib）已计入显存峰值")
+    # 自动 KV 的中间质量档先试对称 q8_0/q8_0；全上卡装不下请求的上下文时，若对称
+    # q4_0/q4_0 能全上卡，就先降 KV 再考虑把层/专家挪到内存或砍 ctx。显式 KV 不动；
+    # 高/低质量档维持各自的 q8_0/q8_0 或 q4_0/q4_0 偏好。
+    ans = payload.get("answers") or {}
+    kv_choice = str(ans.get("kv") or "auto").strip().lower()
+    if kv_choice not in CACHE_TYPES and 33 <= quality < 66 and ctk == ctv == "q8_0":
+        def _fits_full_gpu(kind_k, kind_v):
+            kv_mb = kv_cache_mb(meta, ctx, kind_k, kind_v)
+            return gpu_need_mb(weights_mb, kv_mb, layers, layers,
+                               buffer_mb=compute_buffer_mb(ctx), mmproj_mb=mmproj_mb,
+                               extra_gpu_mb=engram_gpu_mb, draft_mb=draft_mb,
+                               moe_cache_mib=moe_cache_mib) <= avail
+        if not _fits_full_gpu("q8_0", "q8_0") and _fits_full_gpu("q4_0", "q4_0"):
+            ctk, ctv = "q4_0", "q4_0"
+            notes.append("q8_0/q8_0 全上卡装不下请求的上下文，自动改用 q4_0/q4_0（更省显存）")
     ctx, ctx_per, kv_total, ngl, nmoe, peak = _rec_offload(
         meta, weights_mb, layers, experts, avail, ctx, ctx_per, sessions,
         offload_ok, mmproj_mb, engram_gpu_mb, draft_mb, notes, ctk, ctv,

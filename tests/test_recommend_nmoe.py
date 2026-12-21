@@ -128,7 +128,8 @@ class RecommendCardMoeDefaultTest(unittest.TestCase):
         meta = {"ok": False}
         r = self._recommend("", meta=meta)
         p, budget = r["proposed"], r["budget"]
-        self.assertEqual(budget["kv_mb"], round(kv_cache_mb(meta, 32768, "q8_0", "q4_0")))
+        self.assertEqual(budget["kv_mb"], round(kv_cache_mb(
+            meta, 32768, p["cache_type_k"], p["cache_type_v"])))
         ngl = int(p["n_gpu_layers"])
         self.assertNotEqual(p["n_gpu_layers"], "99")
         self.assertLessEqual(ngl, 32, "元数据缺失时 recommend 的默认层数应与 KV 回退同为 32")

@@ -120,16 +120,17 @@ def _rec_answers(ans: dict, meta: dict) -> tuple:
     # llama.cpp 的 -c 是总量：每会话 × 并发
     ctx = ctx_per * sessions
 
-    # 高级选项 KV：auto = 按质量档选；显式选择则 K/V 都写该类型（与 /api/apply 同一份 CACHE_TYPES）
+    # 高级选项 KV：显式选择则 K/V 都写该类型（与 /api/apply 同一份 CACHE_TYPES）。
+    # auto 只选对称档：质量 ≥33 先用 q8_0/q8_0，<33 用省显存的 q4_0/q4_0。
+    # 中间质量档的 q8_0/q8_0 若全上卡装不下请求的上下文，recommend_card 会在预算闸门处
+    # 退回 q4_0/q4_0；不再自动推荐实测更慢的混合 q8_0/q4_0。
     kv_choice = str(ans.get("kv") or "auto").strip().lower()
     if kv_choice in CACHE_TYPES:
         ctk, ctv = kv_choice, kv_choice
-    elif quality >= 66:
-        ctk, ctv = "q8_0", "q8_0"
-    elif quality >= 33:
-        ctk, ctv = "q8_0", "q4_0"
-    else:
+    elif quality < 33:
         ctk, ctv = "q4_0", "q4_0"
+    else:
+        ctk, ctv = "q8_0", "q8_0"
     return (purposes, purpose, profile, quality, ctx_per, sessions, offload_ok,
             want_vision, want_web, notes, ctx, ctk, ctv)
 
