@@ -88,15 +88,9 @@ aside { width: 280px; flex-basis: 280px; }
 .row.assistant .bub { border-color: var(--line); border-radius: 6px 17px 17px 17px; background: linear-gradient(135deg, var(--accent-soft), var(--accent-faint)); }
 /* ---- 自定义背景图：文字按背景平均亮度切深/浅（skins.js 采样后给 #app 挂 bg-ink-light/dark） ----
    只改 .chat 内文字：侧栏/顶栏/输入区仍用主题自己的字色。深底选浅字、浅底选深字；
-   加一点同向细阴影，让文字压在图片明暗交界处也读得清。 */
-#app.has-model-bg.bg-ink-light .chat { --text: #f7f9fc; --dim: rgba(247,249,252,.82); --dim2: rgba(247,249,252,.66); --accent-text: var(--accent-text-on-dark); --red: #f85149; --amber: #d29922; --green: #3fb950; --ink-chip-bg: #0f1115; color: var(--text); text-shadow: 0 1px 2px rgba(0,0,0,.5), 0 0 3px rgba(0,0,0,.28); }
-#app.has-model-bg.bg-ink-dark .chat { --text: #0f1115; --dim: rgba(15,17,21,.78); --dim2: rgba(15,17,21,.58); --accent-text: var(--accent-text-on-light); --red: #b42318; --amber: #8a5a00; --green: #1a7f37; --ink-chip-bg: #ffffff; color: var(--text); text-shadow: 0 1px 2px rgba(255,255,255,.55), 0 0 3px rgba(255,255,255,.3); }
-/* 透明聊天文字的字底色块：深底浅字→固定深色块；浅底深字→固定白色块。色块只垫在文字背后，
-   不铺满气泡；无背景/清空时（没有 bg-ink-* 类）这些 span 完全无样式，不改布局。 */
-#app.has-model-bg.bg-ink-light .chat .ink-chip,
-#app.has-model-bg.bg-ink-light .chat .stream-chunk,
-#app.has-model-bg.bg-ink-dark .chat .ink-chip,
-#app.has-model-bg.bg-ink-dark .chat .stream-chunk { background: var(--ink-chip-bg); border-radius: .3em; padding: 0 .16em; -webkit-box-decoration-break: clone; box-decoration-break: clone; text-shadow: none; }
+   字周围加一圈淡淡的同向对比色轮廓（多向 text-shadow + 轻微柔光）突出字，不给文字垫底色块。 */
+#app.has-model-bg.bg-ink-light .chat { --text: #f7f9fc; --dim: rgba(247,249,252,.82); --dim2: rgba(247,249,252,.66); --accent-text: var(--accent-text-on-dark); --red: #f85149; --amber: #d29922; --green: #3fb950; color: var(--text); text-shadow: 0 0 1px rgba(0,0,0,.55), 0 0 3px rgba(0,0,0,.26), 1px 0 0 rgba(0,0,0,.3), -1px 0 0 rgba(0,0,0,.3), 0 1px 0 rgba(0,0,0,.3), 0 -1px 0 rgba(0,0,0,.3), 1px 1px 0 rgba(0,0,0,.13), -1px -1px 0 rgba(0,0,0,.13), 1px -1px 0 rgba(0,0,0,.13), -1px 1px 0 rgba(0,0,0,.13); }
+#app.has-model-bg.bg-ink-dark .chat { --text: #0f1115; --dim: rgba(15,17,21,.78); --dim2: rgba(15,17,21,.58); --accent-text: var(--accent-text-on-light); --red: #b42318; --amber: #8a5a00; --green: #1a7f37; color: var(--text); text-shadow: 0 0 1px rgba(255,255,255,.6), 0 0 3px rgba(255,255,255,.3), 1px 0 0 rgba(255,255,255,.32), -1px 0 0 rgba(255,255,255,.32), 0 1px 0 rgba(255,255,255,.32), 0 -1px 0 rgba(255,255,255,.32), 1px 1px 0 rgba(255,255,255,.14), -1px -1px 0 rgba(255,255,255,.14), 1px -1px 0 rgba(255,255,255,.14), -1px 1px 0 rgba(255,255,255,.14); }
 /* 本来就不透明的岛（代码块、思考框、表头、行内代码、审批参数、头像）不跟背景图换字色：
    用原主题字色副本复位，并取掉自适应阴影；代码块仍走自己的 --code-* 配色、底仍不透明。 */
 #app.has-model-bg.bg-ink-light .chat .bub pre,
