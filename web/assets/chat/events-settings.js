@@ -5,6 +5,7 @@
   // 设置弹窗
   const setMask = document.createElement("div");
   setMask.className = "dlg-mask";
+  setMask.id = "settingsMask";
   setMask.style.display = "none";
   setMask.innerHTML = `<div class="dlg" style="width:560px">
     <div class="dlg-h"><span data-i18n="设置">设置</span><span class="spacer"></span><button class="ghost" data-close="1" data-i18n="关闭">关闭</button></div>

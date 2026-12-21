@@ -445,12 +445,14 @@
   .dlg-b{padding:14px 16px;overflow-y:auto;flex:1;min-height:0}
   .dlg-f{display:flex;gap:8px;justify-content:flex-end;padding:12px 16px;border-top:1px solid var(--line)}
   .dlg-tip{font-size:12px;color:var(--dim);line-height:1.6}
+
   .fld{margin-bottom:12px}
   .fld[hidden]{display:none}
   .fld label{display:block;font-size:11.5px;color:var(--dim);margin-bottom:5px}
   .fld input{width:100%}
-  .fld .rowline{display:flex;gap:8px}
+  .fld .rowline{display:flex;gap:10px}
 .fld .rowline[hidden]{display:none}
+  .fld .rowline + .rowline{margin-top:10px}
   .fld .rowline input{flex:1}
   .hintx{font-size:11px;color:var(--dim2);margin-top:5px;line-height:1.5}
 #sLlamaHint{word-break:break-all}
