@@ -43,31 +43,6 @@
     return html;
   }
 
-  // 背景图模式下文字的自适应底色块：给每个可见文字片段套一层 span.ink-chip，
-  // CSS 再按 bg-ink-* 选固定反色块（深字白块 / 浅字黑块）。只包透明文字，
-  // 跳过本来不透明的岛（代码/思考/表头/附件/轨迹/头像）、按钮、数学公式。
-  const INK_SKIP = ".ink-chip, pre, code, .code-wrap, details.think, .think, .approve-args, .file-chip, .file-pill, .trace-pill, .av, th, .katex, .katex-display, button, textarea, input, select, option, script, style, noscript";
-  function decorateInkChips(root) {
-    const app = $("app");
-    if (!root || !app || !app.classList.contains("has-model-bg")) return;
-    if (!app.classList.contains("bg-ink-light") && !app.classList.contains("bg-ink-dark")) return;
-    if (!root.querySelectorAll) return;
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    const nodes = [];
-    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-      if (!n.nodeValue || !n.nodeValue.trim()) continue;
-      const pe = n.parentElement;
-      if (!pe || pe.closest(INK_SKIP)) continue;
-      nodes.push(n);
-    }
-    nodes.forEach((node) => {
-      const chip = document.createElement("span");
-      chip.className = "ink-chip";
-      chip.textContent = node.nodeValue;
-      node.parentNode.replaceChild(chip, node);
-    });
-  }
-
   function addRow(role, text, images, files, reasoning, model, opts) {
     // 新会话首条消息到达时，先把「开始新的对话」空态清掉。以前 streamingConv 守卫
     // 让 renderChat() 直接返回，占位会一直悬在对话上方（审计 P1-3）。
@@ -118,7 +93,6 @@
       bub.appendChild(box);
     }
     (opts && opts.container ? opts.container : $("thread")).appendChild(row);
-    decorateInkChips(row);
     return bub;
   }
 
@@ -154,7 +128,6 @@
     d.className = "interrupted-mark";
     d.textContent = interruptedNote(msg);
     bub.appendChild(d);
-    decorateInkChips(bub);
   }
 
   // 请求失败（非操作者中止）：气泡里显示落库的失败原因；刷新后按消息里的 failure 重画。
@@ -183,7 +156,6 @@
       h.textContent = hint;
       bub.appendChild(h);
     }
-    decorateInkChips(bub);
   }
 
   // 删除确认期间冻结线程重绘：停止后的异步 reload / 409 冲突都可能正好在确认窗口
@@ -238,7 +210,6 @@
     const del = box.querySelector(".delq");
     if (del) del.addEventListener("click", () => deleteInterruptedTurn(msg));
     bub.appendChild(box);
-    decorateInkChips(box);
   }
 
   // 删除「半路停止」的那一轮：消息由服务端拥有，浏览器只发下标，落库后重载。
@@ -325,7 +296,6 @@
     const del = box.querySelector(".del");
     if (del) del.addEventListener("click", () => deleteRound());
     bub.appendChild(box);
-    decorateInkChips(box);
   }
 
   // 给渲染出来的代码块加「复制」按钮（放在代码块上方单独一行；innerHTML 重绘后要重新加）
@@ -364,7 +334,6 @@
         head.insertBefore(label, btn);
       }
     });
-    decorateInkChips(root);
   }
 
   // 工具输出截断/预算已服务端化（panel/agent/executor.py）；旧 clipToolOutput /
@@ -486,7 +455,6 @@
     if (!frag) return false;
     box.innerHTML = "";
     box.appendChild(frag);
-    decorateInkChips(box);
     threadCache.delete(convId);
     const sc = $("chatScroll");
     const s = (typeof window.streamForConv === "function") ? window.streamForConv(convId) : null;
@@ -527,7 +495,6 @@
         '</div>';
       renderedConv = activeId;
       syncWelcomeState();
-      decorateInkChips(box);
       return;
     }
     // 批量插入（P2-12）：行先进 DocumentFragment，末尾一次 append + 一次滚到底，
@@ -576,7 +543,6 @@
     box.appendChild(frag);
     renderedConv = activeId;
     syncWelcomeState();
-    decorateInkChips(box);
     if (!(opts && opts.noScroll) && !isConvBusy(activeId)) scrollBottom();
   }
   // 欢迎空态（磨砂氛围 + 彭罗斯三角）只看会话是否为空，与有没有模型卡背景无关；
@@ -612,7 +578,6 @@
   window.appendInterruptedMark = appendInterruptedMark;
   window.failureNote = failureNote;
   window.appendFailureMark = appendFailureMark;
-  window.decorateInkChips = decorateInkChips;
   window.deleteInterruptedTurn = deleteInterruptedTurn;
   window.enhanceCode = enhanceCode;
   window.lastUserIndex = lastUserIndex;

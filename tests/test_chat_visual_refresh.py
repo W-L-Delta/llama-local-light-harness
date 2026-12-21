@@ -237,27 +237,28 @@ class VisualTokenTest(unittest.TestCase):
         # 代码块底色仍是不透明的 --code-bg、文字仍用自己的 --code-text
         self.assertIn("background: var(--code-bg); color: var(--code-text);", CSS)
 
-    def test_adaptive_text_uses_fixed_color_ink_chips(self):
+    def test_adaptive_text_uses_faint_glyph_outline_not_background_chips(self):
         render = read("render-msg.js")
-        self.assertIn("function decorateInkChips(root)", render)
-        self.assertIn('chip.className = "ink-chip";', render)
-        self.assertIn('const INK_SKIP = ".ink-chip, pre, code, .code-wrap, details.think, .think, .approve-args, .file-chip, .file-pill, .trace-pill, .av, th, .katex, .katex-display, button, textarea, input, select, option, script, style, noscript";', render)
-        self.assertIn("window.decorateInkChips = decorateInkChips;", render)
-        self.assertIn("decorateInkChips(row);", render)
-        self.assertIn("decorateInkChips(box);", render)
-        self.assertIn("decorateInkChips(root);", render)
         skins = read("skins.js")
-        self.assertIn("if (thread) window.decorateInkChips(thread);", skins)
-        # 固定色块：深底浅字→#0f1115 深色块；浅底深字→#ffffff 白色块；只在 bg-ink-* 下上样式
-        self.assertIn("--ink-chip-bg: #0f1115;", CSS)
-        self.assertIn("--ink-chip-bg: #ffffff;", CSS)
-        self.assertIn("#app.has-model-bg.bg-ink-light .chat .ink-chip,", CSS)
-        self.assertIn("#app.has-model-bg.bg-ink-light .chat .stream-chunk,", CSS)
-        self.assertIn("#app.has-model-bg.bg-ink-dark .chat .stream-chunk { background: var(--ink-chip-bg); border-radius: .3em; padding: 0 .16em; -webkit-box-decoration-break: clone; box-decoration-break: clone; text-shadow: none; }", CSS)
+        # 色块方案已撤回：不再包 span、不再有 ink-chip/底色块样式；改用字周围多向 text-shadow 轮廓。
+        self.assertNotIn("decorateInkChips", render)
+        self.assertNotIn("ink-chip", render)
+        self.assertNotIn("decorateInkChips", skins)
+        self.assertNotIn("--ink-chip-bg", CSS)
+        self.assertNotIn(".ink-chip", CSS)
+        self.assertNotIn(".chat .stream-chunk { background", CSS)
+        # 深底浅字 → 字周围淡暗轮廓+柔光；浅底深字 → 字周围淡亮轮廓+柔光（8 方向 1px，低不透明度）
+        self.assertIn("text-shadow: 0 0 1px rgba(0,0,0,.55), 0 0 3px rgba(0,0,0,.26), 1px 0 0 rgba(0,0,0,.3), -1px 0 0 rgba(0,0,0,.3), 0 1px 0 rgba(0,0,0,.3), 0 -1px 0 rgba(0,0,0,.3), 1px 1px 0 rgba(0,0,0,.13), -1px -1px 0 rgba(0,0,0,.13), 1px -1px 0 rgba(0,0,0,.13), -1px 1px 0 rgba(0,0,0,.13);", CSS)
+        self.assertIn("text-shadow: 0 0 1px rgba(255,255,255,.6), 0 0 3px rgba(255,255,255,.3), 1px 0 0 rgba(255,255,255,.32), -1px 0 0 rgba(255,255,255,.32), 0 1px 0 rgba(255,255,255,.32), 0 -1px 0 rgba(255,255,255,.32), 1px 1px 0 rgba(255,255,255,.14), -1px -1px 0 rgba(255,255,255,.14), 1px -1px 0 rgba(255,255,255,.14), -1px 1px 0 rgba(255,255,255,.14);", CSS)
+        # 不透明岛仍复位主题字色并去掉轮廓
+        self.assertIn("--accent-text: var(--theme-accent-text); text-shadow: none; }", CSS)
         self.assertIn("#app.has-model-bg.bg-ink-light .chat .file-pill,", CSS)
         self.assertIn("#app.has-model-bg.bg-ink-dark .chat .file-pill,", CSS)
-        # 流式增量块由 CSS 直接垫色块；定稿走 enhanceCode→decorateInkChips，不把 agent-render 撑过 20KB
         self.assertIn(".bub .stream-raw .stream-chunk {", CSS)
+        # 流式代码仍不必修改（轮廓是继承的 text-shadow；agent-render <20KB）
+        renderer = read("agent-render.js")
+        self.assertNotIn("decorateInkChips", renderer)
+        self.assertLess(len(renderer.encode("utf-8")), 20_000)
 
     def test_tables_fill_their_scroll_border(self):
         core = read("core.js")
