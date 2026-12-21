@@ -64,6 +64,11 @@ aside { width: 280px; flex-basis: 280px; }
 /* 空会话：背景图磨砂；发出第一条消息后 welcome-empty 撤掉，filter/transform 渐变回清晰。 */
 .bglayer { transition: opacity .9s ease, filter .9s ease, transform .9s ease; }
 #app.welcome-empty.has-model-bg .bglayer { filter: blur(20px); transform: scale(1.12); }
+/* 自定义模型卡背景：四边用主题色向透明羽化，避免图片与主题色/顶栏/输入区硬切。
+   遮罩放在背景层（z1）之上、聊天内容（.chat-scroll z2）之下，跟随 has-model-bg 淡入淡出；
+   颜色只用主题变量，自定义主题色/明暗皮肤都会自动适配。 */
+.chat::after { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none; opacity: 0; transition: opacity .9s ease; background: linear-gradient(to right, var(--bg0) 0%, transparent 11%), linear-gradient(to left, var(--bg0) 0%, transparent 11%), linear-gradient(to bottom, var(--bg0) 0%, transparent 9%), linear-gradient(to top, var(--bg0) 0%, transparent 12%); }
+#app.has-model-bg .chat::after { opacity: 1; }
 #app:not(.welcome-empty) #tint { opacity: 0 !important; }
 .thread { min-height: 100%; }
 .empty.welcome { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; width: min(760px, 100%); min-height: 100%; margin: 0 auto; padding: 30px 24px 26px; color: var(--text); text-align: center; animation: welcomeRise .45s ease both; }
@@ -149,7 +154,7 @@ button, .chip, .ws, .conv, .side-foot .row, .new-chat, .composer-tools .ghost { 
 button:focus-visible, .chip:focus-visible, .ws:focus-visible, .conv:focus-visible, .new-chat:focus-visible, .side-foot .row:focus-visible, .composer-tools .ghost:focus-visible, .code-copy:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .conv:focus-within .ren, .conv:focus-within .del, .ws:focus-within .ren, .ws:focus-within .del { visibility: visible; }
 @media (prefers-reduced-motion: reduce) {
-  .welcome-ambient, .bglayer, .new-chat, #btnSend, .conv, .ws { transition-duration: .001ms !important; }
+  .welcome-ambient, .bglayer, .chat::after, .new-chat, #btnSend, .conv, .ws { transition-duration: .001ms !important; }
 }
 
 /* ---- mobile sidebar drawer / short screens ---- */
