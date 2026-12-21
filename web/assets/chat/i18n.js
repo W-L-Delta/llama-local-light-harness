@@ -149,6 +149,8 @@ I18N.register({
   "所有工作区都在这个目录下；修改时可选择是否迁移旧工作区。旧路径工作区也可以随时用右边按钮迁入当前总工作区。":
     "All workspaces live under this directory; when changing it you can migrate old workspaces. Legacy workspaces can also be migrated anytime with the button on the right.",
   "代码块里用「·」显示行首缩进": "Show leading indentation as “·” in code blocks",
+  "背景图文字加淡轮廓": "Add a faint outline to chat text over the background image",
+  "关闭后仍按背景明暗自动切换黑/白字": "When off, text still switches between dark and light with the background",
   "回答结束后滚动到": "After a reply, scroll to",
   "流式传输": "Streaming",
   "默认开启；关闭后回答完成再一次性显示": "On by default; when off, the reply appears all at once after it finishes",

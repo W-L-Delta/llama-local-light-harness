@@ -64,6 +64,10 @@
       <label class="dlg-tip" style="display:flex;align-items:center;gap:7px;margin:-4px 0 10px">
         <input type="checkbox" id="sShowSpaces"> <span data-i18n="代码块里用「·」显示行首缩进">代码块里用「·」显示行首缩进</span>
       </label>
+      <label class="dlg-tip" style="display:flex;align-items:center;gap:7px;margin:-4px 0 10px">
+        <input type="checkbox" id="sTextOutline"> <span data-i18n="背景图文字加淡轮廓">背景图文字加淡轮廓</span>
+        <span class="hintx" style="margin:0" data-i18n="关闭后仍按背景明暗自动切换黑/白字">关闭后仍按背景明暗自动切换黑/白字</span>
+      </label>
       <div class="fld"><label data-i18n="回答结束后滚动到">回答结束后滚动到</label>
         <select id="sScrollReply">
           <option value="bottom" data-i18n="回答的最底部">回答的最底部</option>
@@ -494,6 +498,7 @@
         userName: ($("sUserName").value || "").trim(),
         userAvatar: userAvatarDraft || "",
         showSpaces: $("sShowSpaces").checked,
+        textOutline: $("sTextOutline").checked,
         scrollAfterReply: $("sScrollReply").value === "top" ? "top" : "bottom",
         stream: $("sStream").checked,
         accent: accentCustom ? ($("sAccent").value || "") : "",
@@ -517,6 +522,7 @@
       s.userName = draft.userName;
       s.userAvatar = draft.userAvatar;
       s.showSpaces = draft.showSpaces;
+      s.textOutline = draft.textOutline;
       s.scrollAfterReply = draft.scrollAfterReply;
       s.stream = draft.stream;
       s.skin = draft.skin;

@@ -171,6 +171,7 @@
     $("sToolLevel").value = toolCfg.level || "off";
     updateToolHint();
     $("sShowSpaces").checked = s.showSpaces !== false;
+    $("sTextOutline").checked = s.textOutline !== false;
     $("sScrollReply").value = s.scrollAfterReply === "top" ? "top" : "bottom";
     $("sStream").checked = s.stream !== false;
     $("sumHint").textContent = chatCfg.summarize === false
