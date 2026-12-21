@@ -18,7 +18,7 @@ import modelcards  # noqa: E402
 import models  # noqa: E402
 import modelsidecar  # noqa: E402
 from core import gguf  # noqa: E402
-from core.engram import ENGRAM_TENSOR  # noqa: E402
+from core.engram import ENGRAM_TENSOR, external_table_info  # noqa: E402
 
 F16 = 1
 IQ4_NL = 20
@@ -126,9 +126,9 @@ class EngramFieldsTest(unittest.TestCase):
         self.assertEqual(info["weights_size"], info["size"])
 
     # ---- 外置表（W3-04） ----
-    def _table(self, name="engram-IQ4_NL.gguf"):
+    def _table(self, name="engram-IQ4_NL.gguf", qtype=IQ4_NL):
         path = self.models_dir / name
-        path.write_bytes(build([(ENGRAM_TENSOR, ENGRAM_DIMS, IQ4_NL)]))
+        path.write_bytes(build([(ENGRAM_TENSOR, ENGRAM_DIMS, qtype)]))
         return path
 
     def test_external_table_fields(self):
@@ -138,6 +138,7 @@ class EngramFieldsTest(unittest.TestCase):
         self.assertTrue(info["engram_present"])
         self.assertFalse(info["engram_embedded"])
         self.assertTrue(info["engram_external"])
+        self.assertFalse(info["engram_override_embedded"])
         self.assertFalse(info["engram_conflict"])
         self.assertEqual(info["engram_error"], "")
         self.assertEqual(info["engram_path"], str(table))
@@ -170,23 +171,33 @@ class EngramFieldsTest(unittest.TestCase):
         self.assertEqual(info["engram_error"], "")       # 未启用就不报旧路径的错
         self.assertEqual(info["engram_path_cfg"], str(missing))
 
-    def test_conflict_between_external_and_embedded_table(self):
+    def test_external_table_overrides_embedded_table(self):
         model, _p2 = self._pair(with_engram=True)
-        table = self._table()
+        table = self._table("engram-Q8_0.gguf", F16)
+        ext = external_table_info(str(table))
         info = self._info(model, engram_mode="ssd", engram_path=str(table))
-        self.assertTrue(info["engram_conflict"])
-        self.assertIn("二选一", info["engram_error"])
-        # 读侧以内置表为准：仍然按内置扣 weights_size
-        self.assertTrue(info["engram_embedded"])
-        self.assertEqual(info["engram_size"], ENGRAM_BYTES)
+        # 启用了外置表：内置表不再生效；字段全取外置表（这里用不同精度证明没串成旧表）。
+        self.assertTrue(info["engram_present"])
+        self.assertFalse(info["engram_embedded"])
+        self.assertTrue(info["engram_external"])
+        self.assertTrue(info["engram_override_embedded"])
+        self.assertFalse(info["engram_conflict"])
+        self.assertEqual(info["engram_error"], "")
+        self.assertEqual(info["engram_path"], str(table))
+        self.assertEqual(info["engram_size"], int(ext["size"]))
+        self.assertEqual(info["engram_quant"], "F16")
+        self.assertEqual(info["engram_split"], 0)
+        self.assertEqual(info["engram_mode"], "ssd")
+        # 原内置表不再加载，其字节仍要扣掉；外置表在大模型文件之外，另算 engram_size。
         self.assertEqual(info["weights_size"], info["size"] - ENGRAM_BYTES)
 
-    def test_external_table_without_mode_does_not_conflict_with_embedded(self):
+    def test_external_table_without_mode_falls_back_to_embedded(self):
         model, _p2 = self._pair(with_engram=True)
         table = self._table()
         info = self._info(model, engram_path=str(table))
         self.assertTrue(info["engram_embedded"])
         self.assertFalse(info["engram_external"])
+        self.assertFalse(info["engram_override_embedded"])
         self.assertFalse(info["engram_conflict"])
         self.assertEqual(info["engram_error"], "")
         self.assertEqual(info["weights_size"], info["size"] - ENGRAM_BYTES)

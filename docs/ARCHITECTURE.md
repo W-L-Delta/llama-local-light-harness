@@ -180,11 +180,23 @@ extra_args = --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU
   `ram` → mmap + lazy off + CPU；`vram` → `--lazy-mode off` + `-ot per_layer_token_embd=CUDA0`
   （W3-10 真机：lazy 默认 on 时 `-ot CUDA0` 不生效，表仍在 CPU_Mapped）。
   `extra_args` 里手写同名 flag 时跳过生成；`--ple` 只在 mode 非空时列入「卡片会传的 flag」参与冲突检测。
+- **外置表优先/覆盖内置表**（2026-12-21）：当 `engram_mode` 非空且 `engram_path` 指向有效外置表时，
+  即使主模型 split 里带内置表也以外部表为生效表（llama.cpp `--ple` 的 PLE-only 额外 shard 会替换内置表）。
+  此时 `engram_embedded=False`、`engram_external=True`、`engram_override_embedded=True`，
+  `engram_path/size/quant` 全取外置表；原内置表 tensor 不再加载，但模型文件 size 里仍含它，
+  所以 `weights_size = size - 原内置表字节`（无内置表则=size），外置表大小另计 `engram_size`。
+  mode 为空（外置禁用）才回落到内置表（`engram_override_embedded=False`）。
+  `validate_external` 不再拒绝「主模型自带表+外部表」，但外部表仍不能是主模型本身或分片。
+- **新建卡 Engram 下拉**（`render-card.js`）：主模型有内置表时下拉和浏览按钮仍可用（不再 disabled）；
+  留空=用内置表（提示绿色内置表），选中/浏览其他外置表=提示「外置 Engram 表…（将替换内置表）」，
+  提交 `engram_path` 且未传 mode 时默认 `ssd`（建完即生效）；`engram_override_embedded` 在控制台
+  Engram 状态行显示「外置表替代内置表」。`POST /api/models/new`、`/api/model/engram`、`/api/apply`
+  都接受内置表存在时的外置表。
 - **建卡 API 的缺省 vs 显式空**：`/api/models/new` 带外置表且**未传** `engram_mode` 键时默认写
   `ssd`（建卡表单没有位置选择，保证自动带出的表建完即生效）；显式传 `engram_mode=""`，或之后在
   控制台 Engram 卡切回「不启用」，都是写空 mode = 禁用。`/api/model/engram` 与 `/api/apply`
   在空 mode 下不校验 `engram_path`、不加载外置表，只写 conf；点「应用并重启」后生效。
-- 外置表写入时校验（存在、是 GGUF、有表、不是主模型/分片、不与内置表同时）；启动器在 mode 非空
+- 外置表写入时校验（存在、是 GGUF、有表、不是主模型/分片；**允许替代主模型内置表**）；启动器在 mode 非空
   且路径存在时才发 `--ple`，路径失效只警告跳过。
 
 ### 工具调用的信任边界

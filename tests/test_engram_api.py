@@ -3,7 +3,7 @@
 
 只写 conf、不自动重启；非法位置/外置表在写之前被拒绝：
 - mode 只收 ""/ssd/ram/vram；
-- path 非空必须通过 `validate_external`（存在、是 GGUF、有表、不是主模型/分片、不与内置表同时）；
+- path 非空必须通过 `validate_external`（存在、是 GGUF、有表、不是主模型/分片；允许替代内置表）；
 - path 不传时保留卡上原值。
 """
 import os
@@ -129,14 +129,15 @@ class EngramApiTest(unittest.TestCase):
         self.assertIn("不存在", result[1])
         self.assertEqual(self.updates, [])
 
-    def test_rejects_a_table_when_the_model_already_has_one(self):
+    def test_accepts_external_table_when_model_has_embedded_table(self):
         info = {"path": str(self.model_embedded), "engram_mode": "",
                 "engram_path_cfg": ""}
         result = self._call({"model": "base", "mode": "ssd",
                              "path": str(self.table)}, info)
-        self.assertEqual(result[0], "error", result)
-        self.assertIn("二选一", result[1])
-        self.assertEqual(self.updates, [])
+        self.assertEqual(result[0], "json", result)
+        written = self.updates[0]["gpu"]
+        self.assertEqual(written["engram_mode"], "ssd")
+        self.assertEqual(written["engram_path"], str(self.table))
 
     def test_route_is_registered(self):
         self.assertIs(post_models.ROUTES["/api/model/engram"],
@@ -167,12 +168,12 @@ class EngramUiTest(unittest.TestCase):
             self.assertIn('id="%s"' % el, UI, el)
         self.assertIn("/api/model/engram", ACTIONS)
         self.assertIn("engram_path_cfg", FORM)
-        self.assertIn("engram_conflict", FORM)
+        self.assertIn("engram_override_embedded", FORM)
         self.assertIn("m.engram_mode", FORM)
 
     def test_i18n_keys_exist(self):
         for zh in ("Engram", "不启用", "SSD 分页", "清空外置表", "保存 Engram",
-                   "未检测到 Engram 表", "外置表与内置表只能二选一",
+                   "未检测到 Engram 表", "外置表替代内置表",
                    "内置 · {quant} · {gb} GB", "外置 · {quant} · {gb} GB",
                    "--ple：{path}"):
             self.assertIn('"%s"' % zh, I18N_EN, zh)

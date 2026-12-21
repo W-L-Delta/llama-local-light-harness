@@ -212,10 +212,10 @@ function fillForm() {
         bits.push(T("未检测到 Engram 表"));
       }
       if (m.engram_external && m.engram_path) bits.push(T("--ple：{path}", { path: m.engram_path }));
-      if (m.engram_conflict) bits.push(T("外置表与内置表只能二选一"));
-      else if (m.engram_error) bits.push(m.engram_error);
+      if (m.engram_override_embedded) bits.push(T("外置表替代内置表"));
+      if (m.engram_error) bits.push(m.engram_error);
       esEl.textContent = bits.join(" · ");
-      esEl.style.color = (m.engram_conflict || m.engram_error) ? "var(--amber)" : "";
+      esEl.style.color = m.engram_error ? "var(--amber)" : "";
     }
     const pool = d.pool || {};
     if ($("#poolOn")) {

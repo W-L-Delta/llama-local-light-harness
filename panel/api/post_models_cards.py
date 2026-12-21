@@ -256,10 +256,11 @@ def post_7_models_new(h, path, payload, A):
     - MTP（B-06）：`mtp_on=true` 且没有草稿文件 = 启用模型内置 MTP 头（写 `mtp=true`、
       不写 `mtp_model`），与 `/api/apply`、启动器、推荐一致。
     - 外置 Engram（B-07）：`engram_path` 非空时，`engram_mode` **未传**默认写 `ssd`
-      （建卡表单没有位置选择，保证自动带出的外置表建完即生效）；显式传
+      （建卡表单没有位置选择，保证选中的外置表建完即生效）；显式传
       `engram_mode=""` 或之后在控制台把位置改回「不启用」= 禁用（读侧忽略
-      `engram_path`，不加载、不计预算）。外置表 + 空 mode 的读侧语义见
-      `modelcards_build._engram_fields` / `core.engram.budget`。
+      `engram_path`，不加载、不计预算）。主模型带内置表时也允许选外置表，
+      启用后外置表替代内置表（llama.cpp --ple 的额外 shard 覆盖）。
+      外置表 + 空 mode 的读侧语义见 `modelcards_build._engram_fields` / `core.engram.budget`。
     """
     key = str(payload.get("key") or "").strip().lower()
     rel = str(payload.get("file") or "").strip()

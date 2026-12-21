@@ -230,7 +230,10 @@ class NewCardEngramMtpTest(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp(prefix="engram-newcard-"))
         self.addCleanup(lambda: shutil.rmtree(self.tmp, ignore_errors=True))
         self.main = self.tmp / "Qwen4-UD-Q4_K_M-00001-of-00002.gguf"
-        self.main.write_bytes(b"main")
+        self.main.write_bytes(build([("blk.0.attn_q.weight", [8, 8], F16)],
+                                    [kv_str("general.architecture", "qwen4exp")]))
+        self.main2 = self.tmp / "Qwen4-UD-Q4_K_M-00002-of-00002.gguf"
+        self.main2.write_bytes(build([(ENGRAM_TENSOR, ENGRAM_DIMS, IQ4_NL)]))
         self.table = self.tmp / "engram-Qwen4-Q8_0.gguf"
         self.table.write_bytes(build([(ENGRAM_TENSOR, ENGRAM_DIMS, Q8_0)],
                                      [kv_str("general.architecture", "qwen4exp")]))
@@ -306,6 +309,10 @@ class NewCardEngramMtpTest(unittest.TestCase):
         self.assertTrue(info["engram_present"])
         self.assertFalse(info["engram_embedded"])
         self.assertTrue(info["engram_external"])
+        # 主模型带内置表也能用选中的外置 Q8 表建卡；启用后外置表替代内置表。
+        self.assertTrue(info["engram_override_embedded"])
+        self.assertEqual(info["engram_quant"], "Q8_0")
+        self.assertEqual(info["engram_path"], str(self.table))
         self.assertEqual(info["engram_mode"], "ssd")
         self.assertEqual(info["engram_path_cfg"], str(self.table))
         self.assertTrue(info["mtp"])
@@ -360,9 +367,17 @@ class AiGuardTest(unittest.TestCase):
         for needle in ("nmEngram", "nmMtp", "nmMtpOn", "embeddedEngramFor",
                        "sameAttach", "applyScanFiles", "refreshPicks", "mtp_on"):
             self.assertIn(needle, js)
+        # 内置表存在时不再禁用 Engram 下拉/浏览；选中外置表时提示将替换内置表。
+        self.assertNotIn("engSel.disabled = disabled", js)
+        self.assertNotIn("engBrowse.disabled = disabled", js)
+        self.assertIn("engSel.disabled = false;", js)
+        self.assertIn("if (engBrowse) engBrowse.disabled = false;", js)
+        self.assertIn("if (embedded && engSel.value)", js)
+        self.assertIn('T("外置 Engram 表：{file}（将替换内置表）"', js)
         ui = (ROOT / "panel" / "assets" / "ui" / "i18n-en.js").read_text(encoding="utf-8")
         for key in ("Engram 表（自动发现；不需要外置表时留空）", "MTP 草稿文件（可选）",
                     "启用 MTP", "内置 Engram 表：{file}（自动随主模型分片加载）",
+                    "外置 Engram 表：{file}（将替换内置表）", "外置表替代内置表",
                     "MTP 草稿文件：{file}"):
             self.assertIn(key, ui)
 

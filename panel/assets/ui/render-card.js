@@ -281,11 +281,14 @@
     const syncEngramHint = () => {
       const mf = currentModel();
       const embedded = mf ? embeddedEngramFor(mf) : null;
-      const disabled = !!embedded;
-      engSel.disabled = disabled;
-      if (engBrowse) engBrowse.disabled = disabled;
-      if (embedded) {
-        engSel.value = "";
+      // 内置表存在时也允许选择/浏览其他外置表；留空才用内置表，选外置表就替代内置表。
+      engSel.disabled = false;
+      if (engBrowse) engBrowse.disabled = false;
+      if (embedded && engSel.value) {
+        engHint.style.color = "var(--green)";
+        engHint.textContent = T("外置 Engram 表：{file}（将替换内置表）",
+          { file: fileBase(engSel.value) });
+      } else if (embedded) {
         engHint.style.color = "var(--green)";
         engHint.textContent = T("内置 Engram 表：{file}（自动随主模型分片加载）",
           { file: embedded.name });
