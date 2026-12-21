@@ -474,12 +474,6 @@
     chipFolder.setAttribute("data-i18n-dynamic", "1");
     chipFolder.innerHTML = ICON_FOLDER + "<span>" + esc(w.folder || I18N.t("未设置")) + "</span>";
     chipFolder.title = (w.folder || I18N.t("未设置")) + (w.legacy ? I18N.t("（旧路径，可在设置里迁移）") : I18N.t("（只读；总工作区在设置里改）"));
-    const chipListing = $("chipListing");
-    chipListing.setAttribute("data-i18n-dynamic", "1");
-    chipListing.textContent = I18N.t(w.includeListing ? "清单 开" : "清单 关");
-    chipListing.classList.toggle("on", !!w.includeListing);
-    chipListing.title = w.includeListing
-      ? I18N.t("sent 时会把该目录的顶层清单放进系统提示词") : I18N.t("点击开关：把目录清单放进上下文");
 
     // 会话绑定的模型 vs 服务端当前模型
     const sel = $("model");

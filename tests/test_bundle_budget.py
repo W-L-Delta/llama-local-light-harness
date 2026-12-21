@@ -43,6 +43,8 @@ WEB = ROOT / "web"
 # 2026-12-21：自定义背景四边主题色羽化（.chat::after）+ 聊天文字按背景图平均亮度自动切深/浅字
 # （skins.js 24×24 canvas 采样、主题字色副本与不透明岛复位）实测 web 469,763 B / chat 378,763 B，
 # chat.css 39,444 B；TOTAL 上限显式上调 6KB 到 474,000（CHAT 384,000 / 单文件 40,000 不变）。
+# 2026-12-21 晚续：透明文字字底色块（decorateInkChips）+ 删清单入口/会话区加号后实测
+# web 470,848 B / chat 379,026 B，agent-render.js 19,980 B，仍在 474,000 / 384,000 / 20,000 内。
 TOTAL_BUDGET = 474_000
 CHAT_BUDGET = 384_000
 MAX_SINGLE_FILE = 40_000        # 单个文件上限（现在最大是 assets/chat.css 约 39.4KB）

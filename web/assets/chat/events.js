@@ -149,7 +149,7 @@
     }
   });
 
-  $("convNew").addEventListener("click", () => {
+  function newConversation() {
     saveDraft();
     // 流式期间也可以新建会话；旧会话的流继续在后台跑，切回去能看实时内容。
     clearAttachments();   // 新会话是空上下文：旧会话的待发附件不能带过来（P2-17）
@@ -157,17 +157,10 @@
     ws().convs.unshift(c);
     state.activeConv = c.id;
     save(); renderAll(); applyDraft(); $("input").focus();
-  });
-
-
-
-  // 清单开关是 span（P2-13）：Tab 可聚焦 + Enter/Space 触发
-  bindActivate($("chipListing"), () => {
-    const w = ws();
-    w.includeListing = !w.includeListing;
-    save(); renderHeader();
-    toast(I18N.t(w.includeListing ? "已开启：目录清单会进入上下文" : "已关闭目录清单"));
-  });
+  }
+  $("convNew").addEventListener("click", newConversation);
+  const convNewHead = $("convNewHead");
+  if (convNewHead) convNewHead.addEventListener("click", newConversation);
 
   // 这批节点由 events-settings.js 在加载时注入（顺序见 test_frontend_modules 守卫）。
   // 加空值保护：顺序被改坏时至少不要让后面的发送/停止绑定全部不执行（审计 P2-18）。

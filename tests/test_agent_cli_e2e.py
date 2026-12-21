@@ -9,7 +9,7 @@
 2. 会话权限是 full、但 CLI 没给 `--allow-write` → 上限被夹到 read，工具返回权限不足，
    文件没有被创建（**上限只降不升**的证据）；
 3. 给了 `--allow-write` 但写操作需要人工审批 → 无头模式拒绝，`approval.log` 留下 refused 审计；
-4. 目录清单：工作区开启 includeListing 时，system 里带目录内容（`dirListing` 口径）。
+4. 目录清单功能已删除：旧工作区即使残留 includeListing=true，也不再注入目录内容。
 """
 
 import json
@@ -211,15 +211,15 @@ class CliE2ECase(unittest.TestCase):
         self.assertTrue(any(x.get("event") == "refused" and x.get("tool") == "write" for x in lines),
                         lines)
 
-    def test_directory_listing_reaches_the_model(self):
+    def test_directory_listing_is_gone_even_with_old_include_listing(self):
         base = self._serve([answer_round("看到了。")])
         self._state(perm=None, include_listing=True)
         result = self._cli("目录里有什么", "--quiet", base=base)
 
         self.assertEqual(result.returncode, 0, result.stderr)
         system = self._system(0)
-        self.assertIn("目录内容（顶层，最多 80 项；仅供定位文件，不要主动罗列）：", system)
-        self.assertIn("README.md", system)
+        self.assertNotIn("目录内容（顶层，最多 80 项；仅供定位文件，不要主动罗列）：", system)
+        self.assertNotIn("README.md", system)
 
 
 if __name__ == "__main__":

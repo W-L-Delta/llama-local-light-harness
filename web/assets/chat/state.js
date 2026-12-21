@@ -37,7 +37,7 @@
   // ---------------- 状态 ----------------
   function newConv(title) { return { id: uid(), title: title || LEGACY_DEFAULTS.convTitle, createdAt: Date.now(), perm: null, autoApprove: [], trustAsked: [], ctxUsed: 0, messages: [], draft: "", queue: [] }; }
   function newWs(name, folder) {
-    return { id: uid(), name: name || LEGACY_DEFAULTS.wsName, folder: folder || "", includeListing: false, convs: [newConv()] };
+    return { id: uid(), name: name || LEGACY_DEFAULTS.wsName, folder: folder || "", convs: [newConv()] };
   }
   function normalize(raw) {
     const s = Object.assign({}, DEF_SETTINGS, raw.settings || {});
@@ -48,7 +48,6 @@
       id: w.id || uid(),
       name: w.name || LEGACY_DEFAULTS.wsName,
       folder: w.folder || "",
-      includeListing: !!w.includeListing,
       legacy: !!w.legacy,
       convs: (Array.isArray(w.convs) ? w.convs : []).map((c) => ({
         id: c.id || uid(), title: c.title || LEGACY_DEFAULTS.convTitle, createdAt: c.createdAt || Date.now(), perm: c.perm || null,

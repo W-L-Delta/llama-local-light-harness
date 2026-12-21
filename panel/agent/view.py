@@ -112,7 +112,7 @@ def resolve(
     found = _find_conv(index, conv_key)
     if found is None:
         raise ViewError(f"会话不存在：{conv_key}")
-    workspace_folder, conv_meta, include_listing = found
+    workspace_folder, conv_meta, _include_listing = found   # 目录清单功能已删除：旧 includeListing 字段忽略
 
     tool_state = dict(tools or {})
     global_level = _perm_or(tool_state.get("level"), "off")
@@ -164,7 +164,7 @@ def resolve(
         trust_ask=str(card.get("trust_ask") or "kind").strip().lower(),
         tool_levels={str(t.get("name")): str(t.get("level") or "off") for t in catalog if isinstance(t, dict) and t.get("name")},
         workspace_folder=str(workspace_folder or ""),
-        include_listing=bool(include_listing),
+        include_listing=False,
         tools_sig=str(conv_meta.get("toolsSig") or ""),
         tools_notice=str(conv_meta.get("toolsNotice") or ""),
     )
