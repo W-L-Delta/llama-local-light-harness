@@ -322,6 +322,11 @@ def tuning_reference(role: str = "") -> dict:
         if parallel > 1:
             item("parallel", "info", {"parallel": parallel, "ctx": ctx})
         bench = load_bench().get(role) or {}
+        bench_k = str(bench.get("ctk") or "").strip().lower()
+        bench_v = str(bench.get("ctv") or "").strip().lower()
+        if bench_k and bench_v and (bench_k != ctk.strip().lower()
+                                    or bench_v != ctv.strip().lower()):
+            bench = {}  # 旧实测来自别的 KV 配置，不能拿来当参考
         if bench.get("tps"):
             depth = bench.get("tested_depth")
             item("bench", "info", {"tps": round(float(bench["tps"]), 1),
@@ -405,12 +410,30 @@ def _rec_context(payload: dict, values: dict) -> tuple:
 def _rec_speed(role: str, info: dict, quant: str, weights_mb: float, experts: int,
                experts_used: int, hw: dict, ngl: int, layers: int, nmoe: int,
                ctx: int) -> tuple[float, str]:
-    """速度估计：优先这张卡实测 tok/s，否则按量化/带宽粗估（MoE 按激活权重）。"""
-    # 速度：优先用这张卡实测过的 tok/s（同一张卡，ctx 不同也给个数，只是标注出来）
+    """速度估计：优先这张卡实测 tok/s，否则按量化/带宽粗估（MoE 按激活权重）。
+
+    实测 KV 类型不同速度可差 20–30%（dense 的 q8/q8 vs q8/q4 实测 43.8 vs 30.2）；
+    只有记录的 ctk/ctv 与当前卡一致时才把它当速度依据，不一致就退回带宽粗估。
+    旧记录没有 KV 字段时仍可用，但会标注「未记录 KV 配置」。
+    """
     bench = load_bench().get(role) or {}
     tps_src = ""
     tps = 0.0
-    if bench.get("tps"):
+    kv_note = ""
+    use_bench = bool(bench.get("tps"))
+    if use_bench:
+        bench_k = str(bench.get("ctk") or "").strip().lower()
+        bench_v = str(bench.get("ctv") or "").strip().lower()
+        now_k = str(info.get("ctk") or "").strip().lower()
+        now_v = str(info.get("ctv") or "").strip().lower()
+        if bench_k and bench_v and now_k and now_v and (bench_k != now_k or bench_v != now_v):
+            use_bench = False
+            kv_note = f"实测记录的 KV {bench_k}/{bench_v} 与当前 {now_k}/{now_v} 不一致，已忽略"
+        elif not bench_k or not bench_v:
+            kv_note = "旧实测未记录 KV 配置"
+        elif not now_k or not now_v:
+            kv_note = "当前卡未读到 KV 配置"
+    if use_bench:
         tps = float(bench["tps"])
         depth = int(bench.get("tested_depth") or 0)
         if depth > 0:
@@ -419,6 +442,8 @@ def _rec_speed(role: str, info: dict, quant: str, weights_mb: float, experts: in
                 tps_src += f"；当前推荐 ctx {ctx} 未实测"
         else:
             tps_src = "短文本旧实测（测试长度未知；不代表长上下文）"
+        if kv_note:
+            tps_src += "；" + kv_note
     else:
         active_mb = active_weights_mb(
             weights_mb, experts, experts_used,
@@ -431,6 +456,8 @@ def _rec_speed(role: str, info: dict, quant: str, weights_mb: float, experts: in
         if experts and not active_mb:
             # MoE 但既没有激活专家数、名字里也没有 A3B：宁可说「待实测」也不给错数
             tps, tps_src = 0.0, "MoE 激活参数未知，先跑一次对话测速"
+        if kv_note:
+            tps_src = kv_note + "；" + tps_src
     return tps, tps_src
 
 
@@ -486,6 +513,31 @@ def recommend_card(payload: dict) -> dict:
         moe_cache_mib=moe_cache_mib)
     is_moe, cpu_moe, n_cpu_moe, share = _rec_moe(
         experts, experts_used, layers, nmoe, ngl, offload_ok, notes)
+    # 只有真正把专家放在 CPU/内存的 MoE 才值得抬高 ub：实测 dense 全 GPU 与 MoE 全上卡
+    # 在 ub>=512 后没有 prefill 收益，反而多占 compute buffer；只有 CPU 专家 MoE 的
+    # prefill 随 ub 明显变快。dense/全上卡卡不写 proposed.ubatch_size（保持默认/现值）。
+    base_buffer_mb = compute_buffer_mb(ctx)
+    proposed_ubatch = ""
+    if experts > 1 and (cpu_moe or n_cpu_moe > 0):
+        extra_cur = str(cur.get("extra_args") or "")
+        extra_has_batch = bool(re.search(
+            r"(?:^|\s)(?:--ubatch-size|-ub|--batch-size|-b)(?:\s|=|$)", extra_cur))
+        if not extra_has_batch:
+            batch_cap = as_int(info.get("batch_size"), 0) or 2048
+            kv_share = min(1.0, ngl / layers) if layers else 1.0
+            for ub_try in (2048, 1024, 512):
+                if ub_try > batch_cap:
+                    continue
+                extra_buffer = base_buffer_mb * max(0.0, ub_try / 512.0 - 1.0)
+                kv_try = kv_cache_mb(meta, ctx, ctk, ctv, ubatch_size=ub_try)
+                extra_kv = max(0.0, kv_try - kv_total) * kv_share
+                if peak + extra_buffer + extra_kv <= avail:
+                    proposed_ubatch = str(ub_try)
+                    if ub_try > 512:
+                        peak += extra_buffer + extra_kv
+                        notes.append(
+                            "CPU 专家 MoE：按剩余显存自动选 --ubatch-size %d（prefill 更快）" % ub_try)
+                    break
     # 内存侧：可用 = 总内存 − 当前已占用 − 用户在询问页设置的预留（默认 3 GiB）；
     # 超出就是 mmap/SSD 页缓存。只做预算展示和告警，不改变 llama.cpp 的加载方式。
     moe_ram = {}
@@ -524,12 +576,15 @@ def recommend_card(payload: dict) -> dict:
     proposed = _rec_proposed(profile, ngl, ctx, sessions, ctk, ctv, cpu_moe,
                              n_cpu_moe, extra, vision, want_web, auto_engram,
                              moe_cache_mib=moe_cache_mib,
-                             moe_cache_cpu_share=moe_cache_share)
+                             moe_cache_cpu_share=moe_cache_share,
+                             ubatch_size=proposed_ubatch)
     reasons = _rec_reasons(purposes, purpose, profile, ctx_per, sessions, ctx,
                            quality, ctk, ctv, hw, cpu_moe, experts, experts_used)
     budget = _rec_budget(hw, avail, weights_mb, split, share, kv_total, ctx,
                          mmproj_mb, draft_mb, peak, fits, vram_fits,
-                         moe_cache_mib=moe_cache_mib)
+                         moe_cache_mib=moe_cache_mib,
+                         buffer_mb=base_buffer_mb * (int(proposed_ubatch) / 512.0
+                                                     if proposed_ubatch else 1.0))
     budget.update(moe_ram)
     return {
         "role": role,

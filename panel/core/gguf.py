@@ -204,6 +204,8 @@ def gguf_meta(path_str: str) -> dict:
     读失败返回空结构，调用方退回经验公式。
     """
     empty = {"ok": False, "arch": "", "layers": 0, "heads": 0, "heads_kv": 0,
+             # Gemma4 的 head_count_kv 是逐层数组（全注意力层常只有 1 个 KV 头，SWA 层是 8）
+             "heads_kv_layers": [],
              "embd": 0, "ctx_train": 0, "experts": 0, "experts_used": 0, "file_type": 0, "has_tools": False,
              # KV 估算用：每头 K/V 维度（有的模型 ≠ embd/heads）、每隔几层才有一个全注意力层
              "key_len": 0, "value_len": 0, "full_attn_interval": 0,
@@ -257,6 +259,13 @@ def gguf_meta(path_str: str) -> dict:
                     continue
                 if name.endswith(".attention.sliding_window_pattern") and vtype == 9:
                     out["sliding_window_pattern"] = _read_array(fh, vtype)
+                    continue
+                if name.endswith(".head_count_kv") and vtype == 9:
+                    # 数组要整段读出来（不能像标量那样只取第一个元素）：Gemma4 的
+                    # 全局注意力层 KV 头数远少于本地窗口层，KV 预算必须逐层算。
+                    arr = _read_array(fh, vtype)
+                    out["heads_kv_layers"] = [int(x or 0) for x in arr]
+                    out["heads_kv"] = max(out["heads_kv_layers"]) if out["heads_kv_layers"] else 0
                     continue
                 val = _read_val(fh, vtype)
                 if name == "general.architecture" and isinstance(val, str):

@@ -107,6 +107,8 @@ class RecommendKvBudgetFallbackTest(unittest.TestCase):
         self.assertEqual((p["cache_type_k"], p["cache_type_v"]), ("q8_0", "q8_0"))
         self.assertEqual(p["n_gpu_layers"], "10")
         self.assertNotIn("自动改用 q4_0/q4_0", " ".join(r["notes"]))
+        # dense 全 GPU：实测 ub>=512 后无收益，一键推荐不写 ubatch_size（保持默认/现值）。
+        self.assertNotIn("ubatch_size", p)
 
     def test_high_quality_keeps_q8_even_if_only_q4_would_fix_full(self):
         r = self._recommend(4650, quality=80)

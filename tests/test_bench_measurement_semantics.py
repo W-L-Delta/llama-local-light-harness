@@ -39,9 +39,10 @@ class LastEvalTimeTest(unittest.TestCase):
 
 
 class RecSpeedSourceTest(unittest.TestCase):
-    def _src(self, bench, ctx=32768):
+    def _src(self, bench, ctx=32768, info=None, hw=None):
+        hw = hw or {"gpu_name": "RTX 5060 Laptop", "ram_bw_gbs": 50.0}
         with mock.patch.object(tuning, "load_bench", return_value={"base": bench}):
-            tps, src = tuning._rec_speed("base", {}, "", 0, 0, 0, {}, 0, 0, 0, ctx)
+            tps, src = tuning._rec_speed("base", info or {}, "", 0, 0, 0, hw, 0, 0, 0, ctx)
         return tps, src
 
     def test_new_record_reports_measured_depth_not_server_max_ctx(self):
@@ -51,6 +52,7 @@ class RecSpeedSourceTest(unittest.TestCase):
         self.assertIn("32768", src)
         self.assertIn("未实测", src)
         self.assertNotIn("实测（ctx 32768）", src)
+        self.assertIn("未记录 KV 配置", src)
 
     def test_short_depth_does_not_claim_ctx_32768_measured(self):
         tps, src = self._src({"tps": 41.7, "tested_depth": 68, "max_ctx": 32768})
@@ -63,6 +65,33 @@ class RecSpeedSourceTest(unittest.TestCase):
         self.assertIn("旧实测", src)
         self.assertIn("长度未知", src)
         self.assertNotIn("32768", src)
+        self.assertIn("未记录 KV 配置", src)
+
+    def test_matching_kv_record_is_used(self):
+        bench = {"tps": 51.0, "tested_depth": 1000, "ctk": "q8_0", "ctv": "q4_0"}
+        info = {"ctk": "q8_0", "ctv": "q4_0"}
+        tps, src = self._src(bench, ctx=1000, info=info)
+        self.assertEqual(tps, 51.0)
+        self.assertIn("约 1000 tokens", src)
+        self.assertNotIn("不一致", src)
+        self.assertNotIn("未记录 KV", src)
+
+    def test_mismatched_kv_record_is_ignored_and_falls_back_to_bandwidth(self):
+        bench = {"tps": 30.2, "tested_depth": 1000, "ctk": "q8_0", "ctv": "q4_0"}
+        info = {"ctk": "q8_0", "ctv": "q8_0"}
+        tps, src = self._src(bench, ctx=1000, info=info)
+        self.assertNotEqual(tps, 30.2)
+        self.assertIn("不一致，已忽略", src)
+        self.assertIn("KV", src)
+        self.assertNotIn("约 1000 tokens", src)
+
+    def test_mismatch_only_on_one_side_is_enough(self):
+        bench = {"tps": 30.2, "tested_depth": 1000, "ctk": "q4_0", "ctv": "q8_0"}
+        info = {"ctk": "q8_0", "ctv": "q8_0"}
+        tps, src = self._src(bench, ctx=1000, info=info)
+        self.assertNotEqual(tps, 30.2)
+        self.assertIn("q4_0/q8_0", src)
+        self.assertIn("q8_0/q8_0", src)
 
 
 class DisplayCopyTest(unittest.TestCase):

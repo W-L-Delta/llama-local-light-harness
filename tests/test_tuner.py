@@ -346,9 +346,15 @@ class SearchTest(unittest.TestCase):
         self.assertTrue(any(p["moe_cache_mib"] > 0 for p in calls2[1:]))
         self.assertTrue(all(p["moe_cache_cpu_share"] == "0" for p in calls2[1:]))
 
-    def test_dense_model_skips_moe_phases(self):
-        _result, calls, _, _ = self._run(moe=False)
-        self.assertGreater(len(calls), 1, "稠密模型仍会搜 ubatch")
+    def test_dense_model_skips_moe_and_ubatch_phases(self):
+        # 实测 dense 全 GPU 在 ub>=512 后 prefill 已平台、ub 只费显存；自动精调跳过 ubatch。
+        result, calls, _, duel_calls = self._run(moe=False)
+        self.assertEqual(len(calls), 1, "稠密模型只测基线，不再搜 ubatch")
+        self.assertEqual(calls[0], tuner.search_params_from_base(dict(
+            self.BASE, cpu_moe=False, n_cpu_moe=0, moe_cache_mib=0, moe_cache_cpu_share="")))
+        self.assertFalse(result["accepted"])
+        self.assertIn("公式基线已足够好", result["reason"])
+        self.assertEqual(duel_calls, [])
         for p in calls:
             self.assertEqual(p["moe_cache_mib"], 0)
             self.assertFalse(p["cpu_moe"])

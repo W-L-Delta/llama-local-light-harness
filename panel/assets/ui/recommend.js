@@ -350,6 +350,7 @@
         : []),
       ["ctx_size", T("总上下文"), "number"],
       ["parallel", T("并发槽"), "number"],
+      ...(p.ubatch_size !== undefined ? [["ubatch_size", "ubatch_size", "text"]] : []),
       ["cache_type_k", "KV K", "kv"],
       ["cache_type_v", "KV V", "kv"],
       ["flash_attn", "Flash Attn", "fa"],

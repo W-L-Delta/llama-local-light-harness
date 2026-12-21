@@ -20,16 +20,20 @@ def layer_count(meta: dict) -> int:
     return int((meta or {}).get("layers") or 0) or DEFAULT_LAYERS
 
 
-def kv_cache_mb(meta: dict, ctx: int, ctk: str, ctv: str) -> float:
+def kv_cache_mb(meta: dict, ctx: int, ctk: str, ctv: str, ubatch_size: int = 512) -> float:
     """KV cache 显存：ctx × KV 层数 × KV 头 × 每头维度 × (K字节 + V字节)。
 
-    两个容易估错的地方（2026-12-05 用 llama.cpp 实测校准）：
+    几个容易估错的地方（用 llama.cpp 实测校准）：
     * 每头维度不一定是 embd/heads——Qwen3.5/3.6 的 attention.key_length 是 256，
       而 embd/heads 只有 128；有 key_length/value_length 时优先用它们；
     * 混合注意力模型（如 qwen35moe，full_attention_interval=4）只有每 N 层里的一层
       存 KV，其余是线性/SSM 层。按全层算会把 KV 放大好几倍；
     * Gemma4 的 sliding_window_pattern 是逐层 bool：本地层只缓存窗口，全注意力层才
-      缓存完整 ctx，且两层可各有不同的 K/V 头维（如 512 / 256）。
+      缓存完整 ctx，且两层可各有不同的 K/V 头维（如 512 / 256）。它的 head_count_kv
+      还是逐层数组（全注意力层只有 1 个 KV 头，SWA 层 8 个），所以优先按
+      meta["heads_kv_layers"] 逐层加总；
+    * SWA 实际 cell 数是 n_swa + n_ubatch（如 window 1024 + ubatch 512 = 1536），
+      不是只用 min(ctx, window)；ubatch_size 默认按 512 估算。
     """
     layers = int(meta.get("layers") or 0)
     heads = int(meta.get("heads") or 0)
@@ -56,14 +60,32 @@ def kv_cache_mb(meta: dict, ctx: int, ctk: str, ctv: str) -> float:
         local_ctx = ctx
         swa = int(meta.get("sliding_window") or 0)
         if swa > 0:
-            local_ctx = min(ctx, swa)
+            try:
+                ubatch = max(0, int(ubatch_size or 0))
+            except (TypeError, ValueError):
+                ubatch = 0
+            local_ctx = min(ctx, swa + ubatch)
         k_swa = int(meta.get("key_len_swa") or 0) or k_dim
         v_swa = int(meta.get("value_len_swa") or 0) or v_dim
-        full_token = hkv * (k_dim * k_bytes + v_dim * v_bytes)
-        local_token = hkv * (k_swa * k_bytes + v_swa * v_bytes)
         n_full = sum(1 for p in pattern if not p)
         n_local = len(pattern) - n_full
-        return (n_full * ctx * full_token + n_local * local_ctx * local_token) / (1024 * 1024)
+        kv_heads = meta.get("heads_kv_layers")
+        if isinstance(kv_heads, (list, tuple)) and len(kv_heads) == len(pattern):
+            try:
+                per_layer = [max(0, int(x or 0)) for x in kv_heads]
+            except (TypeError, ValueError):
+                per_layer = []
+        else:
+            per_layer = []
+        if per_layer:
+            full_heads = sum(h for h, local in zip(per_layer, pattern, strict=True) if not local)
+            local_heads = sum(h for h, local in zip(per_layer, pattern, strict=True) if local)
+        else:
+            full_heads = n_full * hkv
+            local_heads = n_local * hkv
+        full_token = full_heads * (k_dim * k_bytes + v_dim * v_bytes)
+        local_token = local_heads * (k_swa * k_bytes + v_swa * v_bytes)
+        return (ctx * full_token + local_ctx * local_token) / (1024 * 1024)
     interval = int(meta.get("full_attn_interval") or 0)
     kv_layers = max(1, layers // interval) if interval > 1 else layers
     per_token = hkv * (k_dim * k_bytes + v_dim * v_bytes)
