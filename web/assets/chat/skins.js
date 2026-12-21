@@ -13,6 +13,59 @@
 
   function setVar(k, v) { if (v) document.documentElement.style.setProperty(k, v); }
 
+  // 背景图文字自适应：把图片缩成 24×24 采样平均相对亮度，选与背景对比更高的深/浅字。
+  // #app 挂 bg-ink-light（深底浅字）或 bg-ink-dark（浅底深字）；清空/读取失败就不挂，退回主题字色。
+  let inkSeq = 0;
+  function setBgInk(kind) {
+    const app = $("app");
+    if (app) {
+      app.classList.toggle("bg-ink-light", kind === "light");
+      app.classList.toggle("bg-ink-dark", kind === "dark");
+    }
+    window.__bgInk = kind || "";
+  }
+  function analyzeBgInk(url) {
+    inkSeq += 1;
+    const seq = inkSeq;
+    setBgInk("");
+    if (!url) return;
+    const img = new Image();
+    img.onload = () => {
+      if (seq !== inkSeq || url !== curImage) return;
+      try {
+        const n = 24;
+        const c = document.createElement("canvas");
+        c.width = n;
+        c.height = n;
+        const ctx = c.getContext("2d", { willReadFrequently: true });
+        if (!ctx) return;
+        ctx.drawImage(img, 0, 0, n, n);
+        const px = ctx.getImageData(0, 0, n, n).data;
+        const lin = (v) => {
+          const s = v / 255;
+          return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+        };
+        let sum = 0, wt = 0;
+        for (let i = 0; i < px.length; i += 4) {
+          const a = px[i + 3] / 255;
+          if (a <= 0) continue;
+          const lum = 0.2126 * lin(px[i]) + 0.7152 * lin(px[i + 1]) + 0.0722 * lin(px[i + 2]);
+          sum += lum * a;
+          wt += a;
+        }
+        if (!wt) return;
+        const avg = sum / wt;
+        const contrast = (l) => (Math.max(l, avg) + 0.05) / (Math.min(l, avg) + 0.05);
+        const darkOk = contrast(relLum("#0f1115")), lightOk = contrast(relLum("#f7f9fc"));
+        setBgInk(darkOk >= lightOk ? "dark" : "light");
+      } catch (e) {
+        setBgInk("");
+      }
+    };
+    img.onerror = () => { if (seq === inkSeq) setBgInk(""); };
+    img.src = url;
+  }
+
   // 只剩一个默认主题；manifest 保留 families 结构，兼容 /api/skins 的既有形状
   function skinFor() {
     if (!manifest || !manifest.families) return null;
@@ -47,6 +100,7 @@
     const next_url = url || "";
     if (next_url === curImage) return;
     curImage = next_url;
+    analyzeBgInk(next_url);
     if (!layers.length) return;
     if (!next_url) { layers.forEach((l) => l.classList.remove("on")); return; }
     const next = layers[1 - active], prev = layers[active];
@@ -68,6 +122,9 @@
     "--danger-bg", "--danger-line", "--danger-fg", "--stripe",
     // 语义色也要跟着主题重算：以前硬写在 :root，浅色主题下对比度不足（审计 P2-16）
     "--red", "--amber", "--green",
+    // 背景图文字自适应：主题原字色副本（给不透明的代码块/表头等复位）+ 两种强调文字变体
+    "--theme-text", "--theme-dim", "--theme-dim2", "--theme-accent-text",
+    "--accent-text-on-dark", "--accent-text-on-light",
     // 代码块与语法高亮：随主题明暗自适应的同一套 token，不再固定深色
     "--code-bg", "--code-head", "--code-text",
     "--tok-kw", "--tok-control", "--tok-str", "--tok-com", "--tok-num", "--tok-hex",
@@ -282,6 +339,14 @@
     const themeIsLight = relLum(normHex(themeColor || (skin && skin.bg0) || "#0b0e14")) > 0.35;
     if (accentColor) applyAccent(vars, accentColor, themeIsLight);
     Object.assign(vars, semanticColors(themeIsLight));
+    // 原主题字色副本：不透明岛（代码块/思考框/表头/inline code/头像）用它复位自适应后的字色。
+    vars["--theme-text"] = vars["--text"];
+    vars["--theme-dim"] = vars["--dim"];
+    vars["--theme-dim2"] = vars["--dim2"];
+    vars["--theme-accent-text"] = vars["--accent-text"];
+    const _bgAccent = normHex(vars["--accent"]) || "#4d6aff";
+    vars["--accent-text-on-dark"] = accentTextFor(_bgAccent, false);
+    vars["--accent-text-on-light"] = accentTextFor(_bgAccent, true);
     VARS.forEach((k) => setVar(k, vars[k]));
     // 记下这一套调色板：下次刷新由 theme-boot.js 在首屏先贴上去，避免闪黑
     try { localStorage.setItem("llama-palette", JSON.stringify(vars)); } catch (e) {}
