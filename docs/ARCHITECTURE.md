@@ -299,6 +299,7 @@ extra_args = --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU
 - `render-msg.js::syncWelcomeState()` 只看「当前会话为空」给 `#app` 加 `welcome-empty`；同时按 `window.__hasModelBackground`（`skins.js` 每次 `tick()` 更新后调用它）切 `has-model-bg`
 - `welcome-empty` 打开 `chat-refresh.css` 的欢迎层与默认彭罗斯三角 `.welcome-mark`（有背景也显示）。没配背景时 `.welcome-ambient` 是磨砂主题渐变；配了背景图时 `.welcome-ambient` 只留很淡的主题色薄纱（`::before`，opacity .22），带 `has-model-bg` 的 `.bglayer` 加 `filter: blur(20px)` + `transform: scale(1.12)` 把背景图模糊成磨砂。有消息时撤掉 `welcome-empty`：欢迎层淡出、`#tint` 淡出（无背景回到纯色），背景图层的 filter/transform 用 0.9 秒过渡回清晰；`prefers-reduced-motion` 下过渡关闭
 - `chat-refresh.css` 的 `.chat::after` 是自定义模型卡背景的**四边主题色羽化**（`z-index:1`，在 `.chat-scroll` 的 z2 之下、不拦事件）：四条 `linear-gradient` 从 `var(--bg0)` 渐变到透明（左右 11%、上 9%、下 12%），只在 `#app.has-model-bg` 时 opacity 1（0.9 秒过渡）；无背景不显示。它只做颜色渐隐、不做边缘高斯模糊，空会话磨砂/彭罗斯与有内容后清晰的逻辑不受影响
+- 消息气泡透明度（`chat-refresh.css`）：用户气泡 `--user-bg`（0.85）做底色再叠 accent 渐变，合成约 0.86–0.89；AI 回答气泡用 `--panel2`（0.80，旧为 `--panel` 0.88）。即用户气泡更实一点、AI 气泡稍透一点；两者仍在 `backdrop-filter: blur(18px)` 的玻璃层上，随主题色自动变
 - 代码块/语法高亮用 `skins.js::codePalette(light)` 输出 `--code-bg / --code-head / --code-text / --tok-*`，放在 `VARS` 列表里随皮肤切换；`chat.css` 保留旧规则作兜底，`chat-refresh.css` 负责新外观覆盖
 - v0.3.1 P0 的样式单独放在 `web/assets/chat-refresh.css`（不挤大 `chat.css`，保持单文件预算），`chat.html` 在 `chat.css` 之后加载它
 

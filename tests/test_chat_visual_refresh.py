@@ -162,6 +162,13 @@ class ThemeBootGateTest(unittest.TestCase):
 
 
 class VisualTokenTest(unittest.TestCase):
+    def test_user_bubble_is_more_opaque_than_assistant_bubble(self):
+        # 用户气泡：accent 渐变叠在 --user-bg（0.85）底上（合成后约 0.86–0.89）；
+        # AI 回答气泡：--panel2（0.80）比原来的 --panel（0.88）稍透。
+        self.assertIn(".row.user .bub { border-color: var(--accent-border); border-radius: 17px 17px 6px 17px; background-color: var(--user-bg); background-image: linear-gradient(135deg, var(--accent-soft), var(--accent-faint)); }", CSS)
+        self.assertIn(".row.assistant .bub { border-color: var(--line); border-radius: 6px 17px 17px 17px; background: var(--panel2); }", CSS)
+        self.assertNotIn("border-radius: 17px 17px 6px 17px; background: linear-gradient(135deg, var(--accent-soft), var(--accent-faint)); }", CSS)
+
     def test_tables_fill_their_scroll_border(self):
         core = read("core.js")
         self.assertIn('class="table-scroll"><table>', core)
