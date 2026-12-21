@@ -3,6 +3,7 @@
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "panel"))
@@ -27,13 +28,18 @@ class RecommendKvChoiceTest(unittest.TestCase):
         ans.update(over)
         return tuning._rec_answers(ans, {"ctx_train": 0})
 
-    def test_auto_keeps_quality_rule(self):
+    def test_auto_uses_symmetric_kv_only(self):
+        # auto 的对称档：≥33 先用 q8_0/q8_0（中间档之后按预算退回 q4_0/q4_0），<33 用 q4_0/q4_0。
         out = self._answers(kv="auto")
-        self.assertEqual((out[11], out[12]), ("q8_0", "q4_0"))
+        self.assertEqual((out[11], out[12]), ("q8_0", "q8_0"))
         out2 = self._answers(kv="auto", quality=80)
         self.assertEqual((out2[11], out2[12]), ("q8_0", "q8_0"))
         out3 = self._answers(kv="auto", quality=20)
         self.assertEqual((out3[11], out3[12]), ("q4_0", "q4_0"))
+        self.assertEqual(self._answers(kv="auto", quality=32)[11:13], ("q4_0", "q4_0"))
+        self.assertEqual(self._answers(kv="auto", quality=33)[11:13], ("q8_0", "q8_0"))
+        # 旧的 q8_0/q4_0 混合中间档不再自动产出。
+        self.assertEqual(self._answers(kv="auto", quality=60)[11:13], ("q8_0", "q8_0"))
 
     def test_explicit_kv_sets_both_k_and_v(self):
         for kv in KV_TYPES:
@@ -41,10 +47,10 @@ class RecommendKvChoiceTest(unittest.TestCase):
             self.assertEqual((out[11], out[12]), (kv, kv), kv)
 
     def test_invalid_or_missing_kv_falls_back_to_quality(self):
-        self.assertEqual(self._answers(kv="nope")[11:13], ("q8_0", "q4_0"))
-        self.assertEqual(self._answers(kv="")[11:13], ("q8_0", "q4_0"))
+        self.assertEqual(self._answers(kv="nope")[11:13], ("q8_0", "q8_0"))
+        self.assertEqual(self._answers(kv="")[11:13], ("q8_0", "q8_0"))
         ans = {"purposes": ["chat"], "quality": 60, "ctx_per": 8192}
-        self.assertEqual(tuning._rec_answers(ans, {"ctx_train": 0})[11:13], ("q8_0", "q4_0"))
+        self.assertEqual(tuning._rec_answers(ans, {"ctx_train": 0})[11:13], ("q8_0", "q8_0"))
 
     def test_sessions_accepts_1_to_8(self):
         for n in range(1, 9):
@@ -53,6 +59,70 @@ class RecommendKvChoiceTest(unittest.TestCase):
             self.assertEqual(out[10], 8192 * n)
         self.assertEqual(self._answers(sessions=99)[5], 8)
         self.assertEqual(self._answers(sessions=0)[5], 1)
+
+
+class RecommendKvBudgetFallbackTest(unittest.TestCase):
+    """auto 中间质量档：q8_0/q8_0 全上卡装不下时，若 q4_0/q4_0 能全上卡就先用 q4_0/q4_0。"""
+
+    META = {"layers": 10, "heads": 10, "heads_kv": 2, "embd": 1280,
+            "key_len": 128, "value_len": 128, "ctx_train": 0}
+    INFO = {"path": "", "size": 4000 * 1024 ** 2, "ngl": 10, "ctx": 32768,
+            "ctk": "q8_0", "ctv": "q8_0", "label": "测试 dense", "file": "test.gguf",
+            "quant": "Q4_K_M", "vision_ok": False, "max_tokens": 4096, "sampling": {}}
+    HW = {"gpu_name": "RTX 5060", "vram_total_mb": 8151, "vram_used_mb": 0,
+          "vram_others_mb": 0, "vram_foreign_mb": 0, "vram_foreign_procs": [],
+          "vram_free_mb": 4650, "ram_total_gb": 32, "ram_used_gb": 8,
+          "ram_channels": 2, "ram_bw_gbs": 50.0, "cpu_threads": 16, "disk_free_gb": 100}
+    ANSWERS = {"purposes": ["chat"], "quality": 60, "ctx_per": 32768, "sessions": 1,
+               "offload": False, "vision": False, "web": False}
+
+    def _recommend(self, vram_free_mb=4650, **ans_over):
+        # 该 fixture 下 32K 全上卡：q8/q8 = 4000+170+512 = 4682 MiB；q4/q4 = 4000+90+512 = 4602 MiB。
+        # 4650 MiB 时只有 q4/q4 能全上卡。
+        cur = {"parallel": 1, "flash_attn": True, "vision": False, "web": False,
+               "extra_args": ""}
+        ans = dict(self.ANSWERS, **ans_over)
+        with mock.patch.object(tuning, "parse_conf", return_value={"models": {"active": "base"}}), \
+             mock.patch.object(tuning, "all_roles", return_value=["base"]), \
+             mock.patch.object(tuning, "build_models", return_value={"base": self.INFO}), \
+             mock.patch.object(tuning, "gguf_meta", return_value=self.META), \
+             mock.patch.object(tuning, "card_settings", return_value=cur), \
+             mock.patch.object(tuning, "hardware_snapshot",
+                               return_value=dict(self.HW, vram_free_mb=vram_free_mb)), \
+             mock.patch.object(tuning, "load_bench", return_value={}):
+            return tuning.recommend_card({"model": "base", "answers": ans})
+
+    def test_mid_quality_falls_back_to_q4_when_only_q4_fits_full_gpu(self):
+        r = self._recommend(4650)
+        p = r["proposed"]
+        self.assertEqual((p["cache_type_k"], p["cache_type_v"]), ("q4_0", "q4_0"))
+        self.assertEqual(p["ctx_size"], "32768")
+        self.assertEqual(p["n_gpu_layers"], "10")
+        self.assertTrue(r["budget"]["fits"])
+        self.assertIn("自动改用 q4_0/q4_0", " ".join(r["notes"]))
+
+    def test_mid_quality_keeps_q8_when_full_gpu_fits(self):
+        r = self._recommend(5000)
+        p = r["proposed"]
+        self.assertEqual((p["cache_type_k"], p["cache_type_v"]), ("q8_0", "q8_0"))
+        self.assertEqual(p["n_gpu_layers"], "10")
+        self.assertNotIn("自动改用 q4_0/q4_0", " ".join(r["notes"]))
+
+    def test_high_quality_keeps_q8_even_if_only_q4_would_fix_full(self):
+        r = self._recommend(4650, quality=80)
+        p = r["proposed"]
+        self.assertEqual((p["cache_type_k"], p["cache_type_v"]), ("q8_0", "q8_0"))
+        self.assertNotIn("自动改用 q4_0/q4_0", " ".join(r["notes"]))
+
+    def test_explicit_kv_is_not_auto_downgraded(self):
+        r = self._recommend(4650, kv="q8_0")
+        p = r["proposed"]
+        self.assertEqual((p["cache_type_k"], p["cache_type_v"]), ("q8_0", "q8_0"))
+        self.assertNotIn("自动改用 q4_0/q4_0", " ".join(r["notes"]))
+
+    def test_low_quality_uses_q4(self):
+        p = self._recommend(4650, quality=20)["proposed"]
+        self.assertEqual((p["cache_type_k"], p["cache_type_v"]), ("q4_0", "q4_0"))
 
 
 class RecommendUiChoiceTest(unittest.TestCase):

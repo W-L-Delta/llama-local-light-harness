@@ -175,8 +175,8 @@
     const vDisabled = !m.vision_ok;
     return '<div class="rec-grid">'
       + '<div class="full"><div class="rec-q">' + esc(T("这张卡主要干什么（可多选）")) + '</div><div class="rec-opts">' + purposes + "</div></div>"
-      + '<div class="full"><div class="rec-q">' + esc(T("速度 ↔ 质量：")) + '<b id="recQVal">' + cur.quality + "%</b>"
-      + '<span class="hint">' + esc(T("（往右更准但更吃显存，往左更快）")) + "</span></div>"
+      + '<div class="full"><div class="rec-q">' + esc(T("显存 ↔ 质量：")) + '<b id="recQVal">' + cur.quality + "%</b>"
+      + '<span class="hint">' + esc(T("（往右更准但更吃显存，往左更省显存）")) + "</span></div>"
       + '<input type="range" id="recQuality" min="0" max="100" step="5" value="' + cur.quality + '" style="width:100%"></div>'
       + '<div><div class="rec-q">' + esc(T("每个会话上下文")) + '</div><select id="recCtx">' + ctxOpts + "</select></div>"
       + '<div><div class="rec-q">' + esc(T("同时开几个会话")) + '</div><select id="recSessions">' + sesOpts + "</select></div>"
