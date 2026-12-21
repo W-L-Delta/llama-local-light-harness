@@ -129,6 +129,10 @@ class FetchNoFallbackOnSsrfTest(unittest.TestCase):
         self.assertIn("SSRF", text)
         self.assertIn("方式：已拒绝（SSRF 防护）", text)
         self.assertIn("Jina", text)
+        # 不能承诺不存在的「本地工具/接口」；明确没有绕过工具，别引导模型换 shell 试探。
+        self.assertNotIn("请改用对应的本地工具", text)
+        self.assertIn("没有提供绕过此限制的本地 HTTP 工具", text)
+        self.assertIn("不要改用 shell 等其它网络客户端尝试绕过", text)
 
     def test_internal_redirect_refuses_without_any_fallback(self):
         with mock.patch.object(fetch_mod, "site_api_fetch", return_value=""), \

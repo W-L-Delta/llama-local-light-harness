@@ -36,6 +36,10 @@
   **不是沙箱**，见 `docs/CONFIG.md`）。
 - 沙箱级另见 `docs/CONFIG.md`：`L1` 只做文件隔离、**不隔离网络**；Linux L1 下 `shell` 可访问本机
   面板 API（默认无 token 时等于控制面）。
+- **`shell` 工具描述里的环境提示**（2026-12-21）：沙箱可能断网（L2/L3）；`node` / `git` 可能不在沙箱 PATH；
+  Windows PowerShell 5.1 下 `curl` 是 `Invoke-WebRequest` 的别名（可用 `curl.exe`）；
+  `exit=` 只是进程退出码——多语句命令只有最后一条决定它，`try/catch` 吞掉异常后仍可能是 `exit=0`，
+  必须同时看命令输出。提示写进模型看到的 `shell` 工具 desc（中英各一份），避免模型反复试探或误判。
 
 ## apply_patch
 

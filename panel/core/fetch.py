@@ -430,7 +430,7 @@ def web_fetch(url: str) -> str:
                 f"原因：{exc}",
                 "",
                 "出于 SSRF 防护，这类地址不会交给 Jina Reader / 无头浏览器渲染兜底。",
-                "如果这是用户自己配置的本机服务，请改用对应的本地工具/接口访问。",
+                "TL Harness 没有提供绕过此限制的本地 HTTP 工具；请让用户决定如何提供内容，不要改用 shell 等其它网络客户端尝试绕过。",
             ]), "已拒绝（SSRF 防护）")
         tried.append(f"直连：{exc}")
         body = getattr(exc, "body", "") or ""
