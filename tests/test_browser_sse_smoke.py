@@ -510,6 +510,28 @@ class BrowserSseSmokeCase(unittest.TestCase):
         self.assertNotEqual(snap["inputBg"], "rgba(0, 0, 0, 0)")
         self.assertEqual(snap["optionOpacity"], "0.58", "已结算的选项应明确置灰")
 
+    def test_17_language_options_always_use_their_own_language(self):
+        # 切到 English 打开设置：语言 select 的 option 与自绘 TLSelect 菜单项都必须是
+        # “简体中文 / English”两个自称，不能被翻译成 “Simplified Chinese / English”。
+        self._reset()
+        payload = self._run_smoke("language-autonyms", "/chat")
+        self.assertEqual(payload["errors"], [], payload["errors"])
+        expected = ["简体中文", "English"]
+        en = payload["en"]
+        self.assertEqual(en["lang"], "en")
+        self.assertEqual(en["options"], expected)
+        self.assertEqual(en["items"], expected, "English 界面下自绘语言菜单项不能变成英文翻译名")
+        self.assertNotIn("Simplified Chinese", en["options"] + en["items"] + [en["button"]])
+        self.assertTrue(any(x in en["button"] for x in expected), en["button"])
+        open_menu = payload["enOpen"]
+        self.assertTrue(open_menu["menuOpen"], "点击自绘按钮后语言菜单应展开")
+        self.assertEqual(open_menu["options"], expected)
+        self.assertEqual(open_menu["items"], expected)
+        zh = payload["zh"]
+        self.assertTrue(zh["lang"].lower().startswith("zh"), zh["lang"])
+        self.assertEqual(zh["options"], expected)
+        self.assertEqual(zh["items"], expected)
+
 
 if __name__ == "__main__":
     unittest.main()
