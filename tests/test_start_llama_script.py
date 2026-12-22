@@ -15,12 +15,17 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "start-llama.sh"
+HELPER = ROOT / "scripts" / "start-llama-common.sh"
 
 
 @unittest.skipUnless(SCRIPT.exists(), "main 分支没有 Linux 启动脚本")
 class StartLlamaTest(unittest.TestCase):
     def setUp(self):
         self.text = SCRIPT.read_text(encoding="utf-8")
+        # 2026-12-23：start-llama.sh 拆出同目录 start-llama-common.sh（配置读取/运行态/动作函数，
+        # 让脚本保持 <=600 行）；静态守卫读两段合并文本，断言不变。
+        if HELPER.exists():
+            self.text += "\n" + HELPER.read_text(encoding="utf-8")
 
     def test_restart_and_force_actions(self):
         self.assertIn('--restart|-Restart|restart)', self.text)

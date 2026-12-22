@@ -18,7 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 PS1_PATH = ROOT / "scripts" / "start-llama.ps1"
 SH_PATH = ROOT / "scripts" / "start-llama.sh"
 PS1 = PS1_PATH.read_text(encoding="utf-8-sig")
-SH = SH_PATH.read_text(encoding="utf-8") if SH_PATH.exists() else ""
+SH_HELPER = ROOT / "scripts" / "start-llama-common.sh"
+# 2026-12-23：start-llama.sh 拆出同目录 start-llama-common.sh；静态断言读合并文本（find_server 在 helper）。
+SH = (SH_PATH.read_text(encoding="utf-8") +
+      ("\n" + SH_HELPER.read_text(encoding="utf-8") if SH_HELPER.exists() else "")) if SH_PATH.exists() else ""
 
 
 def _find_powershell():
