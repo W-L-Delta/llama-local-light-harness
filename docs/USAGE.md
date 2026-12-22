@@ -46,23 +46,24 @@
 **四层控制**：
 
 1. **工具等级**（控制台按卡配 `tools_tier`：档 1 / 档 2 / 档 3 / 自定义）：按模型能力适配给它看的工具面，**不是授权**；
-   建卡默认推荐、之后随时可改；档 3 是全量 21 个工具，自定义空清单 = 无工具。`view_image` 在目录/自定义里始终可见可勾选，但只有当前实际加载实例具备视觉且支持工具调用时才会下发给模型（见下）。
+   建卡默认推荐、之后随时可改；档 3 是全量 23 个工具，自定义空清单 = 无工具。`view_image` 在目录/自定义里始终可见可勾选，但只有当前实际加载实例具备视觉且支持工具调用时才会下发给模型（见下）。
 2. **卡片工具上限**（`tools_level`）：这张卡最多能用哪一档权限
 3. **会话权限**（输入区左侧的 🔒 胶囊）：这次会话允许到哪一档，只能 ≤ 卡片上限
 4. **信任等级**（按卡配）：真正调用时**问不问、问多细、每个工具一条用户消息里最多自动调几次**
 
 | 信任等级 | 默认询问方式 | 每工具每轮限额（示例） |
 |---|---|---|
-| 保守 | 每次都问（写 / 删 / 执行；读取不弹） | list_dir 5、read_file 5、write_file 1、run_command 0、run_in_background 0、read_output 5、view_image 4、ask_user 1 |
-| 标准 | 同类第一次问（写 / 删 / 执行 / 后台执行） | read_file 15、write_file 4、run_command 2、run_in_background 1、read_output 15、view_image 8、ask_user 3 |
-| 宽松 | 只问高危（执行命令 / 后台执行 / 删除 / 移动 / HTTP / 工作区外写） | read_file 30、write_file 8、run_command 5、run_in_background 3、read_output 30、view_image 12、ask_user 5 |
-| 自定义 | 每次 / 同类一次 / 只问高危 / 从不询问 四档任选；21 个工具逐个设限额 | `0` = 每次都问、`-1` = 不限（保存与选「从不询问」有二次确认） |
+| 保守 | 每次都问（写 / 删 / 执行；读取不弹） | list_dir 5、read_file 5、write_file 1、run_command 0、run_in_background 0、read_output 5、stop_background 2、list_jobs 5、view_image 4、ask_user 1 |
+| 标准 | 同类第一次问（写 / 删 / 执行 / 后台执行） | read_file 15、write_file 4、run_command 2、run_in_background 1、read_output 15、stop_background 5、list_jobs 15、view_image 8、ask_user 3 |
+| 宽松 | 只问高危（执行命令 / 后台执行 / 删除 / 移动 / HTTP / 工作区外写） | read_file 30、write_file 8、run_command 5、run_in_background 3、read_output 30、stop_background 10、list_jobs 30、view_image 12、ask_user 5 |
+| 自定义 | 每次 / 同类一次 / 只问高危 / 从不询问 四档任选；23 个工具逐个设限额 | `0` = 每次都问、`-1` = 不限（保存与选「从不询问」有二次确认） |
 
 - 联网开关已移除：`web_search` / `web_fetch` 只受工具等级 + 权限上限约束；`http_request` 需要 `full`、需审批、
   永远禁止 localhost/内网/云元数据（即使 `[web] block_private` 关了也一样），不自动重定向/重试。
 - 新工具：`move_file` / `delete_file` 只允许工作区内（`full` 也不许越界）；`run_python` 与 `run_command` 同沙箱；
   `ask_user` 在聊天中显示内嵌提问卡片，`options` 可选，回答/取消/超时都返回明确的 `tool.result`。
 - 后台任务：`run_in_background` 在档 3、需要 `full` 权限和批准（独立高危 `background` 类，标准信任同类首次要单独批），同 `run_command` 的 shell/白名单/沙箱。立即返回 `job_id`，之后用 `read_output(job_id, offset, wait_ms)` 读状态与增量输出（只读，三档每回合免审批次数 5/15/30）；每会话最多 2 个活跃任务、全局 8 个、单任务最长 30 分钟、日志上限 1,000,000 字节。任务跨聊天回合/页面刷新存活，但只在面板进程存活期间有效（重启面板不恢复）。
+- 后台任务管理：`stop_background(job_id)`（read 级、无审批、幂等）会真正终止该任务的整棵进程树并返回 `cancelled/exited/timeout/failed` 最终状态（最多等约 8 秒；仍在收尾返回 running+pending），已有日志仍可用 `read_output` 读；`list_jobs()`（read 级、无审批）列出当前会话最多 20 个任务（running 优先、含约 1 小时内已结束记录，给 job_id/状态/退出码/耗时/命令摘要，不会列别的会话）。`run_in_background`/`run_command` 的模型描述还提醒：复杂脚本先用 `write_file` 写临时 `.py/.ps1` 再跑，避免 `python -c` 多层引号被 PowerShell 吃掉。`stop_background` 限额 2/5/10、`list_jobs` 5/15/30；全部为档 3。
 - 看图：`view_image` 在档 1/2/3 和自定义清单里都可勾选、可设信任限额（4/8/12），但它是有条件出现的工具——只有当前会话**实际服务的模型实例** `/props.modalities.vision=true` 且支持工具调用时，才会出现在本轮模型 tools 里；无视觉/加载中/读不到 `/props` 时不下发且手动调用会被 executor 明确拒绝。它让模型按路径读取工作区图片（PNG/JPEG/GIF/WebP ≤8MB）并作为原生视觉输入，不是 OCR；没有视觉的纯文本模型不会用到。模型切换/重启改变能力时，下一轮工具清单与变更提醒自动跟随，卡片配置不清空。
 
 
@@ -77,7 +78,7 @@
 - 新建模型卡时按模型能力**自动判定**信任等级（看 GGUF 的 chat template 是否支持工具调用、
   模型家族、参数量），自动判定最多给到「标准」；手动改会弹确认
 - 长文写作：`write_file` 支持 `append`，写入成功后正文会从上下文里移除，只留「路径 + 字数」
-- 工具等级（模型适配）在「权限与外观」里四档可调；建卡时按模型能力自动推荐。档 3 是全量 21 个工具；
+- 工具等级（模型适配）在「权限与外观」里四档可调；建卡时按模型能力自动推荐。档 3 是全量 23 个工具；
   档 1 也含 `write_file`/`edit_file`/`run_command`（权限允许时才可调用），不是只读档
 
 ### 控制台

@@ -1,10 +1,10 @@
 # TLH 工具清单（模型可调用）
 
-共 **21 个工具**。沙箱开启时 `list_dir` / `read_file` / `glob` / `grep` / `write_file` / `edit_file` /
+共 **23 个工具**。沙箱开启时 `list_dir` / `read_file` / `glob` / `grep` / `write_file` / `edit_file` /
 `apply_patch` / `delete_file` / `move_file` / `run_command` / `run_python` / `run_in_background`
 在受限 worker 里运行（`run_in_background` 通过内部 runner `run_command_bg` 托管长驻 worker）；
 `web_search` / `web_fetch` / `http_request` / `system_info` / `get_time` / `ask_user` / `todo_write` /
-`read_output` / `view_image` 留在面板主进程（范围见 `docs/CONFIG.md` 的 `[sandbox]`）。
+`read_output` / `stop_background` / `list_jobs` / `view_image` 留在面板主进程（范围见 `docs/CONFIG.md` 的 `[sandbox]`）。
 
 调用受**工具等级**（模型适配，卡段 `tools_tier`：`tier1` / `tier2` / `tier3` / `custom`，可按卡随时改）、
 **卡片权限上限**（`tools_level`，未写回落 `[tools] level`）、**会话权限**（`off/read/write/full`）与
@@ -32,8 +32,10 @@
 | `move_file` | write | 是 | 移动/重命名工作区内文件或空目录（`full` 也不许越界，不覆盖目标） |
 | `run_command` | full | 是 | 执行 PowerShell / shell 命令（同原 shell） |
 | `run_python` | full | 是 | 执行 Python 片段（代码经 stdin/临时脚本，不经 shell 拼引号，同一沙箱） |
-| `run_in_background` | full | 是（`background`/高危） | 后台启动 shell 命令，返回 job_id；与 run_command 同沙箱/白名单；最长 30 分钟；每会话最多 2 个、全局 8 个，日志上限 1,000,000 字节 |
+| `run_in_background` | full | 是（`background`/高危） | 后台启动 shell 命令，返回 job_id；与 run_command 同沙箱/白名单；最长 30 分钟；每会话最多 2 个、全局 8 个，日志上限 1,000,000 字节；复杂命令请先写临时脚本 |
 | `read_output` | read | 否 | 按 job_id 读取本会话后台任务的状态与增量输出；`offset` 游标、可选 `wait_ms`（0–30000）等待新输出 |
+| `stop_background` | read | 否 | 停止当前会话的 job_id：只管理任务、不执行命令；通知 worker 杀整棵进程树并等最多约 8 秒，幂等返回最终状态；已有日志保留 |
+| `list_jobs` | read | 否 | 列出当前会话的后台任务（最多 20 条，running 优先，含约 1 小时内已结束记录）：job_id/status/exit_code/耗时/命令摘要 |
 | `view_image` | read | 否 | 把工作区图片交给当前模型原生视觉（PNG/JPEG/GIF/WebP，≤8MB）；仅实际加载实例 `/props.modalities.vision` 为真且支持工具调用时下发 |
 | `ask_user` | read | 否 | 向用户提出一个澄清问题（档 3；仅交互式聊天；内嵌卡片） |
 | `http_request` | full | 是 | 公网 HTTP GET/POST/PUT/PATCH/DELETE，原始状态/头/正文，`json`/`body` 二选一 |
@@ -46,7 +48,8 @@
 - **审批种类**：`read` / `ask` 低风险不弹窗；`web` 中风险；`write` 中风险/越界为高；`delete`、`move`、
   `exec`、`background`、`http` 为高风险。`run_in_background` 是独立的 `background` 类（不与 `run_command`/
   `run_python` 共用 `exec` 的「同类已问过」），标准信任下同类首次仍需单独批准；`http_request` 无论 GET/POST
-  都 `approval=true`，不自动重定向、不自动重试。
+  都 `approval=true`，不自动重定向、不自动重试。`stop_background` 也归 `background` 类但 **`approval=false`、level=read**：它只按本会话 job_id 收尾、不接受命令文本，所以不需要重新批准（控制台 KIND 显示为“后台任务”）。
+- **复杂命令引号提示**（2026-12-22）：`run_command` / `run_in_background` 的中文与英文描述都明确提醒——复杂脚本、多行代码或嵌套引号先用 `write_file` 写临时 `.py/.ps1` 脚本再执行，别在 `python -c` 里叠多层引号（PowerShell 转义规则不同，容易把引号吃掉）。这是模型提示，不是执行器改写命令或更换 shell。
 - **`run_command` 白名单**：仍受可选 `[shell] allow_commands` / `allow_cwd` 约束（只限程序名/工作目录，
   **不是沙箱**，见 `docs/CONFIG.md`）。
 - **沙箱**：`L2/L3` 的 shell / `run_python` / `http_request` 无网络或被隔离；`http_request` 永远只连公网
@@ -70,20 +73,21 @@
 |---|---|---|
 | `tier1` | 小模型（≤4B） | `get_time`、`read_file`、`list_dir`、`write_file`、`edit_file`、`run_command`、`web_search`、`web_fetch`、`view_image`（仅实际视觉实例下发） |
 | `tier2` | 中等模型 | 档 1（14 个，含条件下发的 `view_image`） + `glob`、`grep`、`move_file`、`delete_file`、`system_info` |
-| `tier3` | 大模型/MoE | 全部 21 个工具（含仅档 3 的 `run_in_background`、`read_output`） |
+| `tier3` | 大模型/MoE | 全部 23 个工具（含仅档 3 的 `run_in_background`、`read_output`、`stop_background`、`list_jobs`） |
 | `custom` | 用户手选 | 任意子集（保存 `tools_custom`；空清单就是无工具；`view_image` 也可勾选，实际仍看运行时视觉） |
 
 - 新建卡按模型能力推荐默认（≤4B→档1；MoE 总参数 ≥20B 或总参数 ≥30B→档3；其余档2），建卡时和之后
   在「权限与外观 → 工具等级」都能改；缺 `tools_tier` 的旧卡读侧给可改的推荐默认。
 - 档位不是权限：最终可用工具还要经过权限上限/会话权限。`ask_user`、`http_request`、`run_python`、
-  `apply_patch`、`todo_write`、`run_in_background`、`read_output` 都在档 3；`run_command` 在所有档
+  `apply_patch`、`todo_write`、`run_in_background`、`read_output`、`stop_background`、`list_jobs` 都在档 3；`run_command` 在所有档
   （权限 full 才可调用）。`view_image` 静态上在档 1/2/3（含 custom 目录）都有选项，但**运行时门控**：
   `runtime.resolve_view` 读取该会话目标实例（常驻池按卡端口）`/props.modalities.vision`；为 false、
   服务未起/加载中、旧版无字段或 `chat_template_caps.supports_tools === false` 时 schema 不下发、executor
   也拒绝（明确报“未启用视觉”）。能力变化会使 `toolsSig` 改变并在下一轮提示工具变更。卡上的 `vision`
   配置和工具选项/信任限额不因当前实例无视觉而隐藏或清空，模型/实例重启或换视觉模型后按原配置生效。
 - 信任等级与档位独立：`http_request` 是 `http`/high/需审批；`move_file` 是 `move`/high/需审批；
-  `run_in_background` 是 `background`/high/需审批；`read_output` / `view_image` 是 `read`/low/无审批；
+  `run_in_background` 是 `background`/high/需审批；`stop_background` 是 `background`/high/null approval=false/read（只收尾本会话任务）；
+  `read_output` / `list_jobs` / `view_image` 是 `read`/low/无审批；
   `ask_user` 是 `ask`/low/无审批；限额见 `panel/trust.py`（保守/标准/宽松三套都覆盖新工具）。
 - `ask_user` 走独立的 `tool.ask` 事件与 `/api/tools/ask/answer`（一次性票据，300 秒超时），
   不复用审批票据；取消/超时/停止都必须产出明确的 `tool.result`，不能悬挂事件流。
@@ -116,13 +120,15 @@
 - JSON 损坏时先另存 `.bad-<时间戳>` 再报错，不会静默清空；
 - 超过 90 天未更新的清单会被回收。
 
-## run_in_background / read_output
+## run_in_background / read_output / stop_background / list_jobs
 
-- `run_in_background({"command": "..."})`：同 `run_command` 的 shell（Windows 优先 pwsh 7）、同白名单/审计/沙箱；需 `full` + `approval`，独立高危 `background` 类。立即返回 `job_id`，不把输出塞进本次结果。
-- 面板后台线程持有一个长驻沙箱 worker（内部工具名 `run_command_bg`，不在模型工具 schema），命令 stdout/stderr 持续写入工作区内的隐藏日志目录 `.tlh-sandbox-bg-<job_id>/output.log`（被 `.tlh-sandbox-*` 过滤掉，`list_dir/glob/grep` 看不到）；日志超过 1,000,000 字节会杀进程并标失败。
-- 限制：每会话最多 2 个活跃后台任务、全局最多 8 个；单次命令 30 分钟超时；无 stdin/交互；任务跨聊天回合与页面刷新存活，但**只在面板进程存活期间有效**（重启面板不恢复），结束记录保留约 1 小时后清理（旧日志目录也会清）。
-- `read_output({"job_id": "...", "offset": 0, "wait_ms": 0})`：只读低危、`read` 权限、无需批准；只能读**当前会话**启动的 job（别的会话/不存在的 id 返回同样错误）。返回文本含 `job_id/status(running|exited|timeout|failed)/exit_code/output_chars/next_offset/elapsed_seconds/error` 及从 offset 起最多 6000 字符的新输出；下一次把 `next_offset` 作为 `offset` 传回。`wait_ms` 最多 30000，在任务仍运行且无新输出时等文件增长或结束；立即返回也有增量效果。
-- 每工具限额（`TOOL_LIMITS`）：`run_in_background` 保守 0 / 标准 1 / 宽松 3；`read_output` 保守 5 / 标准 15 / 宽松 30。注意保守 `always` 与宽松对高危仍分别每次问（实际免审批 0 次），限额数值是每回合超限前可继续尝试的预算/强制审批阈值；标准 `kind` 下 `background` 同类首次需批，记住后每回合最多 1 次不弹（首轮首问占名额）。
+- `run_in_background({"command": "..."})`：同 `run_command` 的 shell（Windows 优先 pwsh 7）、同白名单/审计/沙箱；需 `full` + `approval`，独立高危 `background` 类。立即返回 `job_id`，不把输出塞进本次结果；返回文案同时提示 read_output/stop_background/list_jobs。**引号陷阱**：复杂脚本、多行代码或需要嵌套引号时，desc 会提醒模型先用 write_file 写 `.py/.ps1` 临时脚本再运行，避免在 `python -c` 里叠多层引号被 PowerShell 吃掉；`run_command` 也有同一提醒。
+- 面板后台线程持有一个长驻沙箱 worker（内部工具名 `run_command_bg`，不在模型工具 schema），命令 stdout/stderr 持续写入工作区内的隐藏日志目录 `.tlh-sandbox-bg-<job_id>/output.log`（被 `.tlh-sandbox-*` 过滤掉，`list_dir/glob/grep` 看不到）；日志超过 1,000,000 字节会杀进程树并标失败（`error` 含超限）。**默认超时 1800 秒**，超时同样杀进程树，状态 **`timeout`**（不是 failed）；单测把常量临时调为 0.5 秒实跑验证过，能读到超时前输出且释放活跃名额。
+- 限制：每会话最多 2 个活跃后台任务、全局最多 8 个；无 stdin/交互；任务跨聊天回合与页面刷新存活，但**只在面板进程存活期间有效**（重启面板不恢复），结束记录保留约 1 小时后清理（旧日志目录也会清）。
+- `read_output({"job_id": "...", "offset": 0, "wait_ms": 0})`：只读低危、`read` 权限、无需批准；只能读**当前会话**启动的 job（别的会话/不存在的 id 返回同样错误）。返回文本含 `job_id/status(running|exited|timeout|cancelled|failed)/exit_code/output_chars/next_offset/elapsed_seconds/error` 及从 offset 起最多 6000 字符的新输出；下一次把 `next_offset` 作为 `offset` 传回。`wait_ms` 最多 30000，在任务仍运行且无新输出时等文件增长或结束；立即返回也有增量效果。
+- `stop_background({"job_id": "..."})`：**read 级、无审批**（只管理本会话后台任务，不执行新命令，别的会话 id 与不存在同句拒绝），仅 tier3。宿主在 `.tlh-sandbox-bg-<job_id>/cancel.flag` 写入停止标记（worker 启动期间会短暂重试，worker 自己创建该目录后再写，避免 AppContainer ACL 问题）；worker 的 `run_command_bg` 每 0.1s 检查 flag，检测后终止**整棵进程树**（Windows `taskkill /F /T` + `proc.kill`，沙箱 Job Object 兜底；POSIX `start_new_session` + `killpg(SIGKILL)`），返回 `cancelled`；宿主线程收尾后 `stop_background` 最多等约 8 秒，返回 status（cancelled/exited/timeout/failed；仍在收尾则 running+pending，`cancel_requested` 写入日志）。已结束任务调用是幂等的，不改写已有终态；日志和 `read_output` 仍可读。审计 `background-stop` + 最终 `shell-run`。L2 沙箱实测 `Start-Sleep 60` 的 job 在 stop 后 **0.25s** 变 `cancelled`；fallback 单测验证孙进程心跳在 stop 后停止写入。
+- `list_jobs({})`：**read 级、无审批**，仅返回当前会话的任务（`_conv` 由服务端注入），running 优先、其后按开始时间新→旧，最多 20 条；每条 `job_id/status/exit_code/elapsed_seconds/command摘要`（running 且已请求停止加 `cancel_requested`），没有任务返回明确空列表；不泄露其它会话。已结束记录保留约 1 小时（与内存记录/日志清理一致的窗口）。
+- 每工具限额（`TOOL_LIMITS`）：`run_in_background` 保守 0 / 标准 1 / 宽松 3；`read_output` 保守 5 / 标准 15 / 宽松 30；**`stop_background` 保守 2 / 标准 5 / 宽松 10**；**`list_jobs` 保守 5 / 标准 15 / 宽松 30**。注意保守 `always` 与宽松对高危仍分别每次问（实际免审批 0 次），限额数值是每回合超限前可继续尝试的预算/强制审批阈值；标准 `kind` 下 `background` 同类首次需批，记住后每回合最多 1 次不弹（首轮首问占名额）；`stop_background`/`list_jobs` 因 `approval=false` 不触发 kind 询问，只有超限时才强制确认。
 
 ## view_image
 
@@ -156,7 +162,7 @@
 - **「始终允许」**：只有弹窗里显式勾选（`always` 模式会渲染「本会话内『{kind}』不再询问」复选框）
   才会 `grant`；状态在服务端 `panel/data/approval-state.json`（按会话 + 工具名），刷新/重启
   不丢。切换会话权限档位时前端会调 `confirm/revoke` 清空本会话授权；`grant` 不覆盖越界路径。
-- **每工具限额**（`panel/trust.py:TOOL_LIMITS`）：21 个工具各一份，保守 / 标准 / 宽松三套预设（新工具 `run_in_background` 0/1/3、`read_output` 5/15/30、`view_image` 4/8/12）；
+- **每工具限额**（`panel/trust.py:TOOL_LIMITS`）：23 个工具各一份，保守 / 标准 / 宽松三套预设（新工具 `run_in_background` 0/1/3、`read_output` 5/15/30、`stop_background` 2/5/10、`list_jobs` 5/15/30、`view_image` 4/8/12）；
   自定义档读卡段 `limit_<工具>`。**`0` = 每一次调用都要问**，**`-1` = 不限**（保存时控制台会
   二次确认）。**超限不熔断**：某个工具本轮超过上限后，**每一次**调用都强制审批；批准不写
   `asked`，否则批准一次就绕过了限额。回合上限只有 `max_rounds`（默认 50，夹到 1..999，**不接受 -1**）；

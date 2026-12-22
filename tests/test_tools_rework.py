@@ -26,7 +26,7 @@ from core import asks, net  # noqa: E402
 class ToolTierTest(unittest.TestCase):
     def test_tier_membership_and_counts(self):
         self.assertEqual(len(tools.tier_catalog()), 3)
-        self.assertEqual([len(t["tools"]) for t in tools.tier_catalog()], [9, 14, 21])
+        self.assertEqual([len(t["tools"]) for t in tools.tier_catalog()], [9, 14, 23])
         t1 = set(tools.tier_tool_names("tier1"))
         self.assertEqual(t1, {
             "get_time", "read_file", "list_dir", "write_file", "edit_file",
@@ -44,6 +44,10 @@ class ToolTierTest(unittest.TestCase):
         self.assertIn("run_python", tools.tier_tool_names("tier3"))
         self.assertIn("run_in_background", tools.tier_tool_names("tier3"))
         self.assertIn("read_output", tools.tier_tool_names("tier3"))
+        self.assertIn("stop_background", tools.tier_tool_names("tier3"))
+        self.assertIn("list_jobs", tools.tier_tool_names("tier3"))
+        self.assertNotIn("stop_background", tools.tier_tool_names("tier2"))
+        self.assertNotIn("list_jobs", tools.tier_tool_names("tier2"))
         self.assertEqual(set(tools.tier_tool_names("tier3")), set(tools.BY_NAME))
 
     def test_custom_normalization_keeps_catalog_order_and_drops_unknown(self):

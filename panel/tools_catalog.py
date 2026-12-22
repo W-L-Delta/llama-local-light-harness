@@ -30,7 +30,8 @@ TOOL_KIND = {
     "move_file": "move", "apply_patch": "write",
     "web_search": "web", "web_fetch": "web", "http_request": "http",
     "run_command": "exec", "run_python": "exec", "run_in_background": "background",
-    "read_output": "read", "view_image": "read",
+    "read_output": "read", "stop_background": "background", "list_jobs": "read",
+    "view_image": "read",
     "system_info": "read", "get_time": "read", "todo_write": "read",
     "ask_user": "ask",
 }
@@ -198,9 +199,12 @@ TOOLS = [
                  "Windows 优先 PowerShell 7（pwsh，支持 &&）；找不到 pwsh 时回退 Windows PowerShell 5.1（不支持 &&，用分号 ;）。"
                  "沙箱里 Get-Location 显示的 C:\\TLH-Sandbox\\<id> 是工作区的 junction 别名（和 write_file/read_file 指向同一目录），不是工作目录不一致。"
                  "沙箱可能断网（L2/L3），node/git 可能不在 PATH；PS 5.1 里 curl 是 Invoke-WebRequest 别名（可用 curl.exe）；"
-                 "exit 只是进程退出码，多语句/try-catch 吞掉异常后仍可能为 0，请检查命令输出。" if IS_WIN
+                 "exit 只是进程退出码，多语句/try-catch 吞掉异常后仍可能为 0，请检查命令输出。"
+                 "复杂脚本、多行代码或需要嵌套引号时，先用 write_file 写成 .py/.ps1 等临时脚本再执行；"
+                 "避免在 python -c 等命令里叠多层引号（PowerShell 转义规则不同，容易被吃掉）。" if IS_WIN
              else "在本机执行一条 shell 命令（需要批准）。环境提示：沙箱可能断网（L2/L3）；"
-                 "exit 只是进程退出码，多语句/try-catch 吞掉异常后仍可能为 0，请检查命令输出。"),
+                 "exit 只是进程退出码，多语句/try-catch 吞掉异常后仍可能为 0，请检查命令输出。"
+                 "复杂脚本、多行代码或需要嵌套引号时，先用 write_file 写成临时脚本再执行。"),
         "params": {
             "type": "object",
             "properties": {"command": {"type": "string"}},
@@ -211,7 +215,7 @@ TOOLS = [
         "name": "run_in_background",
         "level": "full",
         "approval": True,
-        "desc": "在后台启动一条 shell 命令（需要批准；与 run_command 同一沙箱/白名单，默认最长 30 分钟，不接收交互输入）。立即返回 job_id；输出不会直接出现在本次结果里，用 read_output(job_id, offset, wait_ms) 读取状态和增量输出。适合服务、构建、长任务；不要用它反复启动已经运行的任务。",
+        "desc": "在后台启动一条 shell 命令（需要批准；与 run_command 同一沙箱/白名单，默认最长 30 分钟，不接收交互输入）。立即返回 job_id；输出不会直接出现在本次结果里，用 read_output(job_id, offset, wait_ms) 读取状态和增量输出。适合服务、构建、长任务；不要用它反复启动已经运行的任务。复杂脚本、多行代码或需要嵌套引号时，先用 write_file 写成 .py/.ps1 等临时脚本再执行；避免在 python -c 等命令里叠多层引号（PowerShell 转义规则不同，容易被吃掉）。用 stop_background(job_id) 可中止失控任务，list_jobs 可找回当前会话的 job_id。",
         "params": {
             "type": "object",
             "properties": {"command": {"type": "string", "description": "要执行的 shell 命令（非交互式）"}},
@@ -232,6 +236,24 @@ TOOLS = [
             },
             "required": ["job_id"],
         },
+    },
+    {
+        "name": "stop_background",
+        "level": "read",
+        "approval": False,
+        "desc": "停止当前会话的一个后台任务（只读级管理操作，不需批准）：只按 job_id 控制本会话任务、不执行任何命令，通知 worker 终止整个进程树（包括子进程/孙进程）并等待最多约 8 秒收尾。返回最终 status（cancelled/exited/timeout/failed；若仍未收尾则 running+pending）；对已结束任务幂等、返回当前状态；已有输出仍可用 read_output 读取。不能停止别的会话的任务。",
+        "params": {
+            "type": "object",
+            "properties": {"job_id": {"type": "string", "description": "run_in_background 返回、或 list_jobs 查到的 job_id"}},
+            "required": ["job_id"],
+        },
+    },
+    {
+        "name": "list_jobs",
+        "level": "read",
+        "approval": False,
+        "desc": "列出当前会话的后台任务（只读、不需批准）：running 优先，最多 20 条，含已结束约 1 小时内的记录。返回 job_id、status、exit_code、elapsed_seconds、command 摘要、error（如有），不会列出其它会话。忘记 job_id、同时开了几个任务或不确定该停哪个时先用它查。",
+        "params": {"type": "object", "properties": {}},
     },
     {
         "name": "view_image",
@@ -414,11 +436,13 @@ DESC_EN = {
     "apply_patch": "Apply a unified diff atomically to an existing file",
     "delete_file": "Delete a file or empty directory (approval required; workspace only)",
     "move_file": "Move or rename a file or empty directory (approval required; workspace only; target must not exist)",
-    "run_command": ("Run a PowerShell command (approval required). Environment: Windows prefers PowerShell 7 (pwsh, supports &&); falls back to Windows PowerShell 5.1 (no &&; use ';') when pwsh is unavailable. In the sandbox Get-Location may show C:\\TLH-Sandbox\\<id>, a junction alias of the workspace (same directory as write_file/read_file), not a different working directory. Sandbox may have no network (L2/L3); node/git may be absent from PATH; in PS 5.1 curl aliases Invoke-WebRequest (use curl.exe); exit is the process exit code only and may stay 0 after multi-statement/try-catch commands swallow errors—check the output." if IS_WIN
-              else "Run a shell command (approval required). Environment: sandbox may have no network (L2/L3); exit is the process exit code only and may stay 0 after multi-statement/try-catch commands swallow errors—check the output."),
+    "run_command": ("Run a PowerShell command (approval required). Environment: Windows prefers PowerShell 7 (pwsh, supports &&); falls back to Windows PowerShell 5.1 (no &&; use ';') when pwsh is unavailable. In the sandbox Get-Location may show C:\\TLH-Sandbox\\<id>, a junction alias of the workspace (same directory as write_file/read_file), not a different working directory. Sandbox may have no network (L2/L3); node/git may be absent from PATH; in PS 5.1 curl aliases Invoke-WebRequest (use curl.exe); exit is the process exit code only and may stay 0 after multi-statement/try-catch commands swallow errors—check the output. For complex scripts, multi-line code or nested quoting, first write a .py/.ps1 script file with write_file and run that file; avoid stacking quotes in python -c because PowerShell quoting rules differ." if IS_WIN
+              else "Run a shell command (approval required). Environment: sandbox may have no network (L2/L3); exit is the process exit code only and may stay 0 after multi-statement/try-catch commands swallow errors—check the output. For complex scripts, multi-line code or nested quoting, first write a temporary script file with write_file and run that file."),
     "run_python": "Run a Python snippet (approval required; fed via stdin inside the same sandbox; cwd is the workspace)",
-    "run_in_background": "Start a shell command in the background (approval required; same sandbox and command whitelist as run_command; max 30 minutes, no interactive input). Returns a job_id immediately; read output/status later with read_output(job_id, offset, wait_ms).",
+    "run_in_background": "Start a shell command in the background (approval required; same sandbox and command whitelist as run_command; max 30 minutes, no interactive input). Returns a job_id immediately; read output/status later with read_output(job_id, offset, wait_ms). For complex scripts, multi-line code or nested quoting, first write a .py/.ps1 script file with write_file and run that file; avoid stacking quotes in python -c (PowerShell quoting rules differ and can swallow them). Use stop_background(job_id) to stop a runaway job, list_jobs to recover a forgotten id.",
     "read_output": "Read status and incremental output of a background job started by this conversation's run_in_background (read-only, no approval). Start with offset=0, then pass the returned next_offset to read only new text. Optional wait_ms (0-30000) waits for new output.",
+    "stop_background": "Stop one background job in the current conversation (read-level management, no approval): it only takes a job_id and executes no command. The worker is told to terminate the whole process tree (including children/grandchildren) and the call waits up to about 8 seconds for cleanup. Returns final status (cancelled/exited/timeout/failed, or running+pending if still finishing); already-finished jobs are idempotent and return their current status. Existing output remains readable with read_output. Other conversations' jobs cannot be stopped.",
+    "list_jobs": "List background jobs in the current conversation (read-only, no approval): running first, at most 20 entries, including jobs finished within about the last hour. Returns job_id, status, exit_code, elapsed_seconds, command summary and error if any; never lists other conversations. Use it when you forgot a job_id or have several jobs.",
     "view_image": "View an image file in the workspace (PNG/JPEG/GIF/WebP, <=8 MB) using the current model's native vision. Use it to inspect screenshots, plots, generated images or assets; it is not OCR. Only available when the actual loaded model instance has vision enabled and supports tool calls.",
     "system_info": "Read host system info: OS/arch, CPU, memory, GPU name/VRAM, free disk",
     "get_time": "Get the current local time and UTC, with timezone",

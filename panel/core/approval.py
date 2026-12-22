@@ -311,7 +311,8 @@ def check(conv: str, name: str, args: dict, level: str, role: str,
         info["reason"] = "未知工具"
         return info
     if not tool.get("approval") or kind in ("read", "web"):
-        info["reason"] = "这类工具不改变本机状态，不弹窗"
+        info["reason"] = ("只收尾当前会话自己的后台任务，不需要审批"
+                          if name == "stop_background" else "这类工具不改变本机状态，不弹窗")
         return info
 
     cid = str(conv or "")

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""run_in_background / read_output：等级/限额、真实后台执行、游标增量、会话隔离。"""
+"""后台任务工具：run_in_background / read_output / stop_background / list_jobs 的限额、执行、取消、超时与隔离。"""
 
 import os
 import re
@@ -41,6 +41,12 @@ class BackgroundToolsTest(unittest.TestCase):
         self.addCleanup(self._restore)
 
     def _restore(self):
+        for j in list(background_jobs.JOBS._jobs.values()):
+            if j.status == "running":
+                try:
+                    background_jobs.JOBS.stop(j.id, j.conv, wait_seconds=1.0)
+                except Exception:  # noqa: BLE001
+                    pass
         deadline = time.time() + 5
         while time.time() < deadline and any(
                 j.status == "running" for j in background_jobs.JOBS._jobs.values()):
@@ -57,9 +63,16 @@ class BackgroundToolsTest(unittest.TestCase):
         r = tools.run("run_in_background", {"command": _cmd("job.py"), "_conv": conv},
                       "full", str(self.ws))
         self.assertTrue(r.get("ok"), r)
-        job = next(j for j in background_jobs.JOBS._jobs.values() if j.status == "running"
-                   or j.status == "exited")
-        return job.id, r
+        m = re.search(r"job_id: (bg_[0-9a-f]+)", r.get("output", ""))
+        self.assertIsNotNone(m, r)
+        return m.group(1), r
+
+    def _wait_status(self, job_id, statuses, timeout=10.0):
+        job = background_jobs.JOBS._jobs[job_id]
+        deadline = time.time() + timeout
+        while time.time() < deadline and job.status not in statuses:
+            time.sleep(0.05)
+        return job.status
 
     def _read(self, job_id, offset=0, wait_ms=0, conv="c1"):
         return tools.run("read_output", {"job_id": job_id, "offset": offset,
@@ -73,12 +86,32 @@ class BackgroundToolsTest(unittest.TestCase):
                           ("conservative", "standard", "lenient")], [5, 15, 30])
         self.assertEqual([trust.TOOL_LIMITS[x]["view_image"] for x in
                           ("conservative", "standard", "lenient")], [4, 8, 12])
+        self.assertEqual([trust.TOOL_LIMITS[x]["stop_background"] for x in
+                          ("conservative", "standard", "lenient")], [2, 5, 10])
+        self.assertEqual([trust.TOOL_LIMITS[x]["list_jobs"] for x in
+                          ("conservative", "standard", "lenient")], [5, 15, 30])
         self.assertEqual(tools.TOOL_KIND["run_in_background"], "background")
         self.assertTrue(tools.BY_NAME["run_in_background"]["approval"])
         self.assertEqual(tools.BY_NAME["run_in_background"]["level"], "full")
         self.assertEqual(tools.BY_NAME["read_output"]["level"], "read")
         self.assertFalse(tools.BY_NAME["read_output"]["approval"])
+        # 停止/列表都不执行新命令，只管理本会话 job：read 级、无审批，即使会话权限换了也能收尾。
+        self.assertEqual(tools.BY_NAME["stop_background"]["level"], "read")
+        self.assertFalse(tools.BY_NAME["stop_background"]["approval"])
+        self.assertEqual(tools.TOOL_KIND["stop_background"], "background")
+        self.assertEqual(tools.BY_NAME["list_jobs"]["level"], "read")
+        self.assertFalse(tools.BY_NAME["list_jobs"]["approval"])
+        self.assertIn("进程树", tools.BY_NAME["stop_background"]["desc"])
+        self.assertIn("当前会话", tools.BY_NAME["list_jobs"]["desc"])
+        self.assertIn("临时脚本", tools.BY_NAME["run_in_background"]["desc"])
+        self.assertIn("write_file", tools.BY_NAME["run_in_background"]["desc"])
+        self.assertIn("临时脚本", tools.BY_NAME["run_command"]["desc"])
+        self.assertIn("script file", tools.DESC_EN["run_in_background"])
         self.assertEqual(approval._KIND_RISK["background"], "high")
+        verdict = approval.check("c1", "stop_background", {"job_id": "bg_x"}, "read", "base", str(self.ws))
+        self.assertFalse(verdict["needs_confirm"], "停止只管理本会话任务，不应再弹审批")
+        self.assertEqual(verdict["risk"], "high")
+        self.assertIn("后台任务", verdict["reason"])
         low = tools.run("run_in_background", {"command": "echo hi"}, "read", str(self.ws))
         self.assertFalse(low.get("ok"))
         self.assertIn("权限不足", low.get("error", ""))
@@ -138,6 +171,96 @@ class BackgroundToolsTest(unittest.TestCase):
             self.assertEqual(job.status, "failed")
             self.assertIn("超过 512 字节", job.error)
             self.assertLessEqual(Path(job.log_path).stat().st_size, 900)
+
+    def test_stop_background_cancels_job_idempotently_and_keeps_output(self):
+        job_id, _ = self._start(
+            "import time\nprint('before-stop', flush=True)\ntime.sleep(30)\n")
+        first = self._read(job_id, offset=0, wait_ms=5000)
+        self.assertIn("before-stop", first["output"])
+        stopped = tools.run("stop_background", {"job_id": job_id, "_conv": "c1"},
+                            "read", str(self.ws))
+        self.assertTrue(stopped.get("ok"), stopped)
+        self.assertIn("status: cancelled", stopped["output"], stopped)
+        job = background_jobs.JOBS._jobs[job_id]
+        self.assertEqual(job.status, "cancelled")
+        self.assertGreater(job.finished_at, 0)
+        after = self._read(job_id, offset=0)
+        self.assertTrue(after.get("ok"), after)
+        self.assertIn("before-stop", after["output"])
+        self.assertIn("status: cancelled", after["output"])
+        again = tools.run("stop_background", {"job_id": job_id, "_conv": "c1"},
+                          "read", str(self.ws))
+        self.assertTrue(again.get("ok"), again)
+        self.assertIn("status: cancelled", again["output"])
+        self.assertIn("已停止", again["output"])
+        leak = tools.run("stop_background", {"job_id": job_id, "_conv": "c2"},
+                         "read", str(self.ws))
+        self.assertFalse(leak.get("ok"))
+        self.assertIn("不属于当前会话", leak.get("error", ""))
+
+    def test_stop_background_kills_child_process_tree(self):
+        (self.ws / "child.py").write_text(
+            "import time\nfrom pathlib import Path\n"
+            "while True:\n"
+            "    Path('heartbeat.txt').write_text(str(time.time()), encoding='utf-8')\n"
+            "    time.sleep(0.1)\n", encoding="utf-8")
+        parent = (
+            "import subprocess, sys, time\n"
+            "subprocess.Popen([sys.executable, 'child.py'])\n"
+            "print('tree-started', flush=True)\n"
+            "time.sleep(30)\n"
+        )
+        job_id, _ = self._start(parent)
+        heartbeat = self.ws / "heartbeat.txt"
+        deadline = time.time() + 8
+        while time.time() < deadline and not heartbeat.exists():
+            time.sleep(0.05)
+        self.assertTrue(heartbeat.exists(), "孩子进程没有写出心跳")
+        self.assertIn("tree-started", self._read(job_id, offset=0, wait_ms=5000)["output"])
+        stopped = tools.run("stop_background", {"job_id": job_id, "_conv": "c1"},
+                            "read", str(self.ws))
+        self.assertTrue(stopped.get("ok"), stopped)
+        self.assertIn("status: cancelled", stopped["output"], stopped)
+        frozen = heartbeat.read_text(encoding="utf-8")
+        time.sleep(0.8)
+        self.assertEqual(heartbeat.read_text(encoding="utf-8"), frozen,
+                         "停止后孙进程仍在写心跳，说明只杀了 shell 父进程")
+
+    def test_job_timeout_auto_kills_and_keeps_timeout_status(self):
+        with mock.patch.object(background_jobs, "JOB_TIMEOUT", 0.5):
+            job_id, _ = self._start(
+                "import time\nprint('timeout-started', flush=True)\ntime.sleep(30)\n")
+            status = self._wait_status(job_id, {"timeout", "failed", "exited", "cancelled"}, timeout=10)
+        self.assertEqual(status, "timeout")
+        job = background_jobs.JOBS._jobs[job_id]
+        self.assertIn("超过 0.5 秒", job.error)
+        self.assertIsNotNone(job.exit_code)
+        after = self._read(job_id, offset=0)
+        out = after["output"]
+        self.assertIn("status: timeout", out)
+        self.assertIn("timeout-started", out)
+        self.assertEqual(sum(1 for j in background_jobs.JOBS._jobs.values()
+                             if j.status == "running"), 0, "超时任务应退出活跃名额")
+
+    def test_list_jobs_is_session_scoped_running_first_and_never_leaks(self):
+        done_id, _ = self._start("print('quick-done')\n")
+        self.assertEqual(self._wait_status(done_id, {"exited"}, timeout=8), "exited")
+        run_id, _ = self._start("import time\ntime.sleep(30)\n")
+        time.sleep(0.2)
+        listed = tools.run("list_jobs", {"_conv": "c1"}, "read", str(self.ws))
+        self.assertTrue(listed.get("ok"), listed)
+        out = listed["output"]
+        self.assertIn(run_id, out)
+        self.assertIn(done_id, out)
+        self.assertLess(out.index(run_id), out.index(done_id), "running 任务应排在已结束之前")
+        self.assertRegex(out, r"%s \| status: running" % re.escape(run_id))
+        self.assertRegex(out, r"%s \| status: exited" % re.escape(done_id))
+        other = tools.run("list_jobs", {"_conv": "c2"}, "read", str(self.ws))
+        self.assertTrue(other.get("ok"), other)
+        self.assertIn("没有后台任务", other["output"])
+        self.assertNotIn(run_id, other["output"])
+        self.assertNotIn(done_id, other["output"])
+        tools.run("stop_background", {"job_id": run_id, "_conv": "c1"}, "read", str(self.ws))
 
     def test_sandbox_internal_runner_is_not_a_model_tool(self):
         self.assertNotIn("run_command_bg", tools.BY_NAME)
