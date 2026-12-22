@@ -498,4 +498,8 @@ I18N.register({
   "已启动": "Started",
   "已读取": "Read",
   "已查看": "Viewed",
+  "拖动调整回答宽度": "Drag to resize the answer",
+  "轮次选择": "Turn navigator",
+  "跳到第 {turn} 轮": "Jump to turn {turn}",
+  "第 {turn} 轮": "Turn {turn}",
 });

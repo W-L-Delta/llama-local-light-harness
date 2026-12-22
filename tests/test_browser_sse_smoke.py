@@ -426,6 +426,55 @@ class BrowserSseSmokeCase(unittest.TestCase):
         self.assertTrue((self.ws / "after_reload.txt").is_file(), "恢复后的允许必须真的执行工具")
         self.assertEqual((self.ws / "after_reload.txt").read_text(encoding="utf-8"), "审批后写入")
 
+    def test_15_dsh_width_drag_and_turn_rail_in_real_browser(self):
+        # 纯前端布局：预写 8 轮会话文件，用 CDP 的真实鼠标事件检查 DSH 同款的两侧宽度
+        # 拖柄、localStorage 持久化、轮次条悬停预览、点击跳轮和硬刷新恢复。
+        self._reset()
+        messages = []
+        for i in range(1, 9):
+            messages.append({"role": "user", "content": f"第{i}轮问题：请检查布局"})
+            messages.append({"role": "assistant", "content": f"第{i}轮回答：" +
+                             "用于撑高页面并验证轮次导航与宽度拖动的内容。" * 18})
+        body = {"v": 1, "id": "c1", "wsId": "w1", "title": "布局检查",
+                "messages": messages, "summary": "", "summaryUpTo": 0}
+        msg_dir = self.data / "session-messages"
+        msg_dir.mkdir(parents=True, exist_ok=True)
+        (msg_dir / "c1.json").write_text(json.dumps(body, ensure_ascii=False), encoding="utf-8")
+        payload = self._run_smoke("layout", "/chat", extra=("--timeout", "60000"))
+        before, hovered = payload["before"], payload["hovered"]
+        self.assertEqual(payload["errors"], [], payload["errors"])
+        self.assertEqual(before["handles"], 2)
+        self.assertEqual(before["widthVar"], "860px")
+        self.assertAlmostEqual(before["threadWidth"], 860, delta=1)
+        self.assertAlmostEqual(before["composerWidth"], 860, delta=1)
+        self.assertFalse(before["railHidden"], "1600px 宽屏应显示轮次选择条")
+        self.assertEqual(before["marks"], 8)
+        self.assertEqual(before["active"], "8", "渲染后滚到底，最后一轮应是活动刻度")
+        self.assertGreater(before["scrollTop"], 0)
+        self.assertNotEqual(before["restTransform"], before["activeTransform"])
+        self.assertTrue(payload["hoveredClass"], "悬停的非当前轮刻度应放大")
+        self.assertFalse(hovered["previewHidden"])
+        self.assertIn("第1轮问题", hovered["previewPrompt"])
+        self.assertIn("第1轮回答", hovered["previewResponse"])
+        self.assertTrue(payload["jumped"], "点击第一轮刻度应把活动轮次与滚动位置带到第一轮")
+        self.assertEqual(payload["afterJump"]["active"], "1")
+        self.assertLess(payload["afterJump"]["scrollTop"], before["scrollTop"])
+        right = payload["afterRight"]
+        self.assertEqual(right["widthVar"], "1060px")
+        self.assertAlmostEqual(right["threadWidth"], 1060, delta=1)
+        self.assertAlmostEqual(right["composerWidth"], 1060, delta=1)
+        self.assertEqual(right["saved"], "1060", "鼠标松开后应写入 localStorage")
+        self.assertFalse(right["railHidden"], "拖宽后仍留有足够左侧留白")
+        left = payload["afterLeft"]
+        self.assertEqual(left["widthVar"], "1100px", "左拖柄向左拖 20px 应再宽 40px")
+        self.assertEqual(left["saved"], "1100")
+        self.assertTrue(payload["reloadedReady"], "硬刷新后页面与新模块应就绪")
+        reload = payload["afterReload"]
+        self.assertEqual(reload["widthVar"], "1100px", "硬刷新后应从 localStorage 恢复宽度")
+        self.assertAlmostEqual(reload["threadWidth"], 1100, delta=1)
+        self.assertAlmostEqual(reload["composerWidth"], 1100, delta=1)
+        self.assertEqual(reload["saved"], "1100")
+
 
 if __name__ == "__main__":
     unittest.main()
