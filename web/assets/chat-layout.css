@@ -184,3 +184,53 @@ main { --tlh-chat-width: 860px; }
 @media (prefers-reduced-motion: reduce) {
   .width-handle::after, .turn-rail-mark::before { transition: none; }
 }
+
+/* ---- ask_user 询问卡片：与普通回答气泡同一表面，自适应背景字色不再白字压白底 ----
+   历史/重载后的卡片是 .thread 的直接子项（原先没有 bubble 外壳），使用与
+   `.row.assistant .bub` 完全相同的渐变/边框/圆角并左对齐到回答气泡；实时卡片
+   本来就挂在 assistant .bub 内，改成透明无边框，直接复用外层普通气泡的背景。
+   卡内的按钮/文本框是实色 --field 小岛，必须恢复主题原字色（而不是 .chat
+   按背景图亮度切出的自适应 --text），否则深色背景图上仍是白字白底。 */
+.thread > .ask-row {
+  justify-content: flex-start;
+  margin: 0;
+  padding-left: 43px; /* assistant avatar 32px + gap 11px：与普通回答气泡左边对齐 */
+}
+.thread > .ask-row .ask-card {
+  flex: 1 1 auto;
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 11px 15px;
+  border: 1px solid var(--line);
+  border-radius: 6px 17px 17px 17px;
+  color: var(--text);
+  background: linear-gradient(135deg, var(--accent-soft), var(--accent-faint));
+  box-shadow: 0 4px 18px rgba(15, 23, 42, .035);
+  line-height: 1.72;
+}
+.bub .ask-row {
+  justify-content: flex-start;
+  margin: 6px 0 0;
+}
+.bub .ask-row:first-child { margin-top: 0; }
+.bub .ask-row .ask-card {
+  flex: 1 1 auto;
+  box-sizing: border-box;
+  min-width: 0;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.ask-card .btn,
+.ask-card textarea {
+  color: var(--theme-text);
+  background: var(--field);
+  border: 1px solid var(--line2);
+  text-shadow: none;
+}
+.ask-card .btn:hover { border-color: var(--line2); }
+.ask-card .btn:disabled,
+.ask-card textarea:disabled { opacity: .58; cursor: default; }
+.ask-card textarea::placeholder { color: var(--theme-dim2); }

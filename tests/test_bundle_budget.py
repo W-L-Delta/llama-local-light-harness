@@ -57,8 +57,9 @@ WEB = ROOT / "web"
 # 2026-12-22：加入 DSH 风格回答宽度两侧拖柄（width-controls.js，指针捕获/滚轮透传/
 # localStorage 记住）和轮次选择条（turn-rail.js，固定节距刻度/悬停预览/点击跳轮），
 # 新增独立 chat-layout.css（不改 chat.css 的 40KB 单文件预算），随后后台 stop/list 的 trace 标签
-# 与英文词条再 +358 B；最终 LF 实测 web **527,059 B** / 聊天页 **425,778 B**，
-# 仍按约 1% 余量显式上调 TOTAL_BUDGET=532,000、CHAT_BUDGET=430,000。
+# 与英文词条再 +358 B；再补 ask_user 卡片表面/实色控件主题色统一（chat-layout.css +1798 B，
+# tools-ui.js 去掉内联样式 -145 B）；最终 LF 实测 web **528,712 B** / 聊天页 **425,633 B**，
+# 仍在按约 1% 余量显式上调的 TOTAL_BUDGET=532,000、CHAT_BUDGET=430,000 内。
 TOTAL_BUDGET = 532_000
 CHAT_BUDGET = 430_000
 MAX_SINGLE_FILE = 40_000        # 单个文件上限（现在最大是 assets/chat.css 约 39.4KB）

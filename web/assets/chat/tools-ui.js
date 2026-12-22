@@ -175,7 +175,6 @@
     const card = document.createElement("div");
     card.className = "ask-card";
     card.dataset.callId = String((action && action.callId) || "");
-    card.style.cssText = "flex:1;border:1px solid var(--border,#444);border-radius:10px;padding:10px 12px;background:var(--panel2,transparent)";
     const title = document.createElement("div");
     title.style.cssText = "font-size:11px;color:var(--dim2);margin-bottom:5px";
     title.textContent = I18N.t("模型想问你：");
