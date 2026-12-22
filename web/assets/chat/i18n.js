@@ -486,4 +486,13 @@ I18N.register({
   "请输入回答": "Enter an answer",
   "提交回答失败": "Could not submit answer",
   "回答": "Answer",
+  "正在准备请求…": "Preparing the request…",
+  "正在处理上下文（Prefill）…": "Processing context (Prefill)…",
+  "正在调用工具：{name}…": "Calling tool: {name}…",
+  "正在继续生成回答…": "Continuing the answer…",
+  "正在生成回答…": "Generating the answer…",
+  "界面数据已刷新": "Interface data refreshed",
+  "刷新失败：{msg}": "Refresh failed: {msg}",
+  "停止失败：{msg}": "Stop failed: {msg}",
+  "事件流提前结束": "The event stream ended early",
 });

@@ -2,9 +2,8 @@
 // queue.js —— 提前布置任务：AI 还在回答时先排队，本轮结束后按顺序自动发送
 // 说明：与同目录模块共享全局作用域（classic script），加载顺序见 main.js 的 import 图。
 
-  // 被「停止 / 请求失败」暂停的会话 id；只影响自动发送，队列本身还在，点 ▶ 可以继续。
-  // 刷新后不保留（队列持久化在会话里，暂停状态不持久化）。
-  let pausedConv = "";
+  // 被「停止 / 请求失败」暂停的状态存在 conv.queuePaused（随会话落盘），刷新后仍暂停；
+  // 队列本身仍在，点 ▶ 可以继续。
   // 正在等待 send() 返回的队列发送：防止「立即发送」按钮和自动发送同时出队两条
   let queueSending = false;
 
@@ -32,13 +31,14 @@
 
   function queuePaused(convId) {
     const c = convForQueue(convId);
-    return !!c && pausedConv === c.id;
+    return !!(c && c.queuePaused);
   }
 
   function queueSetPaused(on, convId) {
     const c = convForQueue(convId);
     if (!c) return;
-    pausedConv = on ? c.id : "";
+    c.queuePaused = !!on;
+    save();
     renderQueue();
   }
 
@@ -51,7 +51,7 @@
       text: body.slice(0, 20000),
       at: Date.now(),
     }]);
-    pausedConv = "";
+    c.queuePaused = false;
     save();
     renderQueue();
     return true;
@@ -61,7 +61,7 @@
     const c = convForQueue(convId || (conv() && conv().id));
     if (!c) return;
     c.queue = queueList(c.id).filter((it) => it && it.id !== id);
-    if (!c.queue.length && pausedConv === c.id) pausedConv = "";
+    if (!c.queue.length) c.queuePaused = false;
     save();
     renderQueue();
   }
@@ -73,7 +73,7 @@
     if (!list.length) return null;
     const item = list.shift();
     c.queue = list;
-    if (!list.length && pausedConv === c.id) pausedConv = "";
+    if (!list.length) c.queuePaused = false;
     save();
     renderQueue();
     return item;

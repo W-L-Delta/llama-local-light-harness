@@ -6,7 +6,7 @@ const path = require("path");
 const vm = require("vm");
 
 const src = path.join(__dirname, "..", "..", "web", "assets", "chat", "agent-client.js");
-const sandbox = { window: {}, TextDecoder: TextDecoder };
+const sandbox = { window: {}, TextDecoder: TextDecoder, TextEncoder: TextEncoder, setTimeout: setTimeout };
 vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(src, "utf8"), sandbox, { filename: "agent-client.js" });
 const A = sandbox.window;
@@ -93,6 +93,51 @@ for (const size of [1, 3, 7, 64]) {
   const coreSrc = require("fs").readFileSync(
     require("path").join(__dirname, "..", "..", "web", "assets", "chat", "core.js"), "utf8");
   ok(!/serverAgent/.test(coreSrc), "设置里不该再出现 serverAgent");
+
+  // ---- attach 请求：只带会话、回合 id 与已收到事件数 ----
+  const readDone = { getReader: () => ({ read: async () => ({ done: true }) }) };
+  sent.length = 0;
+  sandbox.fetch = async (url, init) => {
+    sent.push({ url, body: JSON.parse(init.body) });
+    return { ok: true, status: 200, body: readDone, json: async () => ({}) };
+  };
+  await A.streamAgentTurn({ conv: "c1", attach: "t_abc", since: 5 });
+  eq(sent[0].url, "/api/agent/attach", "重连打 attach 端点");
+  eq(sent[0].body, { conv: "c1", turn_id: "t_abc", since: 5 }, "游标与回合 id 传给服务端");
+
+  // ---- followAgentTurn：连接意外结束，不带终止事件时按已收事件数续订阅 ----
+  const encoder = new TextEncoder();
+  const sse = (type, data) => "event: " + type + "\ndata: " + JSON.stringify(data) + "\n\n";
+  const part = [
+    sse("turn.started", { type: "turn.started", turn_id: "t_live", conv: "c1" }),
+    sse("message.delta", { type: "message.delta", channel: "reasoning", text: "想" }),
+    sse("message.delta", { type: "message.delta", channel: "content", text: "你" }),
+  ].join("");
+  const tail = [
+    sse("message.delta", { type: "message.delta", channel: "content", text: "好" }),
+    sse("turn.finished", { type: "turn.finished", turn_id: "t_live", finish_reason: "stop", message: {} }),
+  ].join("");
+  function chunksResponse(text) {
+    const chunks = [encoder.encode(text)];
+    let i = 0;
+    return { ok: true, status: 200, body: { getReader: () => ({ read: async () =>
+      i < chunks.length ? { done: false, value: chunks[i++] } : { done: true } }) } };
+  }
+  sent.length = 0;
+  sandbox.fetch = async (url, init) => {
+    sent.push({ url, body: JSON.parse(init.body) });
+    return chunksResponse(sent.length === 1 ? part : tail);
+  };
+  const followed = [];
+  await A.streamAgentTurn({ conv: "c1", prompt: "hi", follow: true,
+    onEvent: (ev) => followed.push([ev.type, ev.data.text || ""]) });
+  eq(sent[0].url, "/api/agent/stream", "首连启动新回合");
+  eq(sent[1].url, "/api/agent/attach", "意外断流后续订 attach");
+  eq(sent[1].body, { conv: "c1", turn_id: "t_live", since: 3 }, "从已收 3 个事件之后续订");
+  eq(followed.map((x) => x[0]), ["turn.started", "message.delta", "message.delta",
+    "message.delta", "turn.finished"], "续订不重放已收到的事件");
+  eq(followed.filter((x) => x[0] === "message.delta").map((x) => x[1]).join(""), "想你好",
+    "续订前后正文连续");
 
   // 汇总必须放在异步块里：否则会在 await 之前打印，数字是错的
   if (process.exitCode) {

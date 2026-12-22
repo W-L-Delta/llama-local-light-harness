@@ -2,24 +2,20 @@
 """HTTP 适配：`/api/agent/run`（非流式）与 `/api/agent/stream`（SSE）。
 
 **薄适配层**：这里不推导权限、不写循环、不组装 prompt。权威来自 `agent.view`，
-循环在 `agent.loop`，装配在 `agent.runtime`。请求体只认三个字段：
-
-    {"conv": "...", "prompt": "...", "summary_up_to": 0}
-
-`level` / `workspace` / `role` 即使出现在请求体里也**不会被读取**（设计文档 §5.4）：
-`_prepare()` 直接把整个 payload 丢掉，只取上面三个。要伪造权限，得先改服务端会话文件。
-
-阶段 2 的定位是"并行运行"：老的浏览器控制面仍是默认路径，这里是开关后面的新路径，
-所以两者都不写会话文件——落库所有权在阶段 3 切换。
+循环在 `agent.loop`，装配在 `agent.runtime`，后台回合登记在 `agent.runs`。
+`/stream` 启动后台回合并把当前连接作为第一个订阅者；`/attach` 从事件缓冲续订，
+`/cancel` 显式取消，`/runs` 列出活跃回合。请求体里的 `level` / `workspace` / `role`
+不会被读取；`_prepare()` 只用 conv/prompt/summary 等字段并从服务端推导权威。
 """
 
 from __future__ import annotations
 
 import json
+import secrets
 import time
 
+from agent import runs as agent_runs
 from agent import runtime
-from agent.events import encode
 from agent.prompt import MAX_FILES, attach_files
 from agent.loop import run_turn
 
@@ -49,13 +45,75 @@ def post_0_agent_run(h, path, payload, A):  # noqa: N802 - 路由函数命名跟
     })
 
 
-def post_1_agent_stream(h, path, payload, A):  # noqa: N802
-    """流式：每个协议事件一帧 SSE，`turn.finished` / `error` 之后关闭连接。
+def _sse_frame(data: dict) -> str:
+    return "event: {0}\ndata: {1}\n\n".format(
+        data.get("type", "message"), json.dumps(data, ensure_ascii=False, separators=(",", ":")))
 
-    落库所有权在服务端：`session` 注入的是 `_SessionSink`，loop 每产出一条消息
-    就写进会话文件（浏览器不再整包写会话）。客户端中途断开时不是简单放弃：
-    先把取消信号打上，再把生成器**排空**——loop 会在下一个检查点收尾并把
-    "中断"占位写进会话，下次打开还能看到半截回答。
+
+def _terminal_events(ctx, code: str, message: str, turn_id: str = "") -> list[dict]:
+    """异常收尾的 error + turn.finished(error)；不依赖 Builder 的当前状态。"""
+    turn = turn_id or ("t_err_" + secrets.token_hex(3))
+    detail = str(message)[:300]
+    return [
+        {"type": "error", "code": code, "message": detail,
+         "error_id": "e_" + secrets.token_hex(3)},
+        {"type": "turn.finished", "turn_id": turn, "finish_reason": "error",
+         "message": {"role": "assistant", "content": "", "failed": True, "failure": detail},
+         "usage": None},
+    ]
+
+
+def _emit_terminal(h, ctx, code: str, message: str, turn_id: str = "") -> None:
+    """在已经发过 SSE 头之后补一个 error + turn.finished(error)。"""
+    for data in _terminal_events(ctx, code, message, turn_id):
+        try:
+            h._stream_write(_sse_frame(data))
+        except Exception:  # noqa: BLE001 - 客户端已经走了
+            return
+
+
+def _serve_job(h, job, since: int = 0) -> None:
+    """把后台回合的事件镜像给一条 SSE 连接；写失败只退订，不取消生成。"""
+    cursor = max(0, int(since))
+    try:
+        while True:
+            gone = getattr(h, "_client_gone", None)
+            if callable(gone):
+                try:
+                    if gone():
+                        return
+                except Exception:  # noqa: BLE001 - 探活失败按断开处理
+                    return
+            batch, done = job.wait_events(cursor, 0.2)
+            for data in batch:
+                if not h._stream_write(_sse_frame(data)):
+                    return
+                cursor += 1
+            if done and cursor >= job.count():
+                return
+    finally:
+        h._stream_end()
+
+
+def _run_background_turn(job, ctx) -> None:
+    ctx["turn_id"] = job.turn_id
+    try:
+        for event in run_turn(**ctx):
+            job.publish(event)
+    except Exception as exc:  # noqa: BLE001 - 生产线程不能静默死掉，必须发终止帧
+        if job.terminal:
+            return
+        for data in _terminal_events(ctx, "agent_internal", "服务端控制面异常：" + str(exc),
+                                     job.turn_id):
+            job.publish(data)
+
+
+def post_1_agent_stream(h, path, payload, A):  # noqa: N802
+    """启动一个服务端后台回合，并把当前 HTTP 请求作为它的第一个 SSE 订阅者。
+
+    落库与生成都在独立线程里；连接断开只结束 `_serve_job` 的订阅，loop 继续跑完并
+    正常落库。页面重新加载后用 `/api/agent/attach` 从事件缓冲重放并继续跟随；停止
+    必须走 `/api/agent/cancel`。
     """
     from agent.cancel import CancelSignal
 
@@ -68,81 +126,69 @@ def post_1_agent_stream(h, path, payload, A):  # noqa: N802
     signal = CancelSignal()
     ctx["signal"] = signal
     regen = bool(payload.get("regen")) if isinstance(payload, dict) else False
+    conv = str(getattr(ctx.get("view"), "conv", "") or "")
+    model = str(getattr(ctx.get("view"), "alias", "") or "")
+    try:
+        job = agent_runs.create(conv, model, signal)
+    except agent_runs.TurnRejected as exc:
+        return h._error(str(exc), exc.status)
     if not h._stream_start():
+        agent_runs.drop(job)
         return                       # 长连接额度已满，_stream_start 已经回过 503
-    write_ok = True
-    stop_watch = None
-    # 审批等待/工具执行期间没有事件可写，单靠 _stream_write 发现不了客户端关页；
-    # 独立探活线程在 FIN 到达时打取消信号，让 loop 尽快收尾。
-    try:
-        import threading
-
-        if hasattr(h, "_client_gone"):
-            stop_watch = threading.Event()
-
-            def _watch_client() -> None:
-                while not stop_watch.wait(0.5):
-                    try:
-                        if h._client_gone():
-                            signal.abort("客户端断开")
-                            return
-                    except Exception:  # noqa: BLE001 - 探活失败就退出，不影响主流程
-                        return
-
-            threading.Thread(target=_watch_client, daemon=True, name="agent-client-watch").start()
-    except Exception:  # noqa: BLE001 - 线程起不来不能挡住这一轮
-        stop_watch = None
-    try:
-        if not regen and ctx.get("session") is not None:
-            try:
-                ctx["session"].append(ctx["user_message"])
-            except Exception as exc:  # noqa: BLE001 - 已经发过 SSE 头，只能回事件
-                _emit_terminal(h, ctx, "session_write_failed",
-                               "无法写入会话：" + str(exc))
-                return
-        for event in run_turn(**ctx):
-            if not write_ok:
-                continue             # 已经断了：只排空，不再写
-            frame = "event: {0}\ndata: {1}\n\n".format(
-                event.type, json.dumps(encode(event), ensure_ascii=False, separators=(",", ":")))
-            if not h._stream_write(frame):
-                write_ok = False
-                signal.abort("客户端断开")
-    except Exception as exc:  # noqa: BLE001 - 流已开始，必须给客户端一个终止事件
-        if write_ok:
-            _emit_terminal(h, ctx, "agent_internal", "服务端控制面异常：" + str(exc))
-    finally:
-        if stop_watch is not None:
-            stop_watch.set()
-        h._stream_end()
-
-
-def _emit_terminal(h, ctx, code: str, message: str) -> None:
-    """在已经发过 SSE 头之后补一个 error + turn.finished(error)。
-
-    不依赖 loop 的 Builder（生成器可能已经抛错），直接按协议发两帧；
-    客户端 agent-render 会正常走错误收尾。
-    """
-    import secrets
-
-    view = ctx.get("view")
-    turn = "t_err_" + secrets.token_hex(3)
-    error_id = "e_" + secrets.token_hex(3)
-    error = {
-        "type": "error", "code": code, "message": str(message)[:300], "error_id": error_id,
-    }
-    finished = {
-        "type": "turn.finished", "turn_id": turn, "finish_reason": "error",
-        "message": {"role": "assistant", "content": "", "failed": True,
-                    "failure": str(message)[:300]},
-        "usage": None,
-    }
-    for event in (error, finished):
+    ctx["turn_id"] = job.turn_id
+    if not regen and ctx.get("session") is not None:
         try:
-            h._stream_write("event: {0}\ndata: {1}\n\n".format(
-                event["type"], json.dumps(event, ensure_ascii=False, separators=(",", ":"))))
-        except Exception:  # noqa: BLE001 - 客户端已经走了
+            # 先把提问写盘，再启动生成：刷新后 /api/sessions 立刻看得到这一轮。
+            ctx["session"].append(ctx["user_message"])
+        except Exception as exc:  # noqa: BLE001 - 已经发过 SSE 头，只能回事件
+            for data in _terminal_events(ctx, "session_write_failed",
+                                         "无法写入会话：" + str(exc), job.turn_id):
+                job.publish(data)
+            agent_runs.finish(job)
+            _serve_job(h, job, 0)
             return
+    try:
+        agent_runs.launch(job, lambda item: _run_background_turn(item, ctx))
+    except Exception as exc:  # noqa: BLE001 - 线程起不来也要给订阅者终止帧
+        for data in _terminal_events(ctx, "agent_internal",
+                                     "服务端控制面异常：" + str(exc), job.turn_id):
+            job.publish(data)
+        agent_runs.finish(job)
+    _serve_job(h, job, 0)
+
+
+def post_1b_agent_attach(h, path, payload, A):  # noqa: N802
+    """订阅已有后台回合：`since` 是已收到的顶层事件数；先重放缓冲，再继续跟随。"""
+    conv = str(payload.get("conv") or "").strip()
+    if not conv:
+        return h._error("缺少 conv", 400)
+    job = agent_runs.get(conv, str(payload.get("turn_id") or "").strip())
+    if job is None:
+        return h._error("没有可恢复的进行中回合", 404)
+    try:
+        since = int(payload.get("since") or 0)
+    except (TypeError, ValueError):
+        return h._error("since 必须是非负整数", 400)
+    if since < 0 or since > job.count():
+        return h._error("since 超出范围", 400)
+    if not h._stream_start():
+        return
+    _serve_job(h, job, since)
+
+
+def post_1c_agent_cancel(h, path, payload, A):  # noqa: N802
+    """显式取消当前会话的回合；幂等，供前端「停止」使用而不是断开连接。"""
+    conv = str(payload.get("conv") or "").strip()
+    if not conv:
+        return h._error("缺少 conv", 400)
+    job = agent_runs.cancel(conv, str(payload.get("turn_id") or "").strip())
+    return h._json({"ok": True, "found": bool(job),
+                    "turn_id": job.turn_id if job is not None else ""})
+
+
+def post_1d_agent_runs(h, path, payload, A):  # noqa: N802
+    """列出正在后台生成的回合；刷新后的页面据此恢复忙碌态与订阅。"""
+    return h._json({"ok": True, "runs": agent_runs.list_active()})
 
 
 def post_2_agent_upload(h, path, payload, A):  # noqa: N802
@@ -523,6 +569,9 @@ def _int_or(raw, default: int) -> int:
 ROUTES = {
     "/api/agent/run": post_0_agent_run,
     "/api/agent/stream": post_1_agent_stream,
+    "/api/agent/attach": post_1b_agent_attach,
+    "/api/agent/cancel": post_1c_agent_cancel,
+    "/api/agent/runs": post_1d_agent_runs,
     "/api/agent/upload": post_2_agent_upload,
     "/api/agent/summarize": post_3_agent_summarize,
     "/api/agent/delete": post_4_agent_delete,

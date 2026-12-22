@@ -4,10 +4,15 @@
 //       这里只剩 renderAll() 与 /v1/models 连接逻辑。共享全局作用域，加载顺序见 main.js 的 import 图。
 
   function renderAll() {
-    renderWs(); renderConvs(); renderHeader(); renderChat(); fillSettings(); updatePermChip(); refreshCtx();
+    // 设置弹窗打开期间的重绘（后台 409 重载、软刷新等）不能把未保存的表单覆盖回已保存值。
+    const settingsOpen = !!(window.setMask && window.setMask.style.display !== "none");
+    renderWs(); renderConvs(); renderHeader(); renderChat();
+    if (!settingsOpen) fillSettings();
+    updatePermChip(); refreshCtx();
     if (typeof window.syncStreamMirror === "function") window.syncStreamMirror();
     if (typeof window.refreshBusyUI === "function") window.refreshBusyUI();
     if (window.I18N) I18N.apply(document);
+    if (typeof window.agentAfterRender === "function") window.agentAfterRender();
   }
 
   // 下拉选项的签名：内容不变时 connect() 不重建 <option>（F-09）。

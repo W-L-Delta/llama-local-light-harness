@@ -48,7 +48,8 @@ _ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 # toolsSig / toolsNotice 是服务端自有的权限/工具签名与给模型的权限说明（W8），
 # 浏览器不参与计算，合并 UI 状态时保留磁盘值。
 _META_KEYS = ("title", "createdAt", "perm", "autoApprove", "trustAsked",
-              "draft", "model", "userPick", "ctxUsed", "queue", "toolsSig", "toolsNotice")
+              "draft", "model", "userPick", "ctxUsed", "queue", "queuePaused",
+              "toolsSig", "toolsNotice")
 
 _SESS_LOCK = threading.Lock()
 

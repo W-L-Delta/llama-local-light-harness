@@ -19,11 +19,13 @@ CDP 起不来时自动 skip，耗时与机器有关），第五条由 `tests/tes
 3. **写操作审批**：让它写文件 → 弹审批框；拒绝则文件不存在且模型收到"用户拒绝执行"，
    允许则文件写入、回答继续，审计都有记录。
    *自动化：`test_3_approval_allow_writes_the_file` / `test_4_approval_deny_does_not_write`。*
-4. **中断**：长回答中途点停止 → 半截回答保留；刷新后仍能看到带「中断」标记的这一轮。
-   *自动化：`test_5_abort_keeps_partial_answer` + `test_api_agent_http` 的断线用例。*
+4. **中断**：长回答中途点停止 → 经显式 `/api/agent/cancel` 取消，半截回答保留；刷新后仍能看到带「中断」标记的这一轮。
+   *自动化：`test_5_abort_keeps_partial_answer` + `test_api_agent_http.RefreshResumeContractCase.test_cancel_is_explicit_and_keeps_partial_answer`。*
 5. **多窗口**：两个窗口同时用一个会话 → 不互相覆盖。
    *自动化：`test_api_agent_http` 的 6 路并发（真面板子进程）+ `test_agent_sessions` 的 8 线程用例。*
    UI 上的"重新加载"提示仍建议人眼确认一次。
+6. **刷新续传**（2026-12-22）：长回答中浏览器硬刷新 → 服务端后台回合继续、新页面自动 `/api/agent/attach` 重放并跟随，最终消息完整且不标 interrupted；原生壳聊天页「刷新」走软刷新，设置弹窗/未保存草稿/进行中的流都保留；首字前/先调工具时气泡有阶段提示而非空白。
+   *自动化：`test_browser_sse_smoke` 的 `test_10_prefill...` / `test_11_soft_refresh...` / `test_12_hard_reload...` / `test_13_tool_first...`；HTTP 契约 `RefreshResumeContractCase`；登记表单测 `test_agent_turns`；静态守卫 `test_agent_refresh_resume`；JS 游标续订 `tests/js/agent_client.test.cjs`。*
 
 ## 信任等级与每工具限额（2026-12-12 改版；2026-12-15 C 方案收口）
 

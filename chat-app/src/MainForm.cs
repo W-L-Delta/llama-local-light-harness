@@ -285,7 +285,18 @@ namespace LlamaChat
         private void ReloadCurrent()
         {
             WebView2 cur = consoleView.Visible ? consoleView : chatView;
-            if (cur.CoreWebView2 != null) cur.CoreWebView2.Reload();
+            if (cur.CoreWebView2 == null) return;
+            if (cur == chatView && chatLoaded)
+            {
+                // 聊天页的「刷新」只重取数据：软刷新不关设置弹窗，也不切断后台回合的订阅。
+                try
+                {
+                    cur.CoreWebView2.PostWebMessageAsJson("{\"type\":\"soft-refresh\"}");
+                    return;
+                }
+                catch { }
+            }
+            cur.CoreWebView2.Reload();
         }
 
         private void ToggleFloat()

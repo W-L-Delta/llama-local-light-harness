@@ -27,7 +27,12 @@ const DEF_SETTINGS = { base: "http://127.0.0.1:8080",
     }
     return null;
   }
-  function streamForConv(id) { return streams.get(String(id || "")) || null; }
+  function localStreamForConv(id) { return streams.get(String(id || "")) || null; }
+  function streamForConv(id) {
+    return localStreamForConv(id)
+      || (typeof window.remoteRunForConv === "function" ? window.remoteRunForConv(id) : null)
+      || null;
+  }
   function convBusy(id) { return !!streamForConv(id); }
   function activeConvId() {
     try {
@@ -78,7 +83,9 @@ const DEF_SETTINGS = { base: "http://127.0.0.1:8080",
     const target = String(c.model || window.modelId || "");
     if (!target) return { ok: false, reason: "no-model", message: I18N.t("模型还没选") };
     if (convBusy(cid)) return { ok: false, reason: "busy", message: I18N.t("这个会话正在回答") };
-    const others = Array.from(streams.values()).filter((s) => String(s.convId) !== cid);
+    const others = Array.from(streams.values())
+      .concat(typeof window.remoteRunList === "function" ? window.remoteRunList() : [])
+      .filter((s) => String(s.convId) !== cid);
     if (!others.length) return { ok: true, model: target };
     const loaded = loadedModelIds();
     const slots = modelParallel(target);
@@ -550,6 +557,7 @@ window.DEFAULT_ACCENT = DEFAULT_ACCENT;
   window.isActivateKey = isActivateKey;
   window.bindActivate = bindActivate;
   window.streamForConv = streamForConv;
+  window.localStreamForConv = localStreamForConv;
   window.convBusy = convBusy;
   window.activeConvBusy = activeConvBusy;
   window.activeStream = activeStream;

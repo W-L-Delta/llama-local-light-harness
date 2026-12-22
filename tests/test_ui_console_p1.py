@@ -220,8 +220,11 @@ class GtkConsoleLazyLoadTest(unittest.TestCase):
                       "浮出状态下刷新要认浮出窗口")
         self.assertIn("ensure_console_loaded()", block)
         self.assertIn("console.reload()", block)
-        # 没浮出时仍按 notebook 当前页刷新
-        self.assertIn("(console if idx == 1 else chat).reload()", block)
+        # 没浮出时控制台仍整页重载；聊天页改为软刷新，不能打断后台回合或关闭弹窗
+        self.assertIn("if idx == 1:\n                console.reload()", block)
+        self.assertIn("chat.run_javascript(\"window.tlhSoftRefresh&&window.tlhSoftRefresh()\"", block)
+        self.assertIn("except Exception:\n                    chat.reload()", block)
+        self.assertNotIn("(console if idx == 1 else chat).reload()", block)
 
 
 if __name__ == "__main__":

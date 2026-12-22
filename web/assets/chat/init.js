@@ -61,6 +61,7 @@
     refreshModelCards();   // 控制台改的思考档位要立刻作用到已打开的对话页
     loadModelLook();
   }
+  window.refreshPeripheral = refreshPeripheral;
   window.addEventListener("focus", refreshPeripheral);
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") refreshPeripheral();
@@ -68,6 +69,7 @@
       renderAll();
       applyDraft();          // 恢复上次没发出的草稿（按会话存）
       connect();
+      if (typeof window.initAgentRuns === "function") window.initAgentRuns();
       // 只有当前会话在回答时跳过轮询；别的会话后台回答不影响当前模型列表刷新。
       setInterval(() => { if (!window.activeConvBusy || !window.activeConvBusy()) connect(); }, 8000);
       const scrollBox = $("chatScroll");

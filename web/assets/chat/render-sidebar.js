@@ -46,9 +46,9 @@
         ev.stopPropagation();
         const ok = await confirmDlg(I18N.t("删除工作区"), I18N.t("删除「{name}」及其 {n} 个会话？此操作不可撤销。", { name: wsNameText(w), n: w.convs.length }));
         if (!ok) return;
-        w.convs.forEach((cc) => {
-          if (typeof window.convBusy === "function" && window.convBusy(cc.id)) stopStream(cc.id);
-        });
+        for (const cc of w.convs) {
+          if (typeof window.convBusy === "function" && window.convBusy(cc.id)) await stopStream(cc.id);
+        }
         state.workspaces = state.workspaces.filter((x) => x.id !== w.id);
         if (!state.workspaces.length) {
           try { await createWorkspace(window.LEGACY_DEFAULTS.wsDefault); } catch (e) { toast(I18N.t("创建默认工作区失败：{msg}", { msg: e.message })); }
@@ -275,7 +275,7 @@
           const ok = await confirmDlg(I18N.t("删除会话"), I18N.t("删除「{name}」？此操作不可撤销。", { name: convTitleText(c) }));
           if (!ok) return;
         }
-        if (typeof window.convBusy === "function" && window.convBusy(c.id)) stopStream(c.id);
+        if (typeof window.convBusy === "function" && window.convBusy(c.id)) await stopStream(c.id);
         const w = ws();
         w.convs = w.convs.filter((x) => x.id !== c.id);
         if (!w.convs.length) w.convs.push(newConv());
