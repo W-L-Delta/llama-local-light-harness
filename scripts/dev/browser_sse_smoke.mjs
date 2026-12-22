@@ -272,6 +272,62 @@ async function main() {
       return 0;
     }
 
+    if (String(args.mode || "") === "ask-surface") {
+      // ask_user 卡片：模拟自定义背景图的「按背景亮度切字色」状态，检查历史/实时两种
+      // 挂载方式与普通回答气泡同一背景，且卡内实色按钮/输入框恢复主题原字色（不白字白底）。
+      await cdp.send("Emulation.setDeviceMetricsOverride", {
+        width: 1400, height: 900, deviceScaleFactor: 1, mobile: false,
+      }, sessionId);
+      if (!(await waitFor("!!(window.state && window.conv && window.addRow && window.showAskQuestion && window.renderTrace && window.syncWelcomeState)", 30000))) {
+        throw new Error("询问卡片场景：聊天页没有就绪");
+      }
+      const snapshot = JSON.parse(await evaluate(`(() => {
+        const app = document.getElementById("app");
+        const thread = document.getElementById("thread");
+        window.__hasModelBackground = true;
+        const liveBub = window.addRow("assistant", "普通回答", null, null, null, "qwen");
+        window.showAskQuestion(liveBub, {
+          callId: "live-ask", question: "实时询问：选一个", options: ["甲", "乙"], ticket: "surface-test",
+        });
+        const tc = { id: "hist-ask", type: "function", function: {
+          name: "ask_user", arguments: JSON.stringify({ question: "历史询问：选一个", options: ["A", "B"] }),
+        } };
+        window.renderTrace(null, tc, "用户回答：A", thread);
+        window.syncWelcomeState();
+        app.classList.add("has-model-bg", "bg-ink-light");
+        app.classList.remove("bg-ink-dark", "no-text-outline");
+        const liveCard = liveBub.querySelector(".ask-card");
+        const histCard = thread.querySelector(":scope > .ask-row .ask-card");
+        if (!liveCard || !histCard) throw new Error("ask cards missing");
+        const cs = (el) => getComputedStyle(el);
+        const pick = (el) => ({
+          left: Number(el.getBoundingClientRect().left.toFixed(1)),
+          width: Number(el.getBoundingClientRect().width.toFixed(1)),
+          color: cs(el).color, bgColor: cs(el).backgroundColor, bgImage: cs(el).backgroundImage,
+          radius: cs(el).borderRadius, borderTop: cs(el).borderTopWidth, padding: cs(el).padding,
+        });
+        const opt = histCard.querySelector(".ask-option");
+        const liveOpt = liveCard.querySelector(".ask-option");
+        const input = liveCard.querySelector(".ask-answer");
+        const questionEl = histCard.querySelector(".ask-question");
+        return JSON.stringify({
+          bodyColor: cs(document.body).color,
+          adaptive: cs(document.querySelector(".chat")).getPropertyValue("--text").trim(),
+          hist: pick(histCard), liveBubble: pick(liveBub), liveCard: pick(liveCard),
+          questionColor: cs(questionEl).color,
+          liveQuestionColor: cs(liveCard.querySelector(".ask-question")).color,
+          titleColor: cs(questionEl.previousElementSibling).color,
+          optionColor: cs(opt).color, optionBg: cs(opt).backgroundColor, optionOpacity: cs(opt).opacity,
+          liveOptionColor: cs(liveOpt).color, liveOptionBg: cs(liveOpt).backgroundColor,
+          inputColor: cs(input).color, inputBg: cs(input).backgroundColor,
+          placeholderColor: getComputedStyle(input, "::placeholder").color,
+        });
+      })()`));
+      const out = { ok: true, mode: "ask-surface", snapshot, errors: clientErrors.slice(0, 8) };
+      console.log(JSON.stringify(out));
+      return 0;
+    }
+
     let switchGate = null;
     let scrollCheck = null;
     let deleteCheck = null;

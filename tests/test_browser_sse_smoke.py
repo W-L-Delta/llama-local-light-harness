@@ -475,6 +475,41 @@ class BrowserSseSmokeCase(unittest.TestCase):
         self.assertAlmostEqual(reload["composerWidth"], 1100, delta=1)
         self.assertEqual(reload["saved"], "1100")
 
+    def test_16_ask_card_uses_bubble_surface_and_readable_controls_on_custom_background(self):
+        # 真实渲染：历史/重载后的 ask_user 卡片在 .thread 顶层、实时卡片在 assistant .bub 内。
+        # 模拟深色背景图的自适应浅色字（bg-ink-light）——卡片表面必须与普通回答气泡一致，
+        # 不能再用浅色 panel2 盖一层导致白字白底；实色按钮/输入框恢复主题原色。
+        self._reset()
+        payload = self._run_smoke("ask-surface", "/chat")
+        snap = payload["snapshot"]
+        self.assertEqual(payload["errors"], [], payload["errors"])
+        self.assertEqual(snap["adaptive"], "rgb(247, 249, 252)", snap)
+        hist, bubble, live = snap["hist"], snap["liveBubble"], snap["liveCard"]
+        self.assertIn("gradient", hist["bgImage"], hist)
+        self.assertEqual(hist["bgImage"], bubble["bgImage"],
+                         "历史询问卡片的背景应与普通 assistant 气泡相同")
+        self.assertEqual(hist["bgColor"], bubble["bgColor"])
+        self.assertEqual(hist["radius"], bubble["radius"])
+        self.assertAlmostEqual(hist["left"], bubble["left"], delta=1.5,
+                               msg="询问卡片应与普通回答气泡左边对齐")
+        self.assertAlmostEqual(hist["width"], bubble["width"], delta=1.5)
+        self.assertEqual(live["bgImage"], "none",
+                         "实时询问卡片在已有回答气泡内不能再叠一层背景")
+        self.assertEqual(live["bgColor"], "rgba(0, 0, 0, 0)")
+        self.assertEqual(live["borderTop"], "0px")
+        self.assertAlmostEqual(live["left"], bubble["left"] + 16, delta=1.5,
+                               msg="实时卡片应贴在气泡的 padding 内，而不是独立凸出")
+        self.assertAlmostEqual(live["width"], bubble["width"] - 32, delta=1.5)
+        self.assertEqual(snap["questionColor"], snap["liveQuestionColor"])
+        self.assertNotEqual(snap["questionColor"], snap["bodyColor"],
+                            "背景图自适应浅色字应仍然生效（问题文字不是深色主题字）")
+        # 实色按钮/输入框里的字必须是原主题字色，不能在浅色 field 上沿用 bg-ink-light 的白字。
+        for key in ("optionColor", "liveOptionColor", "inputColor"):
+            self.assertEqual(snap[key], snap["bodyColor"], f"{key} 应恢复主题原字色")
+        self.assertNotEqual(snap["optionBg"], "rgba(0, 0, 0, 0)")
+        self.assertNotEqual(snap["inputBg"], "rgba(0, 0, 0, 0)")
+        self.assertEqual(snap["optionOpacity"], "0.58", "已结算的选项应明确置灰")
+
 
 if __name__ == "__main__":
     unittest.main()
