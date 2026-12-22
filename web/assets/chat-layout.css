@@ -234,3 +234,38 @@ main { --tlh-chat-width: 860px; }
 .ask-card .btn:disabled,
 .ask-card textarea:disabled { opacity: .58; cursor: default; }
 .ask-card textarea::placeholder { color: var(--theme-dim2); }
+
+/* ---- settings four-module layout (2026-12-23) ---- */
+#settingsMask .settings-dlg { width: min(1420px, 100%); max-width: 100%; max-height: 92vh; border-radius: 18px; }
+#settingsMask .settings-dlg .dlg-h { padding: 15px 20px; }
+#settingsMask .settings-dlg .dlg-b { padding: 16px 20px 18px; }
+#settingsMask .settings-dlg .dlg-f { padding: 12px 20px 15px; }
+.set-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.set-mod { min-width: 0; padding: 13px 14px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--field); }
+.set-mod-title { margin: 0 0 12px; padding-bottom: 8px; border-bottom: 1px solid var(--line); color: var(--text); font-size: 13px; font-weight: 650; letter-spacing: .2px; }
+.set-mod .fld { margin-bottom: 12px; }
+.set-mod .fld:last-child { margin-bottom: 0; }
+.set-mod .fld label { margin-bottom: 4px; }
+.set-mod .rowline { flex-wrap: wrap; align-items: center; }
+.set-mod .rowline input { min-width: 0; }
+.set-mod .hintx { margin-top: 4px; font-size: 10.5px; line-height: 1.55; }
+.set-mod .profile-note { margin: -3px 0 11px; }
+.set-blocks { display: flex; flex-direction: column; gap: 11px; }
+#setDisplay .fld select { width: 100%; }
+#settingsMask label.set-switch { display: flex; align-items: center; gap: 8px; margin: 9px 0 2px; color: var(--text); font-size: 12px; line-height: 1.5; cursor: pointer; }
+#settingsMask label.set-switch input { margin: 0; }
+.set-switch-note { margin: 0 0 7px 46px !important; color: var(--dim2); font-size: 10px !important; line-height: 1.45 !important; }
+.bg-row { align-items: center; }
+.bg-preview { flex: 0 0 auto; width: 104px; height: 62px; object-fit: cover; border-radius: 9px; border: 1px solid var(--line); background: var(--sunken); }
+#setFiles .fld .rowline { gap: 7px; }
+#setFiles .fld .rowline input { flex: 1 1 160px; }
+#setHarness textarea { resize: vertical; }
+#setHarness .sys-adv { margin: 8px 0 14px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+#setHarness .sys-adv > summary { cursor: pointer; }
+@media (max-width: 1180px) {
+  .set-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 680px) {
+  .set-grid { grid-template-columns: minmax(0, 1fr); }
+  #settingsMask .settings-dlg .dlg-b { padding: 12px; }
+}

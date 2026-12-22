@@ -403,10 +403,14 @@
     const themeColor = (poolOn ? "" : custom.theme) || cfg.accent || window.DEFAULT_THEME || "#ffffff";
     // 强调色：模型卡（非常驻时）> 设置里的默认强调色 > 新账户默认（蓝）
     const accentColor = (poolOn ? "" : custom.accent) || cfg.accentColor || window.DEFAULT_ACCENT || "#4d6aff";
-    // 背景图单独走 URL（带内容 rev，浏览器可长期缓存）；custom.bg 是 rev，不是图本身
+    // 背景图单独走 URL（带内容 rev，浏览器可长期缓存）；custom.bg 是模型卡覆盖的 rev，不是图本身。
+    // 优先级：模型卡背景（仅该模型自己的外观）> 设置里的全局默认背景 > 空（用主题渐变）。
+    // 全局背景存放在面板同一个 model-themes sidecar 的保留键 __default__，出网只给 rev。
     const imageUrl = custom.bg
-      ? "/api/model-background?role=" + encodeURIComponent(custom.__role || "") + "&rev=" + custom.bg
-      : "";
+      ? "/api/model-background?role=" + encodeURIComponent(custom.__role || "") + "&rev=" + encodeURIComponent(custom.bg)
+      : (cfg.background
+        ? "/api/model-background?role=__default__&rev=" + encodeURIComponent(cfg.background)
+        : "");
     // 原生控件（<select>、滚动条、复选框）不吃 CSS 变量，只能靠 color-scheme
     const _hex = String(themeColor || "#ffffff").replace("#", "");
     const _rgb = [0, 2, 4].map((i) => parseInt(_hex.substr(i, 2), 16) || 0);

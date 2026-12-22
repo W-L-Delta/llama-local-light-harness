@@ -128,7 +128,6 @@ I18N.register({
   "目标工作区": "Target workspace",
   "复制会生成一个新会话，原会话保留。": "Copy creates a new conversation; the original is kept.",
   "移动后原会话从当前工作区移除。": "Move removes the conversation from the current workspace.",
-  "我的资料": "My profile",
   "名字": "Name",
   "头像": "Avatar",
   "上传…": "Upload…",
@@ -505,4 +504,19 @@ I18N.register({
   "轮次选择": "Turn navigator",
   "跳到第 {turn} 轮": "Jump to turn {turn}",
   "第 {turn} 轮": "Turn {turn}",
+
+  // ---- settings four-module layout + global default background (2026-12-23) ----
+  "个性化": "Personalization",
+  "文件选取": "Files",
+  "显示设置": "Display",
+  "harness设置": "Harness settings",
+  "背景图": "Background image",
+  "未设置：使用主题渐变": "Not set: uses the theme gradient",
+  "全局默认聊天背景；模型卡单独设置的背景优先，未设置时用这里的兜底图。": "Global default chat background. A model card's own background takes precedence; otherwise this fallback is used.",
+  "已设置自定义背景": "Custom background is set",
+  "背景图已更新": "Background updated",
+  "已清除背景图": "Background cleared",
+  "上传失败：{msg}": "Upload failed: {msg}",
+  "清除失败：{msg}": "Clear failed: {msg}",
+  "清除": "Clear",
 });
