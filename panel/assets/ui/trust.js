@@ -216,6 +216,11 @@
       toolsHint.textContent = T("只对这张卡生效；权限上限是硬闸门，工具档位只决定给模型看哪些工具。");
     }
     renderTierSection(m);
+    const roundsEl = $("#maxRounds");
+    if (roundsEl && document.activeElement !== roundsEl) {
+      const r = Number(state.data && state.data.maxRounds);
+      roundsEl.value = (Number.isFinite(r) && r >= 1 && r <= 999) ? String(Math.trunc(r)) : "50";
+    }
     trustSyncSelects();
     renderTrustAuto(m.role, m);
   }
@@ -380,6 +385,33 @@
       renderTrust();
     }
   });
+
+  // 全局总回合上限：存在 [tools] max_rounds，所有模型卡共用；不在每工具限额里。
+  const maxRoundsSaveBtn = $("#maxRoundsSave");
+  if (maxRoundsSaveBtn) {
+    maxRoundsSaveBtn.addEventListener("click", async () => {
+      const input = $("#maxRounds");
+      const raw = input ? Number(input.value) : NaN;
+      if (!Number.isInteger(raw) || raw < 1 || raw > 999) {
+        toast(T("总回合上限必须是 1–999 的整数"), true);
+        return;
+      }
+      try {
+        await api("/api/tools/config", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ max_rounds: raw }),
+        });
+        await refresh();
+        toast(T("总回合上限已改为 {n}", { n: String(raw) }));
+      } catch (e) { toast(e.message, true); }
+    });
+  }
+  const maxRoundsInput = $("#maxRounds");
+  if (maxRoundsInput) {
+    maxRoundsInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && maxRoundsSaveBtn) maxRoundsSaveBtn.click();
+    });
+  }
 
   // 自绘下拉：原生 select 的弹出层在 Linux 深色主题下会变纯黑
   if (window.TLSelect) {

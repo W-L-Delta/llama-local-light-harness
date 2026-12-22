@@ -132,7 +132,9 @@
 - **每工具限额**（`panel/trust.py:TOOL_LIMITS`）：18 个工具各一份，保守 / 标准 / 宽松三套预设；
   自定义档读卡段 `limit_<工具>`。**`0` = 每一次调用都要问**，**`-1` = 不限**（保存时控制台会
   二次确认）。**超限不熔断**：某个工具本轮超过上限后，**每一次**调用都强制审批；批准不写
-  `asked`，否则批准一次就绕过了限额。回合上限只有 `max_rounds`（默认 50，夹到 1..999，**不接受 -1**）。
+  `asked`，否则批准一次就绕过了限额。回合上限只有 `max_rounds`（默认 50，夹到 1..999，**不接受 -1**）；
+它是全局 `[tools]` 设置，不是每卡/每会话，也不是每工具限额的一部分，可在控制台「权限与外观 → 模型权限」
+底部的「总回合上限（全局）」输入框修改（POST `/api/tools/config {max_rounds}`，下一条消息生效，所有卡共用）。
 - **审计**：审批事件写 `panel/data/approval.log`（JSONL + 4MB 轮转：asked / decided / consumed /
   refused / grant / revoke / reset-asked / capacity）；shell 记录另写 `panel/data/shell-audit.log`
   （命令、工作区、级别、风险、工具）。`shell` / 删除 / 工作区外写执行前必须先落审计，写不进去就

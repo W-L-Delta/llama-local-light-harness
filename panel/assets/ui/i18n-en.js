@@ -472,6 +472,10 @@ window.UI_I18N_EN = {
   "这些工具的次数上限被设为 -1（不限）：{list}\n\n":
     "These tools are set to -1 (unlimited): {list}\n\n",
   "保存": "Save",
+  "总回合上限（全局）": "Total tool-round limit (global)",
+  "一条用户消息里最多跑多少轮工具调用（1–999）；用尽后进入不带 tools 的收尾轮。全局设置，所有模型卡/会话共用。": "Maximum tool-call rounds for one user message (1–999). When exhausted, the model gets a final request without tools. Global setting shared by all model cards and conversations.",
+  "总回合上限必须是 1–999 的整数": "The total tool-round limit must be a whole number from 1 to 999",
+  "总回合上限已改为 {n}": "Total tool-round limit set to {n}",
   "当前卡片：{label}": "Current card: {label}",
   "（{desc}）": " ({desc})",
   "自动判定：<b>{label}</b>（{reasons}）": "Auto decision: <b>{label}</b> ({reasons})",
