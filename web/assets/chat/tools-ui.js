@@ -148,6 +148,12 @@
     if (name === "read_output") {
       return { icon: "📄", name: "read_output", text: String(args.job_id || ""), meta: I18N.t("已读取") };
     }
+    if (name === "stop_background") {
+      return { icon: "⏹", name: "stop_background", text: String(args.job_id || ""), meta: I18N.t("已停止") };
+    }
+    if (name === "list_jobs") {
+      return { icon: "📋", name: "list_jobs", text: "", meta: I18N.t("已读取") };
+    }
     if (name === "view_image") {
       return { icon: "🖼", name: "view_image", text: String(args.path || ""), meta: I18N.t("已查看") };
     }

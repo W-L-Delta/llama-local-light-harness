@@ -195,7 +195,8 @@ def exec_tool(payload: dict) -> dict:
                     "hint": "检查 panel/data 目录的写权限与磁盘空间；审计恢复后重试",
                     "audit_error": started.get("error")}
 
-    if name in ("todo_write", "run_in_background", "read_output"):
+    if name in ("todo_write", "run_in_background", "read_output",
+                "stop_background", "list_jobs"):
         # 会话 id 由面板注入，模型不能自己指定，避免串会话
         args = dict(args, _conv=str(payload.get("conv") or ""))
     try:

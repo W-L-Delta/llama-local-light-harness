@@ -1,16 +1,20 @@
 # -*- coding: utf-8 -*-
-"""后台命令任务：run_in_background 启动，read_output 增量读取。
+"""后台命令任务：run_in_background 启动，read_output 增量读取，stop_background 停止。
 
 任务由面板线程托管：线程让 ``run_command_bg`` 跑在现有沙箱 worker 里，命令的
 stdout/stderr 写到工作区内被 ``.tlh-sandbox-*`` 前缀隐藏的日志目录。任务跨聊天
 回合、跨页面刷新存活，但只在面板进程存活期间有效（面板重启不恢复任务）。
-每次调用返回 job_id；输出/退出码由 read_output 按字符游标读取。
+每次调用返回 job_id；输出/退出码由 read_output 按字符游标读取；list_jobs 列出
+当前会话仍在/近期结束的任务。停止通过工作区日志目录里的 cancel.flag 通知
+worker（同目录已被沙箱授权可读写），worker 轮询到后终止整棵进程树并返回
+cancelled，宿主线程据此收尾——不是只改状态或等 30 分钟超时。
 """
 from __future__ import annotations
 
 import os
 import secrets
 import shutil
+import signal
 import subprocess
 import tempfile
 import threading
@@ -31,6 +35,10 @@ READ_CHUNK_CHARS = 6000
 READ_WAIT_MAX_MS = 30000
 LOG_DIR_PREFIX = SANDBOX_TMP_PREFIX + "bg-"
 LOG_FILE_NAME = "output.log"
+CANCEL_FILE_NAME = "cancel.flag"
+CANCEL_POLL_SECONDS = 0.1
+STOP_WAIT_SECONDS = 8.0
+LIST_LIMIT = 20
 
 
 @dataclass
@@ -47,6 +55,8 @@ class BackgroundJob:
     started_at: float = 0.0
     finished_at: float = 0.0
     output_truncated: bool = False
+    cancel_requested: bool = False
+    cancel_signal_started: bool = False
 
 
 class BackgroundJobs:
@@ -121,6 +131,78 @@ class BackgroundJobs:
         thread.start()
         return {"ok": True, "job": job}
 
+    def _deliver_cancel(self, job: BackgroundJob) -> None:
+        """把停止请求落到 worker 会看的文件；worker 尚在启动时短暂重试。"""
+        flag = Path(job.log_dir) / CANCEL_FILE_NAME
+        deadline = time.monotonic() + JOB_TIMEOUT + 60.0
+        while time.monotonic() < deadline:
+            with self._lock:
+                if job.status != "running":
+                    return
+            try:
+                with open(flag, "x", encoding="ascii") as fh:
+                    fh.write(f"{time.time():.3f}\n")
+                return
+            except FileExistsError:
+                return
+            except (FileNotFoundError, OSError):
+                time.sleep(CANCEL_POLL_SECONDS)
+
+    def stop(self, job_id: str, conv: str, wait_seconds: float = STOP_WAIT_SECONDS) -> dict[str, Any]:
+        cid = str(conv or "").strip()
+        key = str(job_id or "").strip()
+        requested = False
+        with self._lock:
+            job = self._jobs.get(key)
+            if job is None or job.conv != cid:
+                return {"ok": False, "error": "找不到这个后台任务（job_id 不存在或不属于当前会话）",
+                        "hint": "只能停止本会话由 run_in_background 启动的 job_id；可用 list_jobs 查看"}
+            if job.status == "running":
+                requested = not job.cancel_requested
+                job.cancel_requested = True
+                if not job.cancel_signal_started:
+                    job.cancel_signal_started = True
+                    threading.Thread(target=self._deliver_cancel, args=(job,), daemon=True,
+                                     name="tlh-bg-cancel-" + job.id).start()
+        deadline = time.monotonic() + max(0.0, float(wait_seconds or 0.0))
+        while True:
+            with self._lock:
+                status = job.status
+                exit_code = job.exit_code
+                error = job.error
+            if status != "running" or time.monotonic() >= deadline:
+                break
+            time.sleep(0.05)
+        if requested:
+            try:
+                from core import shellguard
+
+                shellguard.audit({"event": "background-stop", "job": job.id,
+                                  "command": job.command[:2000], "status": status})
+            except Exception:  # noqa: BLE001 - 审计失败不能阻止收尾
+                pass
+        return {"ok": True, "status": status, "exit_code": exit_code, "error": error,
+                "pending": status == "running", "job": job}
+
+    def list_for_conv(self, conv: str, limit: int = LIST_LIMIT) -> list[dict[str, Any]]:
+        cid = str(conv or "").strip()
+        if not cid:
+            return []
+        now = time.time()
+        with self._lock:
+            self._prune_locked(now)
+            jobs = [j for j in self._jobs.values() if j.conv == cid]
+            jobs.sort(key=lambda j: (0 if j.status == "running" else 1, -(j.started_at or 0.0)))
+            out: list[dict[str, Any]] = []
+            for j in jobs[:max(1, int(limit))]:
+                end = j.finished_at if j.finished_at else now
+                out.append({
+                    "id": j.id, "status": j.status, "exit_code": j.exit_code,
+                    "command": j.command, "elapsed": max(0.0, end - j.started_at),
+                    "cancel_requested": j.cancel_requested, "error": j.error,
+                })
+            return out
+
     def _run(self, job: BackgroundJob) -> None:
         result: Any = None
         error = ""
@@ -151,9 +233,15 @@ class BackgroundJobs:
         if error:
             job.error = error[:1000]
         elif isinstance(result, dict):
-            if result.get("timed_out"):
+            if result.get("cancelled"):
+                status = "cancelled"
+                raw = result.get("exit_code")
+                exit_code = raw if isinstance(raw, int) else None
+            elif result.get("timed_out"):
                 status = "timeout"
                 job.error = str(result.get("error") or "命令运行超时")[:1000]
+                raw = result.get("exit_code")
+                exit_code = raw if isinstance(raw, int) else None
             elif result.get("output_limit"):
                 status = "failed"
                 job.error = str(result.get("error") or "输出超过上限，任务已终止")[:1000]
@@ -249,8 +337,37 @@ class BackgroundJobs:
 JOBS = BackgroundJobs()
 
 
-def _read_capped_pipe(proc: subprocess.Popen, log_path: Path) -> dict[str, str]:
-    """把子进程 stdout/stderr 持续写入日志，超过上限就杀进程。"""
+def _kill_process_tree(proc: subprocess.Popen) -> None:
+    """尽力杀掉 shell 及其后代；沙箱后端退出时还会再收容一次 job。"""
+    from core.platform import IS_WIN
+
+    if IS_WIN:
+        try:
+            import tools as local_tools
+
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                timeout=5, creationflags=local_tools.CREATE_NO_WINDOW,
+            )
+        except Exception:  # noqa: BLE001 - AppContainer/旧系统可能没有 taskkill，由 Job Object 兜底
+            pass
+        try:
+            proc.kill()
+        except OSError:
+            pass
+        return
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except OSError:
+        try:
+            proc.kill()
+        except OSError:
+            pass
+
+
+def _read_capped_pipe(proc: subprocess.Popen, log_path: Path, terminate=None) -> dict[str, str]:
+    """把子进程 stdout/stderr 持续写入日志，超过上限就杀进程树。"""
     state = {"truncated": "0"}
     total = 0
     over = False
@@ -280,7 +397,7 @@ def _read_capped_pipe(proc: subprocess.Popen, log_path: Path) -> dict[str, str]:
                     except OSError:
                         pass
                     try:
-                        proc.kill()
+                        (terminate or proc.kill)()
                     except OSError:
                         pass
                     break
@@ -312,33 +429,65 @@ def tool_run_command_bg(args: dict, workspace: str, level: str, web_ok: bool | N
         timeout = float(args.get("_timeout") or JOB_TIMEOUT)
     except (TypeError, ValueError):
         timeout = JOB_TIMEOUT
+    cancel_flag = target.parent / CANCEL_FILE_NAME
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
+        if cancel_flag.exists():
+            return {"ok": False, "tool": "run_command_bg", "cancelled": True,
+                    "exit_code": None, "error": "已按要求停止后台任务"}
         proc = subprocess.Popen(
             local_tools._shell_argv(cmd), stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             creationflags=local_tools.CREATE_NO_WINDOW if IS_WIN else 0,
+            start_new_session=(not IS_WIN),
             cwd=workspace or None,
         )
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "tool": "run_command_bg", "error": f"{type(exc).__name__}: {exc}"}
-    import threading
-    pump = threading.Thread(target=lambda: _read_capped_pipe(proc, target), daemon=True)
+    pump = threading.Thread(
+        target=lambda: _read_capped_pipe(proc, target, lambda: _kill_process_tree(proc)),
+        daemon=True,
+    )
     pump.start()
+    cancelled = False
     timed_out = False
-    try:
-        code = proc.wait(timeout=max(1.0, timeout))
-    except subprocess.TimeoutExpired:
-        timed_out = True
+    code = -1
+    deadline = time.monotonic() + max(0.001, timeout)
+    while True:
+        if cancel_flag.exists():
+            cancelled = True
+            _kill_process_tree(proc)
+            break
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            timed_out = True
+            _kill_process_tree(proc)
+            break
         try:
-            proc.kill()
-        except OSError:
-            pass
+            code = proc.wait(timeout=min(CANCEL_POLL_SECONDS, remaining))
+            break
+        except subprocess.TimeoutExpired:
+            continue
+    if cancelled or timed_out:
         try:
             code = proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
             code = -9
-    pump.join(5)
+        _kill_process_tree(proc)
+    pump.join(1.0 if (cancelled or timed_out) else 5.0)
+    if not IS_WIN:
+        # 正常退出的 shell 也可能留下后台孙进程；runner 自己的会话/进程组一并收尾。
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except OSError:
+            pass
+    if cancelled:
+        return {"ok": False, "tool": "run_command_bg", "cancelled": True,
+                "exit_code": code, "error": "已按要求停止后台任务"}
+    if timed_out:
+        return {"ok": False, "tool": "run_command_bg", "timed_out": True,
+                "error": f"后台命令运行超过 {timeout:g} 秒，已终止",
+                "exit_code": code}
     # 输出超限时 reader 会杀进程，进程通常以非零退出；用标记返回给 manager。
     truncated = False
     try:
@@ -346,10 +495,6 @@ def tool_run_command_bg(args: dict, workspace: str, level: str, web_ok: bool | N
         truncated = b"output limit reached" in tail
     except OSError:
         pass
-    if timed_out:
-        return {"ok": False, "tool": "run_command_bg", "timed_out": True,
-                "error": f"后台命令运行超过 {int(timeout)} 秒，已终止",
-                "exit_code": code}
     if truncated:
         return {"ok": False, "tool": "run_command_bg", "output_limit": True,
                 "error": f"后台命令输出超过 {MAX_LOG_BYTES} 字节，已终止",
@@ -370,7 +515,8 @@ def tool_run_in_background(args: dict, workspace: str, level: str, web_ok: bool 
         f"已启动后台任务 job_id: {job.id}\n"
         f"status: running\ntimeout_seconds: {int(JOB_TIMEOUT)}\n"
         f"command: {job.command[:300]}\n"
-        f"输出不会随本次调用返回；用 read_output(job_id=\"{job.id}\") 读取状态与增量输出。")}
+        f"输出不会随本次调用返回；用 read_output(job_id=\"{job.id}\") 读取状态与增量输出；"
+        "要中止用 stop_background(job_id)，忘记 id 用 list_jobs。")}
 
 
 def tool_read_output(args: dict, workspace: str, level: str, web_ok: bool | None = None):
@@ -378,9 +524,60 @@ def tool_read_output(args: dict, workspace: str, level: str, web_ok: bool | None
     job_id = str(args.get("job_id") or "").strip()
     if not job_id:
         return {"ok": False, "tool": "read_output", "error": "job_id 不能为空",
-                "hint": "使用 run_in_background 返回的 job_id"}
+                "hint": "使用 run_in_background 返回的 job_id；忘记 id 可用 list_jobs 查看当前会话的任务"}
     out = JOBS.read(job_id, conv, args.get("offset") or 0, args.get("wait_ms") or 0)
     if not out.get("ok"):
         return {"ok": False, "tool": "read_output", "error": out.get("error") or "读取失败",
                 "hint": out.get("hint") or ""}
     return {"ok": True, "tool": "read_output", "output": out["output"]}
+
+
+def tool_stop_background(args: dict, workspace: str, level: str, web_ok: bool | None = None):
+    conv = str(args.get("_conv") or "").strip()
+    job_id = str(args.get("job_id") or "").strip()
+    if not job_id:
+        return {"ok": False, "tool": "stop_background", "error": "job_id 不能为空",
+                "hint": "用 list_jobs 查看当前会话的 job_id"}
+    out = JOBS.stop(job_id, conv)
+    if not out.get("ok"):
+        return {"ok": False, "tool": "stop_background", "error": out.get("error") or "停止失败",
+                "hint": out.get("hint") or ""}
+    lines = [f"job_id: {job_id}", f"status: {out['status']}"]
+    if out.get("exit_code") is not None:
+        lines.append(f"exit_code: {out['exit_code']}")
+    if out.get("pending"):
+        lines.append("停止请求已发出，任务正在收尾；稍后用 read_output(job_id, offset=0) 确认最终状态。")
+    elif out["status"] == "cancelled":
+        lines.append("后台任务已停止（整棵进程树已终止）；已有日志仍可用 read_output 读取。")
+    elif out["status"] == "running":
+        lines.append("仍在运行。")
+    else:
+        lines.append("任务已经结束，无需停止。")
+    if out.get("error") and out["status"] not in ("cancelled",):
+        lines.append("error: " + str(out["error"]))
+    return {"ok": True, "tool": "stop_background", "output": "\n".join(lines)}
+
+
+def tool_list_jobs(args: dict, workspace: str, level: str, web_ok: bool | None = None):
+    conv = str(args.get("_conv") or "").strip()
+    items = JOBS.list_for_conv(conv)
+    if not items:
+        return {"ok": True, "tool": "list_jobs", "output": "当前会话没有后台任务（不会列出其它会话的任务）。"}
+    running = sum(1 for item in items if item["status"] == "running")
+    lines = [f"当前会话后台任务（{len(items)} 个；running {running}，已结束记录保留约 1 小时）："]
+    for item in items:
+        cmd = normalize_preview(item.get("command"), 240)
+        code = item.get("exit_code") if item.get("exit_code") is not None else "-"
+        line = (f"- job_id: {item['id']} | status: {item['status']} | exit_code: {code}"
+                f" | elapsed_seconds: {item['elapsed']:.1f}")
+        if item.get("cancel_requested") and item["status"] == "running":
+            line += " | cancel_requested"
+        line += f" | command: {cmd}"
+        lines.append(line)
+    lines.append("用 read_output(job_id, offset=0) 读状态/输出；用 stop_background(job_id) 停止仍 running 的任务。")
+    return {"ok": True, "tool": "list_jobs", "output": "\n".join(lines)}
+
+
+def normalize_preview(value: Any, limit: int) -> str:
+    text = " ".join(str(value or "").split())
+    return text[:limit] + ("…" if len(text) > limit else "")

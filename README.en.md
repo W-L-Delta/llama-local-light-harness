@@ -94,7 +94,7 @@ Linux has no WinForms shell by default: `open-panel.sh` opens the browser UI. Th
 
 ### Tools, permissions and security
 
-- 21 tools: `list_dir` / `read_file` / `write_file` / `edit_file` / `move_file` / `delete_file` / `run_command` / `run_python` / `run_in_background` / `read_output` / `view_image` (requires actual vision support) / `web_search` / `web_fetch` / `http_request` / `system_info` / `get_time` / `todo_write` / `ask_user`, etc.
+- 23 tools: `list_dir` / `read_file` / `write_file` / `edit_file` / `move_file` / `delete_file` / `run_command` / `run_python` / `run_in_background` / `read_output` / `stop_background` / `list_jobs` / `view_image` (requires actual vision support) / `web_search` / `web_fetch` / `http_request` / `system_info` / `get_time` / `todo_write` / `ask_user`, etc.
 - Four layers: tool tier (capability-adapted, editable/custom) → per-card permission ceiling → session permission → trust level
 - Risk-aware approvals, per-tool limits, single-use approval tickets, and audit logs
 - Path boundary checks, SSRF protection, and child-process sandboxes (native platform isolation)

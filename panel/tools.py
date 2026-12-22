@@ -663,6 +663,8 @@ HANDLERS = {
     "run_command": _tool_run_command, "run_python": _tool_run_python,
     "run_in_background": background_jobs.tool_run_in_background,
     "read_output": background_jobs.tool_read_output,
+    "stop_background": background_jobs.tool_stop_background,
+    "list_jobs": background_jobs.tool_list_jobs,
     "run_command_bg": background_jobs.tool_run_command_bg,
     "view_image": _tool_view_image,
     "system_info": _tool_system_info, "get_time": _tool_get_time,

@@ -113,7 +113,7 @@ class SandboxTempVisibilityTest(unittest.TestCase):
 class DispatchCoverageTest(unittest.TestCase):
     def test_every_catalog_tool_has_a_handler_and_vice_versa(self):
         self.assertEqual(set(tools.HANDLERS), set(tools.BY_NAME) | {"run_command_bg"})
-        self.assertEqual(len(tools.HANDLERS), 22)
+        self.assertEqual(len(tools.HANDLERS), 24)
         self.assertNotIn("run_command_bg", tools.BY_NAME, "后台内部 runner 不暴露给模型")
 
     def test_unknown_tool_is_an_error(self):
