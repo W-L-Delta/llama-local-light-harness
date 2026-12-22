@@ -43,8 +43,8 @@ from typing import Any, Iterator, Mapping, Sequence
 
 from agent.events import Builder, Event, MessageDelta
 from agent.executor import ExecutionCancelled, ToolOutcome
-from agent.prompt import (PromptInput, assemble, build_system, cap_reasoning, is_en_lang,
-                          sanitize_answer)
+from agent.prompt import (SEP, PromptInput, assemble, build_system, cap_reasoning,
+                          is_en_lang, sanitize_answer)
 from agent.transport import StreamAborted, StreamEnd, StreamInterrupted, TransportError
 from agent.view import SessionView
 
@@ -106,22 +106,9 @@ class _Turn:
         self.turn = turn_id or f"t_{next(_TURN_IDS):04d}"
         self.max_rounds = max(1, _int_or((limits or {}).get("max_rounds"), view.max_rounds))
         self.counts: dict[str, int] = {}       # 本轮每个工具各自的调用次数
-        # 权限提醒原本只在 system 顶部；长对话里模型容易被历史中旧的权限/工具说法
-        # 带跑。这里保留 system 原提醒，同时在**每条上游请求的末尾**追加一条本轮
-        # 临时 user 提醒（turn_msgs 不落库），让模型以当前权限/当前 tools 为准。
-        self.turn_msgs: list[dict[str, Any]] = []
-        if perm_note:
-            if is_en_lang(self.lang):
-                wrapped = ("[Tool availability notice for this turn — source of truth]\n"
-                           + str(perm_note)
-                           + "\n\n(Temporary reminder for this turn only; not saved to the conversation. "
-                             "Do not rely on old tool claims in earlier messages; only call tools "
-                             "defined for this turn.)")
-            else:
-                wrapped = ("【本轮工具提醒｜请以此为准】\n" + str(perm_note)
-                           + "\n\n（本轮临时提醒，不写入会话记录。不要沿用历史消息里旧的权限或工具声明；"
-                             "只调用本轮 tools 定义中当前可用的工具。）")
-            self.turn_msgs.append({"role": "user", "content": wrapped})
+        # 工具变更说明只进 system（assemble 的 perm_note）；**绝不能伪装成 user 消息**，
+        # 否则模型会把它当成用户刚说的新指令（2026-12-22 最新会话：反复回复“收到，以本轮
+        # 工具定义为准”、reasoning 说“The user is just confirming the toolset”）。
         self.msgs_history: list[dict[str, Any]] = list(history) + [dict(user_message)]
         self.usage: Mapping[str, Any] | None = None
         self.usage_sent = False
@@ -135,8 +122,7 @@ class _Turn:
         return assemble(
             system=self.system, summary=self.summary, perm_note=self.perm_note,
             history=self.msgs_history, summary_up_to=self.summary_up_to,
-            turn_msgs=self.turn_msgs, image_resolver=self.image_resolver,
-            lang=self.lang,
+            image_resolver=self.image_resolver, lang=self.lang,
         )
 
 
@@ -367,9 +353,13 @@ def _finish_answer(t: _Turn, *, answer: str, reasoning: str, finish_reason):  # 
 
 
 def _run_final_round(t: _Turn):  # noqa: ANN201
-    """轮数用尽：再发一轮**不带 tools** 的请求，保证这一回合一定有回答。"""
-    t.turn_msgs.append({"role": "user",
-                        "content": FINAL_WARNING_EN if is_en_lang(t.lang) else FINAL_WARNING})
+    """轮数用尽：再发一轮**不带 tools** 的请求，保证这一回合一定有回答。
+
+    上限提示并入 system 的 perm_note（assemble 会排在 system/摘要之后），同样不能
+    作为 user 消息注入——模型会误以为是用户说的“工具回合上限到了”。
+    """
+    warning = FINAL_WARNING_EN if is_en_lang(t.lang) else FINAL_WARNING
+    t.perm_note = (str(t.perm_note) + SEP + warning) if t.perm_note else warning
     t.timing = _Timing()
     t.usage = None
     result = yield from _stream_round(t, tools=None, final=True)
