@@ -1,0 +1,151 @@
+# -*- coding: utf-8 -*-
+"""run_in_background / read_output：等级/限额、真实后台执行、游标增量、会话隔离。"""
+
+import os
+import re
+import shlex
+import shutil
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "panel"))
+
+import tools  # noqa: E402
+import trust  # noqa: E402
+from core import background_jobs, sandbox  # noqa: E402
+from core import approval  # noqa: E402
+
+
+def _cmd(py_script: str) -> str:
+    exe = sys.executable
+    if os.name == "nt":
+        return f'& "{exe}" {py_script}'
+    return f"{shlex.quote(exe)} {shlex.quote(py_script)}"
+
+
+class BackgroundToolsTest(unittest.TestCase):
+    def setUp(self):
+        self.ws = Path(tempfile.mkdtemp(prefix="tlh-bg-test-"))
+        self._old_jobs = background_jobs.JOBS
+        background_jobs.JOBS = background_jobs.BackgroundJobs()
+        # 单元测试不依赖平台沙箱：把沙箱入口替换成显式 fallback（真实沙箱走另一条集成验证）。
+        self._patch = mock.patch.object(sandbox, "run_tool",
+                                        side_effect=self._local_sandbox)
+        self._patch.start()
+        self.addCleanup(self._patch.stop)
+        self.addCleanup(self._restore)
+
+    def _restore(self):
+        deadline = time.time() + 5
+        while time.time() < deadline and any(
+                j.status == "running" for j in background_jobs.JOBS._jobs.values()):
+            time.sleep(0.05)
+        background_jobs.JOBS = self._old_jobs
+        shutil.rmtree(self.ws, ignore_errors=True)
+
+    @staticmethod
+    def _local_sandbox(name, args, workspace, permission, **kwargs):
+        return tools.run(name, args, permission, workspace)
+
+    def _start(self, script_text, conv="c1", timeout=0.5):
+        (self.ws / "job.py").write_text(script_text, encoding="utf-8")
+        r = tools.run("run_in_background", {"command": _cmd("job.py"), "_conv": conv},
+                      "full", str(self.ws))
+        self.assertTrue(r.get("ok"), r)
+        job = next(j for j in background_jobs.JOBS._jobs.values() if j.status == "running"
+                   or j.status == "exited")
+        return job.id, r
+
+    def _read(self, job_id, offset=0, wait_ms=0, conv="c1"):
+        return tools.run("read_output", {"job_id": job_id, "offset": offset,
+                                         "wait_ms": wait_ms, "_conv": conv}, "read", str(self.ws))
+
+    def test_levels_and_no_approval_counts(self):
+        self.assertEqual(trust.TOOL_LIMITS["conservative"]["run_in_background"], 0)
+        self.assertEqual(trust.TOOL_LIMITS["standard"]["run_in_background"], 1)
+        self.assertEqual(trust.TOOL_LIMITS["lenient"]["run_in_background"], 3)
+        self.assertEqual([trust.TOOL_LIMITS[x]["read_output"] for x in
+                          ("conservative", "standard", "lenient")], [5, 15, 30])
+        self.assertEqual([trust.TOOL_LIMITS[x]["view_image"] for x in
+                          ("conservative", "standard", "lenient")], [4, 8, 12])
+        self.assertEqual(tools.TOOL_KIND["run_in_background"], "background")
+        self.assertTrue(tools.BY_NAME["run_in_background"]["approval"])
+        self.assertEqual(tools.BY_NAME["run_in_background"]["level"], "full")
+        self.assertEqual(tools.BY_NAME["read_output"]["level"], "read")
+        self.assertFalse(tools.BY_NAME["read_output"]["approval"])
+        self.assertEqual(approval._KIND_RISK["background"], "high")
+        low = tools.run("run_in_background", {"command": "echo hi"}, "read", str(self.ws))
+        self.assertFalse(low.get("ok"))
+        self.assertIn("权限不足", low.get("error", ""))
+
+    def test_incremental_output_cursor_and_exit_code(self):
+        job_id, started = self._start(
+            "import sys,time\nprint('first', flush=True)\ntime.sleep(0.7)\nprint('second')\nsys.exit(3)\n")
+        self.assertIn(job_id, started["output"])
+        first = self._read(job_id, wait_ms=5000)
+        self.assertTrue(first.get("ok"), first)
+        out = first["output"]
+        self.assertIn("status: running", out)
+        self.assertIn("first", out)
+        m = re.search(r"next_offset: (\d+)", out)
+        self.assertIsNotNone(m, out)
+        nxt = int(m.group(1))
+        # 读取后续增量，直到看到退出状态；每次只读新游标之后的文本。
+        deadline = time.time() + 8
+        acc, text, cursor = "", "", nxt
+        while time.time() < deadline:
+            text = self._read(job_id, offset=cursor, wait_ms=2000).get("output", "")
+            acc += text
+            n2 = re.search(r"next_offset: (\d+)", text)
+            if n2:
+                cursor = int(n2.group(1))
+            if "status: exited" in text and cursor >= int(
+                    re.search(r"output_chars: (\d+)", text).group(1)):
+                break
+            time.sleep(0.05)
+        self.assertIn("second", acc, acc)
+        # Windows PowerShell 会把外部程序的非零退出统一暴露为 1；只要非空、已退出即可。
+        self.assertNotIn("exit_code: -", text, text)
+        self.assertIn("status: exited", text, text)
+        # 会话隔离：另一个会话拿同一个 id 读不到
+        leak = self._read(job_id, conv="c2")
+        self.assertFalse(leak.get("ok"))
+        self.assertIn("不属于当前会话", leak.get("error", ""))
+
+    def test_wait_ms_returns_when_new_output_arrives(self):
+        job_id, _ = self._start(
+            "import time\nprint('start', flush=True)\ntime.sleep(0.45)\nprint('later', flush=True)\n")
+        first = self._read(job_id, offset=0, wait_ms=5000)
+        self.assertIn("start", first["output"])
+        nxt = int(re.search(r"next_offset: (\d+)", first["output"]).group(1))
+        t0 = time.time()
+        second = self._read(job_id, offset=nxt, wait_ms=5000)
+        self.assertIn("later", second["output"])
+        self.assertLess(time.time() - t0, 4.5)
+
+    def test_output_is_capped_and_process_is_terminated(self):
+        with mock.patch.object(background_jobs, "MAX_LOG_BYTES", 512):
+            job_id, _ = self._start("import sys\nsys.stdout.write('x'*5000)\n")
+            deadline = time.time() + 8
+            job = background_jobs.JOBS._jobs[job_id]
+            while time.time() < deadline and job.status == "running":
+                time.sleep(0.05)
+            self.assertEqual(job.status, "failed")
+            self.assertIn("超过 512 字节", job.error)
+            self.assertLessEqual(Path(job.log_path).stat().st_size, 900)
+
+    def test_sandbox_internal_runner_is_not_a_model_tool(self):
+        self.assertNotIn("run_command_bg", tools.BY_NAME)
+        r = tools.run("run_command_bg", {"command": "x", "_log_file": "../escape.log"},
+                      "full", str(self.ws))
+        self.assertFalse(r.get("ok"))
+        self.assertIn("非法", r.get("error", ""))
+
+
+if __name__ == "__main__":
+    unittest.main()

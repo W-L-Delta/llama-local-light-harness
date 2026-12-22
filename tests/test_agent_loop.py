@@ -646,5 +646,33 @@ class UsageCase(unittest.TestCase):
         self.assertIsNone(events[-1].usage)
 
 
+class ViewImageHistoryTest(unittest.TestCase):
+    def test_tool_images_are_attachment_ids_in_history_and_multimodal_in_next_payload(self):
+        view = make_view(
+            tool_names=("view_image",), all_tools=("view_image",),
+            tool_levels={"view_image": "read"}, vision=True,
+        )
+        t = FakeTransport([
+            [StreamEnd(finish_reason="tool_calls", tool_calls=[
+                call("c1", "view_image", '{"path":"red.png"}')])],
+            [delta("看到了红色"), StreamEnd(finish_reason="stop")],
+        ])
+        ex = FakeExecutor([ToolOutcome(ok=True, output="已读取图片 red.png", images=("abcd1234",))])
+        session = FakeSession()
+        tools = [{"type": "function", "function": {"name": "view_image", "parameters": {}}}]
+        events, _, _ = run(t, executor=ex, session=session, view=view, tools=tools,
+                           image_resolver=lambda ident: "data:image/png;base64,AAAA" if ident == "abcd1234" else None)
+        persisted = [m for m in session.messages if m.get("role") == "tool"][0]
+        self.assertEqual(persisted["attachment_ids"], ["abcd1234"])
+        self.assertNotIn("base64", json.dumps(session.messages, ensure_ascii=False))
+        second = t.payloads[1]["messages"]
+        tool_msgs = [m for m in second if m.get("role") == "tool"]
+        self.assertEqual(len(tool_msgs), 1)
+        self.assertIsInstance(tool_msgs[0]["content"], list)
+        self.assertEqual([p["type"] for p in tool_msgs[0]["content"]], ["text", "image_url"])
+        self.assertEqual(tool_msgs[0]["content"][1]["image_url"]["url"],
+                         "data:image/png;base64,AAAA")
+
+
 if __name__ == "__main__":
     unittest.main()

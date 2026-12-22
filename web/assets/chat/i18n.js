@@ -495,4 +495,7 @@ I18N.register({
   "刷新失败：{msg}": "Refresh failed: {msg}",
   "停止失败：{msg}": "Stop failed: {msg}",
   "事件流提前结束": "The event stream ended early",
+  "已启动": "Started",
+  "已读取": "Read",
+  "已查看": "Viewed",
 });

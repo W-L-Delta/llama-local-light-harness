@@ -29,7 +29,8 @@ TOOL_KIND = {
     "write_file": "write", "edit_file": "write", "delete_file": "delete",
     "move_file": "move", "apply_patch": "write",
     "web_search": "web", "web_fetch": "web", "http_request": "http",
-    "run_command": "exec", "run_python": "exec",
+    "run_command": "exec", "run_python": "exec", "run_in_background": "background",
+    "read_output": "read", "view_image": "read",
     "system_info": "read", "get_time": "read", "todo_write": "read",
     "ask_user": "ask",
 }
@@ -207,6 +208,43 @@ TOOLS = [
         },
     },
     {
+        "name": "run_in_background",
+        "level": "full",
+        "approval": True,
+        "desc": "在后台启动一条 shell 命令（需要批准；与 run_command 同一沙箱/白名单，默认最长 30 分钟，不接收交互输入）。立即返回 job_id；输出不会直接出现在本次结果里，用 read_output(job_id, offset, wait_ms) 读取状态和增量输出。适合服务、构建、长任务；不要用它反复启动已经运行的任务。",
+        "params": {
+            "type": "object",
+            "properties": {"command": {"type": "string", "description": "要执行的 shell 命令（非交互式）"}},
+            "required": ["command"],
+        },
+    },
+    {
+        "name": "read_output",
+        "level": "read",
+        "approval": False,
+        "desc": "读取当前会话由 run_in_background 启动的后台任务的运行状态与增量输出（只读、不需要批准）。首次 offset 省略或填 0；以后把上次返回的 next_offset 传回来，避免重复读取。wait_ms 可选（0–30000 毫秒）用于等待新输出；返回内容含 status/exit_code/next_offset，next_offset 不为空表示还有更多字符。",
+        "params": {
+            "type": "object",
+            "properties": {
+                "job_id": {"type": "string", "description": "run_in_background 返回的 job_id"},
+                "offset": {"type": "integer", "description": "从输出文本第几个字符开始读，默认 0；用上次的 next_offset"},
+                "wait_ms": {"type": "integer", "description": "若暂无新输出，最多等待多少毫秒（0–30000，默认 0）"},
+            },
+            "required": ["job_id"],
+        },
+    },
+    {
+        "name": "view_image",
+        "level": "read",
+        "approval": False,
+        "desc": "按路径查看工作区里的一张图片（PNG/JPEG/GIF/WebP，≤8 MB），把图片交给当前模型的原生视觉能力理解。用于检查自己的截图、图表、生成图片或素材；不是 OCR/文字描述工具。仅当当前实际加载的模型实例启用视觉（mmproj/内置视觉）且模型支持工具调用时可用。",
+        "params": {
+            "type": "object",
+            "properties": {"path": {"type": "string", "description": "图片路径（相对工作区；full 权限可绝对路径）"}},
+            "required": ["path"],
+        },
+    },
+    {
         "name": "move_file",
         "level": "write",
         "approval": True,
@@ -296,7 +334,7 @@ TIER_LABELS = {"tier1": "档 1", "tier2": "档 2", "tier3": "档 3", "custom": "
 
 _TIER1 = (
     "get_time", "read_file", "list_dir", "write_file", "edit_file",
-    "run_command", "web_search", "web_fetch",
+    "run_command", "web_search", "web_fetch", "view_image",
 )
 _TIER2_EXTRA = (
     "glob", "grep", "move_file", "delete_file", "system_info",
@@ -379,6 +417,9 @@ DESC_EN = {
     "run_command": ("Run a PowerShell command (approval required). Environment: Windows prefers PowerShell 7 (pwsh, supports &&); falls back to Windows PowerShell 5.1 (no &&; use ';') when pwsh is unavailable. In the sandbox Get-Location may show C:\\TLH-Sandbox\\<id>, a junction alias of the workspace (same directory as write_file/read_file), not a different working directory. Sandbox may have no network (L2/L3); node/git may be absent from PATH; in PS 5.1 curl aliases Invoke-WebRequest (use curl.exe); exit is the process exit code only and may stay 0 after multi-statement/try-catch commands swallow errors—check the output." if IS_WIN
               else "Run a shell command (approval required). Environment: sandbox may have no network (L2/L3); exit is the process exit code only and may stay 0 after multi-statement/try-catch commands swallow errors—check the output."),
     "run_python": "Run a Python snippet (approval required; fed via stdin inside the same sandbox; cwd is the workspace)",
+    "run_in_background": "Start a shell command in the background (approval required; same sandbox and command whitelist as run_command; max 30 minutes, no interactive input). Returns a job_id immediately; read output/status later with read_output(job_id, offset, wait_ms).",
+    "read_output": "Read status and incremental output of a background job started by this conversation's run_in_background (read-only, no approval). Start with offset=0, then pass the returned next_offset to read only new text. Optional wait_ms (0-30000) waits for new output.",
+    "view_image": "View an image file in the workspace (PNG/JPEG/GIF/WebP, <=8 MB) using the current model's native vision. Use it to inspect screenshots, plots, generated images or assets; it is not OCR. Only available when the actual loaded model instance has vision enabled and supports tool calls.",
     "system_info": "Read host system info: OS/arch, CPU, memory, GPU name/VRAM, free disk",
     "get_time": "Get the current local time and UTC, with timezone",
     "ask_user": "Ask the user one short clarifying question when key information is missing and cannot be obtained from context, files or tools. One question at a time; prefer 2–6 short options. Do not use it for permission approval or small talk.",

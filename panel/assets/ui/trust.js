@@ -18,12 +18,14 @@
   const TRUST_TOOLS = ["list_dir", "read_file", "glob", "grep", "write_file", "edit_file",
                        "apply_patch", "delete_file", "move_file", "todo_write",
                        "web_search", "web_fetch", "run_command", "run_python",
+                       "run_in_background", "read_output", "view_image",
                        "system_info", "get_time", "ask_user", "http_request"];
   const STANDARD_LIMITS = {"list_dir": 10, "read_file": 15, "glob": 6, "grep": 8,
                            "write_file": 4, "edit_file": 5, "apply_patch": 3,
                            "delete_file": 2, "move_file": 2, "todo_write": 8,
                            "web_search": 4, "web_fetch": 5, "run_command": 2,
-                           "run_python": 2, "system_info": 4, "get_time": 6,
+                           "run_python": 2, "run_in_background": 1, "read_output": 15,
+                           "view_image": 8, "system_info": 4, "get_time": 6,
                            "ask_user": 3, "http_request": 4};
   const TIER_META = {
     tier1: { label: "档 1", desc: "极简通才：少而通用，适合小模型" },

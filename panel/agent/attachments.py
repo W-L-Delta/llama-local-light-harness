@@ -98,8 +98,19 @@ def decode(raw: Any) -> bytes:
 
 
 def save(name: Any, raw: Any) -> Stored:
-    """校验并落盘，返回可回给前端的元信息。"""
-    data = decode(raw)
+    """校验并落盘（浏览器上传的 base64/data URL），返回可回给前端的元信息。"""
+    return save_bytes(name, decode(raw))
+
+
+def save_bytes(name: Any, data: Any) -> Stored:
+    """已解码字节 → 校验 magic/size 后落盘（view_image 从工作区读图时复用）。"""
+    if not isinstance(data, (bytes, bytearray)):
+        raise AttachmentError("图片数据必须是 bytes")
+    data = bytes(data)
+    if not data:
+        raise AttachmentError("图片内容为空")
+    if len(data) > MAX_BYTES:
+        raise AttachmentError(f"图片太大（上限 {MAX_BYTES // (1 << 20)} MB）")
     kind = sniff(data)
     if kind is None:
         raise AttachmentError("只支持 PNG / JPEG / GIF / WebP 图片")

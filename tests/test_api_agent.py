@@ -146,8 +146,10 @@ class ValidationCase(unittest.TestCase):
         self.assertIn("太长", h.payload["error"])
 
     def test_unknown_session_is_400(self):
-        mock.patch.object(api_agent.runtime, "resolve_view",
-                          side_effect=api_agent.runtime.RuntimeError_("会话不存在：c9")).start()
+        patcher = mock.patch.object(api_agent.runtime, "resolve_view",
+                                    side_effect=api_agent.runtime.RuntimeError_("会话不存在：c9"))
+        patcher.start()
+        self.addCleanup(patcher.stop)
         h = FakeHandler()
         api_agent.post_0_agent_run(h, "/api/agent/run", {"prompt": "hi"}, None)
         self.assertEqual(h.status, 400)

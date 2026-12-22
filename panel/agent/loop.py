@@ -336,6 +336,9 @@ def _run_tool_round(t: _Turn, result: _Round):  # noqa: ANN201
         if item:
             t.created.append(item)
         result_msg = {"role": "tool", "tool_call_id": call["id"], "content": outcome.output}
+        if outcome.images:
+            # 会话里只存附件 id；下一轮请求前由 image_resolver 编成 image_url。
+            result_msg["attachment_ids"] = list(outcome.images)
         t.msgs_history.append(result_msg)
         round_tools.append(result_msg)
 

@@ -56,6 +56,9 @@ class ToolOutcome:
     # 非空表示「需要人工审批」：调用方（loop）把它变成 tool.approval 事件，
     # 再用 resume(pending) 等操作者决定。此时 output 是空串，工具还没执行。
     pending: dict[str, Any] | None = None
+    # 工具返回的图片附件 id（view_image）；loop 会把它挂到 tool 结果消息上，
+    # 下一次模型请求由 image_resolver 还原成 image_url（会话只存 id，不存 base64）。
+    images: tuple[str, ...] = ()
 
 
 class Executor:
@@ -137,6 +140,10 @@ class Executor:
         if tool not in self.view.all_tools:
             # 与前端一致：未知工具在本地就失败，不发请求
             return self._render(tool, ok=False, error=f"未知工具 {tool}", hint=UNKNOWN_TOOL_HINT)
+
+        if tool == "view_image" and not bool(getattr(self.view, "vision", False)):
+            return self._render(tool, ok=False, error="当前模型实例未启用视觉，不能调用 view_image",
+                                hint="给这张卡配置可用的 mmproj 并重启/重新加载模型后再试；不要换成其它方式假装看过图片")
 
         blocked = self._level_block(tool)
         if blocked is not None:
@@ -250,7 +257,9 @@ class Executor:
         if not isinstance(result, Mapping):
             return self._render(tool, ok=False, error="执行面返回了非法结果")
         if result.get("ok"):
-            return self._render(tool, ok=True, output=str(result.get("output") or ""))
+            imgs = result.get("images")
+            images = tuple(str(x) for x in imgs) if isinstance(imgs, (list, tuple)) else ()
+            return self._render(tool, ok=True, output=str(result.get("output") or ""), images=images)
         return self._render(
             tool,
             ok=False,
@@ -391,6 +400,7 @@ class Executor:
         output: str = "",
         error: str = "",
         hint: str = "",
+        images: Sequence[str] = (),
     ) -> ToolOutcome:
         if ok:
             text = output
@@ -399,7 +409,8 @@ class Executor:
             if hint:
                 text += HINT_TEMPLATE.format(hint=hint)
         text, truncated = self._clip(text)
-        return ToolOutcome(ok=ok, output=text, truncated=truncated)
+        return ToolOutcome(ok=ok, output=text, truncated=truncated,
+                           images=tuple(images) if ok else ())
 
     def _clip(self, text: str) -> tuple[str, bool]:
         cap = min(TOOL_CAP, max(0, self._budget))

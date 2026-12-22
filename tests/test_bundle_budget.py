@@ -52,8 +52,9 @@ WEB = ROOT / "web"
 # 接线与卡片收尾，仍只是事件渲染），按约 1–2% 余量显式上调：
 # 2026-12-22：后台回合可重连续传（agent-client attach/follow 续订、agent-runs 重连与
 # 忙碌占位、soft-refresh 应用内刷新）+ 首字前阶段状态（agent-status + reduce-motion CSS）
-# 后实测 web 496,506 B / chat 402,273 B（表格分界线改主题强调色后 +33 B）；agent-render 21,956 B 仍 <22,000。
-# 按约 1% 余量显式上调：TOTAL_BUDGET=502,000、CHAT_BUDGET=407,000。
+# 2026-12-22：新增 run_in_background/read_output/view_image 的工具 trace 标签与 3 条英文词条后
+# 实测 web 497,051 B / chat 402,818 B；agent-render 21,956 B 仍 <22,000。
+# 仍在上一步显式上调的 TOTAL_BUDGET=502,000、CHAT_BUDGET=407,000 内。
 TOTAL_BUDGET = 502_000
 CHAT_BUDGET = 407_000
 MAX_SINGLE_FILE = 40_000        # 单个文件上限（现在最大是 assets/chat.css 约 39.4KB）
