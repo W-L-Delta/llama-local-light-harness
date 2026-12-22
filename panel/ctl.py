@@ -118,7 +118,7 @@ def exec_tool(payload: dict) -> dict:
         if "tools_allowed" in card and name not in set(card.get("tools_allowed") or []):
             return {"ok": False, "tool": name,
                     "error": f"「{role}」这张卡的工具等级没有提供 {name}",
-                    "hint": "到控制台「权限与外观」→「工具等级」调整这张卡的档位或自定义工具清单"}
+                    "hint": "到控制台左栏「信任与权限」→「工具等级」调整这张卡的档位或自定义工具清单"}
     # 本机上限（[tools] ceiling）已删除：这里不再做第二道全局上限检查。
     # 会话按自己的工作区文件夹指定沙箱根；没传才用 [tools] workspace 的默认值。
     # 只接受绝对、存在、是目录的路径，避免相对路径在面板进程 cwd 下解析出歧义。
@@ -211,7 +211,7 @@ def exec_tool(payload: dict) -> dict:
             result = local_tools.run(name, args, level, workspace, web_ok=web_ok)
     except sandbox.SandboxConsentRequired as exc:
         result = {"ok": False, "tool": name, "error": str(exc),
-                  "hint": "到控制台「权限与外观」→「沙箱」确认降级风险后再试；确认前不会执行。"}
+                  "hint": "到控制台右下「harness 功能（全局）」→「沙箱」确认降级风险后再试；确认前不会执行。"}
     except sandbox.SandboxError as exc:
         result = {"ok": False, "tool": name, "error": str(exc),
                   "hint": "沙箱未能启动或执行失败；不会绕过沙箱继续运行。"}

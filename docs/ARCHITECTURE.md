@@ -98,7 +98,7 @@ extra_args = --cpu-moe
 - `[models] active` 指向空槽时，重启前会自动改到第一张可用卡
   （`modelcards.card_available / first_available_role`）；
 - 聊天页模型下拉过滤 `empty / 文件不存在` 的卡；
-- 常驻池本来就不收空卡；控制台选中空槽时「应用并重启 / 一键推荐」禁用。
+- 常驻池本来就不收空卡；控制台选中空槽时「应用并重启 / 一键调参」禁用。
 
 一张有模型的卡都没有时，应用/重启会明确报错，而不是尝试起一个空服务。
 
@@ -156,7 +156,7 @@ extra_args = --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU
   → `--spec-draft-n-max`（空 = 2）；只在 `mtp = true` 时发出，`extra_args` 仍最后追加并覆盖。
   `mtp` / `mtp_model` / `draft_*` 都只读各自卡段（base 读 `[gpu]`），自建卡不回落 `[gpu]`（B-02）。
 - `extra_args` 原样拼在命令行末尾（在 `[extra] args` 之后），最后出现的参数生效
-- 控制台「模型参数」卡里能直接改这些项，保存走 `/api/apply`，会重启该模型；
+- 控制台右栏「参数」模块里能直接改这些项，保存走 `/api/apply`，会重启该模型；
   `/api/apply` 对 `mtp` / `mtp_model` / `extra_args` 改为**带键才写**（B-10）：只改 ngl/ctx 的
   最小请求不会清掉卡上原有 MTP / 草稿文件 / `extra_args`，冲突检测按生效值进行。
   `build_models` 同时下发 `mtp/mtp_ok/mtp_size` 与 `draft_threads` /
@@ -259,7 +259,7 @@ extra_args = --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU
   （联网隔离后置），`todo_write` / `system_info` / `get_time` / `ask_user` 也不走沙箱；
   `http_request` 在面板进程里但永远只访问公网并钉住校验过的 IP。
 - 级别：L1 文件、L2 文件+网络、L3 再加权限/系统调用加固。请求高于本机可用级别时默认拦住，
-  必须在控制台「权限与外观 → 沙箱」显式确认风险后才按实际级别运行；`ack` 签名绑定当前能力组合，
+  必须在控制台右栏「harness 功能（全局）→ 沙箱」显式确认风险后才按实际级别运行；`ack` 签名绑定当前能力组合，
   能力或请求级别变化自动失效。无原生能力时只有显式确认后才按原路径回落；沙箱启动/执行失败绝不静默回落。
 - **L1 不隔离网络（重要）**：L1 只做文件隔离，不隔离网络。Linux 下 L1 的 `shell` / 子进程可访问
   本机回环，包括面板 API（`127.0.0.1:8090`）；`[panel] token` 默认留空时，这等于能访问控制面。
@@ -391,6 +391,18 @@ AI 还在回答时，用户继续输入并点发送（或 Ctrl+Enter）不会开
 - **真实硬刷新**：浏览器 F5/重新加载/关页再开时，旧页的 fetch 会话消失，但服务端后台线程继续；新页 `loadState` 后由 `agent-runs.js` 自动重新 attach 并继续显示，最终消息正常落库。
 - **等待状态提示**：`agent-status.js` 在 assistant 气泡里维护一个 `role=status` 节点（`chat-refresh.css` 的 `.turn-pending` + 三点动画，reduced-motion 关闭动画）：发送后「正在准备请求…」→ `turn.started` 后「正在处理上下文（Prefill）…」→ 仅收到 `tool.call` 还没有正文/思考时「正在调用工具：{name}…」→ `tool.result` 后等待下一轮时「正在继续生成回答…」；关闭流式传输时首字到达后持续显示「正在生成回答…」。正文/思考首字、错误、停止/完成时都会清除，不会让占位与正文叠加。
 - 回归：`tests/test_agent_turns.py`（登记表重放/容量/取消/过期）、`tests/test_api_agent_http.py::RefreshResumeContractCase`（真 HTTP 断线不中止/attach 重放/显式取消）、`tests/test_browser_sse_smoke.py` 的 `prefill`、`soft-refresh`、`hard-reload`、`approval-status` 场景、`tests/test_agent_refresh_resume.py` 静态守卫、`tests/js/agent_client.test.cjs` 续订游标；旧「断线即 interrupted」用例已改为新契约。
+
+### 控制台两栏工作台（2026-12-22 大改版）
+
+- **结构**（`panel/ui.html`）：仍保留全部既有控件 id / classic script 绑定 / 保存接口，只重排 DOM 与新增分组边界。左栏 = `modelsCard → statusGroup(statusCard + testCard) → permsGroup(trustCard) → lookCard`；右栏 = `applyBar → paramsCard → filesCard → harnessGroup( requestCard + sandboxCard )`；`diagGroup` 诊断全宽放最后。`lookCard` 现在标题「个性化设置」、不折叠，末尾持有 `sModelPrompt` 表单；`requestCard` 只剩联网/摘要，再加原 `maxRoundsRow`；`sandboxCard` 从旧权限组搬到右下折叠区。`sandbox.js/render-card.js/ctl.py/executor.py/sandbox engine` 里提示旧位置「权限与外观」的文案已改成「信任与权限」或「harness 功能（全局）」。
+- **参数模块**：`paramSwitches`（`.switch-grid` 的 `.switch-cell`：fa/contBatching/noKvOffload/noOpOffload/mlock/noMmap，以及 MoE 的 cpuMoe）、`paramSelects`（ctk/ctv）、`paramNumerics`（ngl/ctx/sThinkMax/threads,parallel,threadsBatch/batchSize,ubatchSize，以及 MoE nCpuMoe/moeCacheMib/moeCacheCpuShare）→ `advancedStartup`（默认装 MoE 字段，非 MoE 模型时显示）→ 分割线 → `paramSampling`（`.sampling-main` 固定 6 项 sTemp/sTopP/sTopK/sMinP/sPres/sRep；其余采样全在同卡后一个 `details.advanced` 里）→ 分割线 → `paramExtra`（extraArgs）。`render-form.js::arrangeModelSpecificFields(m)` 在 `fillFormValues` 末尾按 `m.experts>0` 把 `#moeSwitchField`/`#moeNumericField` 节点在 `#switchFields`/`#numericFields` 与 `#advancedStartupFields` 间移动（同一 DOM 节点，无重复 id），并切换 `#advancedStartup.hidden`。其他模型条件项沿用此模式。
+- **文件模块**：`filesCard` 拥有 `modelFileItem`（模型文件 + 自动发现）、`mmprojItem`（mmprojFile + vision 开关/visionHint + btnAutoMmproj/保存投影）、`mtpItem`（mtp 开关 + mtpModel + mtpHint/mtpVramHint + draftThreads/draftThreadsBatch/draftNMax/draftNMin）、`engramItem`（engramMode/engramPath/清空/保存/engramStatus）。MTP/Engram 的内置优先、外置覆盖语义与启动器代码不变；视觉仅认真实 mmproj，不做内置探测。
+- **harness 功能（全局）**：`<details id="harnessGroup">` 默认关闭（无 open），`summary.group-head` 含 `#harnessNet/#harnessSum/#harnessRounds`（`render-form.js::refreshHarnessSummary`，`render.js::refresh` 每次轮询调用）与 `#harnessSandbox`（`sandbox.js::sandboxSummary` 在 `/api/sandbox` 响应里更新）；展开后含 `requestCard`（web/summary/`maxRoundsRow`）与 `sandboxCard`。`trustCard` 不再有 maxRoundsRow。
+- **调参参考**：UI `#tipsCard/#tipsList/#tipsMeta` 全部删除，`refreshTips` 不再请求 `/api/tuning-reference`；`render-status.js` 保留 `TIP_TEXT` 数据和受保护的兼容空入口（旧测试/其它入口不报错），但 DOM 不存在时直接 return。`i18n-en.js` 删除已无引用的旧 markup 词条。
+- **think_max_tok 自动保存**：`render-form.js::saveThinkMax(role,rawValue)` 沿用 `POST /api/model/request-params {model,think_max_tok}`，`sThinkMax` input 900ms 防抖 / blur / Enter 触发；成功后只在同一模型仍选中时更新 `#thinkMaxHint` 为「已自动保存 · {time}；应用并重启模型后生效」；值域 0–65536 校验失败提示未保存；无 `sThinkMaxSave` 按钮，`actions.js` 旧 handler 已删。`fillForm()` 不覆盖该自动保存项的值以外的其它草稿（`renderFormTexts` 只重绘文案）。它仍是要 `--reasoning-budget`/应用并重启才生效的启动参数，不自动重启。
+- **切卡 dirty 保护**：`render-form.js::formDirtySnapshot/captureFormBaseline/isFormDirty` 只比较 `#paramsCard,#filesCard` 内需「应用并重启」的输入/选择框（排除 `sThinkMax` 和个性化自动保存项），`fillForm()` 末尾重置基线；`state.applyNote==="recommend"` 也算未应用。`actions-pool.js` 点另一张 `.model` 卡时先 `!window.confirm(T("当前模型有尚未应用并重启的修改。切换会丢弃这些修改，仍要切换吗？"))` 则 return，不切、不自动保存/重启；dirty 判断对旧单元测试的 DOM stub 做了 `querySelectorAll/appendChild/classList` 防护。
+- **CSS**：`panel/assets/ui.css` 末尾 `2026-12-22 console workspace redesign` 区块：最大宽 1480、两栏 `minmax(340px,.82fr) minmax(0,1.18fr)`、1120px 以下单列；粘性 `.action-bar`；`.param-section/.param-title/.param-divider/.param-grid.two`（数值两列，720px 以下单列）；`.switch-grid/.switch-cell`；`details.advanced` 统一样式；`.file-item/.file-head/.file-subgrid` 文件行；`details.harness-group` 折叠摘要与 caret；更轻的卡片阴影。未改主题变量，深浅色跟随原 palette。
+- **守卫/回归**：`tests/test_console_groups.py`（两栏归属/顺序/边界/6采样/高级采样/MTP位置/MoE初始高级/折叠/prompt位置）、`tests/test_console_redesign.py`（删tips无网络、think自动保存、切卡confirm源码顺序、harness摘要更新）、`tests/test_launch_card_split.py`、`tests/test_sandbox_ui.py`、`tests/test_think_max_tok.py`等更新。真实无头 Edge 新 `console-redesign` 模式（`scripts/dev/browser_sse_smoke.mjs`，`tests/test_browser_sse_smoke.py::test_18...`）：1500×1000 临时面板 `/` 实测无横向溢出、左右并排坐标、左四块/右四块顺序、harness 默认折叠且摘要由真实 state/sandbox 更新、6 个直接开关与 6 个采样输入、MoE/非MoE 节点搬移、think_max 输入→900ms→拦截到真实 POST body `{model:"base",think_max_tok:321}` 且提示“已自动保存…应用并重启模型后生效”、自动保存项不 dirty、ctx 改动 dirty、fillForm 重置；无页面 errors。截图可临时 `--screenshot <png>`（仅测试辅助）。
 
 ### 前端模块化与加载
 

@@ -64,7 +64,7 @@ class SandboxExecToolRoutingTest(unittest.TestCase):
         with mock.patch.object(ctl.sandbox, "run_tool", side_effect=refuse):
             r = ctl.exec_tool(self._payload())
         self.assertFalse(r.get("ok"), r)
-        self.assertIn("权限与外观", r.get("hint", ""))
+        self.assertIn("harness 功能（全局）", r.get("hint", ""))
         self.assertEqual(self.local_calls, [])
 
     def test_sandbox_error_blocks_without_fallback(self):

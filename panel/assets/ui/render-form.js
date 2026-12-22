@@ -20,7 +20,53 @@ function fillForm() {
     if (!ctx) return;
     fillFormValues(ctx.d, ctx.m);
     renderFormTexts(ctx.d, ctx.m);
+    captureFormBaseline();
   }
+
+  // ---- 当前模型能力决定参数位置：MoE 字段直接展示，非 MoE 收进「高级启动参数」----
+  function arrangeModelSpecificFields(m) {
+    const swGrid = $("#switchFields");
+    const numGrid = $("#numericFields");
+    const adv = $("#advancedStartup");
+    const advBody = $("#advancedStartupFields");
+    const moeSwitch = $("#moeSwitchField");
+    const moeNum = $("#moeNumericField");
+    if (!swGrid || !numGrid || !adv || !advBody || !moeSwitch || !moeNum) return;
+    const isMoe = Number(m && m.experts) > 0;
+    const swParent = isMoe ? swGrid : advBody;
+    const numParent = isMoe ? numGrid : advBody;
+    if (typeof swParent.appendChild === "function" && moeSwitch.parentElement !== swParent) swParent.appendChild(moeSwitch);
+    if (typeof numParent.appendChild === "function" && moeNum.parentElement !== numParent) numParent.appendChild(moeNum);
+    // 目前高级启动参数只承载不适用于当前模型的 MoE 项；以后有别的条件项也按此逻辑。
+    const advancedCount = advBody.children ? advBody.children.length : 1;
+    if (adv.classList && typeof adv.classList.toggle === "function") adv.classList.toggle("hidden", !advancedCount);
+  }
+
+  // ---- 启动参数未保存改动保护：只比较需要「应用并重启」的当前模型控件 ----
+  // think_max_tok 是自动保存项，不纳入；模型提示词/显示名同样自动保存。
+  let formDirtyBaseline = {};
+  function formDirtySnapshot() {
+    const snap = {};
+    if (typeof document.querySelectorAll !== "function") return snap;
+    document.querySelectorAll("#paramsCard input[id], #paramsCard select[id], #filesCard input[id], #filesCard select[id]").forEach((el) => {
+      if (el.id === "sThinkMax") return;
+      snap[el.id] = el.type === "checkbox" ? (el.checked ? "1" : "0") : el.value;
+    });
+    return snap;
+  }
+  function captureFormBaseline() {
+    formDirtyBaseline = formDirtySnapshot();
+  }
+  function isFormDirty() {
+    if (state.applyNote === "recommend") return true;
+    const cur = formDirtySnapshot();
+    const keys = Object.keys(cur);
+    if (keys.length !== Object.keys(formDirtyBaseline).length) return true;
+    for (const k of keys) if (cur[k] !== formDirtyBaseline[k]) return true;
+    return false;
+  }
+  window.captureFormBaseline = captureFormBaseline;
+  window.isFormDirty = isFormDirty;
 
   // 语言切换专用入口：只按当前 state 重绘文案，不动任何控件值。
   function renderFormTextsFromState() {
@@ -147,6 +193,7 @@ function fillForm() {
     $("#sModelPrompt").value = m.system_prompt || "";
     $("#sModelName").value = m.display_name || "";
     const av = $("#sModelAvatar"); if (av) av.src = currentAvatarUrl(m);
+    arrangeModelSpecificFields(m);
   }
 
   // 只写文案/提示/动态选项，不改任何可编辑的值。
@@ -267,9 +314,32 @@ function fillForm() {
         : T("这条提示词只给「{label}」用，当前运行的是「{loaded}」，切过去才生效", { label: m.label, loaded: loadedLabel });
     }
     $("#sectHint").textContent = T("写入 [{section}] 段", { section: m.section });
+    const editName = $("#editModelName");
+    if (editName) editName.textContent = m.label || m.alias || m.role || "—";
     promptModel = m;
     $("#samplingHint").textContent = T("该模型自己的段");
+    const tmh = $("#thinkMaxHint");
+    if (tmh) {
+      tmh.style.color = "";
+      tmh.textContent = T("0 = 不限；自动保存，应用并重启模型后生效");
+    }
+    refreshHarnessSummary();
   }
+
+  // 全局 harness 折叠条上的状态摘要；沙箱由 sandbox.js 单独更新。
+  function refreshHarnessSummary() {
+    const d = state.data;
+    if (!d) return;
+    const web = d.web || {};
+    const chat = d.chat || {};
+    const net = $("#harnessNet");
+    if (net) net.textContent = T("联网：{state}", { state: web.enabled === false ? T("关") : T("开") });
+    const sum = $("#harnessSum");
+    if (sum) sum.textContent = T("摘要：{state}", { state: chat.summarize ? T("开") : T("关") });
+    const rounds = $("#harnessRounds");
+    if (rounds) rounds.textContent = T("回合：{n}", { n: String(d.maxRounds || "—") });
+  }
+  window.refreshHarnessSummary = refreshHarnessSummary;
 
   let promptTimer = null;
 
@@ -293,6 +363,70 @@ function fillForm() {
       $("#promptHint").style.color = "var(--red)";
       $("#promptHint").textContent = T("保存失败：{msg}", { msg: e.message });
     }
+  }
+
+  // 思考长度上限：输入停手后自动保存到模型卡（不再有单独「保存上限」按钮）。
+  // 它仍是启动参数，所以保存后要明确提示「待应用并重启」，不自动重启模型。
+  let thinkMaxTimer = null;
+  async function saveThinkMax(role, rawValue) {
+    const owner = role || (promptModel && promptModel.role);
+    const hint = $("#thinkMaxHint");
+    if (!owner) return;
+    const raw = String(rawValue == null ? ($("#sThinkMax") ? $("#sThinkMax").value : "") : rawValue).trim();
+    const t = raw === "" ? 0 : Number(raw);
+    const stillOwner = () => !!(promptModel && promptModel.role === owner);
+    if (!Number.isInteger(t) || t < 0 || t > 65536) {
+      if (hint && stillOwner()) {
+        hint.style.color = "var(--red)";
+        hint.textContent = T("思考长度上限需为 0–65536 的整数（0=不限），未保存");
+      }
+      return;
+    }
+    try {
+      const r = await fetch("/api/model/request-params", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model: owner, think_max_tok: t }),
+      });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
+      if (stillOwner()) {
+        promptModel.think_max_tok = t;
+        if (hint) {
+          hint.style.color = "";
+          hint.textContent = T("已自动保存 · {time}；应用并重启模型后生效", { time: new Date().toLocaleTimeString() });
+        }
+      }
+    } catch (e) {
+      if (hint && stillOwner()) {
+        hint.style.color = "var(--red)";
+        hint.textContent = T("保存失败：{msg}", { msg: e.message });
+      }
+    }
+  }
+
+  const thinkMaxEl = $("#sThinkMax");
+  if (thinkMaxEl) {
+    thinkMaxEl.addEventListener("input", () => {
+      if (!promptModel) return;
+      const role = promptModel.role;
+      const value = thinkMaxEl.value;
+      const hint = $("#thinkMaxHint");
+      if (hint) {
+        hint.style.color = "var(--amber)";
+        hint.textContent = T("未保存…（停手一会儿会自动保存）");
+      }
+      clearTimeout(thinkMaxTimer);
+      thinkMaxTimer = setTimeout(() => saveThinkMax(role, value), 900);
+    });
+    thinkMaxEl.addEventListener("blur", () => {
+      if (!promptModel) return;
+      const role = promptModel.role;
+      clearTimeout(thinkMaxTimer);
+      saveThinkMax(role, thinkMaxEl.value);
+    });
+    thinkMaxEl.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); thinkMaxEl.blur(); }
+    });
   }
 
   let nameTimer = null;

@@ -62,8 +62,8 @@ class ThreadsPerCardWiringTest(unittest.TestCase):
 
     def test_console_shows_effective_value_per_card(self):
         self.assertIn("m.threads || d.settings.threads", FORM)
-        self.assertIn('data-i18n="线程（按卡）"', UI)
-        self.assertIn('"线程（按卡）"', I18N_EN)
+        self.assertIn('data-i18n="线程">线程</span>', UI)
+        self.assertIn('"线程":', I18N_EN)
 
 
 class ThreadsPerCardApplyTest(unittest.TestCase):

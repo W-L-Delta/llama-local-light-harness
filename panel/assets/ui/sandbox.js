@@ -1,6 +1,6 @@
 // sandbox.js —— 控制台模块：沙箱等级 / 实际能力 / 降级风险确认
 // 说明：与同目录模块共享全局作用域（classic script），加载顺序见 HTML。
-// 入口位于 HTML 的「权限与外观」(#permsGroup) 内。
+// 入口位于 HTML 的「harness 功能（全局）」(右栏底部 details) 的沙箱卡内。
 
   const SANDBOX_LEVEL_TEXT = {
     off: "不启用", L0: "未隔离", L1: "文件隔离",
@@ -29,9 +29,21 @@
     if (sel && window.TLSelect) TLSelect.sync(sel);
   }
 
+  function sandboxSummary(st) {
+    const el = $("#harnessSandbox");
+    if (!el) return;
+    if (!st || typeof st !== "object" || st.error) { el.textContent = T("沙箱：未知"); return; }
+    const req = st.requested || "off";
+    const eff = req === "off" ? "off" : (st.effective || "off");
+    let text = T("沙箱：{level}", { level: sandboxLevelText(eff) });
+    if (req !== "off" && st.degraded) text += st.consent_required ? T("（待确认）") : T("（已降级）");
+    el.textContent = text;
+  }
+
   function sandboxApply(st) {
     if (!st || typeof st !== "object") return;
     sandboxLast = st;
+    sandboxSummary(st);
     const sel = $("#sandboxLevel");
     if (sel) {
       sel.value = st.requested || "off";
@@ -135,7 +147,7 @@
       });
       sandboxApply(st);
       if (st.enabled && st.degraded && st.consent_required) {
-        toast(T("沙箱降级到 {eff}：缺少 {missing}；请在「权限与外观」确认风险。", {
+        toast(T("沙箱降级到 {eff}：缺少 {missing}；请在「harness 功能（全局）」的沙箱里确认风险。", {
           eff: sandboxLevelText(st.effective),
           missing: (st.missing || []).map(sandboxFeatureText).join(" / ") || "—",
         }), true);

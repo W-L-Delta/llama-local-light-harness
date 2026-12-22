@@ -484,7 +484,7 @@
         if (tierSel && !tierTouched && (autoTier === "tier1" || autoTier === "tier2" || autoTier === "tier3")) {
           tierSel.value = autoTier;
         }
-        if (tierHint) tierHint.textContent = T("自动推荐：{label}；建卡后可在「权限与外观」调整", {
+        if (tierHint) tierHint.textContent = T("自动推荐：{label}；建卡后可在左栏「信任与权限」调整", {
           label: T({ tier1: "档 1", tier2: "档 2", tier3: "档 3" }[autoTier] || "档 2"),
         });
         syncTrustHint();
@@ -493,7 +493,7 @@
     if (tierSel) {
       tierSel.addEventListener("change", () => {
         tierTouched = true;
-        if (tierHint) tierHint.textContent = T("已手动选择；建卡后可在「权限与外观」调整");
+        if (tierHint) tierHint.textContent = T("已手动选择；建卡后可在左栏「信任与权限」调整");
       });
     }
 

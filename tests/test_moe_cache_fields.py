@@ -178,11 +178,14 @@ class MoeCacheWiringTest(unittest.TestCase):
         self.assertIn("m.moe_cache_cpu_share", FORM)
         self.assertIn("moe_cache_mib", REC_JS)
         self.assertIn("moe_cache_cpu_share", REC_JS)
-        for zh in ("MoE 专家 GPU 缓存（MiB，0=不启用）",
-                   "缓存未命中时由 CPU 计算的比例（0~1，留空=默认）",
+        for zh in ("MoE 专家与缓存",
+                   "MoE 缓存 MiB（0=不启用）",
+                   "CPU 份额（留空=默认）",
                    "MoE 缓存会占用显存；改完需要应用并重启",
-                   "MoE 缓存 CPU 份额（0~1，留空=默认）"):
+                   "专家放内存的层数（0=不启用）"):
             self.assertIn('"%s"' % zh, I18N_EN, zh)
+        self.assertIn('data-i18n-placeholder="MoE 缓存 MiB（0=不启用）"', UI)
+        self.assertIn('data-i18n-placeholder="CPU 份额（留空=默认）"', UI)
 
 
 class MoeCacheApplyTest(unittest.TestCase):

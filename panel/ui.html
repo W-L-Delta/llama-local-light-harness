@@ -34,8 +34,7 @@
 
 <main>
   <div class="leftcol">
-  <!-- 模型 -->
-  <section class="card" id="modelsCard">
+<section class="card" id="modelsCard">
     <div class="card-head">
       <h2 data-i18n="加载的模型">加载的模型</h2>
       <span class="hint" id="cardHint" data-i18n="同一时刻只能常驻一个模型">同一时刻只能常驻一个模型</span>
@@ -52,9 +51,8 @@
   </section>
 
   <div class="group" id="statusGroup">
-    <div class="group-head"><h3 data-i18n="运行状态">运行状态</h3><span class="hint" data-i18n="服务、测速与调参建议">服务、测速与调参建议</span></div>
-  <!-- 状态 -->
-  <section class="card" id="statusCard">
+    <div class="group-head"><h3 data-i18n="运行状态与测试">运行状态与测试</h3><span class="hint" data-i18n="服务、显存内存与对话测速">服务、显存内存与对话测速</span></div>
+<section class="card" id="statusCard">
     <div class="card-head">
       <h2 data-i18n="服务状态">服务状态</h2>
       <span class="hint" id="uptime">—</span>
@@ -96,8 +94,7 @@
     </div>
   </section>
 
-  <!-- 测速 -->
-  <section class="card" id="testCard">
+<section class="card" id="testCard">
     <div class="card-head">
       <h2 data-i18n="对话测速">对话测速</h2>
       <span class="hint" data-i18n="3 次采样取中位，短文本解码抽检；不代表长上下文速度">3 次采样取中位，短文本解码抽检；不代表长上下文速度</span>
@@ -114,21 +111,11 @@
     <div class="hint" id="testSummary"></div>
     <pre id="testText" class="empty">结果会显示在这里</pre>
   </section>
-
-  <!-- 提示 -->
-  <section class="card" id="tipsCard">
-    <div class="card-head">
-      <h2 data-i18n="调参参考">调参参考</h2>
-    </div>
-    <div class="tips-meta" id="tipsMeta" data-i18n="检测中…">检测中…</div>
-    <div id="tipsList" class="tips"></div>
-  </section>
   </div>
 
   <div class="group" id="permsGroup">
-    <div class="group-head"><h3 data-i18n="权限与外观">权限与外观</h3><span class="hint" data-i18n="信任、沙箱、工具上限与对话页显示">信任、沙箱、工具上限与对话页显示</span></div>
-  <!-- 信任等级 -->
-  <section class="card" id="trustCard">
+    <div class="group-head"><h3 data-i18n="信任与权限">信任与权限</h3><span class="hint" data-i18n="仅作用于当前模型的信任等级、工具权限与工具等级">仅作用于当前模型的信任等级、工具权限与工具等级</span></div>
+<section class="card" id="trustCard">
     <div class="card-head">
       <h2 data-i18n="模型权限">模型权限</h2>
       <span class="hint" id="trustWho">—</span>
@@ -180,56 +167,16 @@
         <button class="btn" id="tierSave" type="button" data-i18n="保存工具等级">保存工具等级</button>
       </div>
     </div>
-    <div class="trust-tools" id="maxRoundsRow" style="flex-direction:column;align-items:stretch;gap:6px">
-      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-        <label style="display:flex;gap:6px;align-items:center">
-          <span data-i18n="总回合上限（全局）">总回合上限（全局）</span>
-          <input type="number" id="maxRounds" min="1" max="999" step="1" style="width:90px">
-        </label>
-        <button class="btn" id="maxRoundsSave" type="button" data-i18n="保存">保存</button>
-      </div>
-      <span class="hint" data-i18n="一条用户消息里最多跑多少轮工具调用（1–999）；用尽后进入不带 tools 的收尾轮。全局设置，所有模型卡/会话共用。">一条用户消息里最多跑多少轮工具调用（1–999）；用尽后进入不带 tools 的收尾轮。全局设置，所有模型卡/会话共用。</span>
-    </div>
     <div class="trust-auto" id="trustAuto"></div>
     <div class="trust-note" data-i18n="信任等级决定问不问、每个工具每轮最多自动调几次；工具权限上限决定这张卡最多能用哪些工具；工具等级按模型能力适配给模型看的工具集，不改变权限上限。">信任等级决定问不问、每个工具每轮最多自动调几次；工具权限上限决定这张卡最多能用哪些工具；工具等级按模型能力适配给模型看的工具集，不改变权限上限。</div>
   </section>
+  </div>
 
-  <!-- 沙箱 -->
-  <section class="card" id="sandboxCard">
-    <div class="card-head">
-      <h2 data-i18n="沙箱">沙箱</h2>
-      <span class="hint" id="sandboxBackend">—</span>
-    </div>
-    <div class="field">
-      <label><b data-i18n="隔离级别">隔离级别</b><span class="k" data-i18n="按隔离强度分级；每次工具调用都走平台原生实现">按隔离强度分级；每次工具调用都走平台原生实现</span></label>
-      <div class="ctl">
-        <select id="sandboxLevel">
-          <option value="off" data-i18n="不启用">不启用</option>
-          <option value="L1" data-i18n="文件隔离">文件隔离</option>
-          <option value="L2" data-i18n="文件 + 网络隔离">文件 + 网络隔离</option>
-          <option value="L3" data-i18n="严格隔离">严格隔离</option>
-        </select>
-        <span class="hint" id="sandboxLevelHint"></span>
-      </div>
-    </div>
-    <!-- S-04：L1 只做文件隔离、不隔离网络；Linux L1 的 shell 能访问本机面板 API -->
-    <div class="trust-note" data-i18n="文件隔离仅限制文件访问、不隔离网络；Linux 下 shell 可访问本机面板 API（默认无 token 时等于控制面）。">文件隔离仅限制文件访问、不隔离网络；Linux 下 shell 可访问本机面板 API（默认无 token 时等于控制面）。</div>
-    <div class="trust-line" id="sandboxStatus">—</div>
-    <div class="trust-line" id="sandboxReasons" style="display:none"></div>
-    <div class="trust-tools" id="sandboxAcceptRow" style="display:none">
-      <button class="btn" id="sandboxAccept" type="button" data-i18n="允许按实际级别继续（承担风险）">允许按实际级别继续（承担风险）</button>
-      <span class="hint" data-i18n="确认后才放行当前降级；平台能力或请求级别变化后会重新拦住">确认后才放行当前降级；平台能力或请求级别变化后会重新拦住</span>
-    </div>
-    <div class="trust-note" data-i18n="沙箱只隔离文件、网络与系统调用；不改变工具权限与审批。请求级别高于本机能力时会拦住，必须由你在这里明确确认才按实际级别运行。">沙箱只隔离文件、网络与系统调用；不改变工具权限与审批。请求级别高于本机能力时会拦住，必须由你在这里明确确认才按实际级别运行。</div>
-  </section>
-
-  <!-- 模型外观 -->
   <section class="card" id="lookCard">
     <div class="card-head">
-      <h2 data-i18n="模型外观">模型外观</h2>
+      <h2 data-i18n="个性化设置">个性化设置</h2>
       <span class="hint" data-i18n="只影响这一个模型卡在对话页的显示">只影响这一个模型卡在对话页的显示</span>
     </div>
-
     <div class="field">
       <label><b data-i18n="显示名">显示名</b><span class="k" data-i18n="对话里显示的名字">对话里显示的名字</span></label>
       <div class="ctl">
@@ -277,114 +224,257 @@
         <span class="hint" id="accentHint2" data-i18n="只影响胶囊/按钮；未设置时跟随主题色">只影响胶囊/按钮；未设置时跟随主题色</span>
       </div>
     </div>
+
+      <div class="field prompt-field">
+        <label><b data-i18n="模型提示词">模型提示词</b><span class="k" data-i18n="仅对该模型生效">仅对该模型生效</span></label>
+        <div class="ctl" style="flex-direction:column;align-items:stretch;gap:6px">
+          <textarea id="sModelPrompt" rows="4" placeholder="例如：你叫 Qwen，回答尽量简短，代码一律用 C 风格。" data-i18n-placeholder="例如：你叫 Qwen，回答尽量简短，代码一律用 C 风格。"
+            style="width:100%;resize:vertical;min-height:76px"></textarea>
+          <div style="display:flex;align-items:center;gap:10px">
+            <button class="btn" id="btnSavePrompt" type="button" data-i18n="保存提示词">保存提示词</button>
+            <span class="hint" id="promptHint" data-i18n="与对话程序设置里的系统提示词叠加；改完自动保存，下一条消息生效">与对话程序设置里的系统提示词叠加；改完自动保存，下一条消息生效</span>
+          </div>
+        </div>
+      </div>
   </section>
-  </div>
   </div>
 
   <div class="rightcol">
-  <div class="group" id="settingsGroup">
-    <div class="group-head"><h3 data-i18n="本卡设置">本卡设置</h3><span class="hint" data-i18n="按模型生效；启动参数改完点「应用并重启」">按模型生效；启动参数改完点「应用并重启」</span></div>
-  <!-- 参数 -->
+    <div class="action-bar" id="applyBar">
+      <div class="action-context">
+        <span class="action-kicker" data-i18n="当前编辑">当前编辑</span>
+        <strong id="editModelName">—</strong>
+        <span class="hint" id="sectHint" data-i18n="写入 [gpu] 段">写入 [gpu] 段</span>
+      </div>
+      <div class="action-controls">
+        <span class="hint" id="applyNote" data-i18n="改动写入 llama.conf.ini 后重启服务">改动写入 llama.conf.ini 后重启服务</span>
+        <button class="btn" id="btnRecommend" type="button" title="按这台机器的硬件和你这张卡的用途，给出一套参数" data-i18n-title="按这台机器的硬件和你这张卡的用途，给出一套参数" data-i18n="一键调参">一键调参</button>
+        <button class="primary" id="btnApply" data-i18n="应用并重启">应用并重启</button>
+      </div>
+    </div>
+
+
   <section class="card" id="paramsCard">
-    <div class="card-head param-head">
-      <h2 data-i18n="启动参数">启动参数</h2>
-      <span class="hint" id="sectHint" data-i18n="写入 [gpu] 段">写入 [gpu] 段</span>
-      <span class="spacer"></span>
-      <span class="hint" id="applyNote" data-i18n="改动写入 llama.conf.ini 后重启服务">改动写入 llama.conf.ini 后重启服务</span>
-      <button class="btn" id="btnRecommend" type="button" title="按这台机器的硬件和你这张卡的用途，给出一套参数" data-i18n-title="按这台机器的硬件和你这张卡的用途，给出一套参数" data-i18n="一键推荐">一键推荐</button>
-      <button class="primary" id="btnApply" data-i18n="应用并重启">应用并重启</button>
+    <div class="card-head">
+      <h2 data-i18n="参数">参数</h2>
+      <span class="hint" data-i18n="按类型分组；启动参数改动后点「应用并重启」">按类型分组；启动参数改动后点「应用并重启」</span>
     </div>
     <div class="params">
-      <div class="field">
-        <label><b data-i18n="模型文件">模型文件</b><span class="k">[model]</span></label>
+      <div class="param-section" id="paramSwitches">
+        <div class="param-title"><b data-i18n="开关类参数">开关类参数</b><span class="hint" data-i18n="只直接展示当前模型适用的项，其余收进高级启动参数">只直接展示当前模型适用的项，其余收进高级启动参数</span></div>
+        <div class="switch-grid" id="switchFields">
+          <label class="switch switch-cell"><input type="checkbox" id="fa"><span class="track"></span><span class="lbl">Flash Attn</span><span class="k">-fa</span><span class="switch-state" id="faLbl" data-i18n="开启">开启</span></label>
+          <label class="switch switch-cell"><input type="checkbox" id="contBatching"><span class="track"></span><span class="lbl" data-i18n="连续批处理">连续批处理</span><span class="k">--cont-batching</span></label>
+          <label class="switch switch-cell"><input type="checkbox" id="noKvOffload"><span class="track"></span><span class="lbl" data-i18n="KV 不进显存">KV 不进显存</span><span class="k">--no-kv-offload</span></label>
+          <label class="switch switch-cell"><input type="checkbox" id="noOpOffload"><span class="track"></span><span class="lbl" data-i18n="输出层不上卡">输出层不上卡</span><span class="k">--no-op-offload</span></label>
+          <label class="switch switch-cell"><input type="checkbox" id="mlock"><span class="track"></span><span class="lbl" data-i18n="锁定内存">锁定内存</span><span class="k">--mlock</span></label>
+          <label class="switch switch-cell"><input type="checkbox" id="noMmap"><span class="track"></span><span class="lbl" data-i18n="不用 mmap">不用 mmap</span><span class="k">--no-mmap</span></label>
+        </div>
+      </div>
+
+      <div class="param-section" id="paramSelects">
+        <div class="param-title"><b data-i18n="选择类参数">选择类参数</b></div>
+        <div class="param-grid">
+          <div class="field param-cell">
+            <label><b data-i18n="KV 缓存">KV 缓存</b><span class="k">cache-type-k / cache-type-v</span></label>
+            <div class="ctl">
+              <span class="field-tag">K</span><select id="ctk"></select>
+              <span class="field-tag">V</span><select id="ctv"></select>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="param-section" id="paramNumerics">
+        <div class="param-title"><b data-i18n="数值 / 容量类参数">数值 / 容量类参数</b></div>
+        <div class="param-grid two" id="numericFields">
+          <div class="field param-cell">
+            <label><b data-i18n="GPU 层数">GPU 层数</b><span class="k">-ngl / n_gpu_layers</span></label>
+            <div class="ctl">
+              <input type="range" id="nglRange" min="0" max="128" step="1">
+              <input type="number" id="ngl" min="0" max="256" step="1">
+            </div>
+            <div class="ctl"><div class="chips">
+              <button data-ngl="24">24</button><button data-ngl="30">30</button><button data-ngl="35">35</button><button data-ngl="99">99</button>
+            </div><span class="hint" id="nglMaxHint"></span></div>
+          </div>
+          <div class="field param-cell">
+            <label><b data-i18n="上下文">上下文</b><span class="k">-c / ctx_size</span></label>
+            <div class="ctl"><input type="number" id="ctx" min="512" max="1048576" step="1024"></div>
+            <div class="chips">
+              <button data-ctx="8192">8k</button><button data-ctx="16384">16k</button><button data-ctx="32768">32k</button><button data-ctx="65536">64k</button>
+              <button data-ctx="131072">128k</button><button data-ctx="262144">256k</button><button data-ctx="524288">512k</button><button data-ctx="1048576">1m</button>
+            </div>
+          </div>
+          <div class="field param-cell">
+            <label><b data-i18n="思考长度上限">思考长度上限</b><span class="k">think_max_tok</span></label>
+            <div class="ctl">
+              <input id="sThinkMax" type="number" min="0" max="65536" placeholder="0=不限" title="思考长度上限（token）：0 = 不限；启动参数 --reasoning-budget，改完需应用并重启" style="width:110px">
+            </div>
+            <div class="hint" id="thinkMaxHint" data-i18n="0 = 不限；自动保存，应用并重启模型后生效">0 = 不限；自动保存，应用并重启模型后生效</div>
+          </div>
+          <div class="field param-cell">
+            <label><b data-i18n="线程 / 并发">线程 / 并发</b><span class="k">-t / -np / -tb</span></label>
+            <div class="ctl">
+              <input type="number" id="threads" min="1" max="64"><span class="hint" data-i18n="线程">线程</span>
+              <input type="number" id="parallel" min="1" max="16"><span class="hint" data-i18n="槽位">槽位</span>
+              <input type="number" id="threadsBatch" min="1" max="256"><span class="hint" data-i18n="批处理（留空=跟随）">批处理（留空=跟随）</span>
+            </div>
+            <div class="hint" id="parallelHint"></div>
+          </div>
+          <div class="field param-cell">
+            <label><b data-i18n="批处理">批处理</b><span class="k">-b / -ub</span></label>
+            <div class="ctl">
+              <input type="number" id="batchSize" min="1" max="8192" placeholder="2048"><span class="hint" data-i18n="批">批</span>
+              <input type="number" id="ubatchSize" min="1" max="8192" placeholder="512"><span class="hint" data-i18n="微批">微批</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <details class="advanced" id="advancedStartup">
+        <summary><b data-i18n="高级启动参数">高级启动参数</b><span class="hint" data-i18n="当前模型不适用的启动项">当前模型不适用的启动项</span></summary>
+        <div class="advanced-fields" id="advancedStartupFields">
+          <label class="switch switch-cell" id="moeSwitchField"><input type="checkbox" id="cpuMoe"><span class="track"></span><span class="lbl" data-i18n="专家全放内存">专家全放内存</span><span class="k">--cpu-moe</span></label>
+          <div class="field param-cell" id="moeNumericField">
+            <label><b data-i18n="MoE 专家与缓存">MoE 专家与缓存</b><span class="k">--n-cpu-moe / moe_cache_*</span></label>
+            <div class="ctl">
+              <input type="number" id="nCpuMoe" min="0" max="256" placeholder="0"><span class="hint" data-i18n="专家放内存的层数（0=不启用）">专家放内存的层数（0=不启用）</span>
+            </div>
+            <div class="ctl">
+              <input type="number" id="moeCacheMib" min="0" max="1048576" step="64" placeholder="MoE 缓存 MiB（0=不启用）" data-i18n-placeholder="MoE 缓存 MiB（0=不启用）">
+              <input type="number" id="moeCacheCpuShare" min="0" max="1" step="0.05" placeholder="CPU 份额（留空=默认）" data-i18n-placeholder="CPU 份额（留空=默认）">
+            </div>
+            <div class="hint" data-i18n="MoE 缓存会占用显存；改完需要应用并重启">MoE 缓存会占用显存；改完需要应用并重启</div>
+          </div>
+        </div>
+      </details>
+
+      <div class="param-divider"></div>
+
+      <div class="param-section" id="paramSampling">
+        <div class="param-title"><b data-i18n="采样参数">采样参数</b><span class="hint" id="samplingHint" data-i18n="该模型自己的段">该模型自己的段</span></div>
+        <div class="hint" data-i18n="也是启动参数（--temp / --top-p …），改完要重启">也是启动参数（--temp / --top-p …），改完要重启</div>
+        <div class="sampler sampling-main">
+          <div><label for="sTemp">temperature</label><input type="number" id="sTemp" step="0.05" min="0" max="2"></div>
+          <div><label for="sTopP">top_p</label><input type="number" id="sTopP" step="0.05" min="0" max="1"></div>
+          <div><label for="sTopK">top_k</label><input type="number" id="sTopK" step="1" min="0" max="256"></div>
+          <div><label for="sMinP">min_p</label><input type="number" id="sMinP" step="0.01" min="0" max="1"></div>
+          <div><label for="sPres">presence_penalty</label><input type="number" id="sPres" step="0.1" min="-2" max="2"></div>
+          <div><label for="sRep">repeat_penalty</label><input type="number" id="sRep" step="0.05" min="0" max="2"></div>
+        </div>
+        <details class="advanced">
+          <summary><b data-i18n="高级采样">高级采样</b><span class="hint" data-i18n="其余采样参数全部折叠在这里">其余采样参数全部折叠在这里</span></summary>
+          <div class="sampler" style="margin-top:8px">
+            <div><label for="sFreq">frequency_penalty</label><input type="number" id="sFreq" step="0.1" min="-2" max="2"></div>
+            <div><label for="sRepN">repeat_last_n</label><input type="number" id="sRepN" step="1" min="0" max="8192"></div>
+            <div><label for="sDry">dry_multiplier</label><input type="number" id="sDry" step="0.1" min="0" max="5" placeholder="空=关闭" data-i18n-placeholder="空=关闭"></div>
+            <div><label for="sDryBase">dry_base</label><input type="number" class="ph-num" id="sDryBase" step="0.05" min="0" max="10" placeholder="1.75"></div>
+            <div><label for="sDryAllowed">dry_allowed_length</label><input type="number" class="ph-num" id="sDryAllowed" step="1" min="0" max="64" placeholder="2"></div>
+            <div><label for="sDryLastN">dry_penalty_last_n</label><input type="number" class="ph-num" id="sDryLastN" step="1" min="-1" max="8192" placeholder="64"></div>
+            <div><label for="sSeed">seed</label><input type="number" id="sSeed" step="1" min="0" max="4294967295" placeholder="空=随机"></div>
+            <div><label for="sTypical">typical_p</label><input type="number" class="ph-num" id="sTypical" step="0.01" min="0" max="1" placeholder="1"></div>
+            <div><label for="sNPredict">n_predict</label><input type="number" id="sNPredict" step="1" min="-1" max="1048576" placeholder="-1=不限"></div>
+            <div><label for="sXtcP">xtc_probability</label><input type="number" class="ph-num" id="sXtcP" step="0.01" min="0" max="1" placeholder="0"></div>
+            <div><label for="sXtcT">xtc_threshold</label><input type="number" class="ph-num" id="sXtcT" step="0.01" min="0" max="1" placeholder="0.1"></div>
+            <div><label for="sMirostat">mirostat</label>
+              <select id="sMirostat" style="width:100%">
+                <option value="0">0 = 关闭</option><option value="1">1 = Mirostat</option><option value="2">2 = Mirostat 2.0</option>
+              </select></div>
+            <div><label for="sMirostatTau">mirostat_tau</label><input type="number" class="ph-num" id="sMirostatTau" step="0.1" min="0" max="20" placeholder="5"></div>
+            <div><label for="sMirostatEta">mirostat_eta</label><input type="number" class="ph-num" id="sMirostatEta" step="0.01" min="0" max="1" placeholder="0.1"></div>
+          </div>
+          <div class="hint" data-i18n="留空 = 用 llama.cpp 默认值；mirostat ≠ 0 时 top_k / top_p 不生效。全部是启动参数，改完要点「应用并重启模型」。">留空 = 用 llama.cpp 默认值；mirostat ≠ 0 时 top_k / top_p 不生效。全部是启动参数，改完要点「应用并重启模型」。</div>
+        </details>
+      </div>
+
+      <div class="param-divider"></div>
+
+      <div class="param-section" id="paramExtra">
+        <div class="param-title"><b data-i18n="额外启动参数">额外启动参数</b><span class="k">extra_args</span></div>
+        <div class="ctl">
+          <input id="extraArgs" placeholder="--load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU" style="flex:1">
+        </div>
+        <div class="hint" data-i18n="只影响这一张模型卡；原样拼到 llama-server 命令行末尾；与卡上参数同名时以这里为准（额外启动参数优先）">只影响这一张模型卡；原样拼到 llama-server 命令行末尾；与卡上参数同名时以这里为准（额外启动参数优先）</div>
+      </div>
+    </div>
+  </section>
+
+
+  <section class="card" id="filesCard">
+    <div class="card-head">
+      <h2 data-i18n="文件">文件</h2>
+      <span class="hint" data-i18n="模型、视觉投影与附件（仅当前模型）">模型、视觉投影与附件（仅当前模型）</span>
+    </div>
+    <div class="params file-list">
+      <div class="file-item" id="modelFileItem">
+        <div class="file-title"><b data-i18n="模型文件">模型文件</b><span class="k">[model]</span></div>
         <div class="ctl">
           <input id="modelFile" type="text" style="flex:1" placeholder="models\model-base.gguf">
           <button class="btn ghost" id="btnPickModelFile" type="button" data-i18n="浏览…">浏览…</button>
           <button class="btn ghost" id="btnSaveModelFile" type="button" data-i18n="保存模型文件">保存模型文件</button>
         </div>
         <div class="hint" data-i18n="更换后点「应用并重启」生效；保存只写配置">更换后点「应用并重启」生效；保存只写配置</div>
-        <div class="ctl" style="margin-top:8px">
+        <div class="ctl file-tools">
           <button class="btn ghost" id="btnAutoDiscover" type="button" data-i18n="自动发现附件">自动发现附件</button>
-        </div>
-        <div class="hint" data-i18n="扫描模型所在目录，回填 Engram / MTP / mmproj（只填表单，不自动保存）">扫描模型所在目录，回填 Engram / MTP / mmproj（只填表单，不自动保存）</div>
-      </div>
-
-      <div class="field">
-        <label><b data-i18n="GPU 层数">GPU 层数</b><span class="k">-ngl / n_gpu_layers</span></label>
-        <div class="ctl">
-          <input type="range" id="nglRange" min="0" max="128" step="1">
-          <input type="number" id="ngl" min="0" max="256" step="1">
-          <div class="chips">
-            <button data-ngl="24">24</button>
-            <button data-ngl="30">30</button>
-            <button data-ngl="35">35</button>
-            <button data-ngl="99">99</button>
-          </div>
-          <span class="hint" id="nglMaxHint" style="margin-left:auto"></span>
+          <span class="hint" data-i18n="扫描模型所在目录，回填 Engram / MTP / mmproj（只填表单，不自动保存）">扫描模型所在目录，回填 Engram / MTP / mmproj（只填表单，不自动保存）</span>
         </div>
       </div>
 
-      <div class="field">
-        <label><b data-i18n="MoE 专家放内存">MoE 专家放内存</b><span class="k">--cpu-moe / --n-cpu-moe</span></label>
-        <div class="ctl" style="flex-wrap:wrap">
-          <label class="switch"><input type="checkbox" id="cpuMoe"><span class="track"></span><span class="lbl" data-i18n="专家全放内存">专家全放内存</span></label>
-          <input type="number" id="nCpuMoe" min="0" max="256" placeholder="0">
-          <span class="hint" data-i18n="专家放内存的层数（0=不启用）">专家放内存的层数（0=不启用）</span>
-        </div>
-        <div class="hint" data-i18n="MoE 新卡默认把专家放内存；稠密模型自动忽略。与上面的开关二选一">MoE 新卡默认把专家放内存；稠密模型自动忽略。与上面的开关二选一</div>
-        <div class="ctl" style="flex-wrap:wrap">
-          <input type="number" id="moeCacheMib" min="0" max="1048576" step="64" placeholder="MoE 缓存 MiB（0=不启用）">
-          <span class="hint" data-i18n="MoE 专家 GPU 缓存（MiB，0=不启用）">MoE 专家 GPU 缓存（MiB，0=不启用）</span>
-          <input type="number" id="moeCacheCpuShare" min="0" max="1" step="0.05" placeholder="CPU 份额（留空=默认）">
-          <span class="hint" data-i18n="缓存未命中时由 CPU 计算的比例（0~1，留空=默认）">缓存未命中时由 CPU 计算的比例（0~1，留空=默认）</span>
-        </div>
-        <div class="hint" data-i18n="MoE 缓存会占用显存；改完需要应用并重启">MoE 缓存会占用显存；改完需要应用并重启</div>
-      </div>
-
-      <div class="field">
-        <label><b data-i18n="上下文">上下文</b><span class="k">-c / ctx_size</span></label>
-        <div class="ctl">
-          <input type="number" id="ctx" min="512" max="1048576" step="1024">
-          <div class="chips">
-            <button data-ctx="8192">8k</button>
-            <button data-ctx="16384">16k</button>
-            <button data-ctx="32768">32k</button>
-            <button data-ctx="65536">64k</button>
-            <button data-ctx="131072">128k</button>
-            <button data-ctx="262144">256k</button>
-            <button data-ctx="524288">512k</button>
-            <button data-ctx="1048576">1m</button>
+      <div class="file-item" id="mmprojItem">
+        <div class="file-head">
+          <div class="file-title"><b data-i18n="视觉投影">视觉投影</b><span class="k">--mmproj</span></div>
+          <div class="file-switch">
+            <label class="switch"><input type="checkbox" id="vision"><span class="track"></span><span class="lbl" id="visionLbl" data-i18n="关闭">关闭</span></label>
+            <span class="hint" id="visionHint">—</span>
           </div>
         </div>
-      </div>
-
-      <div class="field">
-        <label><b data-i18n="线程 / 并发">线程 / 并发</b><span class="k">-t / -np / -tb</span></label>
         <div class="ctl">
-          <input type="number" id="threads" min="1" max="64">
-          <span class="hint" data-i18n="线程（按卡）">线程（按卡）</span>
-          <input type="number" id="parallel" min="1" max="16">
-          <span class="hint" data-i18n="槽位">槽位</span>
-          <input type="number" id="threadsBatch" min="1" max="256">
-          <span class="hint" data-i18n="批处理（留空=跟随）">批处理（留空=跟随）</span>
+          <input id="mmprojFile" type="text" style="flex:1" placeholder="mmproj-*.gguf">
+          <button class="btn ghost" id="btnPickMmproj" type="button" data-i18n="浏览…">浏览…</button>
+          <button class="btn ghost" id="btnAutoMmproj" type="button" data-i18n="自动配对投影">自动配对投影</button>
+          <button class="btn ghost" id="btnSaveMmproj" type="button" data-i18n="保存投影">保存投影</button>
         </div>
-        <div class="hint" id="parallelHint" style="margin-top:6px"></div>
+        <div class="hint" data-i18n="改完保存投影，再点「应用并重启」生效">改完保存投影，再点「应用并重启」生效</div>
       </div>
 
-      <div class="field">
-        <label><b data-i18n="批处理">批处理</b><span class="k">-b / -ub</span></label>
+      <div class="file-item" id="mtpItem">
+        <div class="file-head">
+          <div class="file-title"><b data-i18n="MTP 投机解码">MTP 投机解码</b><span class="k">--spec-type draft-mtp</span></div>
+          <div class="file-switch">
+            <label class="switch"><input type="checkbox" id="mtp"><span class="track"></span><span class="lbl" id="mtpLbl" data-i18n="关闭">关闭</span></label>
+            <span class="hint" id="mtpHint">—</span>
+          </div>
+        </div>
+        <div class="field param-cell">
+          <label><b data-i18n="MTP 草稿文件">MTP 草稿文件</b><span class="k">--spec-draft-model</span></label>
+          <div class="ctl">
+            <input id="mtpModel" placeholder="C:\Temp\Qwen4-35B-A3B\mtp-xxx.gguf（留空=用模型内置 MTP 头）" data-i18n-placeholder="C:\Temp\Qwen4-35B-A3B\mtp-xxx.gguf（留空=用模型内置 MTP 头）" style="flex:1">
+            <button class="btn ghost" id="btnPickMtp" type="button" data-i18n="浏览…">浏览…</button>
+          </div>
+          <div class="hint" id="mtpVramHint">—</div>
+        </div>
+        <div class="file-subgrid">
+          <div class="field param-cell">
+            <label><b data-i18n="MTP 草稿线程">MTP 草稿线程</b><span class="k">-td / -tbd</span></label>
+            <div class="ctl">
+              <input type="number" id="draftThreads" min="1" max="256"><span class="hint" data-i18n="草稿线程（留空=跟随）">草稿线程（留空=跟随）</span>
+              <input type="number" id="draftThreadsBatch" min="1" max="256"><span class="hint" data-i18n="草稿批处理（留空=跟随）">草稿批处理（留空=跟随）</span>
+            </div>
+          </div>
+          <div class="field param-cell">
+            <label><b data-i18n="MTP 草稿 token">MTP 草稿 token</b><span class="k">--spec-draft-n-max / --spec-draft-n-min</span></label>
+            <div class="ctl">
+              <input type="number" id="draftNMax" min="1" max="256"><span class="hint" data-i18n="最多（留空=2）">最多（留空=2）</span>
+              <input type="number" id="draftNMin" min="0" max="256"><span class="hint" data-i18n="最少（留空=0）">最少（留空=0）</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="file-item" id="engramItem">
+        <div class="file-title"><b data-i18n="Engram">Engram</b><span class="k">engram_mode / engram_path</span></div>
         <div class="ctl">
-          <input type="number" id="batchSize" min="1" max="8192" placeholder="2048">
-          <span class="hint" data-i18n="批">批</span>
-          <input type="number" id="ubatchSize" min="1" max="8192" placeholder="512">
-          <span class="hint" data-i18n="微批">微批</span>
-          <label class="switch"><input type="checkbox" id="contBatching"><span class="track"></span><span class="lbl" data-i18n="连续批处理">连续批处理</span></label>
-        </div>
-      </div>
-
-      <div class="field">
-        <label><b data-i18n="Engram">Engram</b><span class="k">engram_mode / engram_path</span></label>
-        <div class="ctl" style="flex-wrap:wrap">
           <select id="engramMode">
             <option value="" data-i18n="不启用">不启用</option>
             <option value="ssd" data-i18n="SSD 分页">SSD 分页</option>
@@ -399,157 +489,24 @@
         <div class="hint" id="engramStatus"></div>
         <div class="hint" data-i18n="外置表留空 = 用模型 split 里的内置表；填了外置表就替代内置表，改完点「应用并重启」生效">外置表留空 = 用模型 split 里的内置表；填了外置表就替代内置表，改完点「应用并重启」生效</div>
       </div>
-
-      <details class="advanced">
-        <summary data-i18n="卸载 / 内存">卸载 / 内存</summary>
-        <div class="ctl" style="flex-wrap:wrap;margin-top:8px">
-          <label class="switch"><input type="checkbox" id="noKvOffload"><span class="track"></span><span class="lbl" data-i18n="KV 不进显存">KV 不进显存</span></label>
-          <label class="switch"><input type="checkbox" id="noOpOffload"><span class="track"></span><span class="lbl" data-i18n="输出层不上卡">输出层不上卡</span></label>
-          <label class="switch"><input type="checkbox" id="mlock"><span class="track"></span><span class="lbl" data-i18n="锁定内存">锁定内存</span></label>
-          <label class="switch"><input type="checkbox" id="noMmap"><span class="track"></span><span class="lbl" data-i18n="不用 mmap">不用 mmap</span></label>
-        </div>
-      </details>
-
-      <div class="field">
-        <label><b data-i18n="KV 缓存">KV 缓存</b><span class="k">cache-type-k / v</span></label>
-        <div class="ctl">
-          <select id="ctk"></select>
-          <span class="hint">K</span>
-          <select id="ctv"></select>
-          <span class="hint">V</span>
-        </div>
-      </div>
-
-      <div class="field">
-        <label><b>Flash Attn</b><span class="k">-fa</span></label>
-        <div class="ctl">
-          <label class="switch"><input type="checkbox" id="fa"><span class="track"></span><span class="lbl" id="faLbl" data-i18n="开启">开启</span></label>
-        </div>
-      </div>
-
-      <div class="field">
-        <label><b data-i18n="视觉投影">视觉投影</b><span class="k">--mmproj</span></label>
-        <div class="ctl">
-          <label class="switch"><input type="checkbox" id="vision"><span class="track"></span><span class="lbl" id="visionLbl" data-i18n="关闭">关闭</span></label>
-          <span class="hint" id="visionHint">—</span>
-          <button class="btn ghost" id="btnAutoMmproj" type="button" data-i18n="自动配对投影">自动配对投影</button>
-        </div>
-        <div class="ctl" style="margin-top:8px">
-          <input id="mmprojFile" type="text" style="flex:1" placeholder="mmproj-*.gguf">
-          <button class="btn ghost" id="btnPickMmproj" type="button" data-i18n="浏览…">浏览…</button>
-          <button class="btn ghost" id="btnSaveMmproj" type="button" data-i18n="保存投影">保存投影</button>
-        </div>
-        <div class="hint" data-i18n="改完保存投影，再点「应用并重启」生效">改完保存投影，再点「应用并重启」生效</div>
-      </div>
-
-      <div class="field">
-        <label><b data-i18n="MTP 投机解码">MTP 投机解码</b><span class="k">--spec-type draft-mtp</span></label>
-        <div class="ctl">
-          <label class="switch"><input type="checkbox" id="mtp"><span class="track"></span><span class="lbl" id="mtpLbl" data-i18n="关闭">关闭</span></label>
-          <span class="hint" id="mtpHint">—</span>
-        </div>
-      </div>
-
-      <div class="field">
-        <label><b data-i18n="MTP 草稿文件">MTP 草稿文件</b><span class="k">--spec-draft-model</span></label>
-        <div class="ctl">
-          <input id="mtpModel" placeholder="C:\Temp\Qwen4-35B-A3B\mtp-xxx.gguf（留空=用模型内置 MTP 头）" data-i18n-placeholder="C:\Temp\Qwen4-35B-A3B\mtp-xxx.gguf（留空=用模型内置 MTP 头）" style="flex:1">
-          <button class="btn ghost" id="btnPickMtp" type="button" data-i18n="浏览…">浏览…</button>
-        </div>
-        <div class="hint" id="mtpVramHint">—</div>
-      </div>
-
-      <div class="field">
-        <label><b data-i18n="MTP 草稿线程">MTP 草稿线程</b><span class="k">-td / -tbd</span></label>
-        <div class="ctl">
-          <input type="number" id="draftThreads" min="1" max="256">
-          <span class="hint" data-i18n="草稿线程（留空=跟随）">草稿线程（留空=跟随）</span>
-          <input type="number" id="draftThreadsBatch" min="1" max="256">
-          <span class="hint" data-i18n="草稿批处理（留空=跟随）">草稿批处理（留空=跟随）</span>
-        </div>
-      </div>
-
-      <div class="field">
-        <label><b data-i18n="MTP 草稿 token">MTP 草稿 token</b><span class="k">--spec-draft-n-max / --spec-draft-n-min</span></label>
-        <div class="ctl">
-          <input type="number" id="draftNMax" min="1" max="256">
-          <span class="hint" data-i18n="最多（留空=2）">最多（留空=2）</span>
-          <input type="number" id="draftNMin" min="0" max="256">
-          <span class="hint" data-i18n="最少（留空=0）">最少（留空=0）</span>
-        </div>
-      </div>
-
-      <div class="field">
-        <label><b data-i18n="额外启动参数">额外启动参数</b><span class="k">extra_args</span></label>
-        <div class="ctl">
-          <input id="extraArgs" placeholder="--load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU" style="flex:1">
-        </div>
-        <div class="hint" data-i18n="只影响这一张模型卡；原样拼到 llama-server 命令行末尾；与卡上参数同名时以这里为准（额外启动参数优先）">只影响这一张模型卡；原样拼到 llama-server 命令行末尾；与卡上参数同名时以这里为准（额外启动参数优先）</div>
-      </div>
-
-      <div class="field">
-        <label><b data-i18n="采样参数">采样参数</b><span class="k" id="samplingHint" data-i18n="该模型自己的段">该模型自己的段</span></label>
-        <div class="ctl" style="grid-column:1/-1;flex-direction:column;align-items:stretch;gap:6px">
-          <span class="hint" data-i18n="也是启动参数（--temp / --top-p …），改完要重启">也是启动参数（--temp / --top-p …），改完要重启</span>
-          <div class="sampler">
-            <div><label>temperature</label><input type="number" id="sTemp" step="0.05" min="0" max="2"></div>
-            <div><label>top_p</label><input type="number" id="sTopP" step="0.05" min="0" max="1"></div>
-            <div><label>top_k</label><input type="number" id="sTopK" step="1" min="0" max="256"></div>
-            <div><label>min_p</label><input type="number" id="sMinP" step="0.01" min="0" max="1"></div>
-            <div><label>presence_penalty</label><input type="number" id="sPres" step="0.1" min="-2" max="2"></div>
-            <div><label>frequency_penalty</label><input type="number" id="sFreq" step="0.1" min="-2" max="2"></div>
-            <div><label>repeat_penalty</label><input type="number" id="sRep" step="0.05" min="0" max="2"></div>
-            <div><label>repeat_last_n</label><input type="number" id="sRepN" step="1" min="0" max="8192"></div>
-            <div><label>dry_multiplier</label><input type="number" id="sDry" step="0.1" min="0" max="5" placeholder="空=关闭" data-i18n-placeholder="空=关闭"></div>
-            <div><label>dry_base</label><input type="number" class="ph-num" id="sDryBase" step="0.05" min="0" max="10" placeholder="1.75"></div>
-            <div><label>dry_allowed_length</label><input type="number" class="ph-num" id="sDryAllowed" step="1" min="0" max="64" placeholder="2"></div>
-            <div><label>dry_penalty_last_n</label><input type="number" class="ph-num" id="sDryLastN" step="1" min="-1" max="8192" placeholder="64"></div>
-          </div>
-
-      <div class="field">
-        <label><b data-i18n="思考长度上限">思考长度上限</b><span class="k">think_max_tok</span></label>
-        <div class="ctl">
-          <input id="sThinkMax" type="number" min="0" max="65536" placeholder="0=不限"
-                 title="思考长度上限（token）：0 = 不限；启动参数 --reasoning-budget，改完需应用并重启" style="width:110px">
-          <button id="sThinkMaxSave" class="mini" data-i18n="保存上限">保存上限</button>
-          <span class="hint" data-i18n="0 = 不限（默认）；启动参数，改完要点「应用并重启模型」">0 = 不限（默认）；启动参数，改完要点「应用并重启模型」</span>
-        </div>
-      </div>
-
-          <span class="hint" data-i18n="Qwen 官方：temp 1.0 / top_p 0.95 / top_k 20 / presence 1.5 / repeat 1.0；代码任务把 presence 改 0、temp 改 0.6">Qwen 官方：temp 1.0 / top_p 0.95 / top_k 20 / presence 1.5 / repeat 1.0；代码任务把 presence 改 0、temp 改 0.6</span>
-        </div>
-      </div>
-
-
-      <details class="advanced">
-        <summary><b data-i18n="高级采样">高级采样</b>（seed / typical / xtc / mirostat / n_predict）</summary>
-        <div class="sampler" style="margin-top:8px">
-          <div><label>seed</label><input type="number" id="sSeed" step="1" min="0" max="4294967295" placeholder="空=随机"></div>
-          <div><label>typical_p</label><input type="number" class="ph-num" id="sTypical" step="0.01" min="0" max="1" placeholder="1"></div>
-          <div><label>n_predict</label><input type="number" id="sNPredict" step="1" min="-1" max="1048576" placeholder="-1=不限"></div>
-          <div><label>xtc_probability</label><input type="number" class="ph-num" id="sXtcP" step="0.01" min="0" max="1" placeholder="0"></div>
-          <div><label>xtc_threshold</label><input type="number" class="ph-num" id="sXtcT" step="0.01" min="0" max="1" placeholder="0.1"></div>
-          <div><label>mirostat</label>
-            <select id="sMirostat" style="width:100%">
-              <option value="0">0 = 关闭</option><option value="1">1 = Mirostat</option><option value="2">2 = Mirostat 2.0</option>
-            </select></div>
-          <div><label>mirostat_tau</label><input type="number" class="ph-num" id="sMirostatTau" step="0.1" min="0" max="20" placeholder="5"></div>
-          <div><label>mirostat_eta</label><input type="number" class="ph-num" id="sMirostatEta" step="0.01" min="0" max="1" placeholder="0.1"></div>
-        </div>
-        <div class="hint">留空 = 用 llama.cpp 默认值；mirostat ≠ 0 时 top_k / top_p 不生效。全部是启动参数，改完要点「应用并重启模型」。</div>
-      </details>
     </div>
   </section>
 
-  <!-- 请求参数 -->
-  <section class="card" id="requestCard">
-    <div class="card-head param-head">
-      <h2 data-i18n="请求参数（保存即生效）">请求参数（保存即生效）</h2>
-      <span class="hint" data-i18n="不改命令行，下一条消息生效">不改命令行，下一条消息生效</span>
-      <span class="spacer"></span>
-    </div>
-    <div class="params">
 
+    <details class="group harness-group" id="harnessGroup">
+      <summary class="group-head harness-head">
+        <h3 data-i18n="harness 功能（全局）">harness 功能（全局）</h3>
+        <span class="harness-summary" id="harnessSummary">
+          <span id="harnessNet">联网：—</span><span class="dot">·</span><span id="harnessSum">摘要：—</span><span class="dot">·</span><span id="harnessRounds">回合：—</span><span class="dot">·</span><span id="harnessSandbox">沙箱：—</span>
+        </span>
+        <span class="group-caret" aria-hidden="true">▸</span>
+      </summary>
+      <section class="card" id="requestCard">
+        <div class="card-head">
+          <h2 data-i18n="联网与摘要">联网与摘要</h2>
+          <span class="hint" data-i18n="不改命令行，下一条消息生效">不改命令行，下一条消息生效</span>
+        </div>
+        <div class="params">
       <div class="field">
         <label><b data-i18n="联网">联网</b><span class="k">web_search / web_fetch</span></label>
         <div class="ctl">
@@ -609,21 +566,45 @@
         </div>
       </div>
 
-      <div class="field" style="align-items:flex-start">
-        <label><b data-i18n="模型提示词">模型提示词</b><span class="k" data-i18n="仅对该模型生效">仅对该模型生效</span></label>
-        <div class="ctl" style="flex-direction:column;align-items:stretch;gap:6px">
-          <textarea id="sModelPrompt" rows="4" placeholder="例如：你叫 Qwen，回答尽量简短，代码一律用 C 风格。" data-i18n-placeholder="例如：你叫 Qwen，回答尽量简短，代码一律用 C 风格。"
-            style="width:100%;resize:vertical;min-height:76px"></textarea>
-          <div style="display:flex;align-items:center;gap:10px">
-            <button class="btn" id="btnSavePrompt" type="button" data-i18n="保存提示词">保存提示词</button>
-            <span class="hint" id="promptHint" data-i18n="与对话程序设置里的系统提示词叠加；改完自动保存，下一条消息生效">与对话程序设置里的系统提示词叠加；改完自动保存，下一条消息生效</span>
-          </div>
+      <div class="field harness-rounds" id="maxRoundsRow">
+        <label><b data-i18n="总回合上限（全局）">总回合上限（全局）</b><span class="k" data-i18n="所有模型卡 / 会话共用">所有模型卡 / 会话共用</span></label>
+        <div class="ctl">
+          <input type="number" id="maxRounds" min="1" max="999" step="1" style="width:90px">
+          <button class="btn" id="maxRoundsSave" type="button" data-i18n="保存">保存</button>
+          <span class="hint" data-i18n="一条用户消息里最多跑多少轮工具调用（1–999）；用尽后进入不带 tools 的收尾轮。全局设置，所有模型卡/会话共用。">一条用户消息里最多跑多少轮工具调用（1–999）；用尽后进入不带 tools 的收尾轮。全局设置，所有模型卡/会话共用。</span>
         </div>
       </div>
 
+        </div>
+      </section>
+<section class="card" id="sandboxCard">
+    <div class="card-head">
+      <h2 data-i18n="沙箱">沙箱</h2>
+      <span class="hint" id="sandboxBackend">—</span>
     </div>
+    <div class="field">
+      <label><b data-i18n="隔离级别">隔离级别</b><span class="k" data-i18n="按隔离强度分级；每次工具调用都走平台原生实现">按隔离强度分级；每次工具调用都走平台原生实现</span></label>
+      <div class="ctl">
+        <select id="sandboxLevel">
+          <option value="off" data-i18n="不启用">不启用</option>
+          <option value="L1" data-i18n="文件隔离">文件隔离</option>
+          <option value="L2" data-i18n="文件 + 网络隔离">文件 + 网络隔离</option>
+          <option value="L3" data-i18n="严格隔离">严格隔离</option>
+        </select>
+        <span class="hint" id="sandboxLevelHint"></span>
+      </div>
+    </div>
+    <!-- S-04：L1 只做文件隔离、不隔离网络；Linux L1 的 shell 能访问本机面板 API -->
+    <div class="trust-note" data-i18n="文件隔离仅限制文件访问、不隔离网络；Linux 下 shell 可访问本机面板 API（默认无 token 时等于控制面）。">文件隔离仅限制文件访问、不隔离网络；Linux 下 shell 可访问本机面板 API（默认无 token 时等于控制面）。</div>
+    <div class="trust-line" id="sandboxStatus">—</div>
+    <div class="trust-line" id="sandboxReasons" style="display:none"></div>
+    <div class="trust-tools" id="sandboxAcceptRow" style="display:none">
+      <button class="btn" id="sandboxAccept" type="button" data-i18n="允许按实际级别继续（承担风险）">允许按实际级别继续（承担风险）</button>
+      <span class="hint" data-i18n="确认后才放行当前降级；平台能力或请求级别变化后会重新拦住">确认后才放行当前降级；平台能力或请求级别变化后会重新拦住</span>
+    </div>
+    <div class="trust-note" data-i18n="沙箱只隔离文件、网络与系统调用；不改变工具权限与审批。请求级别高于本机能力时会拦住，必须由你在这里明确确认才按实际级别运行。">沙箱只隔离文件、网络与系统调用；不改变工具权限与审批。请求级别高于本机能力时会拦住，必须由你在这里明确确认才按实际级别运行。</div>
   </section>
-  </div>
+    </details>
   </div>
 
   <div class="group diag" id="diagGroup">

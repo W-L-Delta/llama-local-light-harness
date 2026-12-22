@@ -267,7 +267,7 @@ def run_tool(name: str, args: Mapping[str, Any], workspace: str, permission: str
         raise SandboxConsentRequired(
             "沙箱请求级别高于当前可用级别（缺少："
             + " / ".join(st["missing_labels"] or ["未知"])
-            + "），尚未确认风险；在控制台「权限与外观」里确认后才会执行。",
+            + "），尚未确认风险；在控制台右下「harness 功能（全局）」的沙箱里确认后才会执行。",
             st,
         )
     if st["effective"] == L0:

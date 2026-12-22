@@ -93,9 +93,9 @@ class OffloadWiringTest(unittest.TestCase):
         self.assertIn("n_cpu_moe", ACTIONS)
         self.assertIn("no_kv_offload", FORM)
         self.assertIn("m.n_cpu_moe", FORM)
-        for zh in ("卸载 / 内存", "KV 不进显存", "输出层不上卡", "锁定内存",
+        for zh in ("KV 不进显存", "输出层不上卡", "锁定内存",
                    "不用 mmap", "专家全放内存", "专家放内存的层数（0=不启用）",
-                   "MoE 专家放内存"):
+                   "MoE 专家与缓存"):
             self.assertIn('"%s"' % zh, I18N_EN, zh)
 
     def test_new_card_has_cpu_moe_controls(self):

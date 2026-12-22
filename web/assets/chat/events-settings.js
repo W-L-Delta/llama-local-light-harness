@@ -30,7 +30,7 @@
           <button id="sAccentAuto" data-i18n="恢复默认（白）">恢复默认（白）</button>
           <span class="hintx" style="margin:0" id="accentHint">未设置（白）</span>
         </div>
-        <div class="hintx" data-i18n="模型卡没单独特配色时用这个；单个模型的配色在控制台「模型外观」里改。">模型卡没单独特配色时用这个；单个模型的配色在控制台「模型外观」里改。</div>
+        <div class="hintx" data-i18n="模型卡没单独特配色时用这个；单个模型的配色在控制台「个性化设置」里改。">模型卡没单独特配色时用这个；单个模型的配色在控制台「个性化设置」里改。</div>
       </div>
       <div class="fld"><label data-i18n="默认强调色">默认强调色</label>
         <div class="rowline">

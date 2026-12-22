@@ -61,6 +61,9 @@ WEB = ROOT / "web"
 # tools-ui.js 去掉内联样式 -145 B）；语言选项改用自称/注释 +233 B 后最终 LF 实测
 # web **528,945 B** / 聊天页 **425,866 B**，仍在按约 1% 余量显式上调的
 # TOTAL_BUDGET=532,000、CHAT_BUDGET=430,000 内。
+# 2026-12-22 控制台两栏大改版：改面板 HTML/CSS/JS 与提示文案（另通知聊天页个性化设置/
+# 沙箱的新位置），web 聊天页只动 3 处文字 +75 B；最终 LF 实测 web **529,020 B** /
+# 聊天页 **425,941 B**，仍在 TOTAL_BUDGET=532,000、CHAT_BUDGET=430,000 内。
 TOTAL_BUDGET = 532_000
 CHAT_BUDGET = 430_000
 MAX_SINGLE_FILE = 40_000        # 单个文件上限（现在最大是 assets/chat.css 约 39.4KB）

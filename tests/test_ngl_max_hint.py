@@ -55,13 +55,15 @@ class NglMaxHintDataTest(unittest.TestCase):
 
 
 class NglMaxHintUiTest(unittest.TestCase):
-    def test_hint_sits_next_to_the_ngl_controls(self):
+    def test_hint_sits_in_the_same_ngl_cell_as_the_controls(self):
         self.assertIn('id="nglMaxHint"', UI)
-        block = UI.split('id="nglRange"', 1)[1].split('</div>\n      </div>', 1)[0]
-        self.assertIn("data-ngl=\"99\"", block)
+        block = UI.split('id="nglRange"', 1)[1].split('id="ctx"', 1)[0]
+        self.assertIn('data-ngl="99"', block)
         self.assertIn('id="nglMaxHint"', block)
-        self.assertIn("margin-left:auto", block)
         self.assertIn('class="hint"', block)
+        css = (ROOT / "panel" / "assets" / "ui.css").read_text(encoding="utf-8")
+        self.assertIn("#nglMaxHint", css, "ngl 提示在新参数格内用 CSS 占整行")
+        self.assertIn("flex-basis: 100%", css)
 
     def test_form_uses_model_layer_count(self):
         self.assertIn('$("#nglMaxHint")', FORM)

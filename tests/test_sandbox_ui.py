@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""沙箱 UI / API 线：入口在「权限与外观」、降级/风险确认文案与路由都在。"""
+"""沙箱 UI / API 线：入口在「harness 功能（全局）」、降级/风险确认文案与路由都在。"""
 import sys
 import unittest
 from pathlib import Path
@@ -16,15 +16,18 @@ CHAT_I18N = (ROOT / "web" / "assets" / "chat" / "i18n.js").read_text(encoding="u
 
 
 class SandboxUiTest(unittest.TestCase):
-    def test_card_is_inside_permissions_group(self):
-        start = UI.index('id="permsGroup"')
-        end = UI.index('id="lookCard"', start)
+    def test_card_is_inside_harness_group(self):
+        # 2026-12-22：沙箱是全局 harness 功能，随 harness 折叠区放在右栏底部。
+        start = UI.index('id="harnessGroup"')
+        end = UI.index('id="diagGroup"', start)
         block = UI[start:end]
         self.assertIn('id="sandboxCard"', block)
         self.assertIn('id="sandboxLevel"', block)
         self.assertIn('data-i18n="沙箱"', block)
         for level in ("off", "L1", "L2", "L3"):
             self.assertIn(f'value="{level}"', block)
+        perms = UI[UI.index('id="permsGroup"'):UI.index('id="lookCard"')]
+        self.assertNotIn('id="sandboxCard"', perms)
 
     def test_console_script_is_loaded_and_wired(self):
         self.assertIn('/ui-assets/ui/sandbox.js', UI)
@@ -37,13 +40,14 @@ class SandboxUiTest(unittest.TestCase):
     def test_i18n_has_sandbox_strings(self):
         for key in ("沙箱", "隔离级别", "不启用", "文件隔离", "文件 + 网络隔离",
                     "严格隔离", "允许按实际级别继续（承担风险）",
-                    "信任、沙箱、工具上限与对话页显示"):
+                    "harness 功能（全局）", "信任与权限",
+                    "仅作用于当前模型的信任等级、工具权限与工具等级"):
             self.assertIn('"%s"' % key, I18N_EN, key)
 
     def test_chat_hint_reads_sandbox_status(self):
         self.assertIn("toolCfg.sandbox", CHAT_EVENTS)
         self.assertIn("沙箱降级：请求", CHAT_EVENTS)
-        self.assertIn("在控制台「权限与外观」确认风险前", CHAT_EVENTS)
+        self.assertIn("在控制台「harness 功能（全局）」的沙箱里确认风险前", CHAT_EVENTS)
         self.assertIn("details.shell_note", CHAT_EVENTS)
         self.assertIn("沙箱降级：请求", CHAT_I18N)
 

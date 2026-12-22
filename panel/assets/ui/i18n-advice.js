@@ -44,7 +44,6 @@ window.UI_I18N_ADVICE = {
 
   // ---------------- 调参参考条目（tips 长句） ----------------
   "未检测到": "Not detected",
-  "读取本机参考失败：{msg}": "Failed to load local reference: {msg}",
   "未选择模型。": "No model selected.",
   "未检测到可用 NVIDIA 显卡；以下建议只适用于 CPU 推理。":
     "No NVIDIA GPU detected; the advice below applies only to CPU inference.",
@@ -89,5 +88,4 @@ window.UI_I18N_ADVICE = {
     "To recalculate values for purpose / quality / concurrency, use “Recommend” at the top right.",
   "本机 {gpu} · 显存已用 {used}/{total} MiB · {model} · ngl {ngl}/{layers} · ctx {ctx}":
     "Local {gpu} · VRAM {used}/{total} MiB · {model} · ngl {ngl}/{layers} · ctx {ctx}",
-  "暂无额外建议；先选一个模型。": "No extra advice yet; select a model first.",
 };
