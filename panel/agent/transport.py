@@ -31,6 +31,7 @@ from __future__ import annotations
 import codecs
 import http.client
 import json
+import math
 import socket
 import threading
 import urllib.error
@@ -39,7 +40,7 @@ from dataclasses import dataclass, field
 from typing import Any, Iterator, Mapping
 
 from agent.cancel import CancelSignal
-from agent.events import Event, MessageDelta
+from agent.events import Event, MessageDelta, PromptProgress
 
 CHAT_PATH = "/v1/chat/completions"
 READ_SIZE = 4096
@@ -108,6 +109,8 @@ def parse_line(raw: str | bytes) -> dict[str, Any] | None:
         "usage": payload.get("usage") or None,
         "finish": choice.get("finish_reason") or None,
         "delta": delta if isinstance(delta, dict) else {},
+        # llama.cpp `return_progress:true`：在无正文的 chunk 上附带 prompt_progress
+        "progress": _progress_of(payload),
         # llama.cpp 在最后一个 chunk 里和 usage 一起给 timings；不能在这里丢掉，
         # 否则 StreamEnd.timings / _Timing.upstream 永远收不到，速度只能退回墙钟。
         "timings": timings if isinstance(timings, Mapping) else None,
@@ -323,6 +326,34 @@ class HttpTransport:
         )
 
 
+def _progress_of(payload: Mapping[str, Any]) -> dict[str, Any] | None:
+    """规范化 llama.cpp 的 `prompt_progress`：4 个数值、total>0 才有效。"""
+    raw = payload.get("prompt_progress")
+    if not isinstance(raw, Mapping):
+        return None
+
+    def num(key: str) -> float | None:
+        value = raw.get(key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+        value = float(value)
+        return value if math.isfinite(value) else None
+
+    total = num("total")
+    if total is None or total <= 0:
+        return None
+    total_i = int(total)
+    cache = num("cache")
+    processed = num("processed")
+    time_ms = num("time_ms")
+    cache_i = max(0, min(total_i, int(cache))) if cache is not None else 0
+    processed_i = max(0, min(total_i, int(processed))) if processed is not None else 0
+    if processed_i < cache_i:
+        processed_i = cache_i
+    return {"total": total_i, "cache": cache_i, "processed": processed_i,
+            "time_ms": max(0.0, float(time_ms)) if time_ms is not None else 0.0}
+
+
 def _timings_of(parsed: Mapping[str, Any]) -> dict[str, Any] | None:
     """上游最后一块里的 `timings`（llama.cpp 专有；没有就 None）。"""
     raw = parsed.get("timings")
@@ -381,8 +412,14 @@ def _absorb(
     return usage, finish
 
 
-def _deltas(parsed: Mapping[str, Any]) -> Iterator[MessageDelta]:
-    """一条解析结果里的正文/思考增量 → 协议事件。"""
+def _deltas(parsed: Mapping[str, Any]) -> Iterator[Event]:
+    """一条解析结果里的进度/正文/思考增量 → 协议事件。"""
+    progress = parsed.get("progress")
+    if isinstance(progress, Mapping):
+        yield PromptProgress(total=int(progress.get("total") or 0),
+                             cache=int(progress.get("cache") or 0),
+                             processed=int(progress.get("processed") or 0),
+                             time_ms=float(progress.get("time_ms") or 0.0))
     delta = parsed.get("delta") or {}
     reasoning = delta.get("reasoning_content")
     if reasoning:

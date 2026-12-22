@@ -645,6 +645,33 @@ class BrowserSseSmokeCase(unittest.TestCase):
         self.assertFalse(cleared["hasBackgroundClass"])
         self.assertEqual(cleared["draftName"], "未保存草稿", "清除背景也不能重置其它未保存的设置草稿")
 
+    def test_20_prefill_progress_bar_shows_real_percentages_then_gives_way_to_answer(self):
+        # 上游以 llama.cpp return_progress 的 prompt_progress 字段报进度（空 delta chunk）。
+        chunks = [
+            {"choices": [{"delta": {}}], "prompt_progress": {"total": 1000, "cache": 200, "processed": 400, "time_ms": 11}},
+            {"choices": [{"delta": {}}], "prompt_progress": {"total": 1000, "cache": 200, "processed": 800, "time_ms": 55}},
+            {"choices": [{"delta": {"content": "进度完成后的回答"}}]},
+            {"choices": [{"delta": {}, "finish_reason": "stop"}],
+             "usage": {"prompt_tokens": 1000, "completion_tokens": 4}},
+        ]
+        self._reset(scripts=[chunks], delay=0.5)
+        payload = self._run_smoke("prefill-progress", "/chat")
+        check = payload.get("prefillCheck") or {}
+        self.assertTrue(check.get("sawPending"), check)
+        self.assertIn("Prefill", (check.get("before") or {}).get("label", ""), check)
+        for pct, expected in ((check.get("at40"), "40"), (check.get("at80"), "80")):
+            self.assertIsNotNone(pct, check)
+            self.assertFalse(pct["hidden"], pct)
+            self.assertEqual(pct["pct"], expected + "%", pct)
+            self.assertAlmostEqual(float(pct["width"].rstrip("%")), float(expected), delta=0.15)
+            self.assertEqual(pct["role"], "progressbar", pct)
+            self.assertEqual(pct["now"], expected, pct)
+            self.assertEqual(pct["valuetext"], expected + "%", pct)
+        self.assertFalse((check.get("after") or {}).get("pending"), "首字出现后整条等待状态（含进度条）应让位给正文")
+        self.assertIn("进度完成后的回答", (check.get("after") or {}).get("answer", ""))
+        self.assertEqual(payload["content"], "进度完成后的回答")
+        self.assertFalse(payload["interrupted"], payload)
+
 
 if __name__ == "__main__":
     unittest.main()

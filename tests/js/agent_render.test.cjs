@@ -77,6 +77,13 @@ eq(R.planAgentEvent({ type: "turn.finished",
   [{ kind: "finished", finishReason: "abort", message: { content: "半", interrupted: true } }],
   "turn.finished");
 
+// ---- prompt.progress：prefill 进度动作（不改变正文/思考累积） ----
+eq(R.planAgentEvent({ type: "prompt.progress", data: { type: "prompt.progress",
+  total: 1000, cache: 200, processed: 650, time_ms: 123.5 } }, st),
+  [{ kind: "prefill", total: 1000, cache: 200, processed: 650, timeMs: 123.5 }], "prompt.progress → prefill");
+eq(R.planAgentEvent({ type: "prompt.progress", data: { total: 0, processed: 0 } }, st),
+  [{ kind: "prefill", total: 0, cache: 0, processed: 0, timeMs: 0 }], "无/零值也保留动作，不产生 NaN");
+
 // ---- 未知事件 / 空事件 ----
 eq(R.planAgentEvent({ type: "turn.started", data: {} }, st), [], "turn.started 不产生渲染动作");
 eq(R.planAgentEvent(null, st), [], "空事件");

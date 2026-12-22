@@ -623,7 +623,7 @@ async function main() {
         String(args.mode || "") === "abort-delete" ||
         String(args.mode || "") === "switch" ||
         String(args.mode || "") === "scroll" ||
-        chatMode === "prefill" || chatMode === "soft-refresh" || chatMode === "hard-reload" ||
+        chatMode === "prefill" || chatMode === "prefill-progress" || chatMode === "soft-refresh" || chatMode === "hard-reload" ||
         chatMode === "hard-reload-approval") {
       // 真聊天页：开开关 → 往输入框发一句 → 等服务端把消息写回来
       if (!(await waitFor("!!(window.state && window.conv && window.conv())", 30000))) {
@@ -672,7 +672,7 @@ async function main() {
       })()`);
 
       const mode = String(args.mode || "chat");
-      if (mode === "prefill") {
+      if (mode === "prefill" || mode === "prefill-progress") {
         // 上游在首帧前长时间准备（Python 侧设 delay_before）：气泡里必须有非空状态。
         const sawPending = await waitFor(`(() => {
           const el = document.querySelector("#thread .turn-pending");
@@ -684,6 +684,22 @@ async function main() {
           answer: (document.querySelector("#thread .stream-raw") || {}).textContent || "",
           busy: !!(window.activeConvBusy && window.activeConvBusy()),
         })`));
+
+        const progressSnap = () => evaluate(`JSON.stringify((() => {
+          const wrap = document.querySelector("#thread .turn-pending-progress");
+          const bar = document.querySelector("#thread .turn-pending-bar");
+          const fill = document.querySelector("#thread .turn-pending-bar > i");
+          return { hidden: !wrap || wrap.hidden, pct: (document.querySelector("#thread .turn-pending-pct") || {}).textContent || "",
+            width: fill ? fill.style.width : "", role: bar ? bar.getAttribute("role") : "",
+            now: bar ? bar.getAttribute("aria-valuenow") : "", valuetext: bar ? bar.getAttribute("aria-valuetext") : "" };
+        })())`);
+        let at40 = null, at80 = null;
+        if (mode === "prefill-progress") {
+          await waitFor('((document.querySelector("#thread .turn-pending-pct") || {}).textContent || "") === "40%"', 5000);
+          at40 = JSON.parse(await progressSnap());
+          await waitFor('((document.querySelector("#thread .turn-pending-pct") || {}).textContent || "") === "80%"', 5000);
+          at80 = JSON.parse(await progressSnap());
+        }
         const answerSeen = await waitFor(`(() => {
           const b = document.querySelector("#thread .row.assistant .bub");
           return !!(b && !b.querySelector(".turn-pending") && (b.textContent || "").trim());
@@ -694,7 +710,7 @@ async function main() {
           answer: ((document.querySelector("#thread .row.assistant .bub") || {}).textContent || "").trim(),
         })`));
         if (!sawPending || !answerSeen) throw new Error("Prefill 状态或首字没有出现：" + JSON.stringify({ sawPending, answerSeen, before, after }));
-        prefillCheck = { sawPending, answerSeen, before, after };
+        prefillCheck = { sawPending, answerSeen, before, after, at40, at80 };
       }
       if (mode === "soft-refresh") {
         const partial = await waitFor(

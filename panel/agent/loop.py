@@ -41,7 +41,7 @@ import time
 from itertools import count
 from typing import Any, Iterator, Mapping, Sequence
 
-from agent.events import Builder, Event, MessageDelta
+from agent.events import Builder, Event, MessageDelta, PromptProgress
 from agent.executor import ExecutionCancelled, ToolOutcome
 from agent.prompt import (SEP, PromptInput, assemble, build_system, cap_reasoning,
                           is_en_lang, sanitize_answer)
@@ -223,6 +223,9 @@ def _stream_round(t: _Turn, *, tools, final: bool):  # noqa: ANN001, ANN201
             if isinstance(item, StreamEnd):
                 end = item
                 t.timing.absorb(item.timings)
+                continue
+            if isinstance(item, PromptProgress):
+                yield t.builder.progress(item.total, item.cache, item.processed, item.time_ms)
                 continue
             if isinstance(item, MessageDelta):
                 t.timing.mark_first()
@@ -498,6 +501,8 @@ def _payload(view: SessionView, messages: Sequence[Mapping[str, Any]],
         "max_tokens": view.max_tokens,
         "stream": True,
         "stream_options": {"include_usage": True},
+        # llama.cpp：在流式 SSE 的空 delta chunk 里附带 prompt_progress（total/cache/processed/time_ms）
+        "return_progress": True,
     }
     if tools:
         payload["tools"] = list(tools)

@@ -70,8 +70,13 @@ WEB = ROOT / "web"
 # web **537,827 B** / 聊天页 **432,404 B**；按约 1% 余量显式上调为
 # TOTAL_BUDGET=542,000、CHAT_BUDGET=436,000（chat.css 39,490 B、chat-refresh.css 38,949 B、
 # chat-layout.css 10,343 B、events-settings.js 33,807 B、settings.js 13,628 B，均 <40KB 单文件上限）。
-TOTAL_BUDGET = 542_000
-CHAT_BUDGET = 436_000
+# 2026-12-23 Prefill 实时进度条（prompt.progress 协议/解析/loop 接线、agent-status 进度条 DOM/CSS、
+# agent-render planner 映射、chat i18n、表格列竖线）后最终实测 web **541,483 B** /
+# 聊天页 **434,970 B**（chat-refresh.css 39,060 B、chat-layout.css 11,322 B、agent-render.js 22,514 B）；
+# 显式上调 TOTAL_BUDGET=546,000、CHAT_BUDGET=438,500（约 0.8% 余量）；agent-render 仍只是事件渲染，
+# 因新增 prompt.progress 的少量映射，单独阈值从 22,000 上调到 23,000（实测 22,514）。
+TOTAL_BUDGET = 546_000
+CHAT_BUDGET = 438_500
 MAX_SINGLE_FILE = 40_000        # 单个文件上限（现在最大是 assets/chat.css 约 39.4KB）
 
 SOURCE_SUFFIXES = {".js", ".css", ".html"}
@@ -126,7 +131,8 @@ class BundleBudgetCase(unittest.TestCase):
             self.assertIn(name, files, f"{name} 不见了")
             # 2026-12-22：tool.ask（ask_user 内嵌提问）需要额外的非终止事件接线与卡片收尾；
             # agent-render 实测约 20.9KB，显式上调到 22KB（仍然只消费事件、不组装 prompt/循环）。
-            self.assertLess(files[name], 22_000, f"{name} 变胖了，检查是不是又长出了控制面逻辑")
+            # 2026-12-23：prompt.progress → prefill 动作的少量映射（不组装 prompt/循环），实测 22,514 B。
+            self.assertLess(files[name], 23_000, f"{name} 变胖了，检查是不是又长出了控制面逻辑")
 
     def test_no_build_step_added(self):
         """零构建步骤是硬约束：web/ 下不允许出现打包产物或 package.json。"""

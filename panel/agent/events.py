@@ -99,6 +99,32 @@ class MessageDelta(Event):
 
 
 @dataclass(frozen=True)
+class PromptProgress(Event):
+    """上游 prefill/prompt 处理进度（llama.cpp `return_progress` 的可选事件）。
+
+    原始字段：total=本次 prompt token 总数，cache=命中缓存数，processed=已处理数（从 0 计，
+    含 cache），time_ms=从开始 prompt 处理至今的毫秒数。事件非终止、可出现多次；
+    前端按 `processed/total` 画百分比进度条。没有该事件时不显示 0% 假进度条。
+    """
+
+    TYPE: ClassVar[str] = "prompt.progress"
+
+    total: int
+    cache: int = 0
+    processed: int = 0
+    time_ms: float = 0.0
+
+    def encode(self) -> dict[str, Any]:
+        return {
+            "type": self.TYPE,
+            "total": int(self.total),
+            "cache": int(self.cache),
+            "processed": int(self.processed),
+            "time_ms": float(self.time_ms),
+        }
+
+
+@dataclass(frozen=True)
 class ToolCall(Event):
     """模型发起一次工具调用。`arguments` 是已解析的 dict（解析失败时为空 dict）。"""
 
@@ -349,6 +375,9 @@ def validate(events: Sequence[Event]) -> None:
             if calls[ev.call_id]:
                 raise ProtocolError(f"tool.call {ev.call_id!r} 有多个 tool.result")
             calls[ev.call_id] = True
+        elif kind == "prompt.progress":
+            if ev.total <= 0 or ev.cache < 0 or ev.processed < 0 or ev.time_ms < 0:
+                raise ProtocolError("prompt.progress 的进度数值非法")
         elif kind == "usage":
             if usage_seen:
                 raise ProtocolError("usage 至多出现一次")
@@ -414,6 +443,12 @@ class Builder:
     def delta(self, channel: str, text: str) -> MessageDelta:
         self._guard("message.delta")
         return MessageDelta(channel=channel, text=text)
+
+    def progress(self, total: int, cache: int = 0, processed: int = 0, time_ms: float = 0.0) -> PromptProgress:
+        """上游 prompt 处理进度：可多次、非终止；只允许在 started 之后、终止事件之前。"""
+        self._guard("prompt.progress")
+        return PromptProgress(total=int(total), cache=int(cache), processed=int(processed),
+                              time_ms=float(time_ms))
 
     def tool_call(self, call_id: str, name: str, arguments: dict[str, Any] | None = None) -> ToolCall:
         self._guard("tool.call")

@@ -17,6 +17,13 @@
       state.answer += text;
       return [{ kind: "content", text: text }];
     }
+    if (type === "prompt.progress") {
+      // llama.cpp prompt_progress：total/cache/processed/time_ms；前端按 processed/total 画进度条。
+      return [{
+        kind: "prefill", total: Number(data.total) || 0, cache: Number(data.cache) || 0,
+        processed: Number(data.processed) || 0, timeMs: Number(data.time_ms) || 0,
+      }];
+    }
     if (type === "tool.call") {
       state.tools[data.call_id] = { name: data.name, arguments: data.arguments || {} };
       return [{ kind: "toolCall", callId: data.call_id, name: data.name }];
@@ -297,7 +304,11 @@
             if (typeof window.setTurnPending === "function") window.setTurnPending(bubble, "context");
           }
           for (const action of planAgentEvent(ev, st)) {
-            if (action.kind === "content" || action.kind === "reasoning") {
+            if (action.kind === "prefill") {
+              if (typeof window.setTurnPending === "function") {
+                window.setTurnPending(bubble, "context", null, action);
+              }
+            } else if (action.kind === "content" || action.kind === "reasoning") {
               // 工具之后又来正文 = 新一轮：换气泡
               if (roundDone) startRound();
               if (typeof window.clearTurnPending === "function") window.clearTurnPending(bubble);
