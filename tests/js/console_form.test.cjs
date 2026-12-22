@@ -123,7 +123,8 @@ function run(sandbox, code) {
     // 文案还是要按当前 state 重绘
     check(el("sectHint").textContent === "写入 [gpu] 段", "文案没有重绘：" + el("sectHint").textContent);
     check(el("faLbl").textContent === "开启", "开启/关闭文案没有重绘");
-    check(el("webLbl").textContent === "开启", "联网开关文案没有重绘");
+    check(!FORM_SRC.includes('id="webEnabled"') && !FORM_SRC.includes('$("#webEnabled")'),
+      "联网开关已移除，表单不应再读写 webEnabled");
 
     // 显式 fillForm 仍然要按服务端值回填（切模型卡 / 首次加载用）
     run(sandbox, "fillForm();");
@@ -199,7 +200,6 @@ function run(sandbox, code) {
     check(el("webSearxng").value === "http://x", "SearXNG 保存失败后没回填：" + el("webSearxng").value);
     check(el("webCustomApi").value === "", "自定义 API 保存失败后没回填");
     check(el("webSiteApi").checked === false, "站点接口保存失败后没回填");
-    check(el("webLbl").textContent === "开启", "联网文案没按服务端值刷新");
     check(alerts.length === 1 && /HTTP 500/.test(alerts[0]), "保存失败应弹错误提示");
 
     // 成功路径：state 更新 + 文案刷新
@@ -207,19 +207,17 @@ function run(sandbox, code) {
       enabled: false, render: "off", site_api: false, search_fallback: false,
       jina: true, use_system_proxy: false, searxng: "", custom_api: "",
     }) });
-    await run(sandbox, 'saveWeb({ enabled: false });');
-    check(state.data.web.enabled === false, "联网配置保存成功后没更新 state.data.web");
-    check(el("webLbl").textContent === "关闭", "联网配置保存成功后文案没刷新");
+    await run(sandbox, 'saveWeb({ render: "off" });');
+    check(state.data.web.render === "off", "联网配置保存成功后没更新 state.data.web");
   }
 
-  // ---- P2-6：没有保存动作的 webEnabled 分支也要能按服务端值回填 ----
+  // ---- 联网开关已移除：revertWebFromState 只回填仍存在的后端配置 ----
   {
     const { sandbox, el } = makeFormSandbox();
     run(sandbox, "fillForm();");
-    el("webEnabled").checked = false;         // 点了关闭但保存失败
-    run(sandbox, "revertWebFromState();");    // 失败分支调用的就是它
-    check(el("webEnabled").checked === true, "revertWebFromState 应把联网开关回填成服务端值");
-    check(el("webLbl").textContent === "开启", "回填后联网文案应按服务端值刷新");
+    el("webRender").value = "always";
+    run(sandbox, "revertWebFromState();");
+    check(el("webRender").value === "auto", "revertWebFromState 应回填渲染器");
   }
 
   // ---------------------------------------------------------------- 结果

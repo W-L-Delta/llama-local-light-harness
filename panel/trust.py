@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from config import cfg_get
 from core.recommend import quant_bpp
+from tools_catalog import suggest_tool_tier
 
 TRUST_LEVELS = ("conservative", "standard", "lenient", "custom")
 TRUST_ASK_MODES = ("always", "kind", "risk", "never")
@@ -13,19 +14,25 @@ TRUST_ASK_MODES = ("always", "kind", "risk", "never")
 # 0 = 每次都问；-1 = 不限。达上限后不熔断，改为"每次调用都询问"。
 TOOL_LIMITS = {
     "conservative": {
-        "list": 5, "glob": 2, "grep": 3, "read": 5, "todo": 3,
-        "write": 1, "edit": 1, "apply_patch": 1, "delete": 0,
-        "web_search": 1, "web_fetch": 1, "shell": 0,
+        "list_dir": 5, "glob": 2, "grep": 3, "read_file": 5, "todo_write": 3,
+        "write_file": 1, "edit_file": 1, "apply_patch": 1,
+        "delete_file": 0, "move_file": 0, "run_command": 0, "run_python": 0,
+        "web_search": 1, "web_fetch": 1, "http_request": 0,
+        "system_info": 2, "get_time": 3, "ask_user": 1,
     },
     "standard": {
-        "list": 10, "glob": 6, "grep": 8, "read": 15, "todo": 8,
-        "write": 4, "edit": 5, "apply_patch": 3, "delete": 2,
-        "web_search": 4, "web_fetch": 5, "shell": 2,
+        "list_dir": 10, "glob": 6, "grep": 8, "read_file": 15, "todo_write": 8,
+        "write_file": 4, "edit_file": 5, "apply_patch": 3,
+        "delete_file": 2, "move_file": 2, "run_command": 2, "run_python": 2,
+        "web_search": 4, "web_fetch": 5, "http_request": 4,
+        "system_info": 4, "get_time": 6, "ask_user": 3,
     },
     "lenient": {
-        "list": 20, "glob": 12, "grep": 16, "read": 30, "todo": 15,
-        "write": 8, "edit": 10, "apply_patch": 6, "delete": 4,
-        "web_search": 10, "web_fetch": 15, "shell": 5,
+        "list_dir": 20, "glob": 12, "grep": 16, "read_file": 30, "todo_write": 15,
+        "write_file": 8, "edit_file": 10, "apply_patch": 6,
+        "delete_file": 4, "move_file": 4, "run_command": 5, "run_python": 5,
+        "web_search": 10, "web_fetch": 15, "http_request": 10,
+        "system_info": 8, "get_time": 12, "ask_user": 5,
     },
 }
 DEFAULT_LIMITS = TOOL_LIMITS["standard"]
@@ -107,5 +114,7 @@ def trust_judge(meta: dict, size_bytes: int, quant: str, family: str, rel: str) 
         "lenient_ok": bool(has_tools and known and params_b >= 10),
         "has_tools": has_tools,
         "params_b": round(params_b, 1),
+        "experts": int(meta.get("experts") or 0),
+        "tools_tier": suggest_tool_tier(params_b, int(meta.get("experts") or 0)),
         "reasons": reasons,
     }

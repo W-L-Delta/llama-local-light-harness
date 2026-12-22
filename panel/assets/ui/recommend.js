@@ -190,9 +190,7 @@
       + '<label class="rec-opt' + (cur.vision && !vDisabled ? " on" : "") + '"'
       + (vDisabled ? ' title="' + esc(visionReasonText(m.vision_reason) || T("没有可用投影")) + '"' : "")
       + '><input type="checkbox" id="recVision"' + (cur.vision && !vDisabled ? " checked" : "")
-      + (vDisabled ? " disabled" : "") + "> " + esc(T("图片")) + "</label>"
-      + '<label class="rec-opt' + (cur.web ? " on" : "") + '"><input type="checkbox" id="recWeb"'
-      + (cur.web ? " checked" : "") + "> " + esc(T("联网")) + "</label></div></div>"
+      + (vDisabled ? " disabled" : "") + "> " + esc(T("图片")) + "</label></div></div>"
       + '<div class="full"><details><summary class="rec-q" style="cursor:pointer">' + esc(T("高级：KV 量化 / extra_args")) + '</summary>'
       + '<div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:8px">'
       + '<label class="rec-row">KV <select id="recKv">' + REC_KV.map((v) => '<option value="' + v + '"'
@@ -237,7 +235,7 @@
       ctx_per: nearestCtx(Number(m.ctx) || 32768),
       sessions: Math.max(1, Math.min(8, Number(m.parallel) || 1)),
       ram_reserve_gb: 3,
-      offload: true, vision: !!m.vision, web: m.web !== false,
+      offload: true, vision: !!m.vision,
       kv: "auto", extra: m.extra_args || "",
     };
     $("#recTitle").textContent = (m.label || state.selected)
@@ -267,7 +265,6 @@
       })(),
       offload: $("#recOffload").checked,
       vision: visionEl ? visionEl.checked : false,
-      web: $("#recWeb").checked,
       kv: $("#recKv").value,
       extra: $("#recExtra").value.trim(),
     };
@@ -275,7 +272,6 @@
 
   const REC_SHOW = {
     vision: { true: "开", false: "关" },
-    web: { true: "开", false: "关" },
     flash_attn: { on: "开", off: "关" },
     cpu_moe: { true: "开", false: "关" },
     engram_mode: { "": "不启用", ssd: "SSD 分页", ram: "内存", vram: "显存" },
@@ -355,7 +351,6 @@
       ["cache_type_v", "KV V", "kv"],
       ["flash_attn", "Flash Attn", "fa"],
       ["vision", T("视觉"), "bool"],
-      ["web", T("联网"), "bool"],
     ];
     const table = '<table class="rec-table"><thead><tr><th>' + esc(T("项")) + "</th><th>" + esc(T("当前")) + "</th><th>"
       + esc(T("建议（可改）")) + "</th></tr></thead><tbody>"
@@ -452,7 +447,7 @@
   function recBackToForm() {
     const cur = recLast || {
       purposes: ["chat"], quality: 60, ctx_per: 32768, sessions: 1, ram_reserve_gb: 3,
-      offload: true, vision: false, web: false, kv: "auto", extra: "",
+      offload: true, vision: false, kv: "auto", extra: "",
     };
     $("#recBody").innerHTML = recFormHtml(cur, recCard());
     bindRecForm();

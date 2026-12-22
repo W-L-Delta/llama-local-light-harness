@@ -163,7 +163,7 @@ class CliE2ECase(unittest.TestCase):
     # -- 场景 ----------------------------------------------------------
 
     def test_read_tool_multi_round_with_audit(self):
-        base = self._serve([tool_round("read", {"path": "README.md"}),
+        base = self._serve([tool_round("read_file", {"path": "README.md"}),
                             answer_round("README 讲的是用法。")])
         self._state(perm=None)                      # 回落 [tools] level = read
         result = self._cli("读一下 README", "--quiet", base=base)
@@ -179,11 +179,11 @@ class CliE2ECase(unittest.TestCase):
         self.assertIn("tool", roles)
         # 工具 schema 是按档位下发的
         names = [t["function"]["name"] for t in self.server.requests[0].get("tools") or []]
-        self.assertIn("read", names)
-        self.assertNotIn("write", names)
+        self.assertIn("read_file", names)
+        self.assertNotIn("write_file", names)
 
     def test_session_full_but_headless_caps_at_read(self):
-        base = self._serve([tool_round("write", {"path": "out.txt", "content": "x"}),
+        base = self._serve([tool_round("write_file", {"path": "out.txt", "content": "x"}),
                             answer_round("没写成。")])
         self._state(perm="full")                    # 会话给到 full，CLI 没给 --allow-write
         result = self._cli("把结果写进 out.txt", "--quiet", base=base)
@@ -194,7 +194,7 @@ class CliE2ECase(unittest.TestCase):
         self.assertIn("权限不足", outputs[0])
 
     def test_write_requires_approval_and_is_refused_with_audit(self):
-        base = self._serve([tool_round("write", {"path": "out.txt", "content": "x"}),
+        base = self._serve([tool_round("write_file", {"path": "out.txt", "content": "x"}),
                             answer_round("需要你批准。")])
         self._state(perm="full")
         result = self._cli("把结果写进 out.txt", "--quiet", "--allow-write", base=base)
@@ -208,7 +208,7 @@ class CliE2ECase(unittest.TestCase):
         audit = self.data / "approval.log"
         self.assertTrue(audit.exists(), "拒绝也要写审计")
         lines = [json.loads(x) for x in audit.read_text(encoding="utf-8").splitlines() if x.strip()]
-        self.assertTrue(any(x.get("event") == "refused" and x.get("tool") == "write" for x in lines),
+        self.assertTrue(any(x.get("event") == "refused" and x.get("tool") == "write_file" for x in lines),
                         lines)
 
     def test_directory_listing_is_gone_even_with_old_include_listing(self):

@@ -172,8 +172,11 @@ class PermissionNoticeCase(unittest.TestCase):
         self.assertEqual(prompt.permission_notice("5", "6"), "")
 
     def test_legacy_array_shape_still_works(self):
-        """老版本把 [perm, tools] 数组塞进来过——桥接必须兼容，否则模型永远收不到提醒。"""
-        self.assertIn("已提升", prompt.permission_notice('["read",["read"]]', '["write",["read"]]'))
+        """老版本把 [perm, tools] 数组塞进来过——桥接必须兼容，且只报工具差异。"""
+        self.assertEqual(prompt.permission_notice('["read",["read"]]', '["write",["read"]]'), "")
+        added = prompt.permission_notice('["read",["read"]]', '["write",["read","write"]]')
+        self.assertIn("新增可用工具：write", added)
+        self.assertNotIn("权限", added)
 
 
 class ImageRefCase(unittest.TestCase):

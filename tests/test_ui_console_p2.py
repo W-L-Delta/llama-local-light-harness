@@ -239,10 +239,11 @@ class SaveFailureRollbackTest(unittest.TestCase):
                        'wca.value = web.custom_api'):
             self.assertIn(needle, revert, "保存失败要回填 %s" % needle)
 
-    def test_web_enabled_rollback(self):
-        block = between(self.form, '$("#webEnabled").addEventListener("change"', "function paintRange()")
-        self.assertIn("e.target.checked = !on;", block)
-        self.assertIn("renderFormTextsFromState();", block)
+    def test_web_enabled_toggle_removed(self):
+        # 联网开关已删除：联网工具改由工具等级 + 权限上限控制，表单不再读写 webEnabled。
+        self.assertNotIn('$("#webEnabled")', self.form)
+        self.assertNotIn("webEnabled", self.form)
+        self.assertIn("联网工具由工具等级与权限控制", self.form)
 
     def test_no_stale_revert_callback_path(self):
         self.assertNotIn("revertEl", self.form,

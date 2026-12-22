@@ -19,7 +19,7 @@ class SandboxExecToolRoutingTest(unittest.TestCase):
         self.addCleanup(lambda: __import__("shutil").rmtree(self.tmp, ignore_errors=True))
         self.local_calls = []
         self.sandbox_calls = []
-        self.sandbox_result = {"ok": True, "tool": "read", "output": "via-sandbox"}
+        self.sandbox_result = {"ok": True, "tool": "read_file", "output": "via-sandbox"}
         self.patches = [
             mock.patch.object(ctl, "tools_state",
                               return_value={"level": "full", "workspace": str(self.tmp)}),
@@ -44,7 +44,7 @@ class SandboxExecToolRoutingTest(unittest.TestCase):
         return self.sandbox_result
 
     def _payload(self, **kw):
-        return {"name": "read", "args": {"path": "x.txt"}, "level": "read",
+        return {"name": "read_file", "args": {"path": "x.txt"}, "level": "read",
                 "workspace": str(self.tmp), "conv": "c1", **kw}
 
     def test_host_tool_routes_through_sandbox(self):
@@ -54,7 +54,7 @@ class SandboxExecToolRoutingTest(unittest.TestCase):
         self.assertEqual(len(self.sandbox_calls), 1)
         name, args, ws, permission, kwargs = self.sandbox_calls[0]
         self.assertEqual((name, permission, ws),
-                         ("read", "read", str(Path(self.tmp).resolve())))
+                         ("read_file", "read", str(Path(self.tmp).resolve())))
         self.assertIn("fallback", kwargs)
         self.assertEqual(kwargs["values"], {"sandbox": {"level": "L2"}})
 

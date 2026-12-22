@@ -24,10 +24,11 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, Mapping, Sequence
 
 from agent.cancel import CancelSignal
 from agent.view import SessionView
+from core import asks
 
 # 与 web/assets/chat/render-msg.js:280-286 保持一致
 TOOL_BUDGET = 20000
@@ -72,6 +73,8 @@ class Executor:
         refuser: Callable[..., None] | None = None,
         requester: Callable[..., Mapping[str, Any]] | None = None,
         waiter: Callable[..., str] | None = None,
+        ask_requester: Callable[..., Mapping[str, Any]] | None = None,
+        ask_waiter: Callable[..., Mapping[str, Any]] | None = None,
         interactive: bool = False,
         lang: str = "zh",
     ) -> None:
@@ -86,6 +89,8 @@ class Executor:
         self._refuser = refuser
         self._requester = requester or _default_requester
         self._waiter = waiter or _default_waiter
+        self._ask_requester = ask_requester or _default_ask_requester
+        self._ask_waiter = ask_waiter or _default_ask_waiter
         self._budget = TOOL_BUDGET
         self.calls = 0
 
@@ -137,6 +142,25 @@ class Executor:
         if blocked is not None:
             return blocked
 
+        if tool not in set(self.view.tool_names or ()):
+            return self._render(
+                tool, ok=False,
+                error=f"工具 {tool} 不在当前模型工具档位中",
+                hint="到控制台「权限与外观」→「工具等级」调整档位或自定义工具清单",
+            )
+
+        if tool == "ask_user":
+            # ask_user 是交互原语：不计入审批，也不经过 ctl.exec_tool。
+            # 超限（force_confirm 非空）直接失败，避免问一个问题还要先审批一次。
+            if not self.interactive:
+                return self._render(tool, ok=False,
+                                    error="当前环境没有交互界面，不能向用户提问",
+                                    hint="请直接以文字回复用户并结束本轮")
+            if force_confirm:
+                return self._render(tool, ok=False, error="本轮提问次数已用完",
+                                    hint="请直接把问题写进最终回复并结束本轮")
+            return self._pending_ask(tool, args)
+
         verdict = self._check(tool, args)
         forced = bool(force_confirm)
         if forced:
@@ -182,6 +206,25 @@ class Executor:
         self._refuse(tool, reason)
         return self._render(tool, ok=False, error=reason,
                             hint="需要的话重新发起；票据是一次性的，参数改过也要重新批准")
+
+    def resume_ask(self, pending: Mapping[str, Any], *, signal: CancelSignal | None = None) -> ToolOutcome:
+        """等用户回答/取消提问；返回值必须是同 call_id 的最终 ToolOutcome。"""
+        ticket = str(pending.get("ticket") or "")
+        wait = self._wait_ask(ticket, signal)
+        status = str((wait or {}).get("status") or "gone")
+        answer = str((wait or {}).get("answer") or "")
+        if status == "answered":
+            return self._render("ask_user", ok=True, output="用户回答：" + answer)
+        if status == "aborted":
+            raise ExecutionCancelled("已取消")
+        if status == "cancelled":
+            return self._render("ask_user", ok=False, error="用户取消了回答，没有提供答案",
+                                hint="可以用已有信息继续，或直接结束本轮")
+        if status == "timeout":
+            return self._render("ask_user", ok=False, error="用户未在规定时间内回答",
+                                hint="不要再重复提问；可以结束本轮或给出当前能做的结论")
+        return self._render("ask_user", ok=False, error="提问票据已失效（过期或已处理）",
+                            hint="需要的话重新发起提问；票据是一次性的")
 
     # -- 内部 ----------------------------------------------------------
 
@@ -242,6 +285,7 @@ class Executor:
         expires_in = max(0, expires_at - int(time.time())) if expires_at else 0
         risks = verdict.get("risks") or ()
         return ToolOutcome(ok=False, output="", pending={
+            "kind": "approval",
             "ticket": ticket,
             "name": tool,
             "arguments": dict(args),
@@ -249,6 +293,42 @@ class Executor:
             "risks": [str(x) for x in risks] if isinstance(risks, (list, tuple)) else [],
             "expires_in": expires_in,
         })
+
+    def _pending_ask(self, tool: str, args: Mapping[str, Any]) -> ToolOutcome:
+        question, options, error = asks.validate_args(dict(args))
+        if error:
+            return self._render(tool, ok=False, error=error,
+                                hint="question 必填（≤500 字）；options 可选、2–6 个短字符串")
+        try:
+            request = self._ask_requester(self.view.conv, question, list(options))
+        except Exception as exc:  # noqa: BLE001 - 提问票据发不出来就失败，不悬挂
+            return self._render(tool, ok=False, error=f"无法发起提问：{exc}",
+                                hint="稍后重试")
+        if not request.get("ok"):
+            return self._render(tool, ok=False,
+                                error=str(request.get("error") or "无法发起提问"),
+                                hint="稍后重试")
+        expires_at = _int_or(request.get("expires_at"), 0)
+        expires_in = max(0, expires_at - int(time.time())) if expires_at else 0
+        return ToolOutcome(ok=False, output="", pending={
+            "kind": "ask",
+            "ticket": str(request.get("ticket") or ""),
+            "name": tool,
+            "arguments": dict(args),
+            "question": question,
+            "options": list(options),
+            "expires_in": expires_in,
+        })
+
+    def _wait_ask(self, ticket: str, signal: CancelSignal | None) -> Mapping[str, Any]:
+        should_stop = None
+        if signal is not None:
+            should_stop = lambda: bool(signal.aborted)  # noqa: E731
+        try:
+            result = self._ask_waiter(ticket, should_stop=should_stop)
+            return result if isinstance(result, Mapping) else {"status": "gone"}
+        except Exception:  # noqa: BLE001 - 等待失败按票据失效处理
+            return {"status": "gone"}
 
     def _wait(self, ticket: str, signal: CancelSignal | None) -> str:
         should_stop = None
@@ -274,7 +354,7 @@ class Executor:
             name,
             ok=False,
             error=f"权限不足：{name} 需要 {need} 级别，当前 {self.level}",
-            hint=f"请用户把控制台的工具权限调到「{need}」或更高；只读需求用 list/read/grep 就够",
+            hint=f"请用户把控制台的工具权限调到「{need}」或更高；只读需求用 list_dir/read_file/grep 就够",
         )
 
     def _check(self, name: str, args: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -340,6 +420,14 @@ def _default_waiter(ticket: str, should_stop: Any = None) -> str:
     from core import approval
 
     return approval.wait_decided(ticket, should_stop=should_stop)
+
+
+def _default_ask_requester(conv: str, question: str, options: Sequence[str]):
+    return asks.request(conv, question, list(options))
+
+
+def _default_ask_waiter(ticket: str, should_stop: Any = None) -> Mapping[str, Any]:
+    return asks.wait_answer(ticket, should_stop=should_stop)
 
 
 def _int_or(raw: Any, default: int) -> int:

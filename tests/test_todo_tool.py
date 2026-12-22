@@ -59,15 +59,15 @@ class TodoStoreTest(unittest.TestCase):
             todo.apply_action("c", "clear")
 
     def test_tool_level_and_registry(self):
-        self.assertEqual(tools.TOOL_KIND.get("todo"), "read")
-        self.assertIn("todo", [t["name"] for t in tools.TOOLS])
-        self.assertFalse(next(t for t in tools.TOOLS if t["name"] == "todo")["approval"])
+        self.assertEqual(tools.TOOL_KIND.get("todo_write"), "read")
+        self.assertIn("todo_write", [t["name"] for t in tools.TOOLS])
+        self.assertFalse(next(t for t in tools.TOOLS if t["name"] == "todo_write")["approval"])
 
     def test_run_uses_conv(self):
         with mock.patch.object(todo, "_DIR", self.tmp):
-            r1 = tools.run("todo", {"action": "set", "items": [{"text": "x"}], "_conv": "conv-a"},
+            r1 = tools.run("todo_write", {"action": "set", "items": [{"text": "x"}], "_conv": "conv-a"},
                            "read", str(self.tmp))
-            r2 = tools.run("todo", {"action": "list", "_conv": "conv-b"}, "read", str(self.tmp))
+            r2 = tools.run("todo_write", {"action": "list", "_conv": "conv-b"}, "read", str(self.tmp))
         self.assertTrue(r1["ok"])
         self.assertIn("清单为空", r2["output"])
 

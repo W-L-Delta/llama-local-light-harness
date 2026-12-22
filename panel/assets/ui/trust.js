@@ -15,11 +15,23 @@
   const trustSuggestCache = {};
 
   // 每工具每轮上限：0=每次都问，-1=不限，1..999
-  const TRUST_TOOLS = ["list", "glob", "grep", "read", "todo", "write", "edit",
-                       "apply_patch", "delete", "web_search", "web_fetch", "shell"];
-  const STANDARD_LIMITS = {"list": 10, "glob": 6, "grep": 8, "read": 15, "todo": 8,
-                           "write": 4, "edit": 5, "apply_patch": 3, "delete": 2,
-                           "web_search": 4, "web_fetch": 5, "shell": 2};
+  const TRUST_TOOLS = ["list_dir", "read_file", "glob", "grep", "write_file", "edit_file",
+                       "apply_patch", "delete_file", "move_file", "todo_write",
+                       "web_search", "web_fetch", "run_command", "run_python",
+                       "system_info", "get_time", "ask_user", "http_request"];
+  const STANDARD_LIMITS = {"list_dir": 10, "read_file": 15, "glob": 6, "grep": 8,
+                           "write_file": 4, "edit_file": 5, "apply_patch": 3,
+                           "delete_file": 2, "move_file": 2, "todo_write": 8,
+                           "web_search": 4, "web_fetch": 5, "run_command": 2,
+                           "run_python": 2, "system_info": 4, "get_time": 6,
+                           "ask_user": 3, "http_request": 4};
+  const TIER_META = {
+    tier1: { label: "档 1", desc: "极简通才：少而通用，适合小模型" },
+    tier2: { label: "档 2", desc: "标准：补上搜索、文件管理、系统信息" },
+    tier3: { label: "档 3", desc: "完整：所有工具，适合大模型/MoE" },
+    custom: { label: "自定义", desc: "手动勾选这张卡可用的工具" },
+  };
+  let tierDraft = null;
 
   function limitsOf(m) {
     const raw = (m && m.trust_limits) || {};
@@ -85,11 +97,84 @@
   // 会把上一张卡的自定义 ask/steps 写到新卡上；切卡时同步清掉并立即重绘。
   function resetTrustDraft() {
     trustDraft = null;
+    tierDraft = null;
   }
 
   function trustCard() {
     const ms = (state.data && state.data.models) || {};
     return ms[state.selected] || {};
+  }
+
+  function tierCatalogTools(tier) {
+    const rows = (state.data && state.data.toolTiers) || [];
+    const hit = rows.find((x) => x.id === tier);
+    return hit && Array.isArray(hit.tools) ? hit.tools.slice() : [];
+  }
+
+  function allToolNames() {
+    const rows = (state.data && state.data.tools) || [];
+    return rows.map((x) => String((x && x.name) || "")).filter(Boolean);
+  }
+
+  function renderTierCheckboxes(selected) {
+    const box = $("#tierTools");
+    if (!box) return;
+    const picked = new Set(selected || []);
+    const names = allToolNames();
+    box.innerHTML = names.map((name) => '<label style="display:flex;gap:6px;align-items:center;font-size:12px">'
+      + '<input type="checkbox" data-tier-tool="' + esc(name) + '"' + (picked.has(name) ? " checked" : "") + ">"
+      + "<span>" + esc(name) + "</span></label>").join("");
+  }
+
+  function collectTierTools() {
+    const out = [];
+    document.querySelectorAll('#tierTools input[data-tier-tool]').forEach((el) => {
+      if (el.checked) out.push(el.dataset.tierTool);
+    });
+    return out;
+  }
+
+  function renderTierSection(m) {
+    if (tierDraft && tierDraft.role !== state.selected) tierDraft = null;
+    const tier = tierDraft ? "custom" : (m.tools_tier || "tier2");
+    document.querySelectorAll("#tierPills button").forEach((b) => {
+      b.classList.toggle("on", b.dataset.tier === tier);
+    });
+    const custom = tierDraft ? tierDraft.custom
+      : (m.tools_tier === "custom" ? (m.tools_custom || []) : tierCatalogTools(tier));
+    const line = $("#tierLine");
+    if (line) {
+      const meta = TIER_META[tier] || TIER_META.tier2;
+      const n = tier === "custom" ? custom.length : tierCatalogTools(tier).length;
+      let text = T("当前工具档位：<b>{label}</b> · {n} 个工具（{desc}）", {
+        label: esc(T(meta.label)), n: n, desc: esc(T(meta.desc)),
+      });
+      if (!tierDraft && m.tools_tier_explicit === false && m.tools_tier_suggested) {
+        text += " " + T("（自动推荐，可在任意时候改）");
+      }
+      line.innerHTML = text;
+    }
+    const customBox = $("#tierCustom");
+    if (customBox) customBox.style.display = tier === "custom" ? "block" : "none";
+    if (tier === "custom") {
+      renderTierCheckboxes(tierDraft ? tierDraft.custom : (m.tools_custom || []));
+    }
+  }
+
+  async function setToolTier(tier, custom) {
+    const m = trustCard();
+    if (!m || !m.exists) { toast(T("先选一张有模型文件的卡"), true); return false; }
+    const payload = { model: state.selected, tools_tier: tier };
+    if (tier === "custom") payload.tools_custom = custom || [];
+    try {
+      await api("/api/trust", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      await refresh();
+      toast(T("工具等级已改：{label}", { label: T((TIER_META[tier] || {}).label || tier) }));
+      return true;
+    } catch (e) { toast(e.message, true); return false; }
   }
 
   function trustSyncSelects() {
@@ -128,8 +213,9 @@
     if (toolsSel) toolsSel.value = m.tools_level || "off";
     const toolsHint = $("#trustToolsHint");
     if (toolsHint) {
-      toolsHint.textContent = T("只对这张卡生效：只读 = 只能读文件，可写 = 能改文件，可执行 = 能跑命令");
+      toolsHint.textContent = T("只对这张卡生效；权限上限是硬闸门，工具档位只决定给模型看哪些工具。");
     }
+    renderTierSection(m);
     trustSyncSelects();
     renderTrustAuto(m.role, m);
   }
@@ -231,6 +317,39 @@
         e.preventDefault();
       }
     }, true);
+  }
+  document.querySelectorAll("#tierPills button").forEach((b) => {
+    b.addEventListener("click", async () => {
+      const tier = b.dataset.tier;
+      if (tier === "custom") {
+        const m = trustCard();
+        const cur = m.tools_tier === "custom" ? (m.tools_custom || [])
+          : tierCatalogTools(m.tools_tier || "tier2");
+        tierDraft = { role: state.selected, custom: cur.slice() };
+        renderTrust();
+        return;
+      }
+      tierDraft = null;
+      await setToolTier(tier);
+    });
+  });
+  const tierToolsBox = $("#tierTools");
+  if (tierToolsBox) {
+    tierToolsBox.addEventListener("change", () => {
+      const picked = collectTierTools();
+      tierDraft = { role: state.selected, custom: picked };
+    });
+  }
+  const tierSaveBtn = $("#tierSave");
+  if (tierSaveBtn) {
+    tierSaveBtn.addEventListener("click", async () => {
+      const custom = collectTierTools();
+      const ok = await setToolTier("custom", custom);
+      if (ok) {
+        tierDraft = null;
+        renderTrust();
+      }
+    });
   }
   const trustToolsSel = $("#trustTools");
   if (trustToolsSel) {

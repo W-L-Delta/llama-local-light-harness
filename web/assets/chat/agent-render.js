@@ -27,6 +27,13 @@
       state.tools[data.call_id] = { name: data.name, arguments: data.arguments || {} };
       return [{ kind: "toolCall", callId: data.call_id, name: data.name }];
     }
+    if (type === "tool.ask") {
+      return [{
+        kind: "ask", callId: data.call_id, question: String(data.question || ""),
+        options: Array.isArray(data.options) ? data.options : [],
+        ticket: data.ticket || "", expiresIn: Number(data.expires_in) || 0,
+      }];
+    }
     if (type === "tool.result") {
       const call = state.tools[data.call_id] || {};
       return [{
@@ -294,12 +301,21 @@
                 roundAnswer += action.text;
                 appendLive("content", action.text);
               }
+            } else if (action.kind === "ask") {
+              // 服务端正在等这个 ticket；别在 onEvent 里 await，交给内嵌卡片去回答。
+              if (typeof window.showAskQuestion === "function") {
+                window.showAskQuestion(bubble, action);
+              }
+              if (typeof window.scrollStream === "function") window.scrollStream(convRef.id);
             } else if (action.kind === "toolResult") {
               const tc = {
                 id: action.callId,
                 function: { name: action.name, arguments: JSON.stringify(action.arguments || {}) },
               };
-              if (typeof window.renderTrace === "function") window.renderTrace(bubble, tc, action.output);
+              if (action.name === "ask_user" && typeof window.settleAskUser === "function"
+                  && window.settleAskUser(bubble, action)) {
+                // 实时提问卡片已经就地收尾，不再画第二条普通工具轨迹。
+              } else if (typeof window.renderTrace === "function") window.renderTrace(bubble, tc, action.output);
               // 写/改成功的文件药丸
               const made = typeof window.createdPath === "function"
                 ? window.createdPath(tc, action.output) : "";

@@ -27,7 +27,7 @@ class EditEncodingTest(unittest.TestCase):
 
     def _edit(self, raw: bytes, old: str, new: str) -> dict:
         self.file.write_bytes(raw)
-        return tools.run("edit", {"path": "target.txt", "old": old, "new": new},
+        return tools.run("edit_file", {"path": "target.txt", "old": old, "new": new},
                          "write", str(self.ws))
 
     def test_gbk_bytes_rejected_and_untouched(self):

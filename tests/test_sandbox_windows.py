@@ -209,11 +209,11 @@ class WindowsSandboxTest(unittest.TestCase):
         self.assertEqual(self.probe.backend, "windows_appcontainer")
 
     def test_inside_read_write_shell(self):
-        r = self._run("read", {"path": "inside.txt"}, "read")
+        r = self._run("read_file", {"path": "inside.txt"}, "read")
         self.assertTrue(r.get("ok"), r)
         self.assertIn("inside sandbox", str(r.get("output")))
 
-        r = self._run("write", {"path": "written.txt", "content": "written 你好"}, "write")
+        r = self._run("write_file", {"path": "written.txt", "content": "written 你好"}, "write")
         self.assertTrue(r.get("ok"), r)
         self.assertEqual((self.ws / "written.txt").read_text(encoding="utf-8"), "written 你好")
 
@@ -221,7 +221,7 @@ class WindowsSandboxTest(unittest.TestCase):
         # 不用 PowerShell 的 Get-Location：Windows Server 2022 的
         # Windows PowerShell 5.1 在 AppContainer 下会因 C:\ 根不可读而丢模块
         # （PowerShell #27253；Windows 11 26H2/build 26300+ 已修），cmd.exe 更稳。
-        r = self._run("shell", {"command": "cmd.exe /c cd; cmd.exe /c echo child-ok"})
+        r = self._run("run_command", {"command": "cmd.exe /c cd; cmd.exe /c echo child-ok"})
         self.assertTrue(r.get("ok"), r)
         out = str(r.get("output"))
         self.assertIn("C:\\TLH-Sandbox", out)
@@ -229,16 +229,16 @@ class WindowsSandboxTest(unittest.TestCase):
 
         # cwd 在 C: 别名，但绝对的工作区路径仍应可用（真实工作区 ACL 仍在）。
         p = str(self.ws / "inside.txt").replace("'", "''")
-        r = self._run("shell", {"command": "cmd.exe /c type \"%s\"" % p})
+        r = self._run("run_command", {"command": "cmd.exe /c type \"%s\"" % p})
         self.assertIn("inside sandbox", str(r.get("output")), r)
 
     def test_outside_read_write_blocked(self):
-        r = self._run("read", {"path": str(self.outside / "secret.txt")}, "full")
+        r = self._run("read_file", {"path": str(self.outside / "secret.txt")}, "full")
         self.assertFalse(r.get("ok"), r)
 
         target = self.outside / "escaped.txt"
         target.unlink(missing_ok=True)
-        r = self._run("write", {"path": str(target), "content": "escaped"}, "full")
+        r = self._run("write_file", {"path": str(target), "content": "escaped"}, "full")
         self.assertFalse(r.get("ok"), r)
         self.assertFalse(target.exists())
 
@@ -246,14 +246,14 @@ class WindowsSandboxTest(unittest.TestCase):
         # 两个工作区各有一个 AppContainer profile；别名根目录的 ACL 不能把 SID
         # 传播到别的 workspace 目标（否则沙箱之间会互相读）。
         r = self.backend.run(RunSpec(
-            tool="read", args={"path": "other.txt"}, workspace=str(self.ws2),
+            tool="read_file", args={"path": "other.txt"}, workspace=str(self.ws2),
             permission="read", sandbox_level="L2", timeout=60))
         self.assertTrue(r.get("ok"), r)
-        r = self._run("read", {"path": str(self.ws2 / "other.txt")}, "full")
+        r = self._run("read_file", {"path": str(self.ws2 / "other.txt")}, "full")
         self.assertFalse(r.get("ok"), r)
         target = self.ws2 / "cross-write.txt"
         target.unlink(missing_ok=True)
-        r = self._run("write", {"path": str(target), "content": "cross"}, "full")
+        r = self._run("write_file", {"path": str(target), "content": "cross"}, "full")
         self.assertFalse(r.get("ok"), r)
         self.assertFalse(target.exists())
 
@@ -264,7 +264,7 @@ class WindowsSandboxTest(unittest.TestCase):
         script.write_text(
             "from pathlib import Path\n"
             "Path(%r).write_text('escaped')\n" % str(target), encoding="utf-8")
-        r = self._run("shell", {"command": '"%s" "%s"' % (sys.executable, script)})
+        r = self._run("run_command", {"command": '"%s" "%s"' % (sys.executable, script)})
         self.assertTrue(r.get("ok"), r)
         self.assertFalse(target.exists())
 
@@ -315,12 +315,12 @@ class WindowsSandboxTest(unittest.TestCase):
                 sandbox_level="L2", timeout=60))
 
         with mock.patch.object(win_mod.subprocess, "run", spy):
-            r = run("read", {"path": "inside.txt"}, "read")
+            r = run("read_file", {"path": "inside.txt"}, "read")
             self.assertTrue(r.get("ok"), r)
             self.assertIn("amp workspace", str(r.get("output")))
-            r = run("write", {"path": "amp-written.txt", "content": "amp ok"}, "write")
+            r = run("write_file", {"path": "amp-written.txt", "content": "amp ok"}, "write")
             self.assertTrue(r.get("ok"), r)
-            r = run("shell", {"command": "cmd.exe /c cd"}, "full")
+            r = run("run_command", {"command": "cmd.exe /c cd"}, "full")
             self.assertTrue(r.get("ok"), r)
 
         self.assertEqual((ws / "amp-written.txt").read_text(encoding="utf-8"), "amp ok")
@@ -413,10 +413,10 @@ class WindowsSandboxTest(unittest.TestCase):
     # ---- S-01 回归：名字以 zz 开头排在最后，复用前面用例建好的 profile，
     #      避免重复授权 Python 目录拖慢测试；单独运行本用例也能自建 profile。----
     def test_zz_cleanup_lifecycle(self):
-        r = self._run("read", {"path": "inside.txt"}, "read")
+        r = self._run("read_file", {"path": "inside.txt"}, "read")
         self.assertTrue(r.get("ok"), r)
         r = self.backend.run(RunSpec(
-            tool="read", args={"path": "other.txt"}, workspace=str(self.ws2),
+            tool="read_file", args={"path": "other.txt"}, workspace=str(self.ws2),
             permission="read", sandbox_level="L2", timeout=60))
         self.assertTrue(r.get("ok"), r)
 
@@ -526,7 +526,7 @@ class WindowsSandboxTest(unittest.TestCase):
         self.assertEqual(win_mod._PROFILES, {})
 
         # 5) cleanup 后再次 run：profile / 别名 / ACL / 状态记录都能重建。
-        r = self._run("read", {"path": "inside.txt"}, "read")
+        r = self._run("read_file", {"path": "inside.txt"}, "read")
         self.assertTrue(r.get("ok"), r)
         prof_new = win_mod._PROFILES.get(ws_key)
         self.assertIsNotNone(prof_new)

@@ -50,7 +50,7 @@ class LinuxSandboxTest(unittest.TestCase):
             sandbox_level=level or self.level, timeout=60))
 
     def _shell(self, level, command):
-        return self._run("shell", {"command": command}, "full", level)
+        return self._run("run_command", {"command": command}, "full", level)
 
     def _py_socket_cmd(self):
         code = "import socket; socket.socket(); print('OPEN')"
@@ -128,11 +128,11 @@ class LinuxSandboxTest(unittest.TestCase):
         self.assertEqual(self.probe.backend, "linux_landlock_seccomp")
 
     def test_inside_read_write_shell(self):
-        r = self._run("read", {"path": "inside.txt"}, "read")
+        r = self._run("read_file", {"path": "inside.txt"}, "read")
         self.assertTrue(r.get("ok"), r)
         self.assertIn("inside sandbox", str(r.get("output")))
 
-        r = self._run("write", {"path": "written.txt", "content": "written 你好"}, "write")
+        r = self._run("write_file", {"path": "written.txt", "content": "written 你好"}, "write")
         self.assertTrue(r.get("ok"), r)
         self.assertEqual((self.ws / "written.txt").read_text(encoding="utf-8"), "written 你好")
 
@@ -141,12 +141,12 @@ class LinuxSandboxTest(unittest.TestCase):
         self.assertIn("hi-from-sandbox", str(r.get("output")))
 
     def test_outside_read_write_blocked(self):
-        r = self._run("read", {"path": str(self.outside / "secret.txt")}, "full")
+        r = self._run("read_file", {"path": str(self.outside / "secret.txt")}, "full")
         self.assertFalse(r.get("ok"), r)
 
         target = self.outside / "escaped.txt"
         target.unlink(missing_ok=True)
-        r = self._run("write", {"path": str(target), "content": "escaped"}, "full")
+        r = self._run("write_file", {"path": str(target), "content": "escaped"}, "full")
         self.assertFalse(r.get("ok"), r)
         self.assertFalse(target.exists())
 
@@ -182,7 +182,7 @@ class LinuxSandboxTest(unittest.TestCase):
         r = self._shell("L3", "echo l3-ok")
         self.assertTrue(r.get("ok"), r)
         self.assertIn("l3-ok", str(r.get("output")))
-        r = self._run("read", {"path": "inside.txt"}, "read", "L3")
+        r = self._run("read_file", {"path": "inside.txt"}, "read", "L3")
         self.assertTrue(r.get("ok"), r)
         self.assertIn("inside sandbox", str(r.get("output")))
 

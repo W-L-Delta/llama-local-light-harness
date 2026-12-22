@@ -225,12 +225,11 @@ extra_args = --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU
   - `ask` 四档、越界/超限两道底线与 C 方案（`never` 下工作区内写/删/shell 不问，仅越界路径与
     超限强制审批仍问）、每工具限额与 `max_rounds` 都在服务端判定，详见 `docs/TOOLS.md` 与
     `docs/agent-mode-verification.md`
-  - 权限/工具/信任签名变化提醒：`conv.toolsSig` 按会话持久化（含权限、工具名、信任/询问/限额）；
-    变化时生成权限说明并同步写入 `conv.toolsNotice`，每次请求都把当前说明拼进唯一的 system
-    消息（本轮变化用新文案，之后沿用上一条，直到下一次变化替换），并重置本会话「同类已问过」；
-    聊天页用提问消息的 `perm_changed` 展示字段画「工具权限已更新」小分隔（不发给模型）。提醒文案只比较
-    权限与工具名单（`prompt.permission_notice`）；只改信任/询问/限额时签名会更新并清空「已问过」，
-    但不生成新文案（保留原有的 `toolsNotice`）
+  - 工具变更提醒：`conv.toolsSig` 按会话持久化（含权限、工具名、信任/询问/限额）；
+    只有工具集合增删/变化（权限/档位导致）时，变化当轮把「新增/移除工具」delta 拼进唯一 system，
+    之后轮次不再重复（每轮 tools schema 已表达当前工具集）；签名变化仍重置本会话「同类已问过」。
+    只改信任/询问/限额或只改不影响工具集的权限档时签名更新但不生成文案。提醒文案跟随请求 `lang`
+    （中文界面中文、英文界面英文）；聊天页用 `perm_changed` 展示字段画分隔（不发给模型）。
 - 联网：SSRF 校验（解析后逐个 IP 拦截；直连时**连接钉在已校验 IP 上**，Host/SNI 仍用原主机名，
   避免 DNS 重绑定窗口）+ 逐跳重定向校验 + 结果相关性打分；`use_system_proxy` 时地址由代理解析，
   只做前置校验（见 `panel/core/net.py` 顶部说明）
@@ -257,12 +256,14 @@ extra_args = --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU
   Linux 上先导入现有 `panel/tools.py`，套 Landlock/seccomp 后才读取请求；Windows 上隔离在
   `CreateProcess` 时已经生效。有子进程时由内核机制继承，不依赖 Python 清理。
 - 接入点仍在 `ctl.exec_tool()` 的原有权限/审批/审计检查**之后**；`web_search` / `web_fetch` 留在面板
-  （联网隔离后置），`todo` 也不走沙箱。
+  （联网隔离后置），`todo_write` / `system_info` / `get_time` / `ask_user` 也不走沙箱；
+  `http_request` 在面板进程里但永远只访问公网并钉住校验过的 IP。
 - 级别：L1 文件、L2 文件+网络、L3 再加权限/系统调用加固。请求高于本机可用级别时默认拦住，
   必须在控制台「权限与外观 → 沙箱」显式确认风险后才按实际级别运行；`ack` 签名绑定当前能力组合，
   能力或请求级别变化自动失效。无原生能力时只有显式确认后才按原路径回落；沙箱启动/执行失败绝不静默回落。
 - **L1 不隔离网络（重要）**：L1 只做文件隔离，不隔离网络。Linux 下 L1 的 `shell` / 子进程可访问
   本机回环，包括面板 API（`127.0.0.1:8090`）；`[panel] token` 默认留空时，这等于能访问控制面。
+  v0.4 起 `run_command` 是原 `shell` 的新名字；`http_request` 不允许 localhost/私网（即使 L1/关闭沙箱也一样）。
   需要网络隔离请用 `L2` / `L3`。Windows 下 L1 也保留网络能力（AppContainer 的 loopback 是否放行
   取决于系统 loopback exemption，不要假设 L1 会断网）。默认值：配置缺 `[sandbox]`/空/未知 = `off`，
   示例配置（新装复制）为 `L2`；详见 `docs/CONFIG.md`。
@@ -554,6 +555,6 @@ panel/cli.py        无头入口：python -m panel.cli --prompt "..."
 
 ## 2026-12-20：沙箱内部目录与权限提醒可见性
 
-- 沙箱 worker 每次调用在工作区内创建 `.tlh-sandbox-*` 作为私有 TEMP/HOME（`SANDBOX_TMP_PREFIX`，见 `panel/core/sandbox/contract.py`）。这些实现细节不属于用户工作区：`panel/tools.py` 的 `list` / `glob` / `grep` 与 `panel/agent/runtime.py::listing_text()` 都统一隐藏该前缀，避免模型把正在运行的临时目录当成真实文件、写进已回收的路径。
+- 沙箱 worker 每次调用在工作区内创建 `.tlh-sandbox-*` 作为私有 TEMP/HOME（`SANDBOX_TMP_PREFIX`，见 `panel/core/sandbox/contract.py`）。这些实现细节不属于用户工作区：`panel/tools.py` 的 `list_dir` / `glob` / `grep` 与 `panel/agent/runtime.py::listing_text()` 都统一隐藏该前缀，避免模型把正在运行的临时目录当成真实文件、写进已回收的路径。
 - 权限/工具变化提醒仍在 system prompt（`assemble(perm_note=…)`）中保留；另外 `panel/agent/loop.py::_Turn` 把 `perm_note` 作为本轮尾部临时 user 提醒（`turn_msgs`，每条工具往返请求都以它收尾，不落库），减少长对话里模型沿用历史旧权限/旧工具声明的概率。
 

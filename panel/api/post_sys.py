@@ -1,6 +1,7 @@
 """系统/工程类接口：启动、会话、池外配置、工具、信任、保活、退出。"""
 from __future__ import annotations
 
+from core import asks
 from .post_sys_files import (
     _inside_any,
     _resolved,
@@ -374,6 +375,16 @@ def post_15e_tools_confirm_revoke(h, path, payload, A):
     return h._json(out, 200 if out.get("ok") else 400)
 
 
+def post_15f_tools_ask_answer(h, path, payload, A):
+    """回答一次 ask_user 的澄清问题；票据一次性、只认 ticket + answer/cancel。"""
+    if not isinstance(payload, dict):
+        return h._error("请求体必须是 JSON 对象", 400)
+    out = asks.answer(str(payload.get("ticket") or ""),
+                      str(payload.get("answer") or ""),
+                      cancel=bool(payload.get("cancel")))
+    return h._json(out, 200 if out.get("ok") else 400)
+
+
 ROUTES = {
     "/api/fs/mkdir": post_fs_mkdir,
     "/api/fs/move": post_fs_move,
@@ -394,6 +405,7 @@ ROUTES = {
     "/api/tools/confirm/decide": post_15c_tools_confirm_decide,
     "/api/tools/confirm/grant": post_15d_tools_confirm_grant,
     "/api/tools/confirm/revoke": post_15e_tools_confirm_revoke,
+    "/api/tools/ask/answer": post_15f_tools_ask_answer,
     "/api/recommend": post_16_recommend,
     "/api/trust": post_17_trust,
     "/api/recommend/apply": post_18_recommend_apply,

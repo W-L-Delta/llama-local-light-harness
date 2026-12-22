@@ -39,7 +39,6 @@ def apply_recommend(payload: dict) -> dict:
         raise ValueError("KV cache 类型不支持")
     fa = "on" if str(p.get("flash_attn") or "on").lower() in ("on", "true", "1", "yes") else "off"
     vision = "true" if str(p.get("vision") or "false").lower() in ("true", "1", "yes", "on") else "false"
-    web = "true" if str(p.get("web") or "false").lower() in ("true", "1", "yes", "on") else "false"
     # MoE 卸载（W7-07）：一键推荐把「专家放内存」写成一等字段，不再塞进 extra_args。
     # 只在 payload 真带了这两个键时才覆盖，避免旧调用方把卡上已有的值清掉。
     want_cpu_moe = str(p.get("cpu_moe") or "false").strip().lower() in ("true", "1", "yes", "on")
@@ -91,7 +90,6 @@ def apply_recommend(payload: dict) -> dict:
         "max_tokens": str(max_tokens),
         "parallel": str(parallel),
         "vision": vision,
-        "web": web,
         "extra_args": extra_args,
     }}
     if "cpu_moe" in p:

@@ -94,8 +94,9 @@
   L3 额外拒绝危险系统调用与 pidfd_*/process_madvise 等）。seccomp 同时拒绝 x32 ABI 系统调用号
   （`__X32_SYSCALL_BIT`）；L3 不拦 `clone3`（避免破坏 glibc fork/线程的 ENOSYS 回退）。需要
   Landlock 5.13+ 与 seccomp；能力不足时报告缺失并降级提示。
-- **范围**：`list/read/glob/grep/write/edit/apply_patch/delete/shell` 走沙箱 worker；`web_search` /
-  `web_fetch` 仍在面板主进程（联网隔离后置），`todo` 也留在面板。
+- **范围**：`list_dir/read_file/glob/grep/write_file/edit_file/apply_patch/delete_file/move_file/run_command/run_python`
+  走沙箱 worker；`web_search` / `web_fetch` / `http_request` / `system_info` / `get_time` / `ask_user` / `todo_write`
+  留在面板主进程。`ask_user` 仅在交互式聊天里注册；`http_request` 永远只允许公网（不自动重定向/重试）。
 - **审计**：`panel/data/sandbox.log`（JSONL，4MB 轮转）记录 `level-set`、`risk-accepted`、`blocked`、
   `fallback`、`run`、`error`；现有 shell / 审批审计沿用不变。审计写入失败会走统一审计告警出口，不静默。
 - `ack` 由控制台自动写入，不要手工编辑；删除它或改 `level` 等于撤销风险确认。
@@ -108,15 +109,17 @@
   这类程序放进白名单 ≈ 放开执行。示例里不再放它们；触发拒绝时 hint 也会带这条警告。
 - `allow_cwd = D:\work, /home/me/work`：只校验命令的**工作目录**是否落在这些目录里；
   **不限制命令参数里引用的路径**（`cat /etc/passwd` 照样能读）。要限路径得用 OS 级沙箱/容器。
-- 两条都只是"防手滑"的粗粒度护栏；真正边界是工具权限（`shell` 仅在 `full` 档可用）+ 审批 + 审计
+- 两条都只是"防手滑"的粗粒度护栏；真正边界是工具权限（`run_command` 仅在 `full` 档可用）+ 审批 + 审计
   + `[sandbox]` 的可选隔离。
 - 改配置后重启面板生效；面板没有给这两个键做 UI。
 
 ### `[web]` 联网与 SSRF（2026-12-14 审计收口）
 
-- **默认关闭**：`[web] enabled` 默认 `false`；此时没有单独写 `web = true` 的模型卡都看不到
-  `web_search` / `web_fetch`，也不会自己发请求。卡段 `web = true` 可单独打开（与 `vision` 同一规则）；
-  全局打开后卡段 `web = false` 仍可关掉。
+- **联网开关已移除（v0.4）**：`[web] enabled` 与卡段 `web` 只为旧配置兼容保留，不再决定工具是否可见/可调用；
+  `web_search` / `web_fetch` 只受工具等级（`tools_tier`）与权限上限约束。`http_request` 也是档 3 工具，
+  需要 `full` 与审批，永远禁止 localhost/私网/云元数据，不自动重定向/重试。
+  v0.4 工具目录为 18 个：档 1 八个、档 2 十三个、档 3 全部；`ask_user`/`http_request`/`run_python` 在档 3，
+  `run_command` 在档 1 但权限 `full` 才可调用。详见 `docs/TOOLS.md`。
 - **行内注释**：除 `custom_api_headers` 外，普通键支持 `空白 + #/;` 行内注释，写回时保留旧注释。
   `custom_api_headers` 是自由文本（`;` 是多个 header 的分隔符、`#` 属于值），**不支持行内注释**。
 - **直连（默认 `use_system_proxy = false`）**：先解析并逐个 IP 拦截内网 / 回环 / 保留地址；
@@ -277,7 +280,7 @@ draft_n_min =              ; --spec-draft-n-min；空 = 不传（默认 0）
 | MoE 缓存（`moe_cache_mib` / `moe_cache_cpu_share`）与精调元数据（`tuned_build` / `tuned_at` / `tuned_fp`） | 卡段 → 回落 `[server]` → 默认 | 卡段 → 回落 `[server]` → 默认 |
 | `vision` | 卡段 → 回落 `[vision] enabled` | 卡段 → 回落 `[vision] enabled`；`enabled=true` 但卡段无 `mmproj` 时**不借用 base 的 `[model] mmproj`**（视为无投影） |
 | `web` | 卡段 → 回落 `[web] enabled` | 卡段 → 回落 `[web] enabled` |
-| `tools_level` / `trust` | 卡段 → 回落 `[tools] level` / 默认 `standard` | 卡段 → 回落 `[tools] level` / 默认 `standard` |
+| `tools_level` / `tools_tier` / `tools_custom` / `trust` | 卡段 → 回落 `[tools] level` / 推荐档 / 空 / 默认 `standard` | 卡段 → 回落 `[tools] level` / 推荐档 / 空 / 默认 `standard` |
 
 - 因此新增自建模型卡时，只需写与本卡不同的键；会回落的是上表列出的那几组，其余卡级参数必须写在自己的段里。
 - 新建卡弹窗只展示分片模型的第一片；非第一片会被后端拒绝。`mtp-*.gguf` 草稿文件不进主模型下拉。

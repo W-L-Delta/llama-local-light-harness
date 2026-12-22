@@ -31,8 +31,8 @@ def make_view(**over):
     base = dict(
         conv="c1", perm="write", effective_perm="write", workspace="D:/ws", workspace_note="",
         role="base", alias="qwen", max_tokens=1024,
-        tool_names=("read", "write"), all_tools=("read", "write"),
-        tool_levels={"read": "read", "write": "write"},
+        tool_names=("read_file", "write_file"), all_tools=("read_file", "write_file"),
+        tool_levels={"read_file": "read", "write_file": "write"},
     )
     base.update(over)
     return SessionView(**base)
@@ -57,7 +57,7 @@ class WaitDecidedCase(unittest.TestCase):
         self.addCleanup(approval._TICKETS.clear)
 
     def _ticket(self):
-        req = approval.request("c1", "write", {"path": "a.md"}, "write", "base", "D:/ws")
+        req = approval.request("c1", "write_file", {"path": "a.md"}, "write", "base", "D:/ws")
         self.assertTrue(req.get("ticket"), req)
         return req["ticket"]
 
@@ -118,7 +118,7 @@ class ExecutorPendingCase(unittest.TestCase):
     def test_run_returns_pending_without_executing(self):
         calls = []
         e = self._executor("allow", calls)
-        out = e.run("write", {"path": "a.md", "content": "x"})
+        out = e.run("write_file", {"path": "a.md", "content": "x"})
         self.assertFalse(out.ok)
         self.assertEqual(out.output, "")
         self.assertEqual(calls, [], "签票阶段不能执行工具")
@@ -129,7 +129,7 @@ class ExecutorPendingCase(unittest.TestCase):
     def test_resume_allow_runs_with_ticket(self):
         calls = []
         e = self._executor("allow", calls)
-        pending = e.run("write", {"path": "a.md", "content": "x"}).pending
+        pending = e.run("write_file", {"path": "a.md", "content": "x"}).pending
         out = e.resume(pending)
         self.assertTrue(out.ok)
         self.assertEqual(out.output, "写好了")
@@ -140,16 +140,16 @@ class ExecutorPendingCase(unittest.TestCase):
     def test_resume_deny_is_refused_and_audited(self):
         calls = []
         e = self._executor("deny", calls)
-        pending = e.run("write", {"path": "a.md", "content": "x"}).pending
+        pending = e.run("write_file", {"path": "a.md", "content": "x"}).pending
         out = e.resume(pending)
         self.assertFalse(out.ok)
         self.assertIn("用户拒绝执行", out.output)
         self.assertEqual(calls, [])
-        self.assertEqual(self.refused, [("write", "用户拒绝执行")])
+        self.assertEqual(self.refused, [("write_file", "用户拒绝执行")])
 
     def test_resume_timeout(self):
         e = self._executor("timeout")
-        pending = e.run("write", {}).pending
+        pending = e.run("write_file", {}).pending
         out = e.resume(pending)
         self.assertIn("审批超时", out.output)
 
@@ -157,7 +157,7 @@ class ExecutorPendingCase(unittest.TestCase):
         from agent.executor import ExecutionCancelled
 
         e = self._executor("aborted")
-        pending = e.run("write", {}).pending
+        pending = e.run("write_file", {}).pending
         with self.assertRaises(ExecutionCancelled):
             e.resume(pending)
 
@@ -168,7 +168,7 @@ class ExecutorPendingCase(unittest.TestCase):
             requester=lambda *a, **k: {"ticket": "", "error": "待审批过多"},
             runner=lambda p: {"ok": True, "output": "不该执行"},
         )
-        out = e.run("write", {})
+        out = e.run("write_file", {})
         self.assertFalse(out.ok)
         self.assertIn("待审批过多", out.output)
         self.assertIsNone(out.pending)
@@ -198,7 +198,7 @@ class LoopApprovalCase(unittest.TestCase):
             self.rounds = [
                 [StreamEnd(finish_reason="tool_calls",
                            tool_calls=[{"id": "c1", "type": "function",
-                                        "function": {"name": "write",
+                                        "function": {"name": "write_file",
                                                      "arguments": '{"path":"a.md"}'}}])],
                 [StreamEnd(finish_reason="stop")],
             ]
@@ -279,8 +279,8 @@ class _ForcedApprovalBase(unittest.TestCase):
 
     def _view(self, limits=None, **over):
         base = dict(perm="write", effective_perm="write", workspace=str(self.ws),
-                    tool_levels={"read": "read", "write": "write"},
-                    tool_names=("read", "write"), all_tools=("read", "write"),
+                    tool_levels={"read_file": "read", "write_file": "write"},
+                    tool_names=("read_file", "write_file"), all_tools=("read_file", "write_file"),
                     tool_limits=dict(limits or {}))
         base.update(over)
         return make_view(**base)
@@ -305,13 +305,13 @@ class ForcedApprovalCase(_ForcedApprovalBase):
     def test_never_in_workspace_write_over_limit_pops_approval(self):
         """never 档 + 工作区内 write 超限：第二次必须签票等审批，不能变「无法申请审批票据」。"""
         self.ask = "never"
-        e = self._executor(limits={"write": 1})
-        first = e.run("write", {"path": "a.md", "content": "x"})
+        e = self._executor(limits={"write_file": 1})
+        first = e.run("write_file", {"path": "a.md", "content": "x"})
         self.assertIsNone(first.pending, first.output)
         self.assertTrue(first.ok, first.output)
         self.assertEqual(len(self.calls), 1)
 
-        second = e.run("write", {"path": "b.md", "content": "y"},
+        second = e.run("write_file", {"path": "b.md", "content": "y"},
                        force_confirm="本轮 write 已调用 2 次（上限 1），继续执行需要你确认")
         self.assertIsNotNone(second.pending, "超限必须返回 pending 弹窗：" + second.output)
         pending = second.pending
@@ -332,8 +332,8 @@ class ForcedApprovalCase(_ForcedApprovalBase):
     def test_never_read_over_limit_pops_approval(self):
         """read 类工具 check 永远不需要问；超限 force 仍要能签票弹窗。"""
         self.ask = "never"
-        e = self._executor(limits={"read": 0})
-        out = e.run("read", {"path": "a.md"},
+        e = self._executor(limits={"read_file": 0})
+        out = e.run("read_file", {"path": "a.md"},
                     force_confirm="本轮 read 每调用一次都需要确认（上限 0）")
         self.assertIsNotNone(out.pending, out.output)
         self.assertTrue(out.pending["ticket"])
@@ -347,13 +347,13 @@ class ForcedApprovalCase(_ForcedApprovalBase):
     def test_kind_mode_after_asked_over_limit_still_pops_approval(self):
         """kind 档第一次批准后已记 asked；之后再超限仍必须弹窗（旧 bug 会失败）。"""
         self.ask = "kind"
-        e = self._executor(limits={"write": 1})
-        first = e.run("write", {"path": "a.md", "content": "x"})
+        e = self._executor(limits={"write_file": 1})
+        first = e.run("write_file", {"path": "a.md", "content": "x"})
         self.assertIsNotNone(first.pending, "kind 首问应弹窗：" + first.output)
         self.assertTrue(e.resume(first.pending).ok)
         self.assertEqual(approval.snapshot("c1")["asked"], ["write"])
 
-        second = e.run("write", {"path": "b.md", "content": "y"},
+        second = e.run("write_file", {"path": "b.md", "content": "y"},
                        force_confirm="本轮 write 已调用 2 次（上限 1），继续执行需要你确认")
         self.assertIsNotNone(second.pending, "asked 后超限仍必须弹窗：" + second.output)
         self.assertIn("上限 1", second.pending["reason"])
@@ -364,21 +364,21 @@ class ForcedApprovalCase(_ForcedApprovalBase):
     def test_force_ticket_does_not_write_asked_before_normal_ask(self):
         """kind 首问同时也是超限（上限 0）：force 票批准后不能把 kind 记成已问过。"""
         self.ask = "kind"
-        e = self._executor(limits={"write": 0})
-        out = e.run("write", {"path": "a.md", "content": "x"},
+        e = self._executor(limits={"write_file": 0})
+        out = e.run("write_file", {"path": "a.md", "content": "x"},
                     force_confirm="本轮 write 每调用一次都需要确认（上限 0）")
         self.assertIsNotNone(out.pending, out.output)
         self.assertTrue(e.resume(out.pending).ok)
         self.assertEqual(approval.snapshot("c1")["asked"], [], "force 票不写 asked")
         # 非超限的下一次（不 force）仍按 kind 首问规则要问
-        self.assertTrue(approval.check("c1", "write", {"path": "c.md", "content": "z"},
+        self.assertTrue(approval.check("c1", "write_file", {"path": "c.md", "content": "z"},
                                        "write", "base", str(self.ws))["needs_confirm"])
 
     def test_non_force_never_semantics_unchanged(self):
         """非 force：never 档工作区内 write 直接执行、无 pending、无票、不写 asked。"""
         self.ask = "never"
-        e = self._executor(limits={"write": 4})
-        out = e.run("write", {"path": "a.md", "content": "x"})
+        e = self._executor(limits={"write_file": 4})
+        out = e.run("write_file", {"path": "a.md", "content": "x"})
         self.assertIsNone(out.pending, out.output)
         self.assertTrue(out.ok, out.output)
         self.assertEqual(self.calls[0]["ticket"], "")
@@ -387,11 +387,11 @@ class ForcedApprovalCase(_ForcedApprovalBase):
     def test_headless_force_still_refuses(self):
         """无头模式仍然 fail-closed：force 超限也只是拒绝，不会自动同意/弹窗。"""
         self.ask = "never"
-        view = self._view(limits={"write": 0})
+        view = self._view(limits={"write_file": 0})
         e = Executor(view, headless=True, allow_write=True, interactive=False,
                      precheck=approval.check, runner=self._runner,
                      refuser=lambda conv, name, why: self.refused.append((name, why)))
-        out = e.run("write", {"path": "a.md", "content": "x"},
+        out = e.run("write_file", {"path": "a.md", "content": "x"},
                     force_confirm="本轮 write 每调用一次都需要确认（上限 0）")
         self.assertFalse(out.ok)
         self.assertIsNone(out.pending)
@@ -405,7 +405,7 @@ class ForcedApprovalLoopCase(_ForcedApprovalBase):
     允许后带票执行并产出 `tool.result`。"""
 
     class _Transport:
-        def __init__(self, name="write", args='{"path":"a.md","content":"x"}'):
+        def __init__(self, name="write_file", args='{"path":"a.md","content":"x"}'):
             self.rounds = [
                 [StreamEnd(finish_reason="tool_calls",
                            tool_calls=[{"id": "c1", "type": "function",
@@ -417,9 +417,9 @@ class ForcedApprovalLoopCase(_ForcedApprovalBase):
             for item in self.rounds.pop(0):
                 yield item
 
-    def _run_loop(self, limits, name="write", args='{"path":"a.md","content":"x"}'):
-        view = self._view(limits=limits, tool_names=(name,), all_tools=("read", "write"),
-                          tool_levels={"read": "read", "write": "write"})
+    def _run_loop(self, limits, name="write_file", args='{"path":"a.md","content":"x"}'):
+        view = self._view(limits=limits, tool_names=(name,), all_tools=("read_file", "write_file"),
+                          tool_levels={"read_file": "read", "write_file": "write"})
         ex = Executor(view, headless=False, interactive=True, precheck=approval.check,
                       runner=self._runner, waiter=self._waiter,
                       refuser=lambda conv, nm, why: self.refused.append((nm, why)))
@@ -431,7 +431,7 @@ class ForcedApprovalLoopCase(_ForcedApprovalBase):
 
     def test_never_write_over_limit_emits_tool_approval_event(self):
         self.ask = "never"
-        events = self._run_loop({"write": 0})
+        events = self._run_loop({"write_file": 0})
         kinds = [e.type for e in events]
         self.assertIn("tool.approval", kinds, kinds)
         approval_event = next(e for e in events if e.type == "tool.approval")
@@ -445,7 +445,7 @@ class ForcedApprovalLoopCase(_ForcedApprovalBase):
 
     def test_read_over_limit_emits_tool_approval_event(self):
         self.ask = "never"
-        events = self._run_loop({"read": 0}, name="read", args='{"path":"a.md"}')
+        events = self._run_loop({"read_file": 0}, name="read_file", args='{"path":"a.md"}')
         kinds = [e.type for e in events]
         self.assertIn("tool.approval", kinds, kinds)
         approval_event = next(e for e in events if e.type == "tool.approval")

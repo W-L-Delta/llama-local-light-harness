@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """工具文档与英文描述：每个工具都要有文档段落和英文短描述。"""
 import sys
 import unittest
@@ -26,7 +26,7 @@ class ToolDocsTest(unittest.TestCase):
     def test_catalog_exposes_english_desc(self):
         cat = {t["name"]: t for t in tools.catalog("write")}
         self.assertTrue(cat["apply_patch"]["desc_en"])
-        self.assertTrue(cat["todo"]["desc_en"])
+        self.assertTrue(cat["todo_write"]["desc_en"])
 
     def test_apply_patch_limits_are_documented(self):
         for line in ("纯新增补丁", "UTF-8", "混合 CRLF/LF", "整单拒绝"):

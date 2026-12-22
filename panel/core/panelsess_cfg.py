@@ -100,4 +100,5 @@ def tools_state() -> dict:
         "workspace_note": workspace_note,
         "max_rounds": rounds,
         "tools": local_tools.catalog(level),
+        "tiers": local_tools.tier_catalog(),
     }

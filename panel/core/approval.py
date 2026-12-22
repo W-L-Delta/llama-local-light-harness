@@ -53,9 +53,11 @@ MAX_CONVS = 200             # 授权状态最多保留这么多个会话（按�
 # 不再维护第二份映射（两份映射会漂移：approval 与 tools-policy 各改一半）。
 _TOOL_KIND = local_tools.TOOL_KIND
 _KIND_RISK = {"read": "low", "web": "mid", "write": "mid", "delete": "high",
-              "exec": "high", "other": "mid"}
+              "move": "high", "exec": "high", "http": "high", "ask": "low",
+              "other": "mid"}
 _KIND_LABEL = {"read": "读取", "web": "联网", "write": "写入", "delete": "删除",
-               "exec": "执行命令", "other": "其它"}
+               "move": "移动", "exec": "执行命令", "http": "HTTP 请求",
+               "ask": "向用户提问", "other": "其它"}
 _RISK_LABEL = {"high": "高危", "mid": "中等风险", "low": "低风险"}
 _ASK_MODES = ("always", "kind", "risk", "never")
 _ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")

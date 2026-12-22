@@ -53,8 +53,8 @@
     // 有写权限时，提示长文分章 + 已在磁盘的内容不会留在上下文里
     if (["write", "full"].includes(convPerm())) {
       parts.push([
-        I18N.t("写长文（小说、报告等）请分章：先用 write 写第一章，之后用 write 的 append=true 追加后续章节，不要一次写完整篇。"),
-        I18N.t("已写入文件的内容不会保留在对话上下文里；需要引用前面章节时，用 read 读回相关部分。"),
+        I18N.t("写长文（小说、报告等）请分章：先用 write_file 写第一章，之后用 write_file 的 append=true 追加后续章节，不要一次写完整篇。"),
+        I18N.t("已写入文件的内容不会保留在对话上下文里；需要引用前面章节时，用 read_file 读回相关部分。"),
       ].join("\n"));
     }
     return parts.join("\n\n");

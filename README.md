@@ -94,8 +94,8 @@ Linux 默认没有 WinForms 外壳：`open-panel.sh` 会打开浏览器界面。
 
 ### 工具、权限与安全
 
-- 文件、shell、联网工具（`read` / `write` / `edit` / `delete` / `shell` / `web_search` / `web_fetch` 等）
-- 三层控制：模型卡的工具上限 → 会话权限 → 信任等级
+- 18 个工具：`list_dir` / `read_file` / `write_file` / `edit_file` / `move_file` / `delete_file` / `run_command` / `run_python` / `web_search` / `web_fetch` / `http_request` / `system_info` / `get_time` / `todo_write` / `ask_user` 等
+- 四层控制：工具等级（按模型能力适配工具面，可调/自定义）→ 模型卡权限上限 → 会话权限 → 信任等级
 - 带风险提示的审批、每工具限额、一次性审批票据和审计日志
 - 路径越界检查、SSRF 防护、子进程沙箱（平台原生隔离）
 - 会话与配置保存在本机；面板和 llama-server 默认只监听回环地址

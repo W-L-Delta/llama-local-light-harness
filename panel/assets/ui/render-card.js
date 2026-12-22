@@ -123,6 +123,14 @@
 
           </div>
           <div class="hint" id="nmTrustHint" style="margin:-4px 0 2px"></div>
+          <label>${esc(T("工具等级"))}
+            <select id="nmToolTier">
+              <option value="tier1">${esc(T("档 1"))}</option>
+              <option value="tier2">${esc(T("档 2"))}</option>
+              <option value="tier3">${esc(T("档 3"))}</option>
+            </select>
+          </label>
+          <div class="hint" id="nmTierHint" style="margin:-4px 0 2px"></div>
         </div>
         <div class="mcard-row">
           <button class="btn ghost" id="nmCancel" type="button">${esc(T("取消"))}</button>
@@ -433,7 +441,10 @@
     const trustHint = mask.querySelector("#nmTrustHint");
     const trustCustomEl = mask.querySelector("#nmTrustCustom");
     const trustAskEl = mask.querySelector("#nmTrustAsk");
+    const tierSel = mask.querySelector("#nmToolTier");
+    const tierHint = mask.querySelector("#nmTierHint");
     let autoTrust = "standard", autoInfo = null, trustTouched = false;
+    let autoTier = "tier2", tierTouched = false;
 
     const syncTrustHint = () => {
       const cur = trustSel.value;
@@ -468,10 +479,23 @@
         if (!r.ok) return;
         autoInfo = j;
         autoTrust = j.level;
+        autoTier = j.tools_tier || "tier2";
         if (!trustTouched) trustSel.value = j.level;
+        if (tierSel && !tierTouched && (autoTier === "tier1" || autoTier === "tier2" || autoTier === "tier3")) {
+          tierSel.value = autoTier;
+        }
+        if (tierHint) tierHint.textContent = T("自动推荐：{label}；建卡后可在「权限与外观」调整", {
+          label: T({ tier1: "档 1", tier2: "档 2", tier3: "档 3" }[autoTier] || "档 2"),
+        });
         syncTrustHint();
       } catch (e) { /* 判定失败就用默认 */ }
     };
+    if (tierSel) {
+      tierSel.addEventListener("change", () => {
+        tierTouched = true;
+        if (tierHint) tierHint.textContent = T("已手动选择；建卡后可在「权限与外观」调整");
+      });
+    }
 
     const confirmNever = () => {
       const line1 = T(
@@ -544,7 +568,8 @@
             ctx: Number(mask.querySelector("#nmCtx").value) || 32768,
             ngl: Number(mask.querySelector("#nmNgl").value) || 99,
             trust: trustSel.value,
-            trust_ask: trustAskEl.value }),
+            trust_ask: trustAskEl.value,
+            tools_tier: tierSel ? tierSel.value : autoTier }),
         });
         const j = await r.json();
         if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));

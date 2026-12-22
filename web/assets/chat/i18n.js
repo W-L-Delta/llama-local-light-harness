@@ -348,8 +348,8 @@ I18N.register({
   "会话冲突": "Conversation conflict",
   "会话名称": "Conversation name",
   "修改总工作区失败：{msg}": "Failed to change the total workspace: {msg}",
-  "写长文（小说、报告等）请分章：先用 write 写第一章，之后用 write 的 append=true 追加后续章节，不要一次写完整篇。":
-    "For long-form writing (novels, reports, etc.), write chapter by chapter: use write for the first chapter, then append subsequent chapters with write's append=true; do not write the whole piece at once.",
+  "写长文（小说、报告等）请分章：先用 write_file 写第一章，之后用 write_file 的 append=true 追加后续章节，不要一次写完整篇。":
+    "For long-form writing (novels, reports, etc.), write chapter by chapter: use write_file for the first chapter, then append subsequent chapters with write_file's append=true; do not write the whole piece at once.",
   "列目录失败": "Failed to list the directory",
   "创建默认工作区失败：{msg}": "Failed to create the default workspace: {msg}",
   "另一个窗口更新了会话，已重新加载": "Another window updated this conversation; reloaded",
@@ -359,8 +359,8 @@ I18N.register({
   "工作区名称": "Workspace name",
   "已从服务端加载": "Loaded from the server",
   "已保存 · {time}": "Saved · {time}",
-  "已写入文件的内容不会保留在对话上下文里；需要引用前面章节时，用 read 读回相关部分。":
-    "Content already written to files is not kept in the conversation context; when you need to quote earlier chapters, use read to reload the relevant parts.",
+  "已写入文件的内容不会保留在对话上下文里；需要引用前面章节时，用 read_file 读回相关部分。":
+    "Content already written to files is not kept in the conversation context; when you need to quote earlier chapters, use read_file to reload the relevant parts.",
   "已创建服务端会话文件": "Server conversation file created",
   "已压缩前 {n} 条消息（{chars} 字）": "Compressed the first {n} messages ({chars} characters)",
   "已复制到「{name}」": "Copied to “{name}”",
@@ -476,4 +476,14 @@ I18N.register({
   "单轮上限": "Reply token limit",
   "16–32768 · 下一条消息生效，无需重启": "16–32768 · takes effect on the next message, no restart",
   "当前没有可用模型": "No model available",
+  "模型想问你：": "The model asks:",
+  "输入你的回答…": "Type your answer…",
+  "你的回答：": "Your answer: ",
+  "正在发送回答…": "Sending answer…",
+  "正在取消…": "Cancelling…",
+  "已提交，等待模型继续…": "Answer sent; waiting for the model…",
+  "已取消": "Cancelled",
+  "请输入回答": "Enter an answer",
+  "提交回答失败": "Could not submit answer",
+  "回答": "Answer",
 });

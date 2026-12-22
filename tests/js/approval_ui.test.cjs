@@ -75,7 +75,7 @@ const main = async () => {
   await check("kind 模式无复选框时 remember=false", async () => {
     setAsk("kind");
     clickAllow({ hasRemember: false });
-    const ans = await approveTool("write", { path: "a.txt" }, { kind: "write", risk: "mid" });
+    const ans = await approveTool("write_file", { path: "a.txt" }, { kind: "write", risk: "mid" });
     assert.strictEqual(ans.ok, true);
     assert.strictEqual(ans.remember, false, "没有复选框却返回了 remember=true");
     assert.ok(!/id="apRemember"/.test(captured.body), "kind 模式不该渲染始终允许复选框");
@@ -85,7 +85,7 @@ const main = async () => {
   await check("risk 模式无复选框时 remember=false", async () => {
     setAsk("risk");
     clickAllow({ hasRemember: false });
-    const ans = await approveTool("edit", { path: "a.txt" }, { kind: "write", risk: "high" });
+    const ans = await approveTool("edit_file", { path: "a.txt" }, { kind: "write", risk: "high" });
     assert.strictEqual(ans.remember, false);
     assert.ok(!/id="apRemember"/.test(captured.body), "risk 模式不该渲染始终允许复选框");
   });
@@ -94,7 +94,7 @@ const main = async () => {
   await check("always 模式复选框未勾时 remember=false", async () => {
     setAsk("always");
     clickAllow({ hasRemember: true, rememberChecked: false });
-    const ans = await approveTool("shell", { command: "echo hi" }, { kind: "exec", risk: "high" });
+    const ans = await approveTool("run_command", { command: "echo hi" }, { kind: "exec", risk: "high" });
     assert.strictEqual(ans.remember, false);
     assert.ok(/id="apRemember"/.test(captured.body), "always 模式必须渲染复选框");
   });
@@ -103,7 +103,7 @@ const main = async () => {
   await check("always 模式显式勾选才 remember=true", async () => {
     setAsk("always");
     clickAllow({ hasRemember: true, rememberChecked: true });
-    const ans = await approveTool("shell", { command: "echo hi" }, { kind: "exec", risk: "high" });
+    const ans = await approveTool("run_command", { command: "echo hi" }, { kind: "exec", risk: "high" });
     assert.strictEqual(ans.remember, true);
   });
 
@@ -111,7 +111,7 @@ const main = async () => {
   await check("never 模式越界写确认无复选框时 remember=false", async () => {
     setAsk("never");
     clickAllow({ hasRemember: false });
-    const ans = await approveTool("write", { path: "../outside.txt" }, { kind: "write", risk: "high" });
+    const ans = await approveTool("write_file", { path: "../outside.txt" }, { kind: "write", risk: "high" });
     assert.strictEqual(ans.remember, false);
     assert.ok(/只有越界路径/.test(captured.body), "never 提示应写清只有越界/超限仍会问");
     assert.ok(!/高危除外|各确认一次/.test(captured.body), "弹窗不应再出现旧 B 方案文案");
@@ -121,14 +121,14 @@ const main = async () => {
   await check("always 模式 shell 提示仍是每次确认", async () => {
     setAsk("always");
     clickAllow({ hasRemember: true, rememberChecked: false });
-    await approveTool("shell", { command: "echo hi" }, { kind: "exec", risk: "high" });
+    await approveTool("run_command", { command: "echo hi" }, { kind: "exec", risk: "high" });
     assert.ok(/执行命令每次都会确认一次/.test(captured.body), "always 下应说明每次确认");
   });
 
   await check("kind 模式 shell 提示写明同类只问一次 + 超限每次", async () => {
     setAsk("kind");
     clickAllow({ hasRemember: false });
-    await approveTool("shell", { command: "echo hi" }, { kind: "exec", risk: "high" });
+    await approveTool("run_command", { command: "echo hi" }, { kind: "exec", risk: "high" });
     assert.ok(/同类只问一次/.test(captured.body) && /超过本轮限额/.test(captured.body),
       "kind 下应说明同类只问一次、超限后每次");
     assert.ok(!/执行命令每次都会确认一次/.test(captured.body), "kind 下不该说每次都确认");
@@ -137,7 +137,7 @@ const main = async () => {
   await check("never 模式 shell 提示写明默认不再确认", async () => {
     setAsk("never");
     clickAllow({ hasRemember: false });
-    await approveTool("shell", { command: "echo hi" }, { kind: "exec", risk: "high" });
+    await approveTool("run_command", { command: "echo hi" }, { kind: "exec", risk: "high" });
     assert.ok(/执行命令默认不再确认/.test(captured.body), "never 下 shell 应说明默认不再确认");
     assert.ok(!/执行命令每次都会确认一次/.test(captured.body), "never 下不该说每次都确认");
   });
@@ -146,7 +146,7 @@ const main = async () => {
     for (const ask of ["always", "kind", "risk", "never"]) {
       setAsk(ask);
       clickAllow({ hasRemember: ask === "always", rememberChecked: false });
-      await approveTool("write", { path: "a.txt" }, { kind: "write", risk: "high" });
+      await approveTool("write_file", { path: "a.txt" }, { kind: "write", risk: "high" });
       assert.ok(!/从不询问（高危除外）|仍会各确认一次/.test(captured.body), `${ask} 模式仍有旧 B 文案`);
     }
   });
