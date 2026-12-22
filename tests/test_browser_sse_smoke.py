@@ -584,6 +584,19 @@ class BrowserSseSmokeCase(unittest.TestCase):
         self.assertIn("应用并重启模型后生效", beh["autoHint"])
         self.assertTrue(beh["dirtyAfterCtx"], "普通启动参数改动应被识别为未保存")
         self.assertTrue(beh["baselineReset"])
+        # 问号圈：点击/再点切换固定说明；模型卡：无下方重复别名行，上方有改名入口并生效。
+        self.assertEqual(beh["help"]["open"]["expanded"], "true")
+        self.assertTrue(beh["help"]["open"]["visible"])
+        self.assertIn("服务、显存内存与对话测速", beh["help"]["open"]["text"])
+        self.assertEqual(beh["help"]["closed"], {"expanded": "false", "hidden": True})
+        ren = beh["rename"]
+        self.assertEqual(ren["beforeName"], "旧名字")
+        self.assertEqual(ren["afterName"], "新名字")
+        self.assertEqual(ren["hadAliasRow"], 0, "模型卡下方重复的别名行应已删除")
+        self.assertTrue(ren["renameEntry"])
+        self.assertTrue(ren["copyEntry"])
+        self.assertEqual(ren["serverName"], "新名字")
+        self.assertEqual(ren["nameInput"], "新名字")
 
 
 if __name__ == "__main__":

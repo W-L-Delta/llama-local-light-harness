@@ -80,8 +80,9 @@ class SandboxRiskCopyTest(unittest.TestCase):
     """S-04：控制台明确 L1 风险（仅文件隔离、不隔离网络；Linux L1 shell 可达面板 API）。"""
 
     def test_console_html_shows_l1_warning(self):
-        self.assertIn('data-i18n="%s"' % L1_WARNING, UI_HTML)
-        self.assertIn(">%s<" % L1_WARNING, UI_HTML)
+        # 控制台改版把静态风险说明收进问号圈的 title；data-i18n-title 负责语言切换。
+        self.assertIn('data-i18n-title="%s"' % L1_WARNING, UI_HTML)
+        self.assertIn('title="%s"' % L1_WARNING, UI_HTML)
         self.assertIn('"%s":' % L1_WARNING, I18N_EN)
         m = re.search(r'"%s"\s*:\s*"([^"]+)"' % re.escape(L1_WARNING), I18N_EN)
         self.assertIsNotNone(m, "缺 L1 风险提示英文词条")

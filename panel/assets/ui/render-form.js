@@ -315,9 +315,10 @@ function fillForm() {
     }
     $("#sectHint").textContent = T("写入 [{section}] 段", { section: m.section });
     const editName = $("#editModelName");
-    if (editName) editName.textContent = m.label || m.alias || m.role || "—";
+    if (editName) editName.textContent = m.display_name || m.label || m.alias || m.role || "—";
     promptModel = m;
-    $("#samplingHint").textContent = T("该模型自己的段");
+    const samplingHint = $("#samplingHint");
+    if (samplingHint) samplingHint.title = T("该模型自己的段");
     const tmh = $("#thinkMaxHint");
     if (tmh) {
       tmh.style.color = "";
