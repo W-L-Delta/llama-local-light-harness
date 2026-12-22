@@ -170,8 +170,9 @@ async function main() {
         expression, awaitPromise: true, returnByValue: true,
       }, sessionId);
       if (result.exceptionDetails) {
-        throw new Error("页面里执行失败：" + JSON.stringify(
-          result.exceptionDetails.text || result.exceptionDetails));
+        const details = result.exceptionDetails;
+        const desc = details.exception && details.exception.description;
+        throw new Error("页面里执行失败：" + String(desc || details.text || JSON.stringify(details)));
       }
       return result.result.value;
     };
@@ -188,6 +189,88 @@ async function main() {
 
     const waitForSelector = (selector, ms = 45000) =>
       waitFor(`!!document.querySelector(${JSON.stringify(selector)})`, ms);
+
+    if (String(args.mode || "") === "layout") {
+      // 纯前端布局场景：不请求模型，直接往当前会话注入 8 轮消息来驱动真实 DOM。
+      await cdp.send("Emulation.setDeviceMetricsOverride", {
+        width: 1600, height: 900, deviceScaleFactor: 1, mobile: false,
+      }, sessionId);
+      if (!(await waitFor("!!(window.state && window.conv && window.renderChat && window.TLHWidthControls && window.TLHTurnRail)", 30000))) {
+        throw new Error("布局场景：聊天页或新模块没有就绪");
+      }
+      if (!(await waitFor("document.querySelectorAll('#turnRailMarks .turn-rail-mark').length === 8 && !document.getElementById('turnRail').hidden", 10000))) {
+        throw new Error("布局场景：轮次选择条没有出现 8 个刻度");
+      }
+      await sleep(250);
+      const snapshot = async () => JSON.parse(await evaluate(`(() => {
+        const main = document.querySelector("main");
+        const thread = document.querySelector(".thread");
+        const composer = document.querySelector(".composer .inner");
+        const rail = document.getElementById("turnRail");
+        const marks = Array.from(document.querySelectorAll("#turnRailMarks .turn-rail-mark"));
+        const preview = document.getElementById("turnRailPreview");
+        const cs = main ? getComputedStyle(main) : null;
+        const measure = (el) => el ? Number(el.getBoundingClientRect().width.toFixed(1)) : 0;
+        const pseudo = (el, which) => el ? getComputedStyle(el, which).transform : "";
+        return JSON.stringify({
+          widthVar: cs ? cs.getPropertyValue("--tlh-chat-width").trim() : "",
+          threadWidth: measure(thread), composerWidth: measure(composer),
+          handles: document.querySelectorAll(".width-handle").length,
+          railHidden: !!(rail && rail.hidden), marks: marks.length,
+          active: (marks.find((m) => m.classList.contains("is-active")) || {}).dataset ? (marks.find((m) => m.classList.contains("is-active")) || {}).dataset.turn : "",
+          restTransform: pseudo(marks[0], "::before"), activeTransform: pseudo(marks[marks.length - 1], "::before"),
+          previewHidden: !!(preview && preview.hidden),
+          previewPrompt: (document.getElementById("turnRailPreviewPrompt") || {}).textContent || "",
+          previewResponse: (document.getElementById("turnRailPreviewResponse") || {}).textContent || "",
+          scrollTop: Number((document.getElementById("chatScroll").scrollTop || 0).toFixed(1)),
+          scrollHeight: document.getElementById("chatScroll").scrollHeight,
+          clientHeight: document.getElementById("chatScroll").clientHeight,
+          saved: localStorage.getItem(window.TLHWidthControls.WIDTH_KEY),
+        });
+      })()`));
+      const before = await snapshot();
+      const firstMark = JSON.parse(await evaluate(`(() => {
+        const r = document.querySelector("#turnRailMarks .turn-rail-mark").getBoundingClientRect();
+        return JSON.stringify({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
+      })()`));
+      await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: firstMark.x, y: firstMark.y }, sessionId);
+      await sleep(180);
+      const hovered = await snapshot();
+      const hoveredClass = await evaluate("document.querySelector('#turnRailMarks .turn-rail-mark').classList.contains('is-preview')");
+      if (before.scrollTop <= 0) throw new Error("布局场景：合成消息没有撑出滚动范围，无法测轮次跳转");
+      await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", button: "left", buttons: 1, clickCount: 1, x: firstMark.x, y: firstMark.y }, sessionId);
+      await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", button: "left", buttons: 0, clickCount: 1, x: firstMark.x, y: firstMark.y }, sessionId);
+      const jumped = await waitFor("document.querySelector('#turnRailMarks .turn-rail-mark.is-active') && document.querySelector('#turnRailMarks .turn-rail-mark.is-active').dataset.turn === '1'", 3000);
+      await sleep(800);
+      const afterJump = await snapshot();
+      const dragHandle = async (side, dx) => {
+        const p = JSON.parse(await evaluate(`(() => {
+          const r = document.querySelector('.width-handle[data-side="${side}"]').getBoundingClientRect();
+          return JSON.stringify({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
+        })()`));
+        await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: p.x, y: p.y }, sessionId);
+        await sleep(80);
+        await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", button: "left", buttons: 1, clickCount: 1, x: p.x, y: p.y }, sessionId);
+        await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", button: "left", buttons: 1, x: p.x + dx, y: p.y + 8 }, sessionId);
+        await sleep(150);
+        await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", button: "left", buttons: 0, clickCount: 1, x: p.x + dx, y: p.y + 8 }, sessionId);
+        await sleep(180);
+      };
+      await dragHandle("right", 100);
+      const afterRight = await snapshot();
+      await dragHandle("left", -20);
+      const afterLeft = await snapshot();
+      await cdp.send("Page.reload", { ignoreCache: true }, sessionId);
+      const reloadedReady = await waitFor("!!(window.state && window.conv && window.TLHWidthControls)", 30000);
+      await sleep(300);
+      const afterReload = await snapshot();
+      const out = {
+        ok: true, mode: "layout", before, hovered, hoveredClass, jumped, afterJump,
+        afterRight, afterLeft, reloadedReady, afterReload, errors: clientErrors.slice(0, 8),
+      };
+      console.log(JSON.stringify(out));
+      return 0;
+    }
 
     let switchGate = null;
     let scrollCheck = null;

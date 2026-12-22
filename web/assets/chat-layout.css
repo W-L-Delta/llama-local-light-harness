@@ -1,0 +1,186 @@
+/* ==========================================================================
+   DSH 风格的行宽拖柄 + 轮次选择条。
+   宽度轴 --tlh-chat-width 由 width-controls.js 写在 main 上：默认 860px，
+   拖动后记住在 localStorage；回答列与输入卡片共用同一宽度。
+   ========================================================================== */
+
+main { --tlh-chat-width: 860px; }
+.thread { width: var(--tlh-chat-width, 860px); max-width: 100%; box-sizing: border-box; }
+.composer .inner { max-width: var(--tlh-chat-width, 860px); }
+/* 回答占满当前回答列的可用宽度（头像仍占左侧 32px + gap）；用户气泡仍按原比例收窄。 */
+.row.assistant > .body { max-width: 100%; }
+
+/* ---- 两侧宽度拖柄：边框空白区里 10px 宽的可拖动条，内缘距回答列 24px ---- */
+.width-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 6;
+  cursor: col-resize;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  outline: none;
+}
+.width-handle[data-side="left"] {
+  right: calc(50% + var(--tlh-chat-width, 860px) / 2 + 24px);
+  width: min(10px, calc((100% - var(--tlh-chat-width, 860px)) / 2 - 48px));
+}
+.width-handle[data-side="right"] {
+  left: calc(50% + var(--tlh-chat-width, 860px) / 2 + 24px);
+  width: min(10px, calc((100% - var(--tlh-chat-width, 860px)) / 2 - 48px));
+}
+/* 2px 的短竖线跟随指针 Y（拖动时由 JS 写 --tlh-width-glow-y），两端各淡出 28px。 */
+.width-handle::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  border-radius: 2px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity .16s ease;
+  background: linear-gradient(
+    to bottom,
+    transparent calc(var(--tlh-width-glow-y, 50%) - 36px),
+    var(--line2) calc(var(--tlh-width-glow-y, 50%) - 8px),
+    var(--line2) calc(var(--tlh-width-glow-y, 50%) + 8px),
+    transparent calc(var(--tlh-width-glow-y, 50%) + 36px)
+  );
+}
+.width-handle[data-side="left"]::after { right: 4px; }
+.width-handle[data-side="right"]::after { left: 4px; }
+.width-handle[data-dragging]::after { opacity: 1; }
+.width-handle:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; border-radius: 4px; }
+.width-handle:focus-visible::after { opacity: 1; }
+@media (hover: hover) {
+  .width-handle:hover::after { opacity: 1; }
+}
+.width-handles-off .width-handle { display: none; }
+#app.welcome-empty .width-handle { display: none; }
+.chat-width-dragging, .chat-width-dragging * {
+  cursor: col-resize !important;
+  -webkit-user-select: none !important;
+  user-select: none !important;
+}
+
+/* ---- DSH 轮次选择条：左侧留白里固定 10px 节距的横线，至少两轮才出现 ---- */
+.turn-rail {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: max(0px, calc((100% - var(--tlh-chat-width, 860px)) / 2));
+  z-index: 7;
+  pointer-events: none;
+}
+.turn-rail[hidden] { display: none; }
+.turn-rail-frame {
+  position: absolute;
+  top: 50%;
+  left: 12px;
+  width: 28px;
+  max-height: min(calc(100% - 48px), 420px);
+  transform: translateY(-50%);
+  cursor: pointer;
+  pointer-events: auto;
+}
+.turn-rail-scroller {
+  position: relative;
+  max-height: inherit;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.turn-rail-scroller::-webkit-scrollbar { display: none; }
+.turn-rail-scroller.fade-top {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 24px, #000 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 24px, #000 100%);
+}
+.turn-rail-scroller.fade-bottom {
+  -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 24px), transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 24px), transparent 100%);
+}
+.turn-rail-scroller.fade-top.fade-bottom {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 24px, #000 calc(100% - 24px), transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 24px, #000 calc(100% - 24px), transparent 100%);
+}
+.turn-rail-marks { position: relative; display: flex; flex-direction: column; padding: 6px 0; }
+.turn-rail-mark {
+  position: relative;
+  display: block;
+  flex: 0 0 10px;
+  width: 28px;
+  height: 10px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  cursor: pointer;
+}
+.turn-rail-mark::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 20px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--line2);
+  transform: translateY(-50%) scaleX(.6);
+  transform-origin: left center;
+  transition: transform .14s ease, background-color .14s ease;
+}
+.turn-rail-mark.is-preview::before {
+  transform: translateY(-50%) scaleX(.9);
+  background: var(--dim);
+}
+.turn-rail-mark.is-active::before {
+  transform: translateY(-50%) scaleX(1);
+  background: var(--text);
+}
+.turn-rail-mark:focus-visible { outline: none; }
+.turn-rail-mark:focus-visible::before {
+  transform: translateY(-50%) scaleX(1);
+  background: var(--accent);
+}
+.turn-rail-mark:focus-visible::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 20px;
+  border-radius: 8px;
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+.turn-rail-preview {
+  position: absolute;
+  left: calc(100% + 10px);
+  top: clamp(0px, calc(var(--tlh-turn-preview-center, 50%) - 50px), calc(100% - 100px));
+  box-sizing: border-box;
+  width: 300px;
+  max-height: 100px;
+  overflow: hidden;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--text);
+  background: var(--panel);
+  box-shadow: 0 12px 32px rgba(15, 23, 42, .16);
+  pointer-events: none;
+  z-index: 8;
+}
+.turn-rail-preview[hidden] { display: none; }
+.turn-rail-preview-prompt,
+.turn-rail-preview-response {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+}
+.turn-rail-preview-prompt { font-size: 13px; font-weight: 600; line-height: 1.4; -webkit-line-clamp: 1; }
+.turn-rail-preview-response { margin-top: 4px; color: var(--dim); font-size: 12px; line-height: 1.5; -webkit-line-clamp: 3; }
+
+@media (prefers-reduced-motion: reduce) {
+  .width-handle::after, .turn-rail-mark::before { transition: none; }
+}

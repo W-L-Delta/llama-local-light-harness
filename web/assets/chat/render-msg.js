@@ -52,6 +52,7 @@
     if (typeof syncWelcomeState === "function") syncWelcomeState();
     const row = document.createElement("div");
     row.className = "row " + role;
+    if (opts && opts.msgIndex !== undefined) row.dataset.msgIndex = String(opts.msgIndex);
     const isUser = role === "user";
     const userName = (state && state.settings && state.settings.userName) || I18N.t("我");
     // 名字行用完整显示名（太长由 CSS 省略号截断）；模型优先用卡上的自定义显示名。
@@ -513,7 +514,7 @@
       const hasText = !!(m.content && m.content.trim());
       const bub = (m.tool_calls && !hasText && !m.reasoning)
         ? null : addRow(m.role, m.content, m.images, m.files, m.reasoning, m.model || c.model || "",
-                        { container: frag });
+                        { container: frag, msgIndex: i });
       // 失败原因要显示在用量条上面（P2-9）：刷新后仍能一眼看到「为什么没回答」
       if (bub && m.failed) appendFailureMark(bub, m);
       // 历史回答：用量条跟思考过程一样从消息里恢复（只有最后一条显示重新生成/删除）；

@@ -17,6 +17,8 @@ import "./render-sidebar.js";
 import "./render-ctx.js";
 import "./render-msg.js";
 import "./render.js";
+import "./width-controls.js";
+import "./turn-rail.js";
 import "./settings.js";
 import "./workspaces.js";
 import "./send.js";
