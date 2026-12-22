@@ -133,6 +133,16 @@ class PublicShapeTest(_Base):
         self.assertNotEqual(a, modellook.background_rev(PNG + "x"))
         self.assertEqual(modellook.background_rev(""), "")
 
+    def test_global_default_background_uses_reserved_role_but_is_not_a_model_override(self):
+        key = modellook.DEFAULT_BACKGROUND_ROLE
+        self.assertEqual(key, "__default__")
+        modellook.save_background(key, PNG)
+        self.assertTrue(modellook.public_entry(key)["bg"])
+        self.assertIsNotNone(modellook.background_bytes(key))
+        self.assertEqual(modellook.state_look(), {}, "全局兜底图不能出现在模型卡 modelLook.entries")
+        modellook.clear_background(key)
+        self.assertIsNone(modellook.background_bytes(key))
+
 
 if __name__ == "__main__":
     unittest.main()

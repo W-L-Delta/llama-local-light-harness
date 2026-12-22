@@ -26,6 +26,9 @@ LOOK_FILE = DATA_DIR / "model-themes.json"
 _LOCK = threading.RLock()
 
 MAX_BACKGROUND_CHARS = 1_500_000          # data URL 字符数上限（约 1.1 MB 原图）
+# 全局默认聊天背景（设置里的兜底图）。沿用同一个已校验的 data URL/rev 存储；
+# 此保留键不进入 /api/model-look 的模型卡 entries，避免被误当成某个模型卡的覆盖。
+DEFAULT_BACKGROUND_ROLE = "__default__"
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 _ROLE_OK = re.compile(r"^[a-z0-9_.-]{1,48}$")
 _DATA_URL = re.compile(r"^data:image/(png|jpeg|jpg|webp|gif);base64,([A-Za-z0-9+/=\s]+)$")
@@ -224,6 +227,8 @@ def state_look() -> dict:
     """给 /api/state 用：只回有内容的条目（背景只给 rev），键是模型卡标识。"""
     out = {}
     for role in _read_migrated():
+        if str(role).startswith("__"):
+            continue   # 设置里的全局默认背景（DEFAULT_BACKGROUND_ROLE）不是模型卡覆盖
         clean = public_entry(role)
         if clean:
             out[role] = clean

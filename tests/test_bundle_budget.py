@@ -64,8 +64,14 @@ WEB = ROOT / "web"
 # 2026-12-22 控制台两栏大改版：改面板 HTML/CSS/JS 与提示文案（另通知聊天页个性化设置/
 # 沙箱的新位置），web 聊天页只动 3 处文字 +75 B；最终 LF 实测 web **529,020 B** /
 # 聊天页 **425,941 B**，仍在 TOTAL_BUDGET=532,000、CHAT_BUDGET=430,000 内。
-TOTAL_BUDGET = 532_000
-CHAT_BUDGET = 430_000
+# 2026-12-23 设置弹窗四栏模块（个性化/文件选取/显示设置/harness设置）+ 全局默认聊天背景
+# （core DEF_SETTINGS/skin 兜底、events-settings 背景上传/清除、chat-layout 四栏响应式 CSS、
+# i18n 新词条、背景更新不覆盖草稿的 updateDefaultBackgroundUI 拆分）后最终实测
+# web **537,827 B** / 聊天页 **432,404 B**；按约 1% 余量显式上调为
+# TOTAL_BUDGET=542,000、CHAT_BUDGET=436,000（chat.css 39,490 B、chat-refresh.css 38,949 B、
+# chat-layout.css 10,343 B、events-settings.js 33,807 B、settings.js 13,628 B，均 <40KB 单文件上限）。
+TOTAL_BUDGET = 542_000
+CHAT_BUDGET = 436_000
 MAX_SINGLE_FILE = 40_000        # 单个文件上限（现在最大是 assets/chat.css 约 39.4KB）
 
 SOURCE_SUFFIXES = {".js", ".css", ".html"}

@@ -279,6 +279,7 @@ window.UI_I18N_EN = {
   "还没有记录：shell 工具一次都没执行过": "Nothing yet: the shell tool has never run",
   "读取失败：{msg}": "Failed to read: {msg}",
   "跟随设置里的默认主题色": "Follows the default theme colour in settings",
+  "跟随设置里的默认背景": "Follows the default background in settings",
   "是否同时停止模型服务？停掉的话保活任务会关闭，下次打开面板时自动恢复。":
     "Also stop the model service? The keep-alive task will be disabled and restored next time the panel starts.",
   "只关面板（模型继续运行）": "Close panel only (model keeps running)",
@@ -453,8 +454,8 @@ window.UI_I18N_EN = {
   "从不询问（仅越界会问）": "Never (only out-of-workspace still asks)",
   "每轮每个工具各自的次数上限：0 = 每次都问，-1 = 不限":
     "Per-tool limit per turn: 0 = ask every time, -1 = unlimited",
-  "询问：<b>{ask}</b> · 每轮限额：{limits}":
-    "Ask: <b>{ask}</b> · per-turn limits: {limits}",
+  "询问：{ask} · 每轮限额：{limits}":
+    "Ask: {ask} · per-turn limits: {limits}",
   "要把「询问」改成「从不询问」吗？\n\n":
     "Turn asking off for this card?\n\n",
   "最后确认：确定关闭这张卡的所有审批提示？此选择会写进配置文件。":

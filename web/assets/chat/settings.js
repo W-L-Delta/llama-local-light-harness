@@ -166,6 +166,7 @@
     $("sUserName").value = s.userName || "";
     $("sUserAvatarImg").src = s.userAvatar || "/assets/avatars/user.png";
     userAvatarDraft = s.userAvatar || "";
+    updateDefaultBackgroundUI();
     const mp = (cfgPrompt[modelId] || "").trim();
     $("modelPromptHint").textContent = mp
       ? I18N.t("当前模型提示词：{text}（在控制台改）", { text: mp.length > 60 ? mp.slice(0, 60) + "…" : mp })
@@ -183,6 +184,23 @@
     $("sRootFolder").value = rootWorkspace();
     refreshMigrateLegacyBtn();
     if (window.I18N) I18N.apply(document);
+  }
+
+  // 只刷新全局背景的预览/状态，不动设置弹窗里其它尚未保存的输入。
+  function updateDefaultBackgroundUI() {
+    const s = (state && state.settings) || {};
+    const bgImg = $("sBgImage"), bgHint = $("sBgHint");
+    if (bgImg) {
+      if (s.background) {
+        // 全局默认背景：面板 sidecar 的保留角色 __default__，只把 rev 存在 settings 里。
+        bgImg.src = "/api/model-background?role=__default__&rev=" + encodeURIComponent(s.background);
+        bgImg.style.display = "";
+      } else {
+        bgImg.removeAttribute("src");
+        bgImg.style.display = "none";
+      }
+    }
+    if (bgHint) bgHint.textContent = s.background ? I18N.t("已设置自定义背景") : I18N.t("未设置：使用主题渐变");
   }
 
   // 旧路径工作区迁入入口：没有可迁移项时置灰，避免点了才发现没事可做
@@ -210,6 +228,7 @@
   window.closeMaxTokMenu = closeMaxTokMenu;
   window.saveMaxTokens = saveMaxTokens;
   window.fillSettings = fillSettings;
+  window.updateDefaultBackgroundUI = updateDefaultBackgroundUI;
   window.refreshMigrateLegacyBtn = refreshMigrateLegacyBtn;
   // 可变量用访问器导出：别的文件赋值也能落到本文件的闭包里
   Object.defineProperty(window, "cfgMaxTok", {

@@ -17,6 +17,7 @@ EN = (ROOT / "panel" / "assets" / "ui" / "i18n-en.js").read_text(encoding="utf-8
 RENDER = (ROOT / "panel" / "assets" / "ui" / "render.js").read_text(encoding="utf-8")
 TOOLTIP = (ROOT / "panel" / "assets" / "ui" / "tooltip.js").read_text(encoding="utf-8")
 CSS = (ROOT / "panel" / "assets" / "ui.css").read_text(encoding="utf-8")
+TRUST = (ROOT / "panel" / "assets" / "ui" / "trust.js").read_text(encoding="utf-8")
 
 
 class ConsoleRedesignBehaviorTest(unittest.TestCase):
@@ -102,6 +103,13 @@ class ConsoleRedesignBehaviorTest(unittest.TestCase):
         self.assertIn('document.addEventListener("click", (e) => {', TOOLTIP)
         self.assertIn(".help-dot {", CSS)
         self.assertIn('white-space:normal', CSS.replace(" ", ""), "长说明应换行而不是被省略成一行")
+        # 信任卡的「询问：只问高危 · 每轮限额：...」整段也必须是问号圈，而不是直接铺在卡面。
+        self.assertIn('class="help-dot" id="trustLine"', UI)
+        self.assertNotIn('$("#trustLine").innerHTML', TRUST)
+        self.assertIn("trustLine.title = trustLineText", TRUST)
+        self.assertIn('T("询问：{ask} · 每轮限额：{limits}"', TRUST)
+        self.assertIn('"询问：{ask} · 每轮限额：{limits}":', EN)
+        self.assertNotIn('"询问：<b>{ask}</b> · 每轮限额：{limits}":', EN)
 
     def test_state_exposes_experts_count_for_conditional_moe_fields(self):
         # 控制台条件展示读的是 /api/state 的 m.experts；此前 build_models 忘了下发，导致 MoE 参数永远被收进高级。

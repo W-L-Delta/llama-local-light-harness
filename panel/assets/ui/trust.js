@@ -201,11 +201,19 @@
     const ask = trustDraft ? trustDraft.ask
       : (m.trust_ask || (TRUST_META[baseLevel] || {}).ask || "kind");
     const limits = trustDraft ? trustDraft.limits : limitsOf(m);
-    $("#trustLine").innerHTML = T("询问：<b>{ask}</b> · 每轮限额：{limits}", {
-      ask: esc(T(TRUST_ASK_TEXT[ask] || ask)),
-      limits: esc(limitsSummary(limits)),
+    // 2026-12-23：这一长段询问策略/每轮限额不再直接堆在卡面上，收进旁边的问号圈；
+    // title/data-tip 由 tooltip.js 在 hover/点击时显示完整纯文本。
+    const trustLineText = T("询问：{ask} · 每轮限额：{limits}", {
+      ask: T(TRUST_ASK_TEXT[ask] || ask),
+      limits: limitsSummary(limits),
     })
-      + (level === "custom" ? "" : T("（{desc}）", { desc: esc(T((TRUST_META[baseLevel] || {}).desc || "")) }));
+      + (level === "custom" ? "" : T("（{desc}）", { desc: T((TRUST_META[baseLevel] || {}).desc || "") }));
+    const trustLine = $("#trustLine");
+    if (trustLine) {
+      trustLine.title = trustLineText;
+      trustLine.setAttribute("data-tip", trustLineText);
+      trustLine.setAttribute("aria-label", trustLineText);
+    }
     $("#trustCustom").style.display = level === "custom" ? "flex" : "none";
     const limitsBox = $("#trustLimits");
     if (limitsBox) limitsBox.style.display = level === "custom" ? "block" : "none";

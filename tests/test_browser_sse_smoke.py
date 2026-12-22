@@ -598,6 +598,53 @@ class BrowserSseSmokeCase(unittest.TestCase):
         self.assertEqual(ren["serverName"], "新名字")
         self.assertEqual(ren["nameInput"], "新名字")
 
+    def test_19_settings_four_modules_and_global_background_in_real_browser(self):
+        # 设置弹窗：四栏（个性化/文件选取/显示设置/harness设置）各自一张模块卡；
+        # 全局默认背景写入设置+sidecar rev，默认生效、模型卡背景覆盖、清除后回主题渐变。
+        self._reset()
+        payload = self._run_smoke("settings-layout", "/chat")
+        self.assertEqual(payload["errors"], [], payload["errors"])
+        snap = payload["snapshot"]
+        self.assertEqual([m["id"] for m in snap["mods"]],
+                         ["setPersonal", "setFiles", "setDisplay", "setHarness"])
+        self.assertEqual([m["title"] for m in snap["mods"]],
+                         ["个性化", "文件选取", "显示设置", "harness设置"])
+        self.assertEqual(snap["gridCols"], 4, "宽屏设置弹窗应并排四栏")
+        self.assertGreater(snap["modalWidth"], 1300)
+        self.assertTrue(snap["noHorizontalOverflow"])
+        tops = [m["top"] for m in snap["mods"]]
+        lefts = [m["left"] for m in snap["mods"]]
+        self.assertTrue(max(tops) - min(tops) <= 1, "四栏应在同一行顶部对齐")
+        self.assertEqual(lefts, sorted(lefts))
+        self.assertTrue(all(m["width"] >= 250 for m in snap["mods"]))
+        self.assertEqual(snap["owners"], {
+            "personal": ["setPersonal"] * 7,
+            "files": ["setFiles"] * 5,
+            "display": ["setDisplay"] * 5,
+            "harness": ["setHarness"] * 5,
+        })
+        self.assertEqual(snap["initialBg"], "")
+        self.assertTrue(snap["previewHidden"])
+        up = payload["upload"]
+        self.assertTrue(up["rev"])
+        self.assertEqual(up["cfgBg"], up["rev"])
+        self.assertTrue(up["previewShown"])
+        self.assertIn("role=__default__", up["previewSrc"])
+        self.assertIn(up["rev"], up["previewSrc"])
+        self.assertIn("自定义背景", up["hint"])
+        self.assertTrue(up["defaultSkinApplied"], up)
+        self.assertTrue(up["overrideApplied"], up)
+        self.assertTrue(up["fallbackRestored"], up)
+        self.assertTrue(up["hasBackgroundClass"])
+        self.assertEqual(up["draftName"], "未保存草稿", "上传背景只能刷新背景预览，不能重置其它未保存的设置草稿")
+        cleared = payload["cleared"]
+        self.assertEqual(cleared["rev"], "")
+        self.assertEqual(cleared["cfgBg"], "")
+        self.assertTrue(cleared["previewHidden"])
+        self.assertIn("主题渐变", cleared["hint"])
+        self.assertFalse(cleared["hasBackgroundClass"])
+        self.assertEqual(cleared["draftName"], "未保存草稿", "清除背景也不能重置其它未保存的设置草稿")
+
 
 if __name__ == "__main__":
     unittest.main()

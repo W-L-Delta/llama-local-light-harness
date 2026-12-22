@@ -10,7 +10,7 @@ const DEFAULT_THEME = "#ffffff";
 const DEFAULT_ACCENT = "#4d6aff";
 
 const DEF_SETTINGS = { base: "http://127.0.0.1:8080",
-                         system: "", temp: 0.7, topp: 0.8, showSpaces: true, textOutline: false, skin: "auto", accent: "", accentColor: "", trustSig: "", userName: "", userAvatar: "", rootWorkspace: "", language: "zh", scrollAfterReply: "bottom", stream: true,   // bottom=滚到回答最底 / top=滚到回答开头；stream=流式传输；textOutline=背景图文字淡轮廓
+                         system: "", temp: 0.7, topp: 0.8, showSpaces: true, textOutline: false, skin: "auto", accent: "", accentColor: "", background: "", trustSig: "", userName: "", userAvatar: "", rootWorkspace: "", language: "zh", scrollAfterReply: "bottom", stream: true,   // bottom=滚到回答最底 / top=滚到回答开头；stream=流式传输；textOutline=背景图文字淡轮廓
                          // buildSystem 显式接管（高级）：开启后完全替换内置组装，保存时会弹警告
                          sysOverride: false, sysOverrideText: "" };
 
@@ -144,7 +144,8 @@ function syncSkinCfg() {
   const st = state && state.settings ? state.settings : {};
   // skinCfg = 设置里的默认主题色；themeCfg = 每个模型卡自己的主题色/背景
   // accent = 默认主题色；accentColor = 默认强调色
-  window.__skinCfg = { accent: st.accent || "", accentColor: st.accentColor || "" };
+  // accent = 默认主题色；accentColor = 默认强调色；background = 全局默认聊天背景的 rev（空=无）
+  window.__skinCfg = { accent: st.accent || "", accentColor: st.accentColor || "", background: st.background || "" };
   // 聊天页的 state 是「会话文档」，不含模型外观；只有带 modelLook 时才覆盖
   if (state && state.modelLook) window.__themeCfg = state.modelLook;
   if (typeof window.__skinRefresh === "function") window.__skinRefresh();

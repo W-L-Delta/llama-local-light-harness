@@ -7,112 +7,133 @@
   setMask.className = "dlg-mask";
   setMask.id = "settingsMask";
   setMask.style.display = "none";
-  setMask.innerHTML = `<div class="dlg" style="width:560px">
+  setMask.innerHTML = `<div class="dlg settings-dlg">
     <div class="dlg-h"><span data-i18n="设置">设置</span><span class="spacer"></span><button class="ghost" data-close="1" data-i18n="关闭">关闭</button></div>
     <div class="dlg-b">
-      <div class="profile-box">
-        <div class="profile-head" data-i18n="我的资料">我的资料</div>
-        <div class="fld"><label data-i18n="名字">名字</label><input id="sUserName" maxlength="20" data-i18n-placeholder="我" placeholder="我"></div>
-        <div class="fld"><label data-i18n="头像">头像</label>
-          <div class="rowline">
-            <img id="sUserAvatarImg" class="av-preview" alt="">
-            <button id="btnUserAvatar" type="button" data-i18n="上传…">上传…</button>
-            <button id="btnUserAvatarReset" type="button" data-i18n="默认">默认</button>
-            <input type="file" id="userAvatarFile" accept="image/*" hidden>
+      <div class="set-grid">
+        <section class="set-mod" id="setPersonal">
+          <h3 class="set-mod-title" data-i18n="个性化">个性化</h3>
+          <div class="fld"><label data-i18n="名字">名字</label><input id="sUserName" maxlength="20" data-i18n-placeholder="我" placeholder="我"></div>
+          <div class="fld"><label data-i18n="头像">头像</label>
+            <div class="rowline">
+              <img id="sUserAvatarImg" class="av-preview" alt="">
+              <button id="btnUserAvatar" type="button" data-i18n="上传…">上传…</button>
+              <button id="btnUserAvatarReset" type="button" data-i18n="默认">默认</button>
+              <input type="file" id="userAvatarFile" accept="image/*" hidden>
+            </div>
           </div>
-        </div>
-        <div class="hintx profile-note" data-i18n="仅用于界面显示：名字和头像不会进入模型上下文，也不影响回答、权限或任何功能。">仅用于界面显示：名字和头像不会进入模型上下文，也不影响回答、权限或任何功能。</div>
-      </div>
-      <hr class="dlg-sep">
-      <div class="fld"><label data-i18n="默认主题色">默认主题色</label>
-        <div class="rowline">
-          <input id="sAccent" type="color" style="flex:0 0 60px;width:60px;height:32px;padding:2px;border-radius:6px;cursor:pointer">
-          <button id="sAccentAuto" data-i18n="恢复默认（白）">恢复默认（白）</button>
-          <span class="hintx" style="margin:0" id="accentHint">未设置（白）</span>
-        </div>
-        <div class="hintx" data-i18n="模型卡没单独特配色时用这个；单个模型的配色在控制台「个性化设置」里改。">模型卡没单独特配色时用这个；单个模型的配色在控制台「个性化设置」里改。</div>
-      </div>
-      <div class="fld"><label data-i18n="默认强调色">默认强调色</label>
-        <div class="rowline">
-          <input id="sAccentColor" type="color" style="flex:0 0 60px;width:60px;height:32px;padding:2px;border-radius:6px;cursor:pointer">
-          <button id="sAccentColorAuto" data-i18n="默认蓝色">默认蓝色</button>
-          <span class="hintx" style="margin:0" id="accentColorHint">默认蓝色</span>
-        </div>
-        <div class="hintx" data-i18n="只影响有色的胶囊和按钮；未设置时用默认蓝色。">只影响有色的胶囊和按钮；未设置时用默认蓝色。</div>
-      </div>
-            <div class="fld"><label data-i18n="语言">语言</label>
-        <select id="sLang">
-          <option value="zh" data-i18n="简体中文">简体中文</option>
-          <option value="en" data-i18n="English">English</option>
-        </select>
-        <div class="hintx" data-i18n="界面语言。技术日志、模型输出和部分动态技术文案仍保留原文。">界面语言。技术日志、模型输出和部分动态技术文案仍保留原文。</div>
-      </div>
-<div class="fld"><label data-i18n="总工作区">总工作区</label>
-        <div class="rowline"><input id="sRootFolder"><button data-act="pickRoot" type="button" data-i18n="浏览…">浏览…</button><button id="sMigrateLegacy" type="button" disabled data-i18n="迁入旧路径">迁入旧路径</button></div>
-        <div class="hintx" data-i18n="所有工作区都在这个目录下；修改时可选择是否迁移旧工作区。旧路径工作区也可以随时用右边按钮迁入当前总工作区。">所有工作区都在这个目录下；修改时可选择是否迁移旧工作区。旧路径工作区也可以随时用右边按钮迁入当前总工作区。</div>
-      </div>
-      <div class="fld"><label data-i18n="系统提示词">系统提示词</label><textarea id="sSystem" rows="3" style="width:100%"></textarea></div>
-      <details class="sys-adv" id="sSysAdv">
-        <summary><b data-i18n="buildSystem（高级）">buildSystem（高级）</b></summary>
-        <div class="hintx" data-i18n="警告：开启接管后，工作区说明、工具与长文分章等内置提示都会被替换；文件工具可能找不到路径或行为异常。">警告：开启接管后，工作区说明、工具与长文分章等内置提示都会被替换；文件工具可能找不到路径或行为异常。</div>
-        <label class="dlg-tip" style="display:flex;align-items:center;gap:7px;margin:6px 0">
-          <input type="checkbox" id="sSysOverride"> <span data-i18n="完全接管 buildSystem">完全接管 buildSystem</span>
-        </label>
-        <div class="hintx" data-i18n="未勾选时这里显示的是当前 buildSystem 预览，修改不会生效；勾选「完全接管」后以它为基础改写。">未勾选时这里显示的是当前 buildSystem 预览，修改不会生效；勾选「完全接管」后以它为基础改写。</div>
-        <div class="fld"><textarea id="sSysOverrideText" rows="6" style="width:100%" data-i18n-placeholder="在这里写完整的系统提示词…" placeholder="在这里写完整的系统提示词…"></textarea></div>
-        <div class="rowline"><button type="button" id="sSysFill" data-i18n="填入当前 buildSystem 输出">填入当前 buildSystem 输出</button></div>
-      </details>
-      <label class="dlg-tip" style="display:flex;align-items:center;gap:7px;margin:-4px 0 10px">
-        <input type="checkbox" id="sShowSpaces"> <span data-i18n="代码块里用「·」显示行首缩进">代码块里用「·」显示行首缩进</span>
-      </label>
-      <label class="dlg-tip" style="display:flex;align-items:center;gap:7px;margin:-4px 0 10px">
-        <input type="checkbox" id="sTextOutline"> <span data-i18n="背景图文字加淡轮廓">背景图文字加淡轮廓</span>
-        <span class="hintx" style="margin:0" data-i18n="关闭后仍按背景明暗自动切换黑/白字">关闭后仍按背景明暗自动切换黑/白字</span>
-      </label>
-      <div class="fld"><label data-i18n="回答结束后滚动到">回答结束后滚动到</label>
-        <select id="sScrollReply">
-          <option value="bottom" data-i18n="回答的最底部">回答的最底部</option>
-          <option value="top" data-i18n="回答的开头">回答的开头</option>
-        </select>
-      </div>
-      <label class="dlg-tip" style="display:flex;align-items:center;gap:7px;margin:-4px 0 10px">
-        <input type="checkbox" id="sStream"> <span data-i18n="流式传输">流式传输</span>
-        <span class="hintx" style="margin:0" data-i18n="默认开启；关闭后回答完成再一次性显示">默认开启；关闭后回答完成再一次性显示</span>
-      </label>
-      <div class="hintx" id="sumHint">—</div>
-      <div class="fld"><label data-i18n="新会话默认工具权限">新会话默认工具权限</label>
-        <select id="sToolLevel">
-          <option value="off" data-i18n="权限关闭">关闭</option>
-          <option value="read" data-i18n="只读（列目录 / 读文件 / 搜索）">只读（列目录 / 读文件 / 搜索）</option>
-          <option value="write" data-i18n="工作区可写（+ 写文件 / 改文件 / 删除）">工作区可写（+ 写文件 / 改文件 / 删除）</option>
-          <option value="full" data-i18n="完全访问（+ 执行命令）">完全访问（+ 执行命令）</option>
-        </select>
-      </div>
-      <div class="hintx" id="toolHint">—</div>
-      <div class="hintx" id="modelPromptHint">—</div>
-      <hr class="dlg-sep">
-      <div class="fld">
-        <label data-i18n="llama.cpp 可执行文件">llama.cpp 可执行文件</label>
-        <div class="rowline">
-          <input id="sLlamaExe" placeholder="留空 = 自动探测" data-i18n-placeholder="留空 = 自动探测">
-          <button id="sPickLlama" type="button" data-i18n="浏览…">浏览…</button>
-          <button id="sScanLlama" type="button" data-i18n="扫描">扫描</button>
-        </div>
-        <div class="rowline" id="sLlamaScanRow" hidden>
-          <select id="sLlamaScan"></select>
-          <button id="sUseLlamaScan" type="button" data-i18n="使用所选">使用所选</button>
-        </div>
-        <div class="rowline">
-          <button id="sSaveLlama" type="button" data-i18n="保存路径">保存路径</button>
-          <button id="sSaveRestartLlama" type="button" data-i18n="保存并重启">保存并重启</button>
-        </div>
-        <div class="hintx" id="sLlamaHint">—</div>
-        <div class="hintx" data-i18n="留空 = 自动探测；非空时严格使用该文件，找不到或不可执行会直接报错，不回退。底部「保存」也会写入此路径；重启 llama-server 后生效。扫描只查安装目录 bin/ 与当前可执行文件所在目录，不执行候选文件。">留空 = 自动探测；非空时严格使用该文件，找不到或不可执行会直接报错，不回退。底部「保存」也会写入此路径；重启 llama-server 后生效。扫描只查安装目录 bin/ 与当前可执行文件所在目录，不执行候选文件。</div>
-      </div>
-      <div class="fld" id="sConsoleRow" hidden>
-        <label data-i18n="控制台">控制台</label>
-        <div class="rowline"><button id="sOpenConsole" type="button" data-i18n="打开控制台">打开控制台</button></div>
-        <div class="hintx" data-i18n="浏览器模式没有外壳工具栏：模型、参数、服务状态都在控制台里。">浏览器模式没有外壳工具栏：模型、参数、服务状态都在控制台里。</div>
+          <div class="hintx profile-note" data-i18n="仅用于界面显示：名字和头像不会进入模型上下文，也不影响回答、权限或任何功能。">仅用于界面显示：名字和头像不会进入模型上下文，也不影响回答、权限或任何功能。</div>
+          <div class="fld"><label data-i18n="默认主题色">默认主题色</label>
+            <div class="rowline">
+              <input id="sAccent" type="color" style="flex:0 0 60px;width:60px;height:32px;padding:2px;border-radius:6px;cursor:pointer">
+              <button id="sAccentAuto" data-i18n="恢复默认（白）">恢复默认（白）</button>
+              <span class="hintx" style="margin:0" id="accentHint">未设置（白）</span>
+            </div>
+            <div class="hintx" data-i18n="模型卡没单独特配色时用这个；单个模型的配色在控制台「个性化设置」里改。">模型卡没单独特配色时用这个；单个模型的配色在控制台「个性化设置」里改。</div>
+          </div>
+          <div class="fld"><label data-i18n="默认强调色">默认强调色</label>
+            <div class="rowline">
+              <input id="sAccentColor" type="color" style="flex:0 0 60px;width:60px;height:32px;padding:2px;border-radius:6px;cursor:pointer">
+              <button id="sAccentColorAuto" data-i18n="默认蓝色">默认蓝色</button>
+              <span class="hintx" style="margin:0" id="accentColorHint">默认蓝色</span>
+            </div>
+            <div class="hintx" data-i18n="只影响有色的胶囊和按钮；未设置时用默认蓝色。">只影响有色的胶囊和按钮；未设置时用默认蓝色。</div>
+          </div>
+          <div class="fld"><label data-i18n="背景图">背景图</label>
+            <div class="rowline bg-row">
+              <img id="sBgImage" class="bg-preview" alt="">
+              <button id="btnBgImage" type="button" data-i18n="上传…">上传…</button>
+              <button id="btnBgImageReset" type="button" data-i18n="清除">清除</button>
+              <input type="file" id="bgImageFile" accept="image/*" hidden>
+            </div>
+            <div class="hintx" id="sBgHint">未设置：使用主题渐变</div>
+            <div class="hintx" data-i18n="全局默认聊天背景；模型卡单独设置的背景优先，未设置时用这里的兜底图。">全局默认聊天背景；模型卡单独设置的背景优先，未设置时用这里的兜底图。</div>
+          </div>
+        </section>
+
+        <section class="set-mod" id="setFiles">
+          <h3 class="set-mod-title" data-i18n="文件选取">文件选取</h3>
+          <div class="fld"><label data-i18n="llama.cpp 可执行文件">llama.cpp 可执行文件</label>
+            <div class="rowline">
+              <input id="sLlamaExe" placeholder="留空 = 自动探测" data-i18n-placeholder="留空 = 自动探测">
+              <button id="sPickLlama" type="button" data-i18n="浏览…">浏览…</button>
+              <button id="sScanLlama" type="button" data-i18n="扫描">扫描</button>
+            </div>
+            <div class="rowline" id="sLlamaScanRow" hidden>
+              <select id="sLlamaScan"></select>
+              <button id="sUseLlamaScan" type="button" data-i18n="使用所选">使用所选</button>
+            </div>
+            <div class="rowline">
+              <button id="sSaveLlama" type="button" data-i18n="保存路径">保存路径</button>
+              <button id="sSaveRestartLlama" type="button" data-i18n="保存并重启">保存并重启</button>
+            </div>
+            <div class="hintx" id="sLlamaHint">—</div>
+            <div class="hintx" data-i18n="留空 = 自动探测；非空时严格使用该文件，找不到或不可执行会直接报错，不回退。底部「保存」也会写入此路径；重启 llama-server 后生效。扫描只查安装目录 bin/ 与当前可执行文件所在目录，不执行候选文件。">留空 = 自动探测；非空时严格使用该文件，找不到或不可执行会直接报错，不回退。底部「保存」也会写入此路径；重启 llama-server 后生效。扫描只查安装目录 bin/ 与当前可执行文件所在目录，不执行候选文件。</div>
+          </div>
+          <div class="fld"><label data-i18n="总工作区">总工作区</label>
+            <div class="rowline"><input id="sRootFolder"><button data-act="pickRoot" type="button" data-i18n="浏览…">浏览…</button><button id="sMigrateLegacy" type="button" disabled data-i18n="迁入旧路径">迁入旧路径</button></div>
+            <div class="hintx" data-i18n="所有工作区都在这个目录下；修改时可选择是否迁移旧工作区。旧路径工作区也可以随时用右边按钮迁入当前总工作区。">所有工作区都在这个目录下；修改时可选择是否迁移旧工作区。旧路径工作区也可以随时用右边按钮迁入当前总工作区。</div>
+          </div>
+          <div class="fld" id="sConsoleRow" hidden>
+            <label data-i18n="控制台">控制台</label>
+            <div class="rowline"><button id="sOpenConsole" type="button" data-i18n="打开控制台">打开控制台</button></div>
+            <div class="hintx" data-i18n="浏览器模式没有外壳工具栏：模型、参数、服务状态都在控制台里。">浏览器模式没有外壳工具栏：模型、参数、服务状态都在控制台里。</div>
+          </div>
+        </section>
+
+        <section class="set-mod" id="setDisplay">
+          <h3 class="set-mod-title" data-i18n="显示设置">显示设置</h3>
+          <div class="fld"><label data-i18n="语言">语言</label>
+            <select id="sLang">
+              <option value="zh" data-i18n="简体中文">简体中文</option>
+              <option value="en" data-i18n="English">English</option>
+            </select>
+            <div class="hintx" data-i18n="界面语言。技术日志、模型输出和部分动态技术文案仍保留原文。">界面语言。技术日志、模型输出和部分动态技术文案仍保留原文。</div>
+          </div>
+          <label class="dlg-tip set-switch">
+            <input type="checkbox" id="sShowSpaces"> <span data-i18n="代码块里用「·」显示行首缩进">代码块里用「·」显示行首缩进</span>
+          </label>
+          <label class="dlg-tip set-switch">
+            <input type="checkbox" id="sTextOutline"> <span data-i18n="背景图文字加淡轮廓">背景图文字加淡轮廓</span>
+          </label>
+          <div class="hintx set-switch-note" data-i18n="关闭后仍按背景明暗自动切换黑/白字">关闭后仍按背景明暗自动切换黑/白字</div>
+          <label class="dlg-tip set-switch">
+            <input type="checkbox" id="sStream"> <span data-i18n="流式传输">流式传输</span>
+          </label>
+          <div class="hintx set-switch-note" data-i18n="默认开启；关闭后回答完成再一次性显示">默认开启；关闭后回答完成再一次性显示</div>
+          <div class="fld" style="margin-top:14px"><label data-i18n="回答结束后滚动到">回答结束后滚动到</label>
+            <select id="sScrollReply">
+              <option value="bottom" data-i18n="回答的最底部">回答的最底部</option>
+              <option value="top" data-i18n="回答的开头">回答的开头</option>
+            </select>
+          </div>
+        </section>
+
+        <section class="set-mod" id="setHarness">
+          <h3 class="set-mod-title" data-i18n="harness设置">harness设置</h3>
+          <div class="fld"><label data-i18n="系统提示词">系统提示词</label><textarea id="sSystem" rows="3" style="width:100%"></textarea></div>
+          <details class="sys-adv" id="sSysAdv">
+            <summary><b data-i18n="buildSystem（高级）">buildSystem（高级）</b></summary>
+            <div class="hintx" data-i18n="警告：开启接管后，工作区说明、工具与长文分章等内置提示都会被替换；文件工具可能找不到路径或行为异常。">警告：开启接管后，工作区说明、工具与长文分章等内置提示都会被替换；文件工具可能找不到路径或行为异常。</div>
+            <label class="dlg-tip" style="display:flex;align-items:center;gap:7px;margin:6px 0">
+              <input type="checkbox" id="sSysOverride"> <span data-i18n="完全接管 buildSystem">完全接管 buildSystem</span>
+            </label>
+            <div class="hintx" data-i18n="未勾选时这里显示的是当前 buildSystem 预览，修改不会生效；勾选「完全接管」后以它为基础改写。">未勾选时这里显示的是当前 buildSystem 预览，修改不会生效；勾选「完全接管」后以它为基础改写。</div>
+            <div class="fld"><textarea id="sSysOverrideText" rows="6" style="width:100%" data-i18n-placeholder="在这里写完整的系统提示词…" placeholder="在这里写完整的系统提示词…"></textarea></div>
+            <div class="rowline"><button type="button" id="sSysFill" data-i18n="填入当前 buildSystem 输出">填入当前 buildSystem 输出</button></div>
+          </details>
+          <div class="fld"><label data-i18n="新会话默认工具权限">新会话默认工具权限</label>
+            <select id="sToolLevel">
+              <option value="off" data-i18n="权限关闭">关闭</option>
+              <option value="read" data-i18n="只读（列目录 / 读文件 / 搜索）">只读（列目录 / 读文件 / 搜索）</option>
+              <option value="write" data-i18n="工作区可写（+ 写文件 / 改文件 / 删除）">工作区可写（+ 写文件 / 改文件 / 删除）</option>
+              <option value="full" data-i18n="完全访问（+ 执行命令）">完全访问（+ 执行命令）</option>
+            </select>
+          </div>
+          <div class="hintx" id="toolHint">—</div>
+          <div class="hintx" id="modelPromptHint">—</div>
+          <div class="hintx" id="sumHint">—</div>
+        </section>
       </div>
     </div>
     <div class="dlg-f">
@@ -377,6 +398,64 @@
     $("sUserAvatarImg").src = "/assets/avatars/user.png";
   };
 
+  // ---- 全局默认聊天背景（设置兜底，模型卡背景覆盖）----
+  // 与模型卡背景同一套 sidecar/rev/URL 缓存；保留角色 __default__ 不属于任何模型卡。
+  function resizeBackgroundToDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const fr = new FileReader();
+      fr.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const scale = Math.min(1, 1920 / Math.max(1, img.width));
+          const c = document.createElement("canvas");
+          c.width = Math.round(img.width * scale);
+          c.height = Math.round(img.height * scale);
+          c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+          resolve(c.toDataURL("image/jpeg", 0.82));
+        };
+        img.onerror = reject;
+        img.src = fr.result;
+      };
+      fr.onerror = reject;
+      fr.readAsDataURL(file);
+    });
+  }
+  async function saveDefaultBackground(payload) {
+    const r = await fetch("/api/model-background", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+    });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
+    return j;
+  }
+  $("btnBgImage").onclick = () => $("bgImageFile").click();
+  $("bgImageFile").addEventListener("change", async () => {
+    const file = $("bgImageFile").files && $("bgImageFile").files[0];
+    if (!file) return;
+    try {
+      const dataUrl = await resizeBackgroundToDataUrl(file);
+      const j = await saveDefaultBackground({ role: "__default__", background: dataUrl });
+      state.settings.background = (j.look && j.look.bg) || "";
+      syncSkinCfg();
+      updateDefaultBackgroundUI();
+      toast(I18N.t("背景图已更新"));
+    } catch (e) {
+      $("sBgHint").textContent = I18N.t("上传失败：{msg}", { msg: e && e.message ? e.message : String(e) });
+    }
+    $("bgImageFile").value = "";
+  });
+  $("btnBgImageReset").onclick = async () => {
+    try {
+      await saveDefaultBackground({ role: "__default__", clear: true });
+      state.settings.background = "";
+      syncSkinCfg();
+      updateDefaultBackgroundUI();
+      toast(I18N.t("已清除背景图"));
+    } catch (e) {
+      $("sBgHint").textContent = I18N.t("清除失败：{msg}", { msg: e && e.message ? e.message : String(e) });
+    }
+  };
+
   // 纯浏览器里没有外壳工具栏，把「控制台」入口放进设置。
   // 每次打开重算：GTK 壳是在页面加载后才注入 __llamaShell，早判会判错。
   function updateConsoleEntry() {
@@ -543,6 +622,14 @@
   };
   $("sReset").onclick = () => {
     const keepRoot = state.settings.rootWorkspace || "";
+    const hadBackground = !!state.settings.background;
+    // 全局默认背景也恢复默认（内存 settings 清空 + sidecar 清理；模型卡自己的背景不受影响）。
+    if (hadBackground) {
+      fetch("/api/model-background", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ role: "__default__", clear: true }),
+      }).catch(() => {});
+    }
     // accentMigrated 是「已经做过旧 accent 语义迁移」的服务端标记，恢复默认时也要保留：
     // 否则下次在别的浏览器打开会再清一次（那次清的是刚设置的新值）。
     state.settings = Object.assign({}, DEF_SETTINGS, { rootWorkspace: keepRoot, accentMigrated: true });
