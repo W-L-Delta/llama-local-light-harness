@@ -13,6 +13,11 @@ import sys
 import unittest
 from pathlib import Path
 
+try:
+    from tests._js_comments import strip_js_comments
+except ImportError:  # 直接 `python tests/test_x.py` 时只有 tests 目录在 sys.path 上
+    from _js_comments import strip_js_comments
+
 ROOT = Path(__file__).resolve().parents[1]
 PANEL = ROOT / "panel"
 
@@ -30,7 +35,7 @@ JS_ID_REFS = [
     re.compile(r'querySelectorAll\("#([A-Za-z0-9_\-]+)"\)'),
 ]
 T_CALL = re.compile(r'\b(?:I18N\.t|T)\("((?:[^"\\]|\\.)+)"')
-DATA_I18N = re.compile(r'data-i18n(?:-title|-placeholder)?="([^"]+)"')
+DATA_I18N = re.compile(r'data-i18n(?:-title|-placeholder|-aria-label)?="([^"]+)"')
 DICT_KEY = re.compile(r'^\s*"((?:[^"\\]|\\.)+)"\s*:', re.M)
 API_CALL = re.compile(r'"(/api/[A-Za-z0-9_\-/?=&.]+)"')
 
@@ -40,9 +45,8 @@ def read(path):
 
 
 def strip_comments(text: str) -> str:
-    """去掉注释再扫 key：注释里常写 I18N.t("中文源") 这种示例，不该算真实词条。"""
-    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
-    return re.sub(r"(?m)(?<!:)//[^\n]*", "", text)
+    """字符串感知地去注释再扫 key：注释里的示例不算词条，字符串里的 /*、// 也不误吞。"""
+    return strip_js_comments(text)
 
 
 def unescape_js(text: str) -> str:

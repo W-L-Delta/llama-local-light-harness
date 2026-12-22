@@ -12,14 +12,51 @@
     return null;
   }
 
+  // ---- 弹窗焦点：可聚焦项 / Tab 首尾循环 / 打开入内 / 关闭还原（dialog 与设置弹窗共用）----
+  function dialogFocusables(mask) {
+    if (!mask || !mask.querySelectorAll) return [];
+    return Array.from(mask.querySelectorAll(
+      "button, input, textarea, select, a[href], [tabindex]:not([tabindex='-1'])"
+    )).filter((el) => !el.disabled && !el.hidden);
+  }
+  function trapDialogTab(mask, e) {
+    if (!mask || !e || e.key !== "Tab") return false;
+    const items = dialogFocusables(mask);
+    if (!items.length) return false;
+    const first = items[0], last = items[items.length - 1];
+    const active = document.activeElement;
+    const inside = !!(active && mask.contains && mask.contains(active));
+    if (e.shiftKey && (active === first || !inside)) { e.preventDefault(); last.focus(); return true; }
+    if (!e.shiftKey && (active === last || !inside)) { e.preventDefault(); first.focus(); return true; }
+    return false;
+  }
+  function focusDialog(mask, prefer) {
+    if (!mask || !mask.querySelector) return null;
+    const target = (prefer && mask.querySelector(prefer))
+      || mask.querySelector("input,textarea")
+      || mask.querySelector("[data-no]")
+      || dialogFocusables(mask)[0]
+      || mask.querySelector(".dlg");
+    if (target && typeof target.focus === "function") {
+      try { target.focus(); } catch (e) { /* 不可聚焦就保持现状 */ }
+    }
+    return target || null;
+  }
+  function restoreDialogFocus(el) {
+    if (!el || typeof el.focus !== "function") return;
+    if (document.contains && !document.contains(el)) return;
+    try { el.focus(); } catch (e) { /* 触发元素已移除 */ }
+  }
+
   // ---------------- 弹窗 ----------------
   function dialog({ title, body, ok = I18N.t("确定"), cancel = I18N.t("取消"), danger = false, onOpen, className = "" }) {
     return new Promise((resolve) => {
+      const prevFocus = document.activeElement;
       const mask = document.createElement("div");
       mask.className = "dlg-mask";
       const titleId = "dlg-h-" + Math.random().toString(36).slice(2, 8);
-      // 无障碍（审计 P3-18）：role/aria-modal/aria-labelledby + Tab 焦点陷阱
-      mask.innerHTML = `<div class="dlg${className ? " " + className : ""}" role="dialog" aria-modal="true" aria-labelledby="${titleId}">
+      // 无障碍（审计 P3-18）：role/aria-modal/aria-labelledby + tabindex + Tab 焦点陷阱
+      mask.innerHTML = `<div class="dlg${className ? " " + className : ""}" role="dialog" aria-modal="true" aria-labelledby="${titleId}" tabindex="-1">
         <div class="dlg-h" id="${titleId}">${esc(title)}</div>
         <div class="dlg-b">${body}</div>
         <div class="dlg-f">
@@ -29,16 +66,18 @@
       document.body.appendChild(mask);
       const box = mask.querySelector(".dlg");
       let done = false;
-      const close = (v) => { if (done) return; done = true; mask.remove(); document.removeEventListener("keydown", onKey); resolve(v); };
+      const close = (v) => {
+        if (done) return;
+        done = true;
+        mask.remove();
+        document.removeEventListener("keydown", onKey);
+        restoreDialogFocus(prevFocus);
+        resolve(v);
+      };
       const onKey = (e) => {
         if (e.key === "Tab") {
           // 焦点在弹窗内循环，不要 Tab 到背后的页面（审计 P3-18）
-          const items = Array.from(mask.querySelectorAll(
-            "button, input, textarea, select, a[href], [tabindex]:not([tabindex='-1'])"));
-          if (!items.length) return;
-          const first = items[0], last = items[items.length - 1];
-          if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-          else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+          trapDialogTab(mask, e);
           return;
         }
         if (e.key !== "Escape" || e.isComposing || e.keyCode === 229) return;
@@ -53,6 +92,7 @@
       if (onOpen) onOpen(box, close);
       const first = box.querySelector("input,textarea");
       if (first) setTimeout(() => { first.focus(); first.select && first.select(); }, 30);
+      else focusDialog(mask);   // 无输入框的确认框：焦点进弹窗（取消按钮/容器），不能留在背景
     });
   }
   function fieldHTML(f) {
@@ -155,6 +195,10 @@ function resizeImageToDataUrl(file, size) {
   // ---- 显式导出：classic script 之间只通过这份清单通信 ----
   window.dialog = dialog;
   window.topDialogMask = topDialogMask;
+  window.dialogFocusables = dialogFocusables;
+  window.trapDialogTab = trapDialogTab;
+  window.focusDialog = focusDialog;
+  window.restoreDialogFocus = restoreDialogFocus;
   window.fieldHTML = fieldHTML;
   window.confirmDlg = confirmDlg;
   window.pickFolder = pickFolder;

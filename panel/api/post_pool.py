@@ -1,7 +1,28 @@
 """常驻池类接口：开关、模型集合、实例启动/停止。"""
 from __future__ import annotations
 
+from .post_sys import _tune_busy
+
+
+def _job_busy(A) -> bool:
+    """后台任务进行中？假 A 可能没有 JOB（只测配置分支的轻量桩），取不到按空闲。"""
+    job = getattr(A, "JOB", None)
+    if job is None:
+        return False
+    try:
+        snapshot = job.snapshot()
+    except Exception:  # noqa: BLE001
+        return False
+    return isinstance(snapshot, dict) and snapshot.get("running") is True
+
+
 def post_5_pool(h, path, payload, A):
+    # 精调/后台任务进行中不动池配置与实例：精调会临时停服务并测显存，外部再启停
+    # 模型实例会污染候选测速，甚至和精调收尾互相抢端口/显存（与 restart/stop 对齐）。
+    if _tune_busy(A):
+        return h._error("自动精调进行中，完成后再修改常驻池", 409)
+    if _job_busy(A):
+        return h._error("已有操作在进行中", 409)
     values = A.parse_conf()
     old = A.pool_cfg(values)
     old_map = A.pool_port_map(values)      # 旧集合的端口：删角色时要按它停实例
@@ -88,6 +109,8 @@ def post_5_pool(h, path, payload, A):
 
 
 def post_6_pool_instance(h, path, payload, A):
+    if _tune_busy(A):
+        return h._error("自动精调进行中，完成后再操作常驻实例", 409)
     role = str(payload.get("role") or "").strip().lower()
     action = str(payload.get("action") or "start").strip().lower()
     if action not in ("start", "stop"):

@@ -18,7 +18,7 @@
 |---|---|
 | [ARCHITECTURE.md](ARCHITECTURE.md) | 架构、数据流、服务端控制面、前端与安全设计 |
 | [DEVELOPMENT.md](DEVELOPMENT.md) | 目录结构、测试、发布打包与示例图片约束 |
-| [RELEASING.md](RELEASING.md) | 版本/资产命名、Windows 预编译包与源码包的构建、发布检查清单 |
+| [RELEASING.md](RELEASING.md) | 版本/资产命名、双平台源码包（`TLH-<tag>-win.zip` / `TLH-<tag>-linux.zip`）构建、发布检查清单 |
 | [INSTALL-CONTRACT.md](INSTALL-CONTRACT.md) | 两个安装器的共享契约：`llama-assets.json`、校验、降级、退出码 |
 | [agent-mode-verification.md](agent-mode-verification.md) | 服务端控制面验收清单与回归基线（维护者） |
 

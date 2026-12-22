@@ -360,13 +360,13 @@
       mtpTouched = false;
       applyScanFiles(baseFiles);
       refreshPicks();
-      syncTrust();
+      trustCtl.sync();
     });
     pathInput.addEventListener("change", async () => {
       mtpTouched = false;
       await scanNearPath();
       refreshPicks();
-      syncTrust();
+      trustCtl.sync();
     });
     mmSel.addEventListener("change", syncMmHint);
     engSel.addEventListener("change", syncEngramHint);
@@ -387,7 +387,7 @@
         mtpTouched = false;
         await scanNearPath();
         refreshPicks();
-        syncTrust();
+        trustCtl.sync();
       };
     }
     const nmMmBrowse = mask.querySelector("#nmMmBrowse");
@@ -435,111 +435,7 @@
       };
     }
 
-    // ---- 信任等级：按模型能力自动填充，改了就警告 ----
-    const trustSel = mask.querySelector("#nmTrust");
-    const trustAutoEl = mask.querySelector("#nmTrustAuto");
-    const trustHint = mask.querySelector("#nmTrustHint");
-    const trustCustomEl = mask.querySelector("#nmTrustCustom");
-    const trustAskEl = mask.querySelector("#nmTrustAsk");
-    const tierSel = mask.querySelector("#nmToolTier");
-    const tierHint = mask.querySelector("#nmTierHint");
-    let autoTrust = "standard", autoInfo = null, trustTouched = false;
-    let autoTier = "tier2", tierTouched = false;
-
-    const syncTrustHint = () => {
-      const cur = trustSel.value;
-      trustCustomEl.style.display = cur === "custom" ? "flex" : "none";
-      if (autoInfo) {
-        trustAutoEl.innerHTML = T("自动判定：<b>{label}</b>（{reasons}）", {
-          label: esc(T(autoInfo.label || autoInfo.level)),
-          reasons: esc((autoInfo.reasons || []).map(trustReasonText).join(" · ")),
-        }) + (autoInfo.lenient_ok ? "<br>" + esc(T("这个模型能力足以用「宽松」，但宽松等于基本不设防。")) : "");
-      } else {
-        trustAutoEl.textContent = "";
-      }
-      if (cur !== autoTrust) {
-        trustHint.style.color = "var(--amber)";
-        trustHint.textContent = T("⚠ 已偏离自动判定（{label}）：{desc}", {
-          // 表里的 label/desc 是中文源文，必须再包一层 T()，否则英文界面会漏中文（F-02）
-          label: T((TRUST_META[autoTrust] || {}).label || ""),
-          desc: T((TRUST_META[cur] || {}).desc || ""),
-        });
-      } else {
-        trustHint.style.color = "";
-        trustHint.textContent = "";
-      }
-    };
-
-    const syncTrust = async () => {
-      const f = currentModel();
-      if (!f) return;
-      try {
-        const r = await fetch("/api/trust/suggest?file=" + encodeURIComponent(f), { cache: "no-store" });
-        const j = await r.json();
-        if (!r.ok) return;
-        autoInfo = j;
-        autoTrust = j.level;
-        autoTier = j.tools_tier || "tier2";
-        if (!trustTouched) trustSel.value = j.level;
-        if (tierSel && !tierTouched && (autoTier === "tier1" || autoTier === "tier2" || autoTier === "tier3")) {
-          tierSel.value = autoTier;
-        }
-        if (tierHint) tierHint.textContent = T("自动推荐：{label}；建卡后可在左栏「信任与权限」调整", {
-          label: T({ tier1: "档 1", tier2: "档 2", tier3: "档 3" }[autoTier] || "档 2"),
-        });
-        syncTrustHint();
-      } catch (e) { /* 判定失败就用默认 */ }
-    };
-    if (tierSel) {
-      tierSel.addEventListener("change", () => {
-        tierTouched = true;
-        if (tierHint) tierHint.textContent = T("已手动选择；建卡后可在左栏「信任与权限」调整");
-      });
-    }
-
-    const confirmNever = () => {
-      const line1 = T(
-        "要把「询问」改成「从不询问」吗？\n\n"
-        + "此后这张卡在下列操作上【不再弹窗】：\n"
-        + "  • 执行命令（shell）\n"
-        + "  • 删除文件（delete）\n"
-        + "  • 写入 / 修改文件（含工作区内）\n\n"
-        + "仍然会问的只剩两种：\n"
-        + "  • 目标在工作区外（每一次都问）\n"
-        + "  • 某个工具超过本轮次数上限（每一次都问）\n\n"
-        + "模型可以在无人值守的情况下连续改文件、删文件、执行命令。\n"
-        + "审计日志仍会记录，但不会阻止。");
-      if (!confirm(line1)) return false;
-      return confirm(T("最后确认：确定关闭这张卡的所有审批提示？此选择会写进配置文件。"));
-    };
-    trustAskEl.addEventListener("change", () => {
-      if (trustAskEl.value === "never" && !confirmNever()) trustAskEl.value = "kind";
-    });
-
-    trustSel.addEventListener("change", () => {
-      const v = trustSel.value;
-      if (v !== autoTrust) {
-        const wider = (TRUST_RANK[v] || 0) > (TRUST_RANK[autoTrust] || 0) || v === "custom";
-        const msg = wider
-          ? T("自动判定是「{auto}」，你要改成「{next}」。\n\n{desc}\n\n放宽后模型连续误操作的机会会变大（尤其小模型/工具调用不稳的）。确定改吗？", {
-            auto: T((TRUST_META[autoTrust] || {}).label || ""),
-            next: T((TRUST_META[v] || {}).label || ""),
-            desc: T((TRUST_META[v] || {}).desc || ""),
-          })
-          : T("自动判定是「{auto}」，收紧成「{next}」：\n\n{desc}\n\n会更频繁打断你。确定改吗？", {
-            auto: T((TRUST_META[autoTrust] || {}).label || ""),
-            next: T((TRUST_META[v] || {}).label || ""),
-            desc: T((TRUST_META[v] || {}).desc || ""),
-          });
-        if (!confirm(msg)) {
-          trustSel.value = autoTrust;
-          syncTrustHint();
-          return;
-        }
-      }
-      trustTouched = true;
-      syncTrustHint();
-    });
+    const trustCtl = initNewCardTrust(mask, currentModel);
 
     const close = () => mask.remove();
     mask.querySelector("#nmCancel").onclick = close;
@@ -567,9 +463,9 @@
             n_cpu_moe: nmCpuCount,
             ctx: Number(mask.querySelector("#nmCtx").value) || 32768,
             ngl: Number(mask.querySelector("#nmNgl").value) || 99,
-            trust: trustSel.value,
-            trust_ask: trustAskEl.value,
-            tools_tier: tierSel ? tierSel.value : autoTier }),
+            trust: trustCtl.trustSel.value,
+            trust_ask: trustCtl.trustAskEl.value,
+            tools_tier: trustCtl.tierSel ? trustCtl.tierSel.value : trustCtl.autoTier }),
         });
         const j = await r.json();
         if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
@@ -599,7 +495,7 @@
     rebuildEngramOptions();
     rebuildMtpOptions();
     refreshPicks();
-    syncTrust();
+    trustCtl.sync();
   }
 
   document.addEventListener("click", async (e) => {

@@ -73,10 +73,19 @@ WEB = ROOT / "web"
 # 2026-12-23 Prefill 实时进度条（prompt.progress 协议/解析/loop 接线、agent-status 进度条 DOM/CSS、
 # agent-render planner 映射、chat i18n、表格列竖线）后最终实测 web **541,483 B** /
 # 聊天页 **434,970 B**（chat-refresh.css 39,060 B、chat-layout.css 11,322 B、agent-render.js 22,514 B）；
-# 显式上调 TOTAL_BUDGET=546,000、CHAT_BUDGET=438,500（约 0.8% 余量）；agent-render 仍只是事件渲染，
-# 因新增 prompt.progress 的少量映射，单独阈值从 22,000 上调到 23,000（实测 22,514）。
-TOTAL_BUDGET = 546_000
-CHAT_BUDGET = 438_500
+# 2026-12-23 聊天页 3 个大 JS 模块按职责拆分（core→markdown.js、render-msg→render-meta.js、
+# events-settings→settings-markup.js；只移函数/模板、不改行为，新叶子模块仍 IIFE + 显式导出）。
+# 实测 web **542,974 B** / 聊天页 **436,461 B**（拆出 3 个叶子模块的包装与导出清单 +约 1.5KB），
+# 在当次 TOTAL_BUDGET=546,000 / CHAT_BUDGET=438,500 内。
+# 2026-12-23 全量审计修复（前端行为/安全）：聊天侧 FE-02 启动失败恢复输入、FE-03 后台回合低频对账、
+# FE-06 代码块缓存随 showSpaces、FE-11 切会话重取审批、FE-14 动态 aria 随语言、FE-16 弹窗焦点、
+# FE-17 ask 卡片移出气泡、FE-18 sReset 清 llamaDirty、FE-21 发送锁；SEC-03 审批弹窗展示服务端
+# reason/risks；控制台侧 `web/assets/i18n.js` 加 aria-label 支持（+约 330 B）。这些是行为修复，
+# 实测 web **553,111 B** / 聊天页 **446,195 B**；显式上调 TOTAL_BUDGET=556,000、CHAT_BUDGET=448,000
+# （约 0.5% 余量）。agent-render 因启动锁/失败恢复到 22,993 B，单独阈值 23,000 → 24,000（仍只是
+# 事件渲染；若再长逻辑请抽到 agent-status/agent-runs 等，而不是塞进本文件）。
+TOTAL_BUDGET = 556_000
+CHAT_BUDGET = 448_000
 MAX_SINGLE_FILE = 40_000        # 单个文件上限（现在最大是 assets/chat.css 约 39.4KB）
 
 SOURCE_SUFFIXES = {".js", ".css", ".html"}
@@ -132,7 +141,9 @@ class BundleBudgetCase(unittest.TestCase):
             # 2026-12-22：tool.ask（ask_user 内嵌提问）需要额外的非终止事件接线与卡片收尾；
             # agent-render 实测约 20.9KB，显式上调到 22KB（仍然只消费事件、不组装 prompt/循环）。
             # 2026-12-23：prompt.progress → prefill 动作的少量映射（不组装 prompt/循环），实测 22,514 B。
-            self.assertLess(files[name], 23_000, f"{name} 变胖了，检查是不是又长出了控制面逻辑")
+            # 2026-12-23 审计修复：FE-02/FE-21 的发送启动锁与首个事件前失败恢复、FE-03 失败后主动对账、
+            # SEC-03 审批 reason/risks 透传，agent-render 实测 22,993 B → 单独阈值 24,000 B。
+            self.assertLess(files[name], 24_000, f"{name} 变胖了，检查是不是又长出了控制面逻辑")
 
     def test_no_build_step_added(self):
         """零构建步骤是硬约束：web/ 下不允许出现打包产物或 package.json。"""

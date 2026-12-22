@@ -66,7 +66,7 @@ Linux has no WinForms shell by default: `open-panel.sh` opens the browser UI. Th
 > - [ModelScope](https://modelscope.cn/models)
 > - [hf-mirror (Hugging Face mirror in China)](https://hf-mirror.com/)
 >
-> Search for the model name + GGUF and pick a quantisation that fits your VRAM (for example `Q4_K_M`); put it in `models/`, or pass `-Model` during setup.
+> Search for the model name + GGUF and pick a quantisation that fits your VRAM (for example `Q4_K_M`); put it in `models/` (that is all Linux needs; on Windows you can also pass `-Model <gguf>` during setup to write it into the config).
 >
 > The Windows source package uses `setup.ps1` to check the environment and build the shell; it still requires Python 3.10+, WebView2 Runtime, and llama.cpp. The Linux package still depends on system Python and systemd.
 > Backend options, mirrors, manual setup, upgrades and uninstall are covered in [docs/INSTALL.md](docs/INSTALL.md).
@@ -82,10 +82,11 @@ Linux has no WinForms shell by default: `open-panel.sh` opens the browser UI. Th
 - Workspace-oriented sessions; sessions are bound to a model
 - Copy / regenerate / delete the latest answer, with token count, tok/s, and completion time
 - Same-model parallel chats across sessions (bounded by the model's parallel slots)
+- The input area edits the current model card's single-turn limit (`max_tokens`, 16–32768, applied to the next message)
 
 ### Console and tuning
 
-- Per-model-card launch parameters, sampling, KV quantisation, context, parallelism, vision projection, `max_tokens`, and model prompt
+- Per-model-card launch parameters, sampling, KV quantisation, context, parallelism, vision projection, and model prompt
 - **One-click recommendation**: suggests parameters from your GPU, GGUF metadata, use case, context and parallel needs; preview, edit, then write only the current card
 - **Auto-tuning**: finds better parameters with real probes and measured speed
 - Chat speed test, run logs, config backups and rollback

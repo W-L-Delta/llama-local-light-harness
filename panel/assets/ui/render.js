@@ -164,12 +164,12 @@
                 : ((pool.models || []).includes(m.role) ? T(" · 未启动（端口 {port}）", { port: inst.port }) : "")))
         : "";
       return `<div class="model ${folded && i >= FOLD_AFTER ? "beyond-fold" : ""} ${m.role === state.selected ? "selected" : ""} ${missing ? "missing" : ""}" data-role="${esc(m.role)}" role="button" tabindex="0">
-        ${m.builtin === false ? `<span class="m-del" data-del="${esc(m.role)}" title="${esc(T("删除这张模型卡"))}">×</span>` : ""}
+        ${m.builtin === false ? `<span class="m-del" role="button" tabindex="0" data-del="${esc(m.role)}" aria-label="${esc(T("删除这张模型卡"))}" title="${esc(T("删除这张模型卡"))}">×</span>` : ""}
         <div class="m-top">
           <span class="m-name">${(running || resident) ? '<i class="run-dot"></i>' : ""}${esc(name)}</span>
           <span class="m-top-actions">
-            <span class="m-rename" data-rename="${esc(m.role)}" title="${esc(T("修改这张卡的显示名"))}">${esc(T("改名"))}</span>
-            <span class="m-copy" data-copy="${esc(m.alias)}" title="${esc(T("复制模型 ID"))}">${esc(T("复制"))}</span>
+            <span class="m-rename" role="button" tabindex="0" data-rename="${esc(m.role)}" title="${esc(T("修改这张卡的显示名"))}">${esc(T("改名"))}</span>
+            <span class="m-copy" role="button" tabindex="0" data-copy="${esc(m.alias)}" title="${esc(T("复制模型 ID"))}">${esc(T("复制"))}</span>
             ${missing ? `<span class="m-slot">${esc(m.role)}</span>` : `<span class="m-badge">${esc(quantOf(m.file))}</span>`}
           </span>
         </div>

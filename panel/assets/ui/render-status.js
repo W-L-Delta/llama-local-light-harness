@@ -344,36 +344,8 @@
     });
   }
 
-  // ---------------- 调参参考（按本机 + 当前模型动态生成） ----------------
-  let tipsLast = null;
-  let tipsSeq = 0;
-  const TIP_TEXT = {
-    no_model: "未选择模型。",
-    no_gpu: "未检测到可用 NVIDIA 显卡；以下建议只适用于 CPU 推理。",
-    ngl_all: "-ngl 已是全部 {layers} 层上 GPU；再往上加没有收益，往下调通常省不了多少显存、却会明显掉速度。",
-    ngl_partial: "-ngl 当前只 {ngl}/{layers} 层上 GPU；显存有余量时优先提高它，接近上限时再考虑降低（速度会掉）。",
-    ngl_unknown: "模型层数未知；先按当前值和实测显存调整。",
-    vram_high: "显存已用 {used}/{total} MiB（{pct}%）；优先降 ctx 或 KV 量化，再考虑降 ngl / 换量化。",
-    vram_headroom: "显存还有余量（约 {free}/{total} MiB）；可以尝试提高 ngl 或上下文，再用测速验证。",
-    ctx_over_train: "上下文 {ctx} 超过模型训练上下文 {train}；建议降到 {train} 以内。",
-    ctx_large: "当前上下文 {ctx} tokens，KV 估算约 {kv} MiB（混合注意力只算全注意力层）；长上下文先看 KV 占用。",
-    kv_quant: "当前 KV 估算约 {kv} MiB（{ctk}/{ctv}）；显存紧张可试 q8_0→q4_0，质量略降。",
-    kv_low: "KV 已经是 {ctk}/{ctv}，继续压缩空间有限；优先降 ctx。",
-    flash_off: "Flash Attn 关闭；llama.cpp 支持时开启通常更省显存、更快。",
-    moe_hint: "检测到 MoE（{experts} experts）；可试 --n-cpu-moe 把专家放内存，显存降、速度也会降。",
-    moe_active: "已启用 CPU MoE（--cpu-moe / --n-cpu-moe）：专家在 CPU，优先保证注意力层在 GPU。",
-    parallel: "并发 {parallel} × 每会话 ctx = 总上下文 {ctx}；并发越高总 KV 越大。",
-    engram_mode_unset: "检测到 Engram 表（{size} GB），但 `engram_mode` 没配：现在按普通权重估算；设为 ssd / ram / vram 后预算才分开。",
-    engram_ssd: "Engram 表按 SSD 分页（{size} GB）：显存/内存都不计整张表，只留 {cache} MiB 行缓存（OS page cache 另算）。",
-    engram_ram: "Engram 表常驻内存（{size} GB）：内存预算已加回。",
-    engram_vram: "Engram 表常驻显存（{size} GB）：显存预算已加回，可能放不下；放不下会启动失败，建议改 SSD / 内存。",
-    bench: "最近一次测速：{tps} tok/s（短文本单次测速，实测深度约 {depth} tokens；不代表长上下文速度）。",
-    recommend_hint: "需要按用途 / 质量 / 并发重算一套具体数值：点右上角「一键推荐」。",
-  };
-  const TIP_META = "本机 {gpu} · 显存已用 {used}/{total} MiB · {model} · ngl {ngl}/{layers} · ctx {ctx}";
-
-  // 2026-12-22 控制台改版后左侧「调参参考」卡已删除；保留 TIP_TEXT/TIP_META 数据兼容旧测试，
-  // 渲染入口清空且不再查询已删除的 DOM id / 请求接口。
+  // 2026-12-22 控制台改版后左侧「调参参考」卡已删除：渲染入口保留为空函数供旧调用，
+  // 不再保留已无人引用的旧提示词表，也不再查询已删除的 DOM id / 请求接口。
   function renderTips() {}
   async function refreshTips() {}
 

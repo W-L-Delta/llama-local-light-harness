@@ -16,6 +16,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+try:  # `-m unittest tests.x`（包模式）与 `discover -s tests`（tests 目录在 sys.path）两种入口都可用
+    from tests._console import console_en, render_card_source
+except ImportError:  # 直接 `python tests/test_x.py` 时只有 tests 目录在 sys.path 上
+    from _console import console_en, render_card_source
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "panel"))
 
@@ -363,7 +368,7 @@ class _H:
 
 class AiGuardTest(unittest.TestCase):
     def test_new_card_ui_has_engram_mtp_discovery(self):
-        js = (ROOT / "panel" / "assets" / "ui" / "render-card.js").read_text(encoding="utf-8")
+        js = render_card_source()
         for needle in ("nmEngram", "nmMtp", "nmMtpOn", "embeddedEngramFor",
                        "sameAttach", "applyScanFiles", "refreshPicks", "mtp_on"):
             self.assertIn(needle, js)
@@ -374,7 +379,7 @@ class AiGuardTest(unittest.TestCase):
         self.assertIn("if (engBrowse) engBrowse.disabled = false;", js)
         self.assertIn("if (embedded && engSel.value)", js)
         self.assertIn('T("外置 Engram 表：{file}（将替换内置表）"', js)
-        ui = (ROOT / "panel" / "assets" / "ui" / "i18n-en.js").read_text(encoding="utf-8")
+        ui = console_en()
         for key in ("Engram 表（自动发现；不需要外置表时留空）", "MTP 草稿文件（可选）",
                     "启用 MTP", "内置 Engram 表：{file}（自动随主模型分片加载）",
                     "外置 Engram 表：{file}（将替换内置表）", "外置表替代内置表",
@@ -392,7 +397,7 @@ class AiGuardTest(unittest.TestCase):
     def test_card_parts_and_recommendation_ui(self):
         render = (ROOT / "panel" / "assets" / "ui" / "render.js").read_text(encoding="utf-8")
         recommend = (ROOT / "panel" / "assets" / "ui" / "recommend.js").read_text(encoding="utf-8")
-        ui = (ROOT / "panel" / "assets" / "ui" / "i18n-en.js").read_text(encoding="utf-8")
+        ui = console_en()
         for needle in ("m.engram_quant", "m.mtp_size", "m.mmproj_size", "m.bundle_size"):
             self.assertIn(needle, render)
         self.assertIn("r.parts", recommend)

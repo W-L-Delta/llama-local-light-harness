@@ -30,19 +30,19 @@
   `turn.finished(finish_reason="error")`，落一条 `failed: true` 的助手消息。
 - **工具超限**：某个工具本轮调用次数超过上限（或上限为 0）时，不是拒绝，而是强制一次审批；
   允许后照常执行，下次再调再问。审批不写 `asked`，避免一次批准绕过限额。
+
+纯数据形状辅助（消息 / 工具参数 / 请求 payload）在 `agent.loop_messages`，收尾纯辅助在
+`agent.loop_finalize`；本模块只保留状态编排、流式回合与工具轮处理。
 """
 
 from __future__ import annotations
 
-import json
-import re
-import secrets
 import time
 from itertools import count
 from typing import Any, Iterator, Mapping, Sequence
 
-from agent.events import Builder, Event, MessageDelta, PromptProgress
-from agent.executor import ExecutionCancelled, ToolOutcome
+from agent.events import Builder, ErrorEvent, Event, MessageDelta, PromptProgress, TurnFinished
+from agent.executor import ExecutionCancelled
 from agent.prompt import (SEP, PromptInput, assemble, build_system, cap_reasoning,
                           is_en_lang, sanitize_answer)
 from agent.transport import StreamAborted, StreamEnd, StreamInterrupted, TransportError
@@ -60,6 +60,20 @@ from agent.loop_finalize import (
     _rollback_user,
     _usage_event,
     _usage_payload,
+)
+from agent.loop_messages import (
+    TRIM_KEEP,
+    _append_tool,
+    _cancel_messages,
+    _created_item,
+    _failed_message,
+    _limit_of,
+    _normalize_call,
+    _parse_arguments,
+    _payload,
+    _persist_round,
+    _tool_message,
+    _trim_written_args,
 )
 
 # 达到每工具上限后不熔断，改为"每一次调用都要问"（既定）。
@@ -114,6 +128,8 @@ class _Turn:
         self.usage_sent = False
         # 本轮新建/修改的文件（旧路径的 turnFiles → msg.created，前端画文件药丸）
         self.created: list[dict[str, str]] = []
+        # 已发出 tool.call、还没发 tool.result 的 call_id：异常收尾时要补回执
+        self.open_calls: list[str] = []
         self.system = build_system(prompt_input) if prompt_input is not None else ""
         # 每轮在 run_turn 里新建一份（多轮不能互相摊时间）；这里先占位。
         self.timing: _Timing | None = None
@@ -170,7 +186,14 @@ def run_turn(
         error_id_factory=error_id_factory, image_resolver=image_resolver,
     )
     yield t.builder.started(t.turn, view.conv, view.alias)
+    try:
+        yield from _run_rounds(t)
+    except Exception as exc:  # noqa: BLE001 - 控制面/落库/协议异常都要有终止帧并落失败占位
+        yield from _crash_finish(t, exc)
 
+
+def _run_rounds(t: _Turn):  # noqa: ANN201 - 生成器，产出协议事件
+    """正常的多轮循环（含轮数用尽后的强制收尾轮）；异常由 `run_turn` 统一收尾。"""
     for round_no in range(t.max_rounds):
         # 每轮一份计时和 usage：多轮工具对话不能把上一轮的时间/token 混到最后一轮
         t.timing = _Timing()
@@ -286,13 +309,19 @@ def _run_tool_round(t: _Turn, result: _Round):  # noqa: ANN201
         name = str(call["function"].get("name") or "")
         args = _parse_arguments(call["function"].get("arguments"))
         if _aborted(t.signal):
-            _persist_round(t.session, assistant_msg, round_tools)
+            pending_calls = assistant_msg["tool_calls"][index:]
+            # 一次写入：assistant(全部 calls) + 已完成的回执 + 未执行调用的取消回执。
+            _persist_round(t.session, assistant_msg,
+                           [*round_tools, *_cancel_messages(pending_calls, CANCEL_NOTE)])
             yield from _cancel_calls(t.builder, t.session, t.msgs_history,
-                                     assistant_msg["tool_calls"][index:], t.turn, t.usage, t.timing,
-                                     created=t.created)
+                                     pending_calls, t.turn, t.usage, t.timing,
+                                     created=t.created, persist=False,
+                                     open_calls=t.open_calls)
             return True
 
-        yield t.builder.tool_call(call["id"], name, args)
+        call_event = t.builder.tool_call(call["id"], name, args)
+        t.open_calls.append(call_event.call_id)
+        yield call_event
         t.counts[name] = t.counts.get(name, 0) + 1
         limit = _limit_of(t.view, name)
         force = ""
@@ -323,15 +352,25 @@ def _run_tool_round(t: _Turn, result: _Round):  # noqa: ANN201
                     )
                     outcome = t.executor.resume(pending, signal=t.signal)
         except ExecutionCancelled:
-            _persist_round(t.session, assistant_msg, round_tools)
+            pending_calls = assistant_msg["tool_calls"][index + 1:]
+            # 当前调用与剩余未执行调用都补取消回执，和 assistant 一起一次落库。
+            _persist_round(t.session, assistant_msg,
+                           [*round_tools, _tool_message(call["id"], CANCEL_NOTE),
+                            *_cancel_messages(pending_calls, CANCEL_NOTE)])
             yield t.builder.tool_result(call["id"], False, CANCEL_NOTE, False)
-            _append_tool(t.msgs_history, t.session, call["id"], CANCEL_NOTE)
-            yield from _cancel_calls(t.builder, t.session, t.msgs_history,
-                                     assistant_msg["tool_calls"][index + 1:],
-                                     t.turn, t.usage, t.timing, created=t.created)
+            if call["id"] in t.open_calls:
+                t.open_calls.remove(call["id"])
+            t.msgs_history.append(_tool_message(call["id"], CANCEL_NOTE))
+            yield from _cancel_calls(t.builder, t.session, t.msgs_history, pending_calls,
+                                     t.turn, t.usage, t.timing, created=t.created,
+                                     persist=False, open_calls=t.open_calls)
             return True
 
-        yield t.builder.tool_result(call["id"], outcome.ok, outcome.output, outcome.truncated)
+        result_event = t.builder.tool_result(call["id"], outcome.ok, outcome.output,
+                                             outcome.truncated)
+        if call["id"] in t.open_calls:
+            t.open_calls.remove(call["id"])
+        yield result_event
         # 旧路径在工具成功后做两件事：把写/改的正文参数裁成摘要（省上下文），
         # 并记下新建文件给前端画药丸。顺序与旧 `tools.js` 一致。
         _trim_written_args(call, args, outcome)
@@ -425,121 +464,70 @@ def _cancel_calls(builder: Builder, session: Any, msgs_history: list[dict[str, A
                   pending: Sequence[Mapping[str, Any]], turn: str,
                   usage: Mapping[str, Any] | None,
                   timing: "_Timing | None" = None,
-                  created: Sequence[Mapping[str, str]] | None = None) -> Iterator[Event]:
-    """取消剩余工具：每个 call 都要有 result，历史里也要补上占位。"""
+                  created: Sequence[Mapping[str, str]] | None = None,
+                  *, persist: bool = True,
+                  open_calls: list[str] | None = None) -> Iterator[Event]:
+    """取消剩余工具：每个 call 都要有 result，历史里也要补上占位。
+
+    persist=False：调用方已用 `_persist_round` 一次写完全部取消回执，这里只发事件、
+    改内存历史；open_calls 用于异常兜底时知道还有哪些调用没回执。
+    """
     for call in pending:
-        yield builder.tool_call(call["id"], str(call["function"].get("name") or ""),
-                                _parse_arguments(call["function"].get("arguments")))
-        yield builder.tool_result(call["id"], False, CANCEL_NOTE, False)
-        _append_tool(msgs_history, session, call["id"], CANCEL_NOTE)
+        call_id = str(call["id"])
+        call_event = builder.tool_call(call_id, str(call["function"].get("name") or ""),
+                                       _parse_arguments(call["function"].get("arguments")))
+        if open_calls is not None:
+            open_calls.append(call_event.call_id)
+        yield call_event
+        result_event = builder.tool_result(call_id, False, CANCEL_NOTE, False)
+        if open_calls is not None and call_id in open_calls:
+            open_calls.remove(call_id)
+        yield result_event
+        if persist:
+            _append_tool(msgs_history, session, call_id, CANCEL_NOTE)
+        else:
+            msgs_history.append(_tool_message(call_id, CANCEL_NOTE))
     yield from _finish_abort(builder, session, turn, "", "", "", usage, timing, created=created)
 
 
-# ---------------------------------------------------------------- 消息形状
+def _crash_finish(t: _Turn, exc: BaseException) -> Iterator[Event]:
+    """未预期异常的统一收尾：补 tool 回执 → error → failed 占位落库 → turn.finished(error)。
 
-
-def _persist_round(session: Any, assistant_msg: Mapping[str, Any],
-                   tool_msgs: Sequence[Mapping[str, Any]]) -> None:
-    """按「assistant(tool_calls) → tool…」的顺序落库（与旧 `send()` 的 save 顺序一致）。"""
-    _persist(session, assistant_msg)
-    for message in tool_msgs:
-        _persist(session, message)
-
-
-def _created_item(name: str, outcome: ToolOutcome) -> dict[str, str] | None:
-    """write/edit 成功后返回本轮新建/修改的文件（旧 `createdPath()`，tools-ui.js:107）。"""
-    if not outcome.ok or name not in ("write_file", "edit_file"):
-        return None
-    match = re.search(r"已(?:写入|追加|修改)\s+([^（\n]+)", str(outcome.output or ""))
-    if not match:
-        return None
-    path = match.group(1).strip()
-    return {"path": path, "name": path.replace("\\", "/").rsplit("/", 1)[-1]}
-
-
-def _trim_written_args(call: dict[str, Any], args: Mapping[str, Any],
-                       outcome: ToolOutcome) -> None:
-    """把 write/edit 的正文参数换成 `{path, chars, appended, trimmed}`（旧 `trimWrittenArgs`）。
-
-    迁移后浏览器不再组装历史，这一步必须由服务端做：否则每写一个文件，历史里就会
-    多留一整份正文（assistant 参数一份、tool 结果一份），上下文白白翻倍。
+    落库失败 / 重复 call_id / 执行面 bug 等非 transport 异常若直接向外抛，会话会停在
+    「有 tool_calls 无回执」或只剩孤提问。这里按 `_fail` 的语义收尾，并用事件对象直接
+    兜底，保证消费方一定能拿到终止帧。
     """
-    if not outcome.ok:
+    detail = "服务端控制面异常：" + (str(exc) or type(exc).__name__)
+    builder = t.builder
+    if builder.is_finished:
         return
-    fn = call.get("function")
-    if not isinstance(fn, dict):
-        return
-    if str(fn.get("name") or "") not in ("write_file", "edit_file"):
-        return
-    content = args.get("content") if isinstance(args.get("content"), str) else ""
-    new_text = args.get("new") if isinstance(args.get("new"), str) else ""
-    if len(content) < TRIM_KEEP and len(new_text) < TRIM_KEEP:
-        return
-    slim = {
-        "path": str(args.get("path") or args.get("file") or ""),
-        "chars": len(content) or len(new_text),
-        "appended": bool(args.get("append")),
-        "trimmed": True,
-    }
-    fn["arguments"] = json.dumps(slim, ensure_ascii=False)
-
-
-def _append_tool(msgs_history: list[dict[str, Any]], session: Any,
-                 call_id: str, content: str) -> None:
-    """工具消息同时进本次请求历史与落库通道（前端每个 push 后面都跟一次 save）。"""
-    message = {"role": "tool", "tool_call_id": call_id, "content": content}
-    msgs_history.append(message)
-    _persist(session, message)
-
-
-def _payload(view: SessionView, messages: Sequence[Mapping[str, Any]],
-             tools: Sequence[Mapping[str, Any]] | None,
-             chat_template_kwargs: Mapping[str, Any] | None) -> dict[str, Any]:
-    payload: dict[str, Any] = {
-        "model": view.alias,
-        "messages": list(messages),
-        "max_tokens": view.max_tokens,
-        "stream": True,
-        "stream_options": {"include_usage": True},
-        # llama.cpp：在流式 SSE 的空 delta chunk 里附带 prompt_progress（total/cache/processed/time_ms）
-        "return_progress": True,
-    }
-    if tools:
-        payload["tools"] = list(tools)
-        payload["tool_choice"] = "auto"
-    if chat_template_kwargs:
-        payload["chat_template_kwargs"] = dict(chat_template_kwargs)
-    return payload
-
-
-def _limit_of(view: SessionView, name: str) -> int:
-    """该工具本轮的调用上限：0=每次都问，-1=不限；缺项按 0 处理（fail-closed）。"""
-    return _int_or((view.tool_limits or {}).get(name), 0)
-
-
-def _normalize_call(call: Mapping[str, Any], index: int) -> dict[str, Any]:
-    """把上游的 tool_call 规整成会话里的形状；缺 id 的补一个稳定值。"""
-    function = call.get("function") if isinstance(call.get("function"), Mapping) else {}
-    arguments = function.get("arguments")
-    return {
-        "id": str(call.get("id") or f"call_{index + 1}"),
-        "type": "function",
-        "function": {
-            "name": str(function.get("name") or ""),
-            "arguments": arguments if isinstance(arguments, str) else json.dumps(
-                dict(arguments or {}), ensure_ascii=False),
-        },
-    }
-
-
-def _parse_arguments(raw: Any) -> dict[str, Any]:
-    if isinstance(raw, Mapping):
-        return dict(raw)
+    # 已发出但还没回执的 tool.call：协议要求每个 call 都有 result
+    for call_id in list(t.open_calls):
+        try:
+            event = builder.tool_result(call_id, False, CANCEL_NOTE, False)
+        except Exception:  # noqa: BLE001 - builder 状态已不可用
+            break
+        if call_id in t.open_calls:
+            t.open_calls.remove(call_id)
+        t.msgs_history.append(_tool_message(call_id, CANCEL_NOTE))
+        yield event
+    error_id = str((t.error_id_factory or _default_error_id)())
+    if not builder.errored:
+        try:
+            yield builder.error("agent_internal", _error_text("agent_internal"), error_id)
+        except Exception:  # noqa: BLE001 - 已有终止状态时退回直接构造事件
+            yield ErrorEvent(code="agent_internal",
+                             message=_error_text("agent_internal"), error_id=error_id)
+    message = _failed_message(detail, t.timing)
     try:
-        parsed = json.loads(raw or "{}")
-    except (TypeError, ValueError):
-        return {}
-    return dict(parsed) if isinstance(parsed, Mapping) else {}
+        _persist(t.session, message)
+    except Exception:  # noqa: BLE001 - 收尾落库也失败时仍必须发终止帧
+        pass
+    usage = _usage_payload(t.usage)
+    try:
+        yield builder.finished(t.turn, "error", message, usage=usage)
+    except Exception:  # noqa: BLE001 - builder 不可用（例如仍有未闭合调用）时直接构造
+        yield TurnFinished(turn_id=t.turn, finish_reason="error", message=message, usage=usage)
 
 
 def _abort_message(answer: str, reasoning: str, failure: str = "",
@@ -562,13 +550,6 @@ def _abort_message(answer: str, reasoning: str, failure: str = "",
         # 提问已经被回滚：前端据此把输入框/待发附件还回去（旧 rollbackBeforeStart）
         message["rolled_back"] = True
     return message
-
-
-def _failed_message(failure: str, timing: "_Timing | None" = None) -> dict[str, Any]:
-    return {
-        "role": "assistant", "content": "", "failed": True,
-        "failure": str(failure)[:600], "meta": _meta(None, timing),
-    }
 
 
 class _Timing:

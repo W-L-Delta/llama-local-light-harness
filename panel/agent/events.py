@@ -422,6 +422,17 @@ class Builder:
         self._calls: dict[str, bool] = {}
         self._asked: set[str] = set()
 
+    # -- 状态（只读；收尾兜底据此判断是否已经发过终止事件） ------------------
+
+    @property
+    def errored(self) -> bool:
+        return self._errored
+
+    @property
+    def is_finished(self) -> bool:
+        """是否已经发过 turn.finished（只读；`finished()` 是构造终止事件的方法）。"""
+        return self._finished
+
     # -- 内部 ----------------------------------------------------------
 
     def _guard(self, kind: str, *, allow_after_error: bool = False) -> None:

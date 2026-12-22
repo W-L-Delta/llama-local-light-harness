@@ -14,9 +14,9 @@ from pathlib import Path
 from unittest import mock
 
 try:
-    from tests._console import actions_source
+    from tests._console import actions_source, console_en
 except ImportError:
-    from _console import actions_source
+    from _console import actions_source, console_en
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "panel"))
@@ -37,7 +37,7 @@ UI = (ROOT / "panel" / "ui.html").read_text(encoding="utf-8")
 ACTIONS = actions_source()
 FORM = (ROOT / "panel" / "assets" / "ui" / "render-form.js").read_text(encoding="utf-8")
 REC_JS = (ROOT / "panel" / "assets" / "ui" / "recommend.js").read_text(encoding="utf-8")
-I18N_EN = (ROOT / "panel" / "assets" / "ui" / "i18n-en.js").read_text(encoding="utf-8")
+I18N_EN = console_en()
 
 
 class MoeCacheBudgetTest(unittest.TestCase):

@@ -12,10 +12,15 @@ import re
 import unittest
 from pathlib import Path
 
+try:  # `-m unittest tests.x`（包模式）与 `discover -s tests`（tests 目录在 sys.path）两种入口都可用
+    from tests._console import console_en, render_card_source
+except ImportError:  # 直接 `python tests/test_x.py` 时只有 tests 目录在 sys.path 上
+    from _console import console_en, render_card_source
+
 ROOT = Path(__file__).resolve().parents[1]
 CHAT = ROOT / "web" / "assets" / "chat"
 UI = ROOT / "panel" / "assets" / "ui"
-I18N_EN = (UI / "i18n-en.js").read_text(encoding="utf-8")
+I18N_EN = console_en()
 CHAT_I18N = (CHAT / "i18n.js").read_text(encoding="utf-8")
 TOOLS_POLICY = (CHAT / "tools-policy.js").read_text(encoding="utf-8")
 TOOLS_UI = (CHAT / "tools-ui.js").read_text(encoding="utf-8")
@@ -160,21 +165,21 @@ class B08VisionCopyTest(unittest.TestCase):
     """投影校验「只警告、不阻止」：UI/i18n 文案与后端行为一致。"""
 
     def test_create_card_label_says_warning_not_rejected(self):
-        rc = (UI / "render-card.js").read_text(encoding="utf-8")
+        rc = render_card_source()
         self.assertIn('T("视觉投影（自动匹配；可手动改，校验不通过只警告）")', rc)
         self.assertNotIn("校验不通过会被拒绝", rc)
         self.assertIn('"视觉投影（自动匹配；可手动改，校验不通过只警告）": "Vision projector (auto-matched; editable, validation only warns)"',
                       I18N_EN)
 
     def test_generic_projector_hint_mentions_gguf_dimension_check(self):
-        rc = (UI / "render-card.js").read_text(encoding="utf-8")
+        rc = render_card_source()
         key = "通用投影（名字里不含模型信息）：会读取 GGUF 校验维度；不匹配只警告，仍可保存"
         self.assertIn('T("%s")' % key, rc)
         self.assertIn('"%s":' % key, I18N_EN)
         # 名字不匹配不再拦截创建；后端名字/维度只作为 warning
         self.assertIn("仍可使用", (ROOT / "panel" / "api" / "post_models_cards.py").read_text(encoding="utf-8"))
-        self.assertIn("仍可使用", (ROOT / "panel" / "modelcards_build.py").read_text(encoding="utf-8"))
-        self.assertIn("投影与模型名不匹配", (ROOT / "panel" / "modelcards_build.py").read_text(encoding="utf-8"))
+        self.assertIn("仍可使用", (ROOT / "panel" / "modelcards_fields.py").read_text(encoding="utf-8"))
+        self.assertIn("投影与模型名不匹配", (ROOT / "panel" / "modelcards_fields.py").read_text(encoding="utf-8"))
 
     def test_vision_reason_text_translates_warning_reasons(self):
         render = (UI / "render.js").read_text(encoding="utf-8")

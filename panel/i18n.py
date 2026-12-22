@@ -69,8 +69,6 @@ EN = {
     "查询版本超时": "Version query timed out",
     "没有输出版本信息": "No version information was returned",
     "请求体必须是 JSON 对象": "Request body must be a JSON object",
-    "联网未开启（这张卡没开联网，[web] enabled 也是 false）": "Web access is disabled (this model card and the global [web] switch are off)",
-    "请用户在控制台这张卡里打开联网，或把全局联网开关打开": "Enable web access on this model card in the console, or enable it globally",
     "点聊天顶栏的文件夹重新选一个存在的目录": "Use the folder chip at the top of the chat to pick an existing directory",
     "静态资源路径越界": "Static resource path escapes its root",
     "皮肤路径越界": "Skin path escapes its root",
@@ -148,10 +146,9 @@ PREFIXES = [
 
 
 # 无参数正则（带捕获组）：只在 PREFIXES 匹配不到时尝试；不得被任何前缀遮蔽。
-# 注意 `「` 不再作为前缀（旧实现会把 `「qwen」这张卡没有开联网` 只换成左引号、
+# 注意 `「` 不再作为前缀（旧实现会把 `「qwen」这张卡的工具上限是 read…` 只换成左引号、
 # 整句仍是中文，DC-10/B-21）；`「…」` 开头的错误必须由这里的规则整句翻译。
 PATTERNS = [
-    (re.compile(r"^「(.+)」这张卡没有开联网$"), "Web access is disabled for model card \u201c{0}\u201d"),
     (re.compile(r"^「(.+)」这张卡的工具上限是 (.+)，不能按 (.+) 执行$"),
      "Model card \u201c{0}\u201d allows tools up to {1}; cannot run at {2}"),
     (re.compile(r"^「(.+)」是保留段名，不能当槽位名$"),

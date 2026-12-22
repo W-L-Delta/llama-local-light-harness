@@ -110,19 +110,23 @@
   // 前端只显示「本会话始终允许了哪些工具」，要不要问人、票据怎么签都由
   // 服务端 agent loop/ctl 走 approval.check/request 决定（见 panel/core/approval.py）；
   // 前端现役接口是 /api/tools/approval 与 /api/tools/confirm/{decide,grant,revoke}。
-  let approvalState = { grants: [], asked: [] };
+  let approvalState = { conv: "", grants: [], asked: [] };
 
   async function loadApproval(convId) {
     const id = String(convId || (conv() && conv().id) || "");
     if (!id) {
-      approvalState = { grants: [], asked: [] };
+      approvalState = { conv: "", grants: [], asked: [] };
       return approvalState;
     }
+    let got;
     try {
-      approvalState = await apiGet("/api/tools/approval?conv=" + encodeURIComponent(id));
+      got = await apiGet("/api/tools/approval?conv=" + encodeURIComponent(id));
     } catch (e) {
       return approvalState;   // 网络抖动就沿用上一次，不打断对话
     }
+    // 回包可能晚于切会话：只接受仍属于当前会话的一份，别把旧会话的批准显示到新会话。
+    if (String((conv() && conv().id) || "") !== id) return approvalState;
+    approvalState = Object.assign({}, got || {}, { conv: id });
     // 老版本把「本会话不再询问」存在会话快照里：一次性搬到后端，然后清掉本地字段
     const c = conv();
     const legacy = (c && c.autoApprove) || [];
@@ -132,12 +136,28 @@
       }
       c.autoApprove = [];
       save();
-      try { approvalState = await apiGet("/api/tools/approval?conv=" + encodeURIComponent(id)); } catch (e) {}
+      try {
+        const again = await apiGet("/api/tools/approval?conv=" + encodeURIComponent(id));
+        if (String((conv() && conv().id) || "") === id) {
+          approvalState = Object.assign({}, again || {}, { conv: id });
+        }
+      } catch (e) {}
     }
     return approvalState;
   }
 
-  function approvalGrants() { return (approvalState.grants || []).slice(); }
+  // 自动批准只属于它被加载时的那个会话：回包未到 / 切走后不显示上一会话的批准。
+  function approvalGrants() {
+    const cur = String((conv() && conv().id) || "");
+    if (approvalState.conv && cur && String(approvalState.conv) !== cur) return [];
+    return (approvalState.grants || []).slice();
+  }
+
+  // 切会话 / 新建会话 / 切工作区 / renderAll 后：重拉当前会话的自动批准并刷新 🔒 气泡/菜单。
+  async function refreshApproval() {
+    await loadApproval();
+    updatePermChip();
+  }
 
   const PERM_RANK = { off: 0, read: 1, write: 2, full: 3 };
   const PERM_LABEL = { off: "关闭", read: "只读", write: "可写", full: "完全" };
@@ -359,6 +379,7 @@
   window.riskOf = riskOf;
   window.approvalGrants = approvalGrants;
   window.loadApproval = loadApproval;
+  window.refreshApproval = refreshApproval;
   window.permText = permText;
   window.permDesc = permDesc;
   window.convPerm = convPerm;

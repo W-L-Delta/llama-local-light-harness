@@ -148,11 +148,22 @@ def exec_tool(payload: dict) -> dict:
     conv = str(payload.get("conv") or "").strip()
     ticket = str(payload.get("ticket") or "").strip()
     shell_command = ""
+    python_code = ""
     shell_risks: list[str] = []
-    shell_tool = name in ("run_command", "run_in_background")
+    # run_python 与 run_command / run_in_background 同属「执行任意代码」的 exec 类：
+    # 审批（kind=exec）、shell 白名单、fail-closed 审计与 shell-run 记录都必须覆盖它。
+    shell_tool = name in ("run_command", "run_in_background", "run_python")
+    audit_text = ""
     if shell_tool:
-        shell_command = str(args.get("command") or "") if isinstance(args, dict) else ""
-        shell_risks = shellguard.risk_reasons(shell_command)
+        if name == "run_python":
+            python_code = str(args.get("code") or "") if isinstance(args, dict) else ""
+            audit_text = python_code
+        else:
+            shell_command = str(args.get("command") or "") if isinstance(args, dict) else ""
+            audit_text = shell_command
+        # code 里也可能出现 os.system("shutdown ...") / shutil.rmtree("/") 等，按同一
+        # 套 shell 高危规则打标签（[shell] allow_commands 与 shell-run 审计复用）。
+        shell_risks = shellguard.risk_reasons(audit_text)
     verdict = approval.check(conv, name, args, level, role, workspace)
     if ticket:
         # 带了票据就一定核销（即使策略此刻已不需要问）：保证「一次批准只对应一次执行」
@@ -172,26 +183,49 @@ def exec_tool(payload: dict) -> dict:
         allow_programs = shellguard.parse_allow(cfg_get(values, "shell", "allow_commands", ""))
         allow_cwds = (shellguard.parse_allow(cfg_get(values, "shell", "allow_cwd", ""))
                       or shellguard.parse_allow(cfg_get(values, "shell", "allow_dirs", "")))
-        blocked = shellguard.check_policy(shell_command, workspace, allow_programs, allow_cwds)
+        if name == "run_python" and allow_programs:
+            # run_python 的代码不是「程序名 + 参数」，白名单无法约束它。配了
+            # allow_commands 就明确拒绝，而不是假装白名单管住了 Python 代码。
+            blocked = {
+                "reason": "run-python-not-whitelistable",
+                "error": ("已配置 [shell] allow_commands 白名单：run_python 可执行任意 Python 代码，"
+                          "无法按程序名约束，已拒绝执行"),
+                "hint": ("run_python 不受 allow_commands 约束，配了白名单时一律拒绝；"
+                         "请临时清空 [shell] allow_commands 后重试，或改用 run_command "
+                         "调用白名单内的程序（白名单只限程序名/工作目录，不是沙箱）"),
+            }
+        else:
+            blocked = shellguard.check_policy(
+                python_code if name == "run_python" else shell_command,
+                workspace, allow_programs, allow_cwds)
         if blocked:
-            shellguard.audit({"event": "shell-refused", "reason": blocked["reason"],
-                              "command": shell_command[:2000], "level": level, "role": role,
-                              "workspace": workspace, "risks": shell_risks})
+            refused = {"event": "shell-refused", "tool": name, "reason": blocked["reason"],
+                       "level": level, "role": role,
+                       "workspace": workspace, "risks": shell_risks}
+            if name == "run_python":
+                refused["code"] = python_code[:2000]
+            else:
+                refused["command"] = shell_command[:2000]
+            shellguard.audit(refused)
             return {"ok": False, "tool": name, "error": blocked["error"],
                     "hint": blocked["hint"], "risks": shell_risks}
 
-    # 审计 fail-closed（v0.3 / 审计 S4）：shell / 删除 / 工作区外写在执行前必须先落下
-    # 「这次要做什么」。写不进去就不执行——「做了但留不下记录」比「不做」更危险。
-    # 只读与联网不阻断（它们不改本机状态，审计缺失的后果也不同）。
-    if shell_tool or verdict.get("kind") in ("delete", "move") or verdict.get("outside"):
-        started = shellguard.audit({
+    # 审计 fail-closed（v0.3 / 审计 S4）：shell / exec（含 run_python）/ 删除 / 工作区外写
+    # 在执行前必须先落下「这次要做什么」。写不进去就不执行——「做了但留不下记录」比
+    # 「不做」更危险。只读与联网不阻断（它们不改本机状态，审计缺失的后果也不同）。
+    if (shell_tool or verdict.get("kind") in ("delete", "move", "exec")
+            or verdict.get("outside")):
+        start_event = {
             "event": "tool-start", "tool": name, "kind": verdict.get("kind"),
             "risk": verdict.get("risk"), "level": level, "role": role, "conv": conv,
             "workspace": workspace, "risks": shell_risks,
-        })
+        }
+        if name == "run_python":
+            start_event["code"] = python_code[:2000]
+        started = shellguard.audit(start_event)
         if not started.get("ok"):
             return {"ok": False, "tool": name,
-                    "error": "审计日志不可写，已拒绝执行（shell / 删除 / 工作区外写必须有审计）",
+                    "error": "审计日志不可写，已拒绝执行（shell / exec / 删除 / 工作区外写必须有审计）",
                     "hint": "检查 panel/data 目录的写权限与磁盘空间；审计恢复后重试",
                     "audit_error": started.get("error")}
 
@@ -199,16 +233,31 @@ def exec_tool(payload: dict) -> dict:
                 "stop_background", "list_jobs"):
         # 会话 id 由面板注入，模型不能自己指定，避免串会话
         args = dict(args, _conv=str(payload.get("conv") or ""))
+    # 可选的取消回调：只能来自服务端 agent 执行面（HTTP 表单传不进来可调用对象）；
+    # 旧调用方不传就完全不传这个关键字，保持 tools.run 既有签名/桩兼容。
+    should_stop = payload.get("should_stop")
+    if not callable(should_stop):
+        should_stop = None
+    if should_stop is not None and should_stop():
+        return {"ok": False, "tool": name, "error": "已取消",
+                "hint": "操作者已停止本轮，工具未执行"}
+
+    def _run_local():
+        if should_stop is None:
+            return local_tools.run(name, args, level, workspace, web_ok=web_ok)
+        return local_tools.run(name, args, level, workspace, web_ok=web_ok,
+                               should_stop=should_stop)
+
     try:
         if sandbox.is_host_tool(name):
             # 触宿主机工具走 core 的沙箱平台适配层；未启用/已显式接受 L0 时由 core
             # 调用 fallback（原 tools.run），沙箱启动失败则绝不回退。
             result = sandbox.run_tool(
                 name, args, workspace, level,
-                fallback=lambda: local_tools.run(name, args, level, workspace, web_ok=web_ok),
+                fallback=_run_local,
                 values=values)
         else:
-            result = local_tools.run(name, args, level, workspace, web_ok=web_ok)
+            result = _run_local()
     except sandbox.SandboxConsentRequired as exc:
         result = {"ok": False, "tool": name, "error": str(exc),
                   "hint": "到控制台右下「harness 功能（全局）」→「沙箱」确认降级风险后再试；确认前不会执行。"}
@@ -222,13 +271,18 @@ def exec_tool(payload: dict) -> dict:
                   "hint": "路径必须在工作区内；需要越界请用 full 权限并按提示确认"}
     result = local_i18n.localize_tool_result(
         name, result, local_i18n.normalize_lang(payload.get("lang")))
-    if name == "run_command":
+    if name in ("run_command", "run_python"):
         m = re.search(r"exit=(-?\d+)", str(result.get("output") or ""))
-        shellguard.audit({"event": "shell-run", "command": shell_command[:2000],
-                          "exit": int(m.group(1)) if m else None,
-                          "ok": result.get("ok"), "elapsed": result.get("elapsed"),
-                          "level": level, "role": role, "workspace": workspace,
-                          "risks": shell_risks})
+        run_event = {"event": "shell-run", "tool": name,
+                     "exit": int(m.group(1)) if m else None,
+                     "ok": result.get("ok"), "elapsed": result.get("elapsed"),
+                     "level": level, "role": role, "workspace": workspace,
+                     "risks": shell_risks}
+        if name == "run_python":
+            run_event["code"] = python_code[:2000]
+        else:
+            run_event["command"] = shell_command[:2000]
+        shellguard.audit(run_event)
     log(f"tool {name} level={level} role={role or '-'} ok={result.get('ok')}")
     return result
 

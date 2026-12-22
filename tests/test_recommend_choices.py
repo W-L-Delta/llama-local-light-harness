@@ -5,6 +5,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+try:  # `-m unittest tests.x`（包模式）与 `discover -s tests`（tests 目录在 sys.path）两种入口都可用
+    from tests._console import console_en
+except ImportError:  # 直接 `python tests/test_x.py` 时只有 tests 目录在 sys.path 上
+    from _console import console_en
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "panel"))
 
@@ -13,7 +18,7 @@ from core import tuning  # noqa: E402
 REC_JS = (ROOT / "panel" / "assets" / "ui" / "recommend.js").read_text(encoding="utf-8")
 FORM_JS = (ROOT / "panel" / "assets" / "ui" / "render-form.js").read_text(encoding="utf-8")
 STATUS_JS = (ROOT / "panel" / "assets" / "ui" / "render-status.js").read_text(encoding="utf-8")
-CONSOLE_EN = (ROOT / "panel" / "assets" / "ui" / "i18n-en.js").read_text(encoding="utf-8")
+CONSOLE_EN = console_en()
 CONSOLE_UI = (ROOT / "panel" / "ui.html").read_text(encoding="utf-8")
 CHAT_CORE = (ROOT / "web" / "assets" / "chat" / "core.js").read_text(encoding="utf-8")
 CHAT_I18N = (ROOT / "web" / "assets" / "chat" / "i18n.js").read_text(encoding="utf-8")

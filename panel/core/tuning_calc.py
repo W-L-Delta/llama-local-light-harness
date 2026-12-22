@@ -1,10 +1,37 @@
 # -*- coding: utf-8 -*-
-"""调参纯计算：显存/内存预算、Engram 表位置、KV/offload 与 MoE 分摊（无配置/进程副作用）。"""
+"""调参纯计算：显存/内存预算、Engram 表位置、KV/offload、MoE 分摊与卡的四分量（无配置/进程副作用）。"""
 from __future__ import annotations
 
 from core.engram import budget as engram_budget
 from core.recommend import (compute_buffer_mb, gpu_share, kv_cache_mb,
                             need_mb as gpu_need_mb, pick_offload)
+
+
+MIB = 1024.0 * 1024.0
+
+
+def card_parts_mb(info: dict) -> dict:
+    """W3-08：卡的四分量（主干 / Engram / MTP / 投影）与合计，单位 MiB。
+
+    用 `weights_size` 而不是 `size`：内置 Engram 表不混进主干参数/参数量。
+    缺字段时回退到旧口径（`size`）以兼容旧调用/测试。
+    """
+    info = info or {}
+
+    def mb(value):
+        return float(value or 0) / MIB
+
+    backbone = info.get("weights_size")
+    if backbone is None:
+        backbone = info.get("size") or 0
+    out = {
+        "backbone_mb": mb(backbone),
+        "engram_mb": mb(info.get("engram_size")),
+        "mtp_mb": mb(info.get("mtp_size")),
+        "mmproj_mb": mb(info.get("mmproj_size")),
+    }
+    out["total_mb"] = sum(out.values())
+    return out
 
 
 def _proc_pid(key) -> int:

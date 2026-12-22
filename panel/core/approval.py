@@ -299,10 +299,11 @@ def check(conv: str, name: str, args: dict, level: str, role: str,
         "kind_label": _KIND_LABEL.get(kind, "其它"),
         "risk": risk,
         "risk_label": _RISK_LABEL.get(risk, risk),
-        # shell 的高危命令标签（审计 2026-12-19 #4）：审批弹窗靠 verdict['risks']
-        # 标红，不能只在 ctl 的拒绝路径里算。executor._pending() 原样读这个键。
-        "risks": shellguard.risk_reasons(args.get("command") or "")
-                 if kind in ("exec", "background") else [],
+        # shell 高危标签：exec/background 看 command，run_python 看 code；审批弹窗
+        # 靠 verdict['risks'] 标红，executor._pending() 原样读这个键。
+        "risks": shellguard.risk_reasons(
+            str(args.get("code") or "") if name == "run_python"
+            else str(args.get("command") or "")) if kind in ("exec", "background") else [],
         "reason": "",
         "ask_key": _ask_key(kind, risk),
     }

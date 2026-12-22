@@ -3,7 +3,8 @@
 
 只回答「磁盘上有什么」：遍历 `models/` 与配置引用到的目录，列出 gguf/投影/分片/
 Engram 附件，并标出每个文件属于哪张已配置的卡。卡本身的字段由 modelcards_build
-构建，本模块只通过门面调用它——归属判定和模型卡上的 mmproj 因此永远同源。
+（字段实现见 modelcards_fields）构建，本模块只通过门面调用它——归属判定和模型卡上的
+mmproj 因此永远同源。
 
 门面（modelcards）里的 ROOT / build_models / all_roles / MAX_SCAN_FILES 允许在运行期
 被替换（测试用 `mock.patch("modelcards.X")` 打补丁），所以这些名字统一经 `_facade()`

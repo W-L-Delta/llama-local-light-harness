@@ -20,7 +20,7 @@ def read(name):
 
 class ConsoleEntryTest(unittest.TestCase):
     def test_settings_dialog_has_console_entry(self):
-        text = read("events-settings.js")
+        text = read("settings-markup.js")
         self.assertIn('id="sConsoleRow"', text, "设置弹窗里没有控制台入口")
         self.assertIn('id="sOpenConsole"', text, "控制台入口缺少按钮")
         row = re.search(r'<div class="fld" id="sConsoleRow"[^>]*>', text)

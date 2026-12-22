@@ -273,6 +273,16 @@ class _StoreSession:
         sessions.append(self.conv, message)
         self.written += 1
 
+    def append_many(self, messages) -> None:
+        """工具轮整轮一次 CAS 原子写（`loop_messages._persist_round`）。"""
+        from agent import sessions
+
+        items = [dict(m) for m in messages]
+        if not items:
+            return
+        sessions.append_many(self.conv, items)
+        self.written += len(items)
+
 
 def _make_session(args, conv: str):
     if getattr(args, "save", False):

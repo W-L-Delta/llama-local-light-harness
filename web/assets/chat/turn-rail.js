@@ -288,6 +288,18 @@
     updateFade();
   }
 
+  // 语言切换（llama-langchange）时重设 nav 与各刻度的 aria-label（不重建 DOM、不动滚动位置）。
+  function relabelTurnRail() {
+    if (railFrame && window.I18N && typeof window.I18N.t === "function") {
+      railFrame.setAttribute("aria-label", window.I18N.t("轮次选择"));
+    }
+    buttons.forEach((b) => {
+      const turn = Number(b.dataset && b.dataset.turn) || 1;
+      if (window.I18N) b.setAttribute("aria-label", window.I18N.t("跳到第 {turn} 轮", { turn }));
+    });
+    updatePreviewIfShown();
+  }
+
   function initTurnRail() {
     railMain = document.querySelector ? document.querySelector("main") : null;
     railChat = document.querySelector ? document.querySelector(".chat") : null;
@@ -301,9 +313,8 @@
     previewPrompt = document.getElementById ? document.getElementById("turnRailPreviewPrompt") : null;
     previewResponse = document.getElementById ? document.getElementById("turnRailPreviewResponse") : null;
     if (!railMain || !railChat || !thread || !scrollBox || !rail || !scroller || !marks || !preview) return;
-    if (railFrame && window.I18N && typeof window.I18N.t === "function") {
-      railFrame.setAttribute("aria-label", window.I18N.t("轮次选择"));
-    }
+    relabelTurnRail();
+    document.addEventListener("llama-langchange", relabelTurnRail);
     rail.addEventListener("pointerenter", () => { pointerInside = true; });
     rail.addEventListener("pointerleave", () => { pointerInside = false; clearPreview(); });
     rail.addEventListener("focusout", (event) => {
@@ -330,7 +341,7 @@
   const TLHTurnRail = {
     RAIL_GUTTER_MIN, FOLLOW_THRESHOLD, TURN_OFFSET,
     normalizePreview, previewFromMessages, previewFromDom,
-    refresh: refreshTurnRail, init: initTurnRail,
+    refresh: refreshTurnRail, init: initTurnRail, relabel: relabelTurnRail,
   };
   // ---- 显式导出：classic script 之间只通过这份清单通信 ----
   window.TLHTurnRail = TLHTurnRail;

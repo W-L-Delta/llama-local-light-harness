@@ -14,7 +14,8 @@ from core.panelhwinfo import decode_bytes
 from core.panelpaths import CREATE_NO_WINDOW, IS_WIN
 from core.proc_pool import pool_cfg, port_in_use
 from core.proc_server import launcher_cmd, server_port
-from core.recommend import compute_buffer_mb, gpu_share, kv_cache_mb, moe_ram_budget, mtp_mb, need_mb
+from core.recommend import (compute_buffer_mb, gpu_share, kv_cache_mb, layer_count,
+                            moe_ram_budget, mtp_mb, need_mb)
 from models import as_int, card_settings, image_size
 
 from core.tuner_metrics import _f
@@ -255,7 +256,8 @@ def base_params_from_info(info: dict) -> dict:
 
 def _gate_context(values: dict, role: str, info: dict, meta: dict, hw: dict,
                   ram_reserve_gb: float):
-    layers = int(meta.get("layers") or 0) or 99
+    # 与推荐页同一个层数来源（缺 layers 时回退 DEFAULT_LAYERS），避免预算口径漂移。
+    layers = layer_count(meta)
     experts = int(meta.get("experts") or 0)
     ctx = max(512, as_int(info.get("ctx"), 8192))
     ctk = str(info.get("ctk") or "q8_0")

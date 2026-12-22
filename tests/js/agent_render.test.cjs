@@ -129,6 +129,22 @@ ok(R.__agentFallbacks === undefined, "__agentFallbacks 计数已删除");
   eq(calls, [["/api/tools/confirm/decide",
               { ticket: "tk2", allow: true, remember: true }]], "允许也回传");
 
+  // SEC-03：handleAgentApproval 把 action 全量传给 approveTool（不能只传 {reason,risks}）
+  let seen = null;
+  R.approveTool = async (name, args, verdict) => { seen = [name, args, verdict]; return { ok: true }; };
+  calls.length = 0;
+  const fullAction = { kind: "approval", callId: "c9", name: "write_file",
+    arguments: { path: '"D:\\\\outside\\\\x.txt"' }, ticket: "tk-full",
+    reason: "越出工作区：D:\\\\outside\\\\x.txt", risks: ["关机 / 重启"], expiresIn: 300 };
+  ok(await R.handleAgentApproval(fullAction) === true, "全量 action 审批允许");
+  ok(seen && seen[0] === "write_file", "把工具名传给 approveTool");
+  eq(seen[1], { path: '"D:\\\\outside\\\\x.txt"' }, "把参数传给 approveTool");
+  eq(seen[2], fullAction, "action 全量透传（含 reason/risks/ticket/kind/callId）");
+  ok(seen[2].reason === fullAction.reason && seen[2].risks === fullAction.risks,
+    "reason/risks 原样透传（服务端 verdict 展示依据）");
+  eq(calls, [["/api/tools/confirm/decide",
+              { ticket: "tk-full", allow: true, remember: false }]], "决定仍回传服务端");
+
   // 弹框抛错 / 决定送不出去：都当拒绝，不能放行
   R.approveTool = async () => { throw new Error("boom"); };
   calls.length = 0;

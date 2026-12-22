@@ -14,7 +14,7 @@ sandbox.document = {
   documentElement: { style: {}, lang: "" },
 };
 vm.createContext(sandbox);
-for (const rel of ["web/assets/chat/pure.js", "web/assets/chat/core.js"]) {
+for (const rel of ["web/assets/chat/pure.js", "web/assets/chat/core.js", "web/assets/chat/markdown.js"]) {
   vm.runInContext(fs.readFileSync(path.join(ROOT, rel), "utf8"), sandbox, { filename: rel });
 }
 const md = sandbox.md;

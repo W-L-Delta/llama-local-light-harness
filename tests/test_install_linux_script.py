@@ -196,12 +196,16 @@ class CiStaticChecksTest(unittest.TestCase):
         self.text = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
 
     def test_ruff_covers_shell(self):
-        self.assertIn("ruff check --select E9,F63,F7,F82,F601 panel tests shell", self.text)
+        self.assertIn("ruff check --select E9,F63,F7,F82,F601,B panel tests shell", self.text)
 
     def test_ruff_blocking_set_includes_f601(self):
-        # F-04/F601：重复字典键会静默覆盖前值，纳入阻断集（pyproject select 同步）
-        self.assertIn("--select E9,F63,F7,F82,F601", self.text)
-        self.assertIn("F601", self.text[self.text.index("lint 只阻塞硬错误"):][:400])
+        # F-04/F601：重复字典键会静默覆盖前值，纳入阻断集（pyproject select 同步）；
+        # 2026-12-19 起阻断集含 flake8-bugbear（B），CI 显式 select 必须与 pyproject 对齐。
+        self.assertIn("--select E9,F63,F7,F82,F601,B", self.text)
+        block = self.text[self.text.index("lint 只阻塞硬错误"):][:400]
+        self.assertIn("F601", block)
+        self.assertIn("bugbear", block)
+        self.assertIn("B904", block)
 
     def test_actions_pinned_to_commit_sha(self):
         # R-15：不再用 checkout@v5 / setup-python@v6 这类移动 tag，统一钉 40 位 commit SHA
@@ -216,6 +220,18 @@ class CiStaticChecksTest(unittest.TestCase):
     def test_node_test_comment_not_stale_count(self):
         self.assertNotIn("7 个 node 测试", self.text, "CI 的 node 测试数量注释已过期")
         self.assertIn("tests/js/*.cjs", self.text)
+
+    def test_node_version_has_global_websocket(self):
+        # QA-01：真浏览器 smoke 需要全局 WebSocket（Node 21+ 才有），CI 统一用 Node 22；
+        # Node 20 会让 smoke 全部 skip、CI 仍绿，所以不允许再出现 node-version: "20"。
+        self.assertNotIn('node-version: "20"', self.text)
+        versions = re.findall(r'^\s*node-version:\s*"([^"]+)"', self.text, re.M)
+        self.assertEqual(versions, ["22", "22", "22", "22"])
+        self.assertIn("WebSocket", self.text)
+
+    def test_node_check_covers_js_mjs_cjs(self):
+        # 本轮新增的 scripts/dev/smoke-*.mjs 与 tests/js/*.cjs、tests/_*.cjs 也要过语法检查。
+        self.assertIn("git ls-files '*.js' '*.mjs' '*.cjs'", self.text)
 
     def test_nuget_dll_signature_is_verified(self):
         # R-15：CI 从 NuGet 恢复的三个 WebView2 DLL 要校验 Microsoft Authenticode 签名

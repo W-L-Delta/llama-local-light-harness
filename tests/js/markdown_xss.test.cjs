@@ -1,7 +1,7 @@
 // markdown_xss.test.cjs —— F-07：md()/esc() 的 HTML 转义 / XSS 回归
 //
 // md() 是聊天页唯一把模型输出拼进 innerHTML 的主路径（render-msg.js 用 mdCached→md）。
-// 这里不依赖浏览器：加载真实 pure.js + core.js（无 katex/Syntax ⇒ 走兜底路径），
+// 这里不依赖浏览器：加载真实 pure.js + core.js + markdown.js（无 katex/Syntax ⇒ 走兜底路径），
 // 断言所有危险标签/属性在进入 HTML 前已被转义，且常见 markdown 结构仍正常渲染。
 const assert = require("assert");
 const fs = require("fs");
@@ -18,7 +18,7 @@ sandbox.document = {
   documentElement: { style: {}, lang: "" },
 };
 vm.createContext(sandbox);
-for (const rel of ["web/assets/chat/pure.js", "web/assets/chat/core.js"]) {
+for (const rel of ["web/assets/chat/pure.js", "web/assets/chat/core.js", "web/assets/chat/markdown.js"]) {
   vm.runInContext(fs.readFileSync(path.join(ROOT, rel), "utf8"), sandbox, { filename: rel });
 }
 const md = sandbox.md;

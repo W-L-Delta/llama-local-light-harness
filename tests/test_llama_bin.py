@@ -16,61 +16,27 @@ sys.path.insert(0, str(ROOT / "panel"))
 from core import llama_bin, pickfile  # noqa: E402
 from api import get_routes, post_routes, post_sys  # noqa: E402
 
-CHAT_SETTINGS = (ROOT / "web" / "assets" / "chat" / "events-settings.js").read_text(encoding="utf-8")
+# 设置弹窗 = markup（settings-markup.js，先加载）+ handlers（events-settings.js）；守卫读两段合并文本。
+CHAT_SETTINGS = ((ROOT / "web" / "assets" / "chat" / "settings-markup.js").read_text(encoding="utf-8") + "\n" +
+                 (ROOT / "web" / "assets" / "chat" / "events-settings.js").read_text(encoding="utf-8"))
 CHAT_I18N = (ROOT / "web" / "assets" / "chat" / "i18n.js").read_text(encoding="utf-8")
 CHAT_CSS = (ROOT / "web" / "assets" / "chat.css").read_text(encoding="utf-8")
 PS1 = (ROOT / "scripts" / "start-llama.ps1").read_text(encoding="utf-8-sig")
 SH = (ROOT / "scripts" / "start-llama.sh").read_text(encoding="utf-8") if (ROOT / "scripts" / "start-llama.sh").exists() else ""
 EXAMPLE = (ROOT / "scripts" / "llama.conf.example.ini").read_text(encoding="utf-8")
-RESERVED = (ROOT / "panel" / "modelcards_build.py").read_text(encoding="utf-8")
+RESERVED = (ROOT / "panel" / "modelcards_roles.py").read_text(encoding="utf-8")
 PICK_CS = (ROOT / "chat-app" / "src" / "PickFile.cs").read_text(encoding="utf-8-sig")
 
-
-def _find_powershell():
-    found = shutil.which("powershell")
-    if found:
-        return found
-    cand = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
-    return str(cand) if cand.exists() else ""
-
-
-def _find_bash():
-    found = shutil.which("bash")
-    # Windows 装了 WSL 后 System32\\bash.exe 是 WSL 启动器，不能拿来跑仓库里的 Git Bash 测试。
-    if found and "system32" not in found.lower():
-        return found
-    cands = []
-    git = shutil.which("git")
-    if git:
-        g = Path(git).resolve()
-        cands += [g.parent / "bash.exe", g.parent.parent / "usr" / "bin" / "bash.exe",
-                  g.parent.parent / "bin" / "bash.exe"]
-    cands.append(Path(r"C:\Program Files\Git\usr\bin\bash.exe"))
-    for cand in cands:
-        if cand.exists():
-            return str(cand)
-    return ""
-
-
-def _make(path: Path, executable=True):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(b"")
-    if executable and os.name != "nt":
-        path.chmod(0o755)
-    return path
-
-
-class _H:
-    def __init__(self):
-        self.sent = None
-
-    def _json(self, body, code=200):
-        self.sent = ("json", body, code)
-        return self.sent
-
-    def _error(self, msg, code=400):
-        self.sent = ("error", msg, code)
-        return self.sent
+try:
+    from _llama_bin_helpers import FakeHandler as _H
+    from _llama_bin_helpers import find_bash as _find_bash
+    from _llama_bin_helpers import find_powershell as _find_powershell
+    from _llama_bin_helpers import make as _make
+except ImportError:  # 从 repo 根以 tests.test_llama_bin 方式加载
+    from tests._llama_bin_helpers import FakeHandler as _H
+    from tests._llama_bin_helpers import find_bash as _find_bash
+    from tests._llama_bin_helpers import find_powershell as _find_powershell
+    from tests._llama_bin_helpers import make as _make
 
 
 class ServerPathTest(unittest.TestCase):

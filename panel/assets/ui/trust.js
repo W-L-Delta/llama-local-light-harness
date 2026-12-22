@@ -52,9 +52,29 @@
     return TRUST_TOOLS.map((n) => n + " " + (limits[n] === -1 ? "∞" : limits[n])).join(" · ");
   }
 
+  // 2.5s 轮询会反复调 renderTrust()。自定义限额/工具等级这两块以前每次都 innerHTML
+  // 重建整棵树 → 正在输入的数字框/复选框失焦、输入法组合中断。现在同一张卡已建好时
+  // 只就地同步值（且不碰当前焦点所在的控件），只有切卡或工具清单变了才重建 DOM。
+  let limitsBuiltRole = null;
+  let tierBuiltRole = null;
+
   function renderLimitInputs(limits) {
     const box = $("#trustLimits");
     if (!box) return;
+    if (limitsBuiltRole === state.selected) {
+      const inputs = TRUST_TOOLS.map((name) => box.querySelector('input[data-limit="' + name + '"]'));
+      if (inputs.length && inputs.every(Boolean)) {
+        // 复用节点时说明文字仍要按当前语言重写（语言切换会走 renderTrust）
+        const hintEl = box.querySelector(".hint");
+        if (hintEl) hintEl.textContent = T("每轮每个工具各自的次数上限：0 = 每次都问，-1 = 不限");
+        inputs.forEach((el, i) => {
+          if (document.activeElement === el) return;
+          const want = String(limits[TRUST_TOOLS[i]]);
+          if (String(el.value) !== want) el.value = want;
+        });
+        return;
+      }
+    }
     box.innerHTML = '<div class="hint" style="margin:2px 0 3px">'
       + esc(T("每轮每个工具各自的次数上限：0 = 每次都问，-1 = 不限")) + "</div>"
       + '<div style="display:grid;grid-template-columns:repeat(3,minmax(120px,1fr));gap:4px 10px">'
@@ -64,6 +84,7 @@
           + limits[name] + '" style="width:74px">'
           + "</label>").join("")
       + "</div>";
+    limitsBuiltRole = state.selected;
   }
 
   function collectLimits() {
@@ -125,9 +146,24 @@
     if (!box) return;
     const picked = new Set(selected || []);
     const names = allToolNames();
+    if (tierBuiltRole === state.selected) {
+      const existing = Array.from(box.querySelectorAll("input[data-tier-tool]") || []);
+      const sameTools = existing.length === names.length
+        && names.every((name, i) => existing[i].dataset.tierTool === name);
+      if (sameTools) {
+        // 只同步勾选状态；焦点所在的复选框不动，避免轮询把键盘 Space 的切换/焦点冲掉
+        existing.forEach((el) => {
+          if (document.activeElement === el) return;
+          const want = picked.has(el.dataset.tierTool);
+          if (el.checked !== want) el.checked = want;
+        });
+        return;
+      }
+    }
     box.innerHTML = names.map((name) => '<label style="display:flex;gap:6px;align-items:center;font-size:12px">'
       + '<input type="checkbox" data-tier-tool="' + esc(name) + '"' + (picked.has(name) ? " checked" : "") + ">"
       + "<span>" + esc(name) + "</span></label>").join("");
+    tierBuiltRole = state.selected;
   }
 
   function collectTierTools() {
@@ -237,23 +273,34 @@
     renderTrustAuto(m.role, m);
   }
 
+  let trustAutoSeq = 0;
   async function renderTrustAuto(role, m) {
     if (!role) return;
+    // 慢回包可能晚于切卡才到：用序号 + 当前选中角色双重校验，旧角色/旧请求不能覆盖新卡的提示。
+    const seq = ++trustAutoSeq;
+    const stillCurrent = () => seq === trustAutoSeq && state.selected === role;
     let j = trustSuggestCache[role];
     if (!j) {
       try {
         const r = await fetch("/api/trust/suggest?model=" + encodeURIComponent(role), { cache: "no-store" });
         j = await r.json();
         if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
+        if (!stillCurrent()) return;
         trustSuggestCache[role] = j;
       } catch (e) {
-        $("#trustAuto").textContent = "";
+        if (stillCurrent()) {
+          const autoEl = $("#trustAuto");
+          if (autoEl) autoEl.textContent = "";
+        }
         return;
       }
     }
+    if (!stillCurrent()) return;
+    const autoEl = $("#trustAuto");
+    if (!autoEl) return;
     const reasons = (j.reasons || []).map(trustReasonText).join(" · ");
     const manual = m && m.trust_explicit && m.trust !== j.level;
-    $("#trustAuto").innerHTML = T("自动判定：<b>{label}</b>（{reasons}）", {
+    autoEl.innerHTML = T("自动判定：<b>{label}</b>（{reasons}）", {
       label: esc(T(j.label || j.level)),
       reasons: esc(reasons),
     })
@@ -306,6 +353,20 @@
       setTrust(level);
     });
   });
+  // 卡本身已保存为 custom 时没有草稿：直接改询问策略/限额也要先建草稿，
+  // 否则下一次 2.5s 轮询会按服务端旧值把非焦点字段改回去（FE-04）。
+  function ensureCustomDraft(askValue) {
+    if (trustDraft && trustDraft.level === "custom" && trustDraft.role === state.selected) return trustDraft;
+    const m = trustCard();
+    if (!m || m.trust !== "custom") return null;
+    trustDraft = {
+      role: state.selected,
+      level: "custom",
+      ask: askValue || m.trust_ask || (TRUST_META.custom || {}).ask || "kind",
+      limits: limitsOf(m),
+    };
+    return trustDraft;
+  }
   const askEl = $("#trustAsk");
   if (askEl) {
     askEl.addEventListener("change", () => {
@@ -313,12 +374,14 @@
         askEl.value = (trustDraft && trustDraft.ask) || "kind";
         return;
       }
+      if (!trustDraft || trustDraft.level !== "custom") ensureCustomDraft(askEl.value);
       if (trustDraft && trustDraft.level === "custom") trustDraft.ask = askEl.value;
     });
   }
   const limitsEl = $("#trustLimits");
   if (limitsEl) {
     limitsEl.addEventListener("input", () => {
+      if (!trustDraft || trustDraft.level !== "custom") ensureCustomDraft();
       if (trustDraft && trustDraft.level === "custom") trustDraft.limits = collectLimits();
     });
     // 保存时若含 -1，单独再提示一次（-1 等于取消该工具的次数上限）

@@ -159,7 +159,8 @@ class FetchNoFallbackOnSsrfTest(unittest.TestCase):
         render.assert_not_called()
         self.assertIn("Jina Reader", text)
 
-    def test_other_network_error_still_reaches_render(self):
+    def test_other_network_error_does_not_reach_render(self):
+        """直连网络失败（无 2xx 页面）不再交给无头浏览器：保留 Jina/搜索兜底。"""
         with mock.patch.object(fetch_mod, "site_api_fetch", return_value=""), \
              mock.patch.object(net_mod, "_http_get", side_effect=OSError("network down")), \
              mock.patch.object(fetch_mod, "jina_fetch", return_value=""), \
@@ -167,7 +168,20 @@ class FetchNoFallbackOnSsrfTest(unittest.TestCase):
              mock.patch.object(fetch_mod, "search_snippets", return_value=""):
             with self.assertRaises(ValueError):
                 fetch_mod.web_fetch("https://public.example/page")
-        render.assert_called_once()
+        render.assert_not_called()
+
+    def test_direct_empty_body_does_not_reach_render(self):
+        """直连 2xx 但空 body：不满足渲染准入（非空页面），保留 Jina/搜索兜底。"""
+        with mock.patch.object(fetch_mod, "site_api_fetch", return_value=""), \
+             mock.patch.object(net_mod, "_http_get",
+                               return_value=("https://public.example/", "text/html", "")), \
+             mock.patch.object(fetch_mod, "jina_fetch", return_value=""), \
+             mock.patch.object(fetch_mod, "render_html", return_value=("", "no-edge")) as render, \
+             mock.patch.object(fetch_mod, "search_snippets", return_value=""):
+            with self.assertRaises(ValueError) as ctx:
+                fetch_mod.web_fetch("https://public.example/page")
+        render.assert_not_called()
+        self.assertIn("直连未成功", str(ctx.exception))
 
 
 class RenderHtmlGuardTest(unittest.TestCase):
@@ -200,6 +214,10 @@ class RenderHtmlGuardTest(unittest.TestCase):
         joined = " ".join(argv)
         self.assertIn("--host-resolver-rules=MAP example.com 93.184.216.34", joined)
         self.assertIn("--dump-dom", argv)
+        # SEC-02：Edge 全部流量强制走本地校验代理，并关闭回环隐式绕过 / QUIC 直连。
+        self.assertTrue(any(a.startswith("--proxy-server=http://127.0.0.1:") for a in argv), argv)
+        self.assertIn("--proxy-bypass-list=<-loopback>", argv)
+        self.assertIn("--disable-quic", argv)
 
     def test_second_resolution_to_private_refuses_render(self):
         with mock.patch.object(net_mod, "safe_url", side_effect=lambda u: u), \
@@ -209,6 +227,44 @@ class RenderHtmlGuardTest(unittest.TestCase):
              mock.patch.object(fetch_mod.subprocess, "run") as run:
             self.assertEqual(fetch_mod.render_html("https://rebind.example/page"), ("", "ssrf"))
         run.assert_not_called()
+
+
+class SearchSnippetEnabledCompatTest(unittest.TestCase):
+    """DOC-09：[web] enabled 已移除；search_snippets 不再被 enabled=false 拦掉。"""
+
+    def setUp(self):
+        self._web = dict(WEB)
+        self.addCleanup(self._restore)
+        WEB.update({"enabled": False, "search_fallback": True, "jina": False,
+                    "site_api": False, "render": "auto"})
+
+    def _restore(self):
+        WEB.clear()
+        WEB.update(self._web)
+
+    def test_search_snippets_ignores_legacy_enabled_flag(self):
+        rows = [("示例标题", "https://example.com/a", "示例描述")]
+        WEB["enabled"] = False
+        with mock.patch.object(fetch_mod.net, "safe_url", side_effect=lambda u: u), \
+                mock.patch.object(fetch_mod.search, "_fetch_pool",
+                                  return_value=(rows, "https://cn.bing.com/search?q=x", "bing")):
+            text = fetch_mod.search_snippets("https://example.com/page")
+        self.assertIn("示例标题", text)
+        self.assertIn("引擎：Bing", text.splitlines()[0])
+
+    def test_web_fetch_search_fallback_works_with_enabled_false(self):
+        WEB.update({"enabled": False, "search_fallback": True})
+        with mock.patch.object(fetch_mod, "site_api_fetch", return_value=""), \
+                mock.patch.object(net_mod, "_http_get", side_effect=OSError("down")), \
+                mock.patch.object(fetch_mod, "jina_fetch", return_value=""), \
+                mock.patch.object(fetch_mod, "render_html") as render, \
+                mock.patch.object(fetch_mod, "search_snippets",
+                                  return_value="搜索摘要内容" * 10) as snip:
+            out = fetch_mod.web_fetch("https://public.example/page")
+        self.assertIn("搜索摘要兜底", out)
+        self.assertIn("搜索摘要内容", out)
+        render.assert_not_called()
+        snip.assert_called_once()
 
 
 if __name__ == "__main__":

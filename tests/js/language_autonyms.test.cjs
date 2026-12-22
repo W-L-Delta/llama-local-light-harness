@@ -41,7 +41,7 @@ check("简体中文在任何界面语言下都翻回自称，不会变成 Simpli
 });
 
 check("语言下拉仍是两个值，zh 用中文自称、en 用英文自称，且仍声明 data-i18n", () => {
-  const src = fs.readFileSync(path.join(ROOT, "web/assets/chat/events-settings.js"), "utf8");
+  const src = fs.readFileSync(path.join(ROOT, "web/assets/chat/settings-markup.js"), "utf8");
   assert.ok(src.includes('<option value="zh" data-i18n="简体中文">简体中文</option>'));
   assert.ok(src.includes('<option value="en" data-i18n="English">English</option>'));
   const zh = fs.readFileSync(path.join(ROOT, "web/assets/chat/i18n.js"), "utf8");

@@ -3,13 +3,19 @@
 # 设计取舍（写清楚，免得以后有人"顺手"改坏）：
 #   * **单元测试 Windows 全量 + Linux 全量各跑一份**：主线是 Windows（外壳 + 计划任务 +
 #     PowerShell 启动器），但 Linux 是部署目标，必须防止「只在 Windows 成立」的断言。
-#   * **`tests-linux-ref` 永远检出 `linux` 分支跑全量**：`main` 上没有那 7 个 Linux-only
-#     文件，62 个用例会被 `skipUnless(path.exists())` 静默跳过；只看「当前分支」的
-#     Linux job 在 main 上等于没测（审计 P1-15）。
+#   * **`tests-linux-ref` 永远检出 `linux` 分支跑全量**：`main` 上没有那 9 个 Linux-only
+#     文件，依赖它们的用例会被 `skipUnless(path.exists())` 静默跳过（数量随测试增减，不写死）；
+#     只看「当前分支」的 Linux job 在 main 上等于没测（审计 P1-15）。
+#   * **Node 用 22（不是 20）**：真浏览器 smoke（`scripts/dev/browser_sse_smoke.mjs`）需要全局
+#     `WebSocket`，只有 Node 21+ 才有；Node 20 下这批 smoke 会整体 skip，CI 仍然绿但等于没测。
+#     static / tests / tests-linux / tests-linux-ref 统一 `node-version: "22"`，升到 21+ 才能让
+#     browser smoke 真跑；`node --check` 覆盖 `*.js`、`*.mjs`、`*.cjs`（排除 vendor），
+#     别漏了 `scripts/dev/smoke-*.mjs` 与 `tests/js/*.cjs` / `tests/_*.cjs`。
 #   * **C# 外壳必须有编译证据**：`chat-app/lib` 的 WebView2 DLL 不入库，以前「能不能编译」
 #     只靠人工（审计 P1-16）。这里从 NuGet 恢复 DLL 再跑 build.ps1。
-#   * **lint 只阻塞硬错误**：`static` 里显式 `--select E9,F63,F7,F82,F601`（语法/未定义名等，
-#     外加 F601 重复字典键——重复键会静默盖掉前一个值，属于真 bug 不是风格）。
+#   * **lint 只阻塞硬错误**：`static` 里显式 `--select E9,F63,F7,F82,F601,B`（与 pyproject 的
+#     阻断集对齐：语法/未定义名等，外加 F601 重复字典键——重复键会静默盖掉前一个值，
+#     以及 flake8-bugbear 的 B 类——如 B904 except 内 raise 需 from；都属于真 bug 不是风格）。
 #     其它 lint 规则（E/F/W/I：F401 未用导入、I001 导入排序、E501 行宽等）由
 #     `lint-report` job **显式 `--select E,F,W,I`** 非阻塞报告——注意它必须自己带
 #     `--select`，否则会沿用 pyproject 的硬错误 select，变成重复检查（2026-12-14 修）。
@@ -22,7 +28,8 @@
 #     开关；传 `1` 仍会 skip）。CI 没有大模型 fixture，因此不设该变量、这 2 条固定 skip。
 #
 # 审计 P3-15 / R-15（CI 硬化）：所有 job 都有 timeout-minutes；`permissions` 只给读；
-# 装 node 保证 `tests/js/*.cjs`（当前 16 个 node 测试）不会因缺环境而静默 skip；ruff 版本钉死。
+# 装 Node 22 保证 `tests/js/*.cjs`（当前 26 个 node 测试）与真浏览器 smoke 不会因缺环境或缺全局
+# WebSocket 而静默 skip；ruff 版本钉死。
 # actions 统一钉到 commit SHA（移动 tag 写在行尾注释里），避免上游 tag 漂移；
 # 升级时用 `gh api repos/<owner>/<repo>/commits/<tag> --jq .sha` 取新 SHA 再改。
 # C# job 从 NuGet 取固定版本 WebView2 DLL 后校验 Authenticode 签名（与 setup.ps1 一致）。
@@ -63,31 +70,32 @@ jobs:
         with:
           python-version: "3.13"
 
-      # 没有 node 时 `node --check` 与 tests/js/*.cjs 会整段消失，suite 仍然绿（审计 P3-15）
+      # 没有 node 时 `node --check` 与 tests/js/*.cjs 会整段消失，suite 仍然绿（审计 P3-15）；
+      # Node 22：真浏览器 smoke 需要全局 WebSocket（Node 21+ 才有）。
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: "20"
+          node-version: "22"
 
       - name: 安装 ruff
         run: python -m pip install --disable-pip-version-check --quiet "ruff==${{ env.RUFF_VERSION }}"
 
-      - name: ruff（只查硬错误，含 F601 重复字典键）
-        run: ruff check --select E9,F63,F7,F82,F601 panel tests shell
+      - name: ruff（只查硬错误，含 F601 重复字典键与 bugbear B）
+        run: ruff check --select E9,F63,F7,F82,F601,B panel tests shell
 
       - name: compileall（语法）
         run: python -m compileall -q panel tests shell
 
-      - name: node --check（前端每个 js 都能解析）
+      - name: node --check（前端每个 js / mjs / cjs 都能解析）
         shell: bash
         run: |
           set -euo pipefail
-          files=$(git ls-files '*.js' | grep -v -E '(^|/)vendor/' || true)
+          files=$(git ls-files '*.js' '*.mjs' '*.cjs' | grep -v -E '(^|/)vendor/' || true)
           count=0
           for f in $files; do
             node --check "$f"
             count=$((count + 1))
           done
-          echo "checked $count js files"
+          echo "checked $count js/mjs/cjs files"
 
       - name: node 单元测试（纯函数 / UI 行为）
         shell: bash
@@ -128,9 +136,10 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
 
+      # Node 22：真浏览器 smoke 需要全局 WebSocket（Node 21+ 才有）；Node 20 会让 smoke 整体 skip。
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: "20"
+          node-version: "22"
 
       - name: 全量单元测试
         run: python -m unittest discover -s tests -v
@@ -147,9 +156,10 @@ jobs:
         with:
           python-version: "3.13"
 
+      # Node 22：真浏览器 smoke 需要全局 WebSocket（Node 21+ 才有）；Node 20 会让 smoke 整体 skip。
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: "20"
+          node-version: "22"
 
       - name: 全量单元测试（Linux）
         run: python -m unittest discover -s tests -v
@@ -168,9 +178,10 @@ jobs:
         with:
           python-version: "3.13"
 
+      # Node 22：真浏览器 smoke 需要全局 WebSocket（Node 21+ 才有）；Node 20 会让 smoke 整体 skip。
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: "20"
+          node-version: "22"
 
       - name: 全量单元测试（linux 分支树）
         run: |
@@ -179,7 +190,7 @@ jobs:
 
       - name: 确认 Linux-only 用例真的执行了
         run: |
-          # 这些文件只在 linux 分支存在；存在即说明 62 个惰性用例不再被环境跳过
+          # 这些文件只在 linux 分支存在；存在即说明依赖它们的惰性用例不再因缺文件被跳过
           for f in scripts/start-llama.sh scripts/setup-linux.sh scripts/tlh-server.service scripts/tlh-keepalive.service scripts/tlh-keepalive.timer; do
             test -f "$f" || { echo "缺少 $f"; exit 1; }
           done

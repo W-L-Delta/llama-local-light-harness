@@ -9,18 +9,18 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-CORE = (ROOT / "web" / "assets" / "chat" / "core.js").read_text(encoding="utf-8")
+MARKDOWN = (ROOT / "web" / "assets" / "chat" / "markdown.js").read_text(encoding="utf-8")
 PURE = (ROOT / "web" / "assets" / "chat" / "pure.js").read_text(encoding="utf-8")
 CSS = (ROOT / "web" / "assets" / "chat.css").read_text(encoding="utf-8")
-SETTINGS = (ROOT / "web" / "assets" / "chat" / "events-settings.js").read_text(encoding="utf-8")
+SETTINGS_MARKUP = (ROOT / "web" / "assets" / "chat" / "settings-markup.js").read_text(encoding="utf-8")
 CHAT_I18N = (ROOT / "web" / "assets" / "chat" / "i18n.js").read_text(encoding="utf-8")
 
 
 class CodeSpacesTest(unittest.TestCase):
-    def test_core_uses_code_indent(self):
-        self.assertIn("codeIndent(body)", CORE)
-        self.assertNotIn('<span class="sp">', CORE)
-        self.assertNotRegex(CORE, r"replace\(/ /g,")
+    def test_markdown_uses_code_indent(self):
+        self.assertIn("codeIndent(body)", MARKDOWN)
+        self.assertNotIn('<span class="sp">', MARKDOWN)
+        self.assertNotRegex(MARKDOWN, r"replace\(/ /g,")
 
     def test_pure_exports_code_indent(self):
         self.assertIn("function codeIndent(", PURE)
@@ -31,7 +31,7 @@ class CodeSpacesTest(unittest.TestCase):
         self.assertNotIn(".sp::after", CSS, "点不能再靠绝对定位画（会叠字）")
 
     def test_setting_wording_matches_behavior(self):
-        self.assertIn("显示行首缩进", SETTINGS)
+        self.assertIn("显示行首缩进", SETTINGS_MARKUP)
         self.assertIn("Show leading indentation", CHAT_I18N)
 
 

@@ -16,6 +16,11 @@ import re
 import unittest
 from pathlib import Path
 
+try:
+    from tests._js_comments import strip_js_comments
+except ImportError:  # 直接 `python tests/test_x.py` 时只有 tests 目录在 sys.path 上
+    from _js_comments import strip_js_comments
+
 ROOT = Path(__file__).resolve().parents[1]
 CHAT = ROOT / "web" / "assets" / "chat"
 CHAT_HTML = ROOT / "web" / "chat.html"
@@ -63,18 +68,43 @@ ALLOW = {
     "tools-ui.js": [
         # 匹配后端工具结果的协议前缀（已写入/追加/修改），不是展示文案。
         re.compile(r"/已\(\?:写入\|追加\|修改\)"),
+        # 从服务端 approval 的 reason 文本推断高危/越界（协议文案匹配，不直接显示给操作者）。
+        re.compile(r"const serverHigh = risks\.length > 0 \|\| /"),
+        re.compile(r": \(/越出工作区\|越界/\.test\(reason\)"),
+    ],
+    "events-settings.js": [
+        # 仅用于拼接 llama 版本提示的标点（中文分号），不是界面文案。
+        re.compile(r'return parts\.join\("；"\)'),
+    ],
+    "settings-markup.js": [
+        # 设置弹窗初值提示：打开设置时由 settings.js::fillSettings / updateDefaultBackgroundUI
+        # 按 I18N.t() 重写为当前语言（未设置（白）/默认蓝色/未设置：使用主题渐变），不是固定文案。
+        re.compile(r'id="accentHint"'),
+        re.compile(r'id="accentColorHint"'),
+        re.compile(r'id="sBgHint"'),
     ],
 }
 
 
 def strip_comments(text):
-    """去掉 JS 注释但保留行号；字符串里的 http:// 之类不会误伤。"""
-    text = re.sub(r"/\*.*?\*/", lambda m: "\n" * m.group(0).count("\n"), text, flags=re.S)
-    return re.sub(r"(?m)(?<!:)//[^\n]*", "", text)
+    """字符串感知地去掉 JS 注释并保留行号：模板里的 accept="image/*" 不再吞掉后文。"""
+    return strip_js_comments(text)
 
 
 def allowed(name, line):
     return any(p.search(line) for p in ALLOW.get(name, ()))
+
+
+def hardcoded_chinese_lines(name, text):
+    """返回 (行号, 行) 列表：去注释后仍有裸中文、且没包 I18N.t()/data-i18n/ALLOW 的行。"""
+    out = []
+    for no, line in enumerate(strip_comments(text).splitlines(), 1):
+        if not CJK.search(line):
+            continue
+        if I18N_CALL.search(line) or DATA_I18N.search(line) or allowed(name, line):
+            continue
+        out.append((no, line.strip()))
+    return out
 
 
 def html_offenders(html):
@@ -125,18 +155,36 @@ class ChatHardcodedChineseTest(unittest.TestCase):
         for path in sorted(CHAT.glob("*.js")):
             if path.name == "i18n.js":
                 continue
-            text = strip_comments(path.read_text(encoding="utf-8", errors="replace"))
-            for no, line in enumerate(text.splitlines(), 1):
-                if not CJK.search(line):
-                    continue
-                if I18N_CALL.search(line) or DATA_I18N.search(line) or allowed(path.name, line):
-                    continue
-                offenders.append("%s:%d: %s" % (path.name, no, line.strip()))
+            text = path.read_text(encoding="utf-8", errors="replace")
+            for no, line in hardcoded_chinese_lines(path.name, text):
+                offenders.append("%s:%d: %s" % (path.name, no, line))
         self.assertEqual(
             [], offenders,
             "聊天前端还有未包 I18N.t() 的中文（新增请补词表，确实保留请进 ALLOW）：\n"
             + "\n".join(offenders),
         )
+
+    def test_string_aware_strip_keeps_chinese_after_accept_image(self):
+        """FE-08 自测：模板里的 accept="image/*" 不能当块注释开头；行/块注释里的中文不算。"""
+        src = (
+            'const tpl = `<input type="file" accept="image/*">\n'
+            "<span>未翻译的模板文案</span>`;\n"
+            'const s = "ok"; // 行注释里的中文不算\n'
+            "/* 块注释里的中文也不算 */\n"
+        )
+        stripped = strip_comments(src)
+        self.assertIn('accept="image/*"', stripped, "字符串里的 /* 不能被当成块注释")
+        self.assertIn("未翻译的模板文案", stripped, "模板后文被误吞")
+        self.assertNotIn("行注释里的中文不算", stripped)
+        self.assertNotIn("块注释里的中文也不算", stripped)
+        self.assertEqual(
+            [(2, "<span>未翻译的模板文案</span>`;")],
+            hardcoded_chinese_lines("__selftest__.js", src),
+        )
+        # 真实拆分文件：settings-markup.js 模板后段的动态初值仍在扫描范围内
+        markup = strip_comments((CHAT / "settings-markup.js").read_text(encoding="utf-8"))
+        self.assertIn("未设置（白）", markup)
+        self.assertIn("未设置：使用主题渐变", markup)
 
     def test_html_initial_values_are_localized(self):
         """F-05：chat.html 的初值中文必须挂 data-i18n*，英文首屏/未就绪时不闪中文。"""

@@ -2,10 +2,14 @@
 """Windows 沙箱适配器：AppContainer 边界、C: 别名 cwd、子进程继承、资源回收。
 
 S-01 回归（test_zz_cleanup_lifecycle）覆盖本安装级状态记录、cleanup teardown、
-cleanup 幂等与重建、启动清理按状态文件回收，以及「不动 host 已有 TLH profile」。
+cleanup 幂等与重建、启动清理按状态文件/注册表对账回收。
 S-06 回归（test_ampersand_workspace_no_injection / test_junction_helpers_avoid_subprocess）
 覆盖含 ``&`` 的工作区路径：别名 junction 必须走 Win32 API 精确指向完整工作区，
 建/删 alias 不得调用 cmd.exe / mklink / rmdir（无命令注入、无额外文件/命令）。
+
+共享夹具（克隆 panel、隔离授权目标、addCleanup 清理）在
+`_sandbox_windows_base.py`；SEC-01（2026-12-23）账本/回收回归在
+`test_audit_security_sandbox_2026_12_23.py`。
 """
 import hashlib
 import json
@@ -13,196 +17,36 @@ import os
 import shutil
 import subprocess
 import sys
-import tempfile
 import unittest
 import uuid
 from pathlib import Path
 from unittest import mock
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "panel"))
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
 
 if sys.platform == "win32":
-    import winreg
-
-    from core import sandbox as sandbox_pkg
-    from core.sandbox import engine as sandbox_engine
-    from core.sandbox import win as win_mod
-    from core.sandbox import win_alias, win_profiles
-    from core.sandbox.contract import RunSpec
-    from core.sandbox.win import WindowsBackend
-
-    MAP_KEY = (r"Software\Classes\Local Settings\Software\Microsoft\Windows"
-               r"\CurrentVersion\AppContainer\Mappings")
-    TLH_PREFIXES = ("tlhsandbox", "tlhprobe")
-
-    # 状态文件里故意混入的无关记录（测试 cleanup 只清本进程创建的 profile）。
-    _FAKE_STATE_NAME = "TLHSandbox" + hashlib.sha256(b"unrelated-state-record").hexdigest()[:24]
-    _FAKE_SID = "S-1-15-2-101-102-103-104-105-106-107"
-
-
-def _mapping_entries():
-    """独立读 HKCU AppContainer Mappings（不借被测模块的解析）。"""
-    out = {}
     try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, MAP_KEY) as root:
-            index = 0
-            while True:
-                try:
-                    sid = winreg.EnumKey(root, index)
-                except OSError:
-                    break
-                index += 1
-                moniker = ""
-                try:
-                    with winreg.OpenKey(root, sid) as sub:
-                        moniker = str(winreg.QueryValueEx(sub, "Moniker")[0])
-                except OSError:
-                    pass
-                out[str(sid)] = moniker
-    except OSError:
-        pass
-    return out
-
-
-def _tlh_mappings():
-    return {sid: moniker for sid, moniker in _mapping_entries().items()
-            if moniker.lower().startswith(TLH_PREFIXES)}
-
-
-def _alias_junction_names():
-    try:
-        root = win_mod._alias_root()
-        if not root.is_dir():
-            return set()
-        return {p.name for p in root.iterdir() if win_mod._is_junction(p)}
-    except OSError:
-        return set()
-
-
-def _sid_in_acl(path, sid):
-    """用 icacls 输出判断路径上是否还有该 SID 的 ACE（独立于被测 helper）。"""
-    try:
-        r = subprocess.run([win_mod._icacls(), str(path)], capture_output=True, text=True,
-                           encoding="utf-8", errors="replace", timeout=60,
-                           creationflags=win_mod.CREATE_NO_WINDOW)
-    except Exception:  # noqa: BLE001
-        return False
-    return sid in (r.stdout or "")
-
-
-def _link_target(path):
-    raw = os.readlink(path)
-    for prefix in ("\\\\?\\", "\\??\\"):
-        if raw.startswith(prefix):
-            return raw[len(prefix):]
-    return raw
+        from _sandbox_windows_base import (ROOT, RunSpec, WindowsBackend, _FAKE_SID,
+                                           _FAKE_STATE_NAME, _SandboxWindowsTestBase,
+                                           _alias_junction_names, _link_target,
+                                           _mapping_entries, _sid_in_acl, _tlh_mappings,
+                                           sandbox_engine, sandbox_pkg, win_alias,
+                                           win_cleanup, win_mod, win_profiles)
+    except ImportError:  # 从 repo 根以 tests.test_sandbox_windows 方式加载
+        from tests._sandbox_windows_base import (ROOT, RunSpec, WindowsBackend, _FAKE_SID,
+                                                 _FAKE_STATE_NAME, _SandboxWindowsTestBase,
+                                                 _alias_junction_names, _link_target,
+                                                 _mapping_entries, _sid_in_acl, _tlh_mappings,
+                                                 sandbox_engine, sandbox_pkg, win_alias,
+                                                 win_cleanup, win_mod, win_profiles)
+else:
+    from _sandbox_windows_base import ROOT, _SandboxWindowsTestBase
 
 
 @unittest.skipUnless(sys.platform == "win32", "Windows AppContainer is Windows-only")
-class WindowsSandboxTest(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        # 记录 host 现状：测试只允许动自己创建的 2 个 profile / alias。
-        cls._host_mappings_before = set(_mapping_entries())
-        cls._host_tlh_before = _tlh_mappings()
-        cls._host_junctions_before = _alias_junction_names()
-        cls._old_state_file = win_profiles.STATE_FILE
-
-        cls.backend = WindowsBackend()
-        cls.probe = cls.backend.probe()
-        if not cls.probe.features.get("fs_isolation"):
-            raise unittest.SkipTest("AppContainer 不可用：" + str(cls.probe.reasons))
-        # 用仓库所在盘的临时目录，覆盖“工作区在 D:/ 数据盘”的路径。
-        cls.root = Path(tempfile.mkdtemp(prefix=".tlh-sandbox-win-", dir=str(ROOT)))
-        # 状态文件也放临时目录：绝不读写真实安装的 panel/data/sandbox-profiles.json。
-        cls.state_file = cls.root / "sandbox-profiles.json"
-        win_profiles.STATE_FILE = cls.state_file
-        cls.ws = cls.root / "ws"
-        cls.ws.mkdir()
-        (cls.ws / "inside.txt").write_text("inside sandbox\n", encoding="utf-8")
-        cls.ws2 = cls.root / "ws2"
-        cls.ws2.mkdir()
-        (cls.ws2 / "other.txt").write_text("other workspace\n", encoding="utf-8")
-        cls.outside = cls.root / "outside"
-        cls.outside.mkdir()
-        (cls.outside / "secret.txt").write_text("outside secret\n", encoding="utf-8")
-
-    @classmethod
-    def tearDownClass(cls):
-        problems = []
-        backend = getattr(cls, "backend", None)
-        if backend is not None:
-            try:
-                stats = backend.cleanup()
-                if stats.get("errors"):
-                    problems.append("cleanup errors: " + "; ".join(
-                        str(e) for e in stats["errors"]))
-                if stats.get("profiles_failed"):
-                    problems.append(f"cleanup failed profiles: {stats['profiles_failed']}")
-            except Exception as exc:  # noqa: BLE001
-                problems.append(f"tearDownClass cleanup 异常：{type(exc).__name__}: {exc}")
-
-        # 1) host 在运行前已有的 TLH profile / alias 不能被误删（当前 host 基线为 0）。
-        host_tlh = getattr(cls, "_host_tlh_before", None)
-        if host_tlh is not None:
-            now_tlh = _tlh_mappings()
-            missing = set(host_tlh) - set(now_tlh)
-            if missing:
-                problems.append(f"误删 host 已有 TLH profile：{sorted(missing)}")
-        all_before = getattr(cls, "_host_mappings_before", None)
-        if all_before is not None:
-            missing_all = set(all_before) - set(_mapping_entries())
-            if missing_all:
-                problems.append(f"误删 host 已有 AppContainer mapping：{sorted(missing_all)}")
-        jbefore = getattr(cls, "_host_junctions_before", None)
-        if jbefore is not None:
-            missing_j = set(jbefore) - _alias_junction_names()
-            if missing_j:
-                problems.append(f"误删 host 已有 alias junction：{sorted(missing_j)}")
-
-        # 2) 测试自己的 2 个 profile / alias 必须清零（只按测试路径推导，避免误伤
-        #    同时段其它进程可能新建的 profile）。
-        test_names = set()
-        test_aliases = set()
-        for attr in ("ws", "ws2", "ws_amp"):
-            ws = getattr(cls, attr, None)
-            if ws is not None:
-                key = os.path.normcase(os.path.abspath(str(ws)))
-                test_names.add(win_mod._profile_name(key).lower())
-                test_aliases.add(hashlib.sha256(key.encode("utf-8")).hexdigest()[:24])
-        monikers = {str(m).lower() for m in _mapping_entries().values()}
-        leftover = test_names & monikers
-        if leftover:
-            problems.append(f"测试后仍残留 profile mapping：{sorted(leftover)}")
-        leftover_alias = test_aliases & _alias_junction_names()
-        if leftover_alias:
-            problems.append(f"测试后仍残留 alias junction：{sorted(leftover_alias)}")
-        state_file = getattr(cls, "state_file", None)
-        if state_file and state_file.exists():
-            try:
-                records = json.loads(state_file.read_text(encoding="utf-8")).get("profiles") or {}
-            except Exception as exc:  # noqa: BLE001
-                problems.append(f"状态文件损坏：{type(exc).__name__}: {exc}")
-                records = {}
-            leftover_state = {n for n in records if n.lower() in test_names}
-            if leftover_state:
-                problems.append(f"状态文件残留测试记录：{sorted(leftover_state)}")
-
-        root = getattr(cls, "root", None)
-        if root:
-            shutil.rmtree(root, ignore_errors=True)
-        old_state = getattr(cls, "_old_state_file", None)
-        if old_state is not None:
-            win_profiles.STATE_FILE = old_state
-        if problems:
-            raise AssertionError("；".join(problems))
-
-    def _run(self, tool, args, permission="full", level="L2"):
-        return self.backend.run(RunSpec(
-            tool=tool, args=args, workspace=str(self.ws), permission=permission,
-            sandbox_level=level, timeout=60))
-
+class WindowsSandboxTest(_SandboxWindowsTestBase):
     def test_probe_reports_appcontainer(self):
         self.assertTrue(self.probe.features["fs_isolation"])
         self.assertTrue(self.probe.features["net_isolation"])
@@ -339,7 +183,7 @@ class WindowsSandboxTest(unittest.TestCase):
         self.assertEqual(
             sorted(p.name for p in self.root.iterdir()),
             sorted(["ws", "ws2", "outside", "a&b", "stale-target",
-                    "sandbox-profiles.json"]),
+                    "sandbox-profiles.json", "panel"]),
             "含 & 路径建别名时产生了额外文件/目录")
 
         # 全程只允许 icacls（_grant），不得出现 cmd.exe / mklink / rmdir。
@@ -468,6 +312,8 @@ class WindowsSandboxTest(unittest.TestCase):
             self.assertEqual(os.path.normcase(rec["workspace"]),
                              os.path.normcase(item.workspace))
             self.assertEqual(rec["alias"], item.alias)
+            # SEC-01：记录授权时的 panel 根（这里是临时副本），清理按它撤 ACE。
+            self.assertEqual(rec.get("panel"), str(self.panel_copy))
             self.assertTrue(rec.get("created"))
 
         # 识别逻辑：只把 tlhsandbox/tlhprobe 前缀的 mapping 当 TLH profile。
@@ -550,7 +396,9 @@ class WindowsSandboxTest(unittest.TestCase):
             self.assertFalse(_sid_in_acl(path, value), f"启动清理后仍有 workspace ACE: {path}")
         state_final = json.loads(self.state_file.read_text(encoding="utf-8"))
         self.assertEqual(state_final.get("profiles"), {})
-        self.assertTrue(set(self._host_tlh_before).issubset(_tlh_mappings()))
+        # 启动对账允许回收 host 原有的 TLH 孤儿 profile（这是新行为）；但不得留下
+        # 任何不在 host 基线里的新 TLH mapping。
+        self.assertTrue(set(_tlh_mappings()).issubset(set(self._host_tlh_before)))
         self.assertTrue(set(self._host_junctions_before).issubset(_alias_junction_names()))
         self.assertEqual(win_mod._PROFILES, {})
 
@@ -562,7 +410,7 @@ class WindowsSandboxTest(unittest.TestCase):
             missing = sandbox_pkg.cleanup_on_startup()
         self.assertEqual(missing.get("profiles"), 0, missing)
         self.assertEqual(missing.get("errors"), [], missing)
-        self.assertTrue(set(self._host_tlh_before).issubset(_tlh_mappings()))
+        self.assertTrue(set(_tlh_mappings()).issubset(set(self._host_tlh_before)))
 
         # 8) 平台钩子转发：不支持生命周期的 adapter 直接 no-op（不抛）。
         class _NoLifecycle:

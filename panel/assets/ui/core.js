@@ -4,7 +4,7 @@
   const $ = (s) => document.querySelector(s);
   const state = { data: null, selected: "base", jobTimer: null, pollTimer: null, logTimer: null, busy: false, modelsExpanded: null, applyNote: "" };
 
-  // i18n：词表在 /assets/i18n.js（共享框架）+ /ui-assets/ui/i18n-en.js 与 i18n-advice.js
+  // i18n：词表在 /assets/i18n.js（共享框架）+ /ui-assets/ui/i18n-en.js、i18n-en-console.js 与 i18n-advice.js
   // （控制台词条数据）；ui/i18n.js 只负责注册与动态文案重渲染。
   // 中文源文作 key；没有英文时回退中文。语言跟随聊天设置（localStorage）。
   const T = (s, vars) => (window.I18N ? window.I18N.t(s, vars) : String(s));

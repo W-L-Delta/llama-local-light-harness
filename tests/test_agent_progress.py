@@ -83,7 +83,7 @@ class PromptProgressProtocolTest(unittest.TestCase):
 
 class PromptProgressLoopTest(unittest.TestCase):
     def test_loop_requests_return_progress_and_forwards_as_protocol_event(self):
-        from test_agent_loop import FakeTransport, run, kinds
+        from _agent_loop_helpers import FakeTransport, run, kinds
         t = FakeTransport([[
             E.PromptProgress(total=100, cache=20, processed=20, time_ms=1.0),
             E.PromptProgress(total=100, cache=20, processed=70, time_ms=40.0),

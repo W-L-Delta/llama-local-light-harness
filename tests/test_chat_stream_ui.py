@@ -7,7 +7,9 @@ ROOT = Path(__file__).resolve().parents[1]
 CHAT = ROOT / "web" / "assets" / "chat"
 CORE = (CHAT / "core.js").read_text(encoding="utf-8")
 SETTINGS = (CHAT / "settings.js").read_text(encoding="utf-8")
-DIALOG = (CHAT / "events-settings.js").read_text(encoding="utf-8")
+# 设置弹窗源码 = markup（settings-markup.js，先加载）+ handlers（events-settings.js）。
+DIALOG = ((CHAT / "settings-markup.js").read_text(encoding="utf-8") + "\n" +
+          (CHAT / "events-settings.js").read_text(encoding="utf-8"))
 RENDER = (CHAT / "agent-render.js").read_text(encoding="utf-8")
 MSG = (CHAT / "render-msg.js").read_text(encoding="utf-8")
 I18N = (CHAT / "i18n.js").read_text(encoding="utf-8")

@@ -79,13 +79,15 @@ def redact_secrets(text: str) -> str:
 def audit(event: dict) -> dict:
     """追加一条 JSONL；返回 `{ok, error}`。
 
-    v0.3 起失败不再静默：`ctl.exec_tool` 对 shell / 删除 / 工作区外写按返回值
-    fail closed（审计写不进去就不执行），read/web 不受影响。
-    `command` 字段里的凭据会先脱敏再落盘（审计 B-#3）。
+    v0.3 起失败不再静默：`ctl.exec_tool` 对 shell / exec（含 run_python）/ 删除 /
+    工作区外写按返回值 fail closed（审计写不进去就不执行），read/web 不受影响。
+    `command` / `code` 字段里的凭据会先脱敏再落盘（审计 B-#3）。
     """
     payload = dict(event or {})
     if "command" in payload:
         payload["command"] = redact_secrets(str(payload["command"]))
+    if "code" in payload:
+        payload["code"] = redact_secrets(str(payload["code"]))
     return auditlog.write(AUDIT_FILE, payload, max_bytes=AUDIT_MAX_BYTES)
 
 

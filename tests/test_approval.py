@@ -272,6 +272,20 @@ class ShellRiskLabelTest(ApprovalCase):
         self.assertEqual(self.check("run_command", {"command": "echo hi"}, level="full")["risks"], [])
         self.assertEqual(self.check("write_file", {"path": "a.txt"}, level="write")["risks"], [])
 
+    def test_run_python_risks_scan_code(self):
+        """SEC-04：run_python 的高危标签来自 code（以前只看 command → 恒空）。"""
+        self.ask = "always"
+        code = "import os\nos.system('shutdown -s -t 0')\n"
+        verdict = self.check("run_python", {"code": code}, level="full")
+        self.assertEqual(verdict.get("kind"), "exec")
+        self.assertEqual(verdict.get("risks"), shellguard.risk_reasons(code))
+        self.assertIn("关机 / 重启", verdict.get("risks") or [])
+        req = approval.request("c1", "run_python", {"code": code}, "full", "", str(self.workspace))
+        self.assertTrue(req.get("ticket"), req)
+        self.assertIn("关机 / 重启", req.get("risks") or [])
+        safe = self.check("run_python", {"code": "print('ok')"}, level="full")
+        self.assertEqual(safe.get("risks"), [])
+
 
 class PathQuoteBypassTest(ApprovalCase):
     """2026-12-19 审计 #1：引号包裹的工作区外路径不能绕过越界确认。"""

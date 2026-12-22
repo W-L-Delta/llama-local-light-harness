@@ -59,6 +59,7 @@ class AgentRenderJsTest(unittest.TestCase):
                         "mergeToolCalls", "isAbortError", "abortError", "decodeTps",
                         "countTurns", "splitIndex", "MAX_REASONING"),
             "render-msg.js": ("shortModel", "clipToolOutput", "toolBudgetLeft"),
+            "render-meta.js": ("shortModel", "clipToolOutput", "toolBudgetLeft"),
             "events-model.js": ("lastAssistantModel",),
             "send.js": ("visionOk",),
             "tools-policy.js": ("autoApproved",),
@@ -73,7 +74,7 @@ class AgentRenderJsTest(unittest.TestCase):
 
     def test_switch_is_retired(self):
         """阶段 4：开关已退役，设置面板与客户端都不该再出现它。"""
-        for name in ("events-settings.js", "settings.js", "core.js", "agent-client.js"):
+        for name in ("events-settings.js", "settings-markup.js", "settings.js", "core.js", "agent-client.js"):
             self.assertNotIn("serverAgent", read(name), name)
 
     def test_renderer_does_not_write_sessions(self):

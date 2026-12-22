@@ -107,9 +107,12 @@ class PathNormalizationArchitectureTest(unittest.TestCase):
             self.assertIn("normalize_raw", src, rel)
             self.assertNotIn(".strip('\"')", src, rel)
             self.assertNotIn(".strip(\"'\")", src, rel)
-        tools_src = self._read("panel/tools.py")
+        # 拆分后路径解析实现在 tools_fs.py；门面与其余 tools_* 模块都不得自己剥引号。
+        tools_src = self._read("panel/tools_fs.py")
         self.assertIn("from core.paths import inside, resolve_path", tools_src)
-        self.assertNotIn(".strip('\"')", tools_src)
+        for rel in ("panel/tools.py", "panel/tools_fs.py", "panel/tools_exec.py",
+                    "panel/tools_common.py"):
+            self.assertNotIn(".strip('\"')", self._read(rel), rel)
 
 
 if __name__ == "__main__":

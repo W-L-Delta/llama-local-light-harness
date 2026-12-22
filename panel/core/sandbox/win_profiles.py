@@ -115,9 +115,34 @@ def _state_add(prof: _Profile) -> bool:
             "sid": prof.sid,
             "workspace": prof.workspace,
             "alias": prof.alias,
+            # 记录授权时的 panel 根：换一个安装/测试数据目录清理时按这条路径撤 ACE，
+            # 而不是想当然地清当前进程所在的安装（旧记录没有该键时回退当前 PANEL_DIR）。
+            "panel": str(PANEL_DIR),
             "created": old.get("created") or _now(),
         }
         return _write_state_file(records)
+
+
+def _state_mark_error(*, names: set[str], sids: set[str], error: str,
+                      path: str | os.PathLike[str] | None = None) -> int:
+    """给清理失败的记录写上 last_error/updated 并保留（不删），供下次重试。"""
+    if not names and not sids:
+        return 0
+    lower = {str(n).lower() for n in names if n}
+    message = str(error or "cleanup failed")[:500]
+    with _STATE_LOCK:
+        records = _read_state_file(path)
+        changed = 0
+        for key, rec in records.items():
+            rname = str(rec.get("name") or key)
+            rsid = str(rec.get("sid") or "")
+            if rname.lower() in lower or (rsid and rsid in sids):
+                rec["last_error"] = message
+                rec["updated"] = _now()
+                changed += 1
+        if changed:
+            _write_state_file(records, path)
+        return changed
 
 
 def _state_remove_matching(*, names: set[str], sids: set[str],
@@ -264,9 +289,11 @@ def _panel_acl_targets(panel: Path) -> list[str]:
     return out
 
 
-def _shared_acl_targets(*, include_alias_root: bool = True) -> list[str]:
-    """本安装共享的授权点：面板代码目录、Python 运行时、别名根。"""
-    targets = _panel_acl_targets(PANEL_DIR)
+def _shared_acl_targets(*, include_alias_root: bool = True,
+                        panel: str | os.PathLike[str] | None = None) -> list[str]:
+    """共享授权点：panel 代码目录（可指定历史安装根）、Python 运行时、别名根。"""
+    panel_dir = Path(panel) if panel else PANEL_DIR
+    targets = _panel_acl_targets(panel_dir)
     targets.extend(_python_dirs())
     for ps_dir in _powershell_dirs():
         targets.append(ps_dir)
@@ -313,8 +340,8 @@ def _ensure_profile(workspace: str) -> _Profile:
             try:
                 from .win_cleanup import _cleanup_record
                 _cleanup_record({"name": name, "sid": sid, "workspace": ws,
-                                 "alias": str(prof.alias)}, prune_state=True,
-                                delete_alias=True)
+                                 "alias": str(prof.alias), "panel": str(PANEL_DIR)},
+                                prune_state=True, delete_alias=True)
             except Exception:  # noqa: BLE001
                 pass
             raise
@@ -360,7 +387,11 @@ def _delete_profile(name: str, sid: str) -> tuple[bool, str]:
 
 def _record_acl_targets(rec: Mapping[str, Any],
                         extra_targets: list[str] | None = None) -> list[str]:
-    """一条 profile 记录要撤 ACE 的路径：workspace、alias、共享目录、额外路径。"""
+    """一条 profile 记录要撤 ACE 的路径：workspace、alias、共享目录、额外路径。
+
+    共享授权点优先按记录里的 ``panel``（授权时的 panel 根）展开；旧记录没有这个
+    键才回退到当前进程的 PANEL_DIR。Python/PowerShell 运行时与别名根仍是共享目标。
+    """
     ws = str(rec.get("workspace") or "")
     alias = str(rec.get("alias") or "")
     if not alias and ws:
@@ -375,5 +406,6 @@ def _record_acl_targets(rec: Mapping[str, Any],
     for raw in (extra_targets or []):
         if raw and (os.path.lexists(raw) or "*" in str(raw)):
             targets.append(str(raw))
-    targets.extend(_shared_acl_targets())
+    recorded_panel = str(rec.get("panel") or "").strip()
+    targets.extend(_shared_acl_targets(panel=recorded_panel or None))
     return _dedup_paths(targets)

@@ -12,6 +12,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+try:  # `-m unittest tests.x`（包模式）与 `discover -s tests`（tests 目录在 sys.path）两种入口都可用
+    from tests._console import console_en
+except ImportError:  # 直接 `python tests/test_x.py` 时只有 tests 目录在 sys.path 上
+    from _console import console_en
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "panel"))
 
@@ -255,11 +260,12 @@ class RecommendCardEngramTest(unittest.TestCase):
 
 class EngramBudgetUiTest(unittest.TestCase):
     def test_tips_and_budget_line_are_wired(self):
-        status = (ROOT / "panel/assets/ui/render-status.js").read_text(encoding="utf-8")
+        # 2026-12-22 调参参考卡删除后，Engram 提示项由后端 tuning_reference 生成（FE-08 已清前端死文案）
+        ref = (ROOT / "panel/core/tuning_reference.py").read_text(encoding="utf-8")
         recommend = (ROOT / "panel/assets/ui/recommend.js").read_text(encoding="utf-8")
-        i18n = (ROOT / "panel/assets/ui/i18n-en.js").read_text(encoding="utf-8")
+        i18n = console_en()
         for code in ("engram_mode_unset", "engram_ssd", "engram_ram", "engram_vram"):
-            self.assertIn(code, status, code)
+            self.assertIn(code, ref, code)
         self.assertIn("b.engram_gpu_mb", recommend)
         self.assertIn('" + Engram {mb}"', i18n)
 

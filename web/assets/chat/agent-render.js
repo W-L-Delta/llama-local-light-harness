@@ -1,8 +1,9 @@
 (function () {
-// agent-render.js —— 只渲染服务端回合事件：复用 md / addRow / renderTrace /
-// appendMsgMeta；send() 经这里进入唯一控制面。返回 false 表示本轮没有开始。
+// agent-render.js —— 只渲染服务端回合事件：复用 md / addRow / renderTrace / appendMsgMeta；返回 false 表示本轮没有开始。
 
-  // 事件 → 动作（纯函数，node 里可测；st 累积本轮的正文与思考）
+  const sendingConvs = new Set();   // 启动中的会话（上传附件/登记流之前）：防双击并发两轮
+
+  // 事件 → 动作（纯函数，node 里可测；st 累积本轮正文/思考）
   function planAgentEvent(ev, st) {
     const state = st || { answer: "", reasoning: "", tools: {} };
     const type = ev && ev.type;
@@ -18,7 +19,7 @@
       return [{ kind: "content", text: text }];
     }
     if (type === "prompt.progress") {
-      // llama.cpp prompt_progress：total/cache/processed/time_ms；前端按 processed/total 画进度条。
+      // llama.cpp prompt_progress：按 processed/total 画进度条。
       return [{
         kind: "prefill", total: Number(data.total) || 0, cache: Number(data.cache) || 0,
         processed: Number(data.processed) || 0, timeMs: Number(data.time_ms) || 0,
@@ -71,7 +72,7 @@
     return document.getElementById(id);
   }
 
-  // 新正文 delta 只 append 一个 chunk；旧节点/思考文本都不动，避免整段重播动画闪烁。
+  // 新正文 delta 只 append chunk，避免整段重播动画闪烁。
   function appendStreamChunk(span, text) {
     if (!text) return;
     const chunk = document.createElement("span");
@@ -88,14 +89,13 @@
     return key;
   }
 
-  // 审批：只管弹框并回传决定；任何环节失败都当拒绝（票据服务端会过期）
+  // 审批：只管弹框并回传决定；任何环节失败都当拒绝
   async function handleAgentApproval(action) {
     let allow = false;
     let remember = false;
     try {
       if (typeof window.approveTool === "function") {
-        const ans = await window.approveTool(action.name, action.arguments || {},
-          { reason: action.reason, risks: action.risks || [] });
+        const ans = await window.approveTool(action.name, action.arguments || {}, action);
         allow = !!(ans && ans.ok);
         remember = !!(ans && ans.remember);
       }
@@ -123,14 +123,14 @@
     return ids;
   }
 
-  // 服务端控制面的一轮。返回 null = 这种情况不接（由 send() 走老路径）。
+  // 服务端控制面的一轮。返回 false = 本轮没有开始。
   async function agentSend(opts) {
     const o = opts || {};
     const attached = o.attach && typeof o.attach === "object" ? o.attach : null;
     const regen = !!o.regen || !!attached;        // 重新生成 / 刷新后重连：提问已在会话里
     if (!window.modelId && attached && attached.model) window.modelId = attached.model;
     if (!window.modelId) {
-      // 还没选模型：先连一次，连上再继续；不因此回落旧循环
+      // 还没选模型：先连一次再继续
       try {
         if (typeof window.connect === "function") await window.connect();
       } catch (e) { /* 连不上就交给下面的判断 */ }
@@ -157,26 +157,31 @@
     if (!regen && !text && !atts.length) return false;
     if (o.convId && String(convRef.id) !== String(o.convId)) return false;
 
+    // 启动锁：登记流之前 activeConvBusy 仍是 false，双击会并发两轮。
+    const sendKey = String(convRef.id);
+    if (sendingConvs.has(sendKey)) return false;
+    sendingConvs.add(sendKey);
     let attachmentIds = [];
     if (atts.length) {
       try {
         attachmentIds = await uploadPendingImages(atts);
       } catch (err) {
+        sendingConvs.delete(sendKey);
         if (typeof window.toast === "function") window.toast(t("附件上传失败：") + (err.message || err));
         return false;                            // 不动输入框与待发附件，让操作者重试
       }
     }
 
-    // 上锁：会话级流表；同一会话内仍只允许一轮，其它会话按模型/加载状态准入。
+    // 上锁：会话级流表；同一会话只允许一轮，其它会话按模型/加载状态准入。
     const myCtrl = new AbortController();
     const stream = typeof window.registerStream === "function"
       ? window.registerStream(convRef.id, { convId: convRef.id, model: turnModel, ctrl: myCtrl, follow: true })
       : null;
+    sendingConvs.delete(sendKey);
     if (!stream) return false;
 
     if (!fromQueue && !regen) {
-      // 等待期间（上传附件等 await）可能已经开始打下一句：
-      // 只有输入框还是刚才那句时才清空，否则会吞掉他新打的字。
+      // 等待期间可能已开始打下一句：只有输入框还是刚才那句才清空，否则会吞掉新打的字。
       const input = el("input");
       const untouched = input && input.value.trim() === text;
       if (untouched) {
@@ -187,13 +192,13 @@
       if (input) input.focus();
     }
     if (!regen) {
-      // 第一轮提问定标题（旧 autoTitle 同款），否则浏览器保存会把标题覆盖回「新会话」
+      // 第一轮提问定标题，否则浏览器保存会把标题覆盖回「新会话」
       if (typeof window.autoTitle === "function") {
         window.autoTitle(convRef, text || (textFiles[0] && textFiles[0].name) || t("图片"));
       }
       // 不往 conv.messages 塞消息、也不 save()（服务端拥有会话）；提问气泡立刻画，结束后重绘
       const imageUrls = atts.filter((a) => a && a.kind === "image").map((a) => a.url);
-      // 文本附件也带展示元数据（旧 umsg.files）：气泡下面才有「📄 名称（N 字）」芯片
+      // 文本附件带展示元数据，气泡下面才有「📄 名称（N 字）」芯片
       const fileMeta = textFiles.length
         ? textFiles.map((f) => ({ name: f.name, chars: (f.text || "").length })) : null;
       if (typeof window.addRow === "function") {
@@ -211,8 +216,9 @@
     let roundAnswer = "", roundReasoning = "";
 
     const st = { answer: "", reasoning: "", tools: {} };
-    let serverMeta = null;   // turn.finished 里带回来的服务端 meta（含 tok/s）
+    let serverMeta = null;   // 服务端 meta（含 tok/s）
     let rolledBack = false;  // 服务端已回滚提问
+    let startedSeen = false; // 是否已收到 turn.started
     let think = null, thinkBody = null;
     let thinkText = null, answerSpan = null;
     let scrollFrame = 0;
@@ -300,6 +306,7 @@
         signal: myCtrl.signal,
         onEvent: (ev) => {
           if (ev.type === "turn.started") {
+            startedSeen = true;
             if (stream) stream.turnId = (ev.data && ev.data.turn_id) || "";
             if (typeof window.setTurnPending === "function") window.setTurnPending(bubble, "context");
           }
@@ -324,7 +331,7 @@
               if (typeof window.setTurnPending === "function") window.setTurnPending(bubble, "tool", action.name);
             } else if (action.kind === "ask") {
               if (typeof window.clearTurnPending === "function") window.clearTurnPending(bubble);
-              // 服务端正在等这个 ticket；别在 onEvent 里 await，交给内嵌卡片去回答。
+              // 服务端在等这个 ticket；别在 onEvent 里 await，交给内嵌卡片回答。
               if (typeof window.showAskQuestion === "function") {
                 window.showAskQuestion(bubble, action);
               }
@@ -351,8 +358,7 @@
               if (typeof window.setTurnPending === "function") window.setTurnPending(bubble, "continue");
               if (typeof window.scrollStream === "function") window.scrollStream(convRef.id);
             } else if (action.kind === "approval") {
-              // 不 await：服务端在等这张票，事件流此时本来就不会再往下走；
-              // 弹窗是模态的，等它回来再 decide 即可。
+              // 不 await：服务端在等这张票（事件流不会往下走）；弹窗是模态的，等它回来再 decide。
               void handleAgentApproval(action);
             } else if (action.kind === "usage") {
               usage = { p: action.prompt, c: action.completion, t: action.prompt + action.completion };
@@ -360,7 +366,7 @@
               failure = action.message || action.code;
             } else if (action.kind === "finished") {
               finishReason = action.finishReason;
-              // 服务端算好的 meta（含 tok/s）：先用它画，别等 loadState 重绘才出现速度
+              // 服务端 meta（含 tok/s）先用它画，别等 loadState 重绘才出现速度
               if (action.message && action.message.meta) serverMeta = action.message.meta;
               // 请求还没真正发出就被停：服务端把提问回滚了，输入框/附件要还回去
               if (action.message && action.message.rolled_back) rolledBack = true;
@@ -386,27 +392,30 @@
       if (cur && cur.ctrl === myCtrl) window.unregisterStream(convRef.id, myCtrl);
     };
 
-    // 提问被回滚：输入框/附件还回去
-    if (rolledBack && !regen && !fromQueue) {
+    // 回滚 / 首个事件前失败（没收到 turn.started）：输入框、草稿与待发附件还回去；
+    // 已重新输入的内容不覆盖：只补空输入框与空的待发附件条。
+    const preStartFail = finishReason === "error" && !startedSeen;
+    if ((rolledBack || preStartFail) && !regen && !fromQueue) {
       const input = el("input");
       if (input && !input.value.trim()) {
         input.value = text;
         if (typeof window.autoGrow === "function") window.autoGrow();
+        convRef.draft = text;
       }
-      if (atts.length) {
+      if (atts.length && !(window.pendingAtts && window.pendingAtts.length)) {
         window.pendingAtts = atts.slice();
         if (typeof window.renderAttach === "function") window.renderAttach();
       }
     }
 
     if (typeof window.clearTurnPending === "function") window.clearTurnPending(bubble);
-    // ---- 流式结束：整段重绘（与旧路径 streamRound 的收尾一致）----
+    // ---- 流式结束：整段重绘 ----
     const lastRoundHadText = !!(roundAnswer || roundReasoning);
     if (lastRoundHadText) {
-      // 最后一轮定稿；前面的轮次在 startRound() 里已经定稿过了
+      // 最后一轮定稿（前面轮次已在 startRound 里定稿）
       finalizeRound();
     } else if (!roundDone && finishReason !== "abort" && finishReason !== "error") {
-      // 旧路径的兜底：一个字都没有时给个能看懂的解释，别留空气泡
+      // 一个字都没有时给个能看懂的解释，别留空气泡
       bubble.innerHTML = '<span style="color:var(--dim2)">'
         + window.esc(t("（空回复，可能是 max_tokens 太小被思考吃光）")) + "</span>";
     }
@@ -427,8 +436,7 @@
     if (failure && finishReason === "error" && typeof window.toast === "function") {
       window.toast(t("请求失败：") + failure);
     }
-    // 从服务端重新取一次：消息与标题都是后端写的，这里只负责显示。
-    // 中断落库有延迟，state.js 的 reloadAfterTurn 会等落库再返回（2026-12-14）。
+    // 从服务端重新取一次：消息与标题都是后端写的；reloadAfterTurn 会等落库再返回。
     const scrollBox = $("chatScroll");
     const prevTop = scrollBox ? scrollBox.scrollTop : 0;
     let reloaded = false;
@@ -445,7 +453,7 @@
     if (reloaded) {
       const activeNow = !!(window.conv && window.conv() && String(window.conv().id) === String(convRef.id));
       if (activeNow) {
-        // 重建当前会话时不要默认强制滚底：操作者可能在回答中翻到了前面。
+        // 重建当前会话时不要默认强制滚底：操作者可能在翻前面。
         if (typeof window.renderChat === "function") window.renderChat({ noScroll: true });
         if (typeof window.renderConvs === "function") window.renderConvs();
         if (typeof window.refreshCtx === "function") window.refreshCtx();
@@ -455,17 +463,21 @@
           scrollBox.scrollTop = prevTop;
         }
       } else if (typeof window.renderConvs === "function") {
-        // 后台会话结束：当前会话的线程和滚动位置都不碰，只刷新列表上的运行标记。
+        // 后台会话结束：不动当前会话线程/滚动，只刷新列表运行标记。
         window.renderConvs();
       }
     }
-    // 队列（P2-16）：本轮结束后由队列模块决定是否自动发下一条。
-    // 停止/失败要暂停，且必须带「这一轮所属会话 id」，不能拿当前会话顶替。
+    // 队列：本轮结束后由队列模块决定是否自动发下一条；停止/失败要暂停并带本轮会话 id。
     if (typeof window.queueAfterTurn === "function") {
       try { window.queueAfterTurn(finishReason === "abort", convRef.id, finishReason === "error"); }
       catch (e) { /* 队列出错不能吞掉这一轮的结果 */ }
     }
-    return true;
+    // 失败收尾：服务端回合可能仍在跑（别的窗口 / 续传失败）；本地登记已释放，主动对账一次
+    // 让 agent-runs 重新发现并 attach；attach 自身失败留给低频轮询重试。
+    if (!attached && finishReason === "error" && typeof window.syncAgentRuns === "function") {
+      try { window.syncAgentRuns({ force: true }); } catch (e) {}
+    }
+    return !preStartFail;
   }
 
   // ---- 显式导出：classic script 之间只通过这份清单通信 ----

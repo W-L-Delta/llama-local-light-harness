@@ -157,8 +157,6 @@
     $("sAccent").value = s.accent || window.DEFAULT_THEME || "#ffffff";
     $("sAccentColor").value = s.accentColor || window.DEFAULT_ACCENT || currentAccent();
     accentColorCustom = !!s.accentColor;
-    $("accentColorHint").textContent = s.accentColor ? I18N.t("自定义颜色") : I18N.t("默认蓝色");
-    $("accentHint").textContent = s.accent ? I18N.t("自定义颜色") : I18N.t("未设置（白）");
     $("sSystem").value = s.system;
     $("sSysOverride").checked = !!s.sysOverride;
     $("sSysOverrideText").value = s.sysOverrideText || "";
@@ -166,24 +164,33 @@
     $("sUserName").value = s.userName || "";
     $("sUserAvatarImg").src = s.userAvatar || "/assets/avatars/user.png";
     userAvatarDraft = s.userAvatar || "";
-    updateDefaultBackgroundUI();
-    const mp = (cfgPrompt[modelId] || "").trim();
-    $("modelPromptHint").textContent = mp
-      ? I18N.t("当前模型提示词：{text}（在控制台改）", { text: mp.length > 60 ? mp.slice(0, 60) + "…" : mp })
-      : I18N.t("当前模型没有专属提示词（可在控制台「模型提示词」里添加）");
     $("sToolLevel").value = toolCfg.level || "off";
-    updateToolHint();
     $("sShowSpaces").checked = s.showSpaces !== false;
     $("sTextOutline").checked = s.textOutline === true;
     $("sScrollReply").value = s.scrollAfterReply === "top" ? "top" : "bottom";
     $("sStream").checked = s.stream !== false;
+    $("sRootFolder").value = rootWorkspace();
+    refreshSettingsTexts();
+    if (window.I18N) I18N.apply(document);
+  }
+
+  // 只重译设置弹窗里的动态提示：外部切语言 / 后台重绘时调用，不写任何输入值（保住未保存草稿）。
+  function refreshSettingsTexts() {
+    const s = (state && state.settings) || {};
+    const mp = (cfgPrompt[modelId] || "").trim();
+    $("accentColorHint").textContent = s.accentColor ? I18N.t("自定义颜色") : I18N.t("默认蓝色");
+    $("accentHint").textContent = s.accent ? I18N.t("自定义颜色") : I18N.t("未设置（白）");
+    updateDefaultBackgroundUI();
+    $("modelPromptHint").textContent = mp
+      ? I18N.t("当前模型提示词：{text}（在控制台改）", { text: mp.length > 60 ? mp.slice(0, 60) + "…" : mp })
+      : I18N.t("当前模型没有专属提示词（可在控制台「模型提示词」里添加）");
+    updateToolHint();
     $("sumHint").textContent = chatCfg.summarize === false
       ? I18N.t("历史摘要：已关闭（在控制台开启）")
       : I18N.t("历史摘要：占用超过 {pct}% 时压缩旧对话，保留最近 {n} 轮（在控制台调整）",
                { pct: Math.round((chatCfg.sum_threshold || 0.75) * 100), n: chatCfg.sum_keep || 4 });
-    $("sRootFolder").value = rootWorkspace();
     refreshMigrateLegacyBtn();
-    if (window.I18N) I18N.apply(document);
+    if (typeof window.refreshLlamaHint === "function") window.refreshLlamaHint();
   }
 
   // 只刷新全局背景的预览/状态，不动设置弹窗里其它尚未保存的输入。
@@ -228,6 +235,7 @@
   window.closeMaxTokMenu = closeMaxTokMenu;
   window.saveMaxTokens = saveMaxTokens;
   window.fillSettings = fillSettings;
+  window.refreshSettingsTexts = refreshSettingsTexts;
   window.updateDefaultBackgroundUI = updateDefaultBackgroundUI;
   window.refreshMigrateLegacyBtn = refreshMigrateLegacyBtn;
   // 可变量用访问器导出：别的文件赋值也能落到本文件的闭包里

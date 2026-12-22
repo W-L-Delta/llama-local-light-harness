@@ -7,9 +7,14 @@
 import unittest
 from pathlib import Path
 
+try:  # `-m unittest tests.x`（包模式）与 `discover -s tests`（tests 目录在 sys.path）两种入口都可用
+    from tests._console import console_css
+except ImportError:  # 直接 `python tests/test_x.py` 时只有 tests 目录在 sys.path 上
+    from _console import console_css
+
 ROOT = Path(__file__).resolve().parents[1]
 JS = (ROOT / "panel" / "assets" / "ui" / "recommend.js").read_text(encoding="utf-8")
-CSS = (ROOT / "panel" / "assets" / "ui.css").read_text(encoding="utf-8")
+CSS = console_css()
 
 
 class RecommendPreviewCheckboxUiTest(unittest.TestCase):

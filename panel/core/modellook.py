@@ -42,26 +42,33 @@ def _norm_role(role: str) -> str:
 
 
 def _read() -> dict:
-    try:
-        raw = json.loads(LOOK_FILE.read_text(encoding="utf-8"))
-        return raw if isinstance(raw, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    # 与 _write 共用 _LOCK：同进程读写不再撞 Windows 的 os.replace 读锁窗口。
+    with _LOCK:
+        try:
+            raw = json.loads(LOOK_FILE.read_text(encoding="utf-8"))
+            return raw if isinstance(raw, dict) else {}
+        except (OSError, ValueError):
+            return {}
 
 
 def _write(data: dict) -> None:
-    LOOK_FILE.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=str(LOOK_FILE.parent), prefix=".model-themes-", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(data, fh, ensure_ascii=False, indent=2)
-        os.replace(tmp, LOOK_FILE)
-    finally:
-        if os.path.exists(tmp):
-            try:
-                os.unlink(tmp)
-            except OSError:
-                pass
+    from core import atomicfile
+
+    with _LOCK:
+        LOOK_FILE.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=str(LOOK_FILE.parent), prefix=".model-themes-", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump(data, fh, ensure_ascii=False, indent=2)
+            # Windows 并发读时 os.replace 会 WinError 5：复用 sidecar 的退避重试
+            # （本进程的读者由 _LOCK 串行化，跨进程读者靠重试兜底）。
+            atomicfile.replace_with_retry(tmp, LOOK_FILE)
+        finally:
+            if os.path.exists(tmp):
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
 
 
 def _update(mutate) -> dict:

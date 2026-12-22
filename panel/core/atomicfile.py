@@ -22,20 +22,28 @@ def _lock_for(path: Path) -> threading.RLock:
         return _LOCKS.setdefault(key, threading.RLock())
 
 
-def _replace_with_retry(tmp: str, path: Path) -> None:
+REPLACE_ATTEMPTS = 12
+
+
+def replace_with_retry(tmp: str, path: Path) -> None:
     """Windows：目标文件被别的线程/进程读着时 os.replace 会 WinError 5。
 
-    Python 的 open 不带 FILE_SHARE_DELETE，读完成前替换会失败；读是瞬时的，
-    短暂重试即可（和 panelsess._atomic_write 同一个处理）。
+    Python 的 open 不带 FILE_SHARE_DELETE，读完成前替换会失败；轮询接口紧循环读时
+    连续多次撞上读窗口也不罕见，所以退避到 0.1s 上限、最多 12 次（总等待 <1s），
+    尽量让「保存偶尔 500」在重试内自愈。最终仍失败才抛出（旧值保留）。
     """
-    for attempt in range(6):
+    for attempt in range(REPLACE_ATTEMPTS):
         try:
             os.replace(tmp, path)
             return
         except PermissionError:
-            if attempt == 5:
+            if attempt == REPLACE_ATTEMPTS - 1:
                 raise
-            time.sleep(0.02 * (attempt + 1))
+            time.sleep(min(0.1, 0.02 * (attempt + 1)))
+
+
+# 旧名保留：已有实现/外部脚本可能按私有名引用。
+_replace_with_retry = replace_with_retry
 
 
 def _write_locked(path: Path, data) -> None:
@@ -44,7 +52,7 @@ def _write_locked(path: Path, data) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(data, fh, ensure_ascii=False, indent=1)
-        _replace_with_retry(tmp, path)
+        replace_with_retry(tmp, path)
     finally:
         if os.path.exists(tmp):
             try:

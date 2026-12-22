@@ -287,6 +287,86 @@ class ExecToolGateTest(unittest.TestCase):
         self.assertTrue(r["ok"], "只读不该被审计失败拖住")
         self.assertEqual(len(self.calls), 1)
 
+    # ---- SEC-04（2026-12-23）：run_python 是 exec 类，必须同权走审计/白名单/风险标签 ----
+
+    def _python_payload(self, code, ticket=None):
+        payload = {"name": "run_python", "args": {"code": code}, "level": "full",
+                   "conv": "c1", "workspace": str(self.tmp)}
+        if ticket:
+            payload["ticket"] = ticket
+        return payload
+
+    def test_run_python_writes_tool_start_and_shell_run(self):
+        code = "print('hi')"
+        ticket = self._ticket(name="run_python", args={"code": code})
+        r = app.exec_tool(self._python_payload(code, ticket))
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(self.calls, [("run_python", {"code": code})])
+        events = self._events()
+        self.assertEqual([e["event"] for e in events], ["tool-start", "shell-run"])
+        self.assertEqual(events[0]["tool"], "run_python")
+        self.assertEqual(events[0]["kind"], "exec")
+        self.assertEqual(events[0]["code"], code)
+        last = events[-1]
+        self.assertEqual(last["event"], "shell-run")
+        self.assertEqual(last["tool"], "run_python")
+        self.assertEqual(last["code"], code)
+        self.assertEqual(last["exit"], 0)
+        self.assertIs(last["ok"], True)
+        for key in ("elapsed", "level", "role", "workspace", "risks"):
+            self.assertIn(key, last)
+
+    def test_run_python_refused_when_audit_unwritable(self):
+        self._unwritable_audit()
+        code = "print(1)"
+        ticket = self._ticket(name="run_python", args={"code": code})
+        r = app.exec_tool(self._python_payload(code, ticket))
+        self.assertFalse(r["ok"])
+        self.assertIn("审计", r["error"])
+        self.assertEqual(self.calls, [], "审计写不进去时 run_python 绝不能执行")
+
+    def test_run_python_without_ticket_is_refused_and_not_audited(self):
+        r = app.exec_tool(self._python_payload("print(1)"))
+        self.assertFalse(r["ok"])
+        self.assertTrue(r.get("needs_confirm"))
+        self.assertEqual(self.calls, [], "没有审批票据时 run_python 绝不能执行")
+        self.assertEqual(self._events(), [], "审批拒绝不应写成 shell 执行审计")
+        self.assertEqual(self._approval_events()[0]["event"], "refused")
+
+    def test_run_python_rejected_when_allow_commands_set(self):
+        code = "print(1)"
+        conf = {"shell": {"allow_commands": "git"}}
+        with mock.patch.object(ctl, "parse_conf", return_value=conf):
+            ticket = self._ticket(name="run_python", args={"code": code})
+            r = app.exec_tool(self._python_payload(code, ticket))
+        self.assertFalse(r["ok"])
+        self.assertIn("allow_commands", r["error"])
+        self.assertIn("run_python", r["error"])
+        self.assertIn("清空", r.get("hint", ""))
+        self.assertEqual(self.calls, [], "配了 allow_commands 时 run_python 不能执行")
+        events = self._events()
+        self.assertEqual([e["event"] for e in events], ["shell-refused"])
+        self.assertEqual(events[0]["tool"], "run_python")
+        self.assertEqual(events[0]["code"], code)
+
+    def test_run_python_risk_tags_scan_code(self):
+        code = "import os\nos.system('shutdown -s -t 0')\n"
+        ticket = self._ticket(name="run_python", args={"code": code})
+        r = app.exec_tool(self._python_payload(code, ticket))
+        self.assertTrue(r["ok"], r)
+        events = self._events()
+        self.assertIn("关机 / 重启", events[0]["risks"])
+        self.assertIn("关机 / 重启", events[-1]["risks"])
+
+    def test_run_python_code_is_redacted_in_audit(self):
+        code = "API_KEY = 'sk-abcdefgh12345678'\nprint(API_KEY)"
+        ticket = self._ticket(name="run_python", args={"code": code})
+        r = app.exec_tool(self._python_payload(code, ticket))
+        self.assertTrue(r["ok"], r)
+        raw = self.audit_file.read_text(encoding="utf-8")
+        self.assertNotIn("sk-abcdefgh12345678", raw)
+        self.assertIn("sk-***", raw)
+
 
 if __name__ == "__main__":
     unittest.main()

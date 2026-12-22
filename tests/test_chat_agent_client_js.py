@@ -11,7 +11,10 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-from _chat_assets import loaded_urls
+try:
+    from _chat_assets import loaded_urls
+except ImportError:  # pragma: no cover - 从 repo 根直跑 tests.<module> 时走这里
+    from tests._chat_assets import loaded_urls
 SCRIPT = ROOT / "tests" / "js" / "agent_client.test.cjs"
 MODULE = ROOT / "web" / "assets" / "chat" / "agent-client.js"
 

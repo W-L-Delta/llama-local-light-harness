@@ -270,5 +270,90 @@ class BackgroundToolsTest(unittest.TestCase):
         self.assertIn("非法", r.get("error", ""))
 
 
+class BackgroundCleanupLimitsTest(unittest.TestCase):
+    """SEC-07（2026-12-23）：终态记录/日志数量上限、旧目录严格匹配、审计失败可见。"""
+
+    def setUp(self):
+        self.ws = Path(tempfile.mkdtemp(prefix="tlh-bg-clean-"))
+        self.addCleanup(lambda: shutil.rmtree(self.ws, ignore_errors=True))
+        self.jobs = background_jobs.BackgroundJobs()
+
+    def _fake_finished(self, job_id, conv="c1", finished_at=0.0):
+        log_dir = self.ws / (background_jobs.LOG_DIR_PREFIX + job_id)
+        log_dir.mkdir(parents=True, exist_ok=True)
+        (log_dir / background_jobs.LOG_FILE_NAME).write_text("x", encoding="utf-8")
+        job = background_jobs.BackgroundJob(
+            job_id, conv, "echo hi", str(self.ws),
+            str(log_dir / background_jobs.LOG_FILE_NAME), str(log_dir),
+            status="exited", finished_at=finished_at or time.time())
+        self.jobs._jobs[job_id] = job
+        return job
+
+    def test_finished_records_and_log_dirs_are_capped(self):
+        now = time.time()
+        for i in range(background_jobs.MAX_FINISHED_TOTAL + 8):
+            self._fake_finished(f"bg_{i:08x}", conv="c1" if i % 2 else "c2",
+                                finished_at=now - i)
+        self.jobs._prune_locked(now)
+        self.assertLessEqual(len(self.jobs._jobs), background_jobs.MAX_FINISHED_TOTAL)
+        for conv in ("c1", "c2"):
+            count = sum(1 for j in self.jobs._jobs.values() if j.conv == conv)
+            self.assertLessEqual(count, background_jobs.MAX_FINISHED_PER_CONV)
+        live_dirs = {j.log_dir for j in self.jobs._jobs.values()}
+        on_disk = {str(p) for p in self.ws.iterdir() if p.is_dir()}
+        self.assertEqual(on_disk, live_dirs, "被淘汰终态记录的日志目录也要回收")
+
+    def test_cleanup_old_dirs_only_removes_own_job_shape(self):
+        now = time.time()
+        old = now - background_jobs.KEEP_FINISHED_SECONDS - 60
+
+        def mk(name, files):
+            path = self.ws / name
+            path.mkdir()
+            for fname, content in files.items():
+                (path / fname).write_text(content, encoding="utf-8")
+            os.utime(path, (old, old))
+            return path
+
+        good = mk(".tlh-sandbox-bg-bg_deadbeef", {"output.log": "old", "cancel.flag": "1"})
+        user = mk(".tlh-sandbox-bg-userdata", {"notes.txt": "mine"})
+        lookalike = mk(".tlh-sandbox-bg-bg_NOTHEX", {"output.log": "old"})
+        odd = mk(".tlh-sandbox-bg-bg_01234567", {"output.log": "old", "keep.txt": "mine"})
+        fresh = mk(".tlh-sandbox-bg-bg_89abcdef", {"output.log": "new"})
+        os.utime(fresh, (now, now))
+        self.jobs._cleanup_old_dirs(str(self.ws), now)
+        self.assertFalse(good.exists(), "严格命名的旧 TLH 任务目录应被回收")
+        for path in (user, lookalike, odd, fresh):
+            self.assertTrue(path.exists(), f"不该删：{path.name}")
+        self.assertTrue((odd / "keep.txt").exists())
+
+    def test_stop_audit_failure_is_visible(self):
+        job = self._fake_finished("bg_0000aaaa", finished_at=time.time())
+        job.status = "running"
+        warnings = []
+        with mock.patch.object(background_jobs, "_warn_audit", side_effect=warnings.append), \
+                mock.patch("core.shellguard.audit",
+                           return_value={"ok": False, "error": "disk full"}):
+            res = self.jobs.stop(job.id, "c1", wait_seconds=0.05)
+        self.assertTrue(res.get("ok"), res)
+        self.assertTrue(warnings, "stop 审计失败必须可见（log/warning）")
+        self.assertIn("disk full", warnings[0])
+
+    def test_manager_shell_run_audit_failure_is_visible(self):
+        job = self._fake_finished("bg_0000bbbb", finished_at=time.time())
+        job.status = "running"
+        job.finished_at = 0.0
+        warnings = []
+        with mock.patch.object(background_jobs, "_warn_audit", side_effect=warnings.append), \
+                mock.patch("core.shellguard.audit",
+                           return_value={"ok": False, "error": "audit unwritable"}), \
+                mock.patch("core.sandbox.run_tool",
+                           return_value={"ok": True, "exit_code": 0}):
+            self.jobs._run(job)
+        self.assertEqual(job.status, "exited")
+        self.assertTrue(warnings, "manager 收尾审计失败必须可见")
+        self.assertIn("audit unwritable", warnings[0])
+
+
 if __name__ == "__main__":
     unittest.main()

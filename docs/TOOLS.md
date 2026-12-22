@@ -51,7 +51,11 @@
   都 `approval=true`，不自动重定向、不自动重试。`stop_background` 也归 `background` 类但 **`approval=false`、level=read**：它只按本会话 job_id 收尾、不接受命令文本，所以不需要重新批准（控制台 KIND 显示为“后台任务”）。
 - **复杂命令引号提示**（2026-12-22）：`run_command` / `run_in_background` 的中文与英文描述都明确提醒——复杂脚本、多行代码或嵌套引号先用 `write_file` 写临时 `.py/.ps1` 脚本再执行，别在 `python -c` 里叠多层引号（PowerShell 转义规则不同，容易把引号吃掉）。这是模型提示，不是执行器改写命令或更换 shell。
 - **`run_command` 白名单**：仍受可选 `[shell] allow_commands` / `allow_cwd` 约束（只限程序名/工作目录，
-  **不是沙箱**，见 `docs/CONFIG.md`）。
+  **不是沙箱**，见 `docs/CONFIG.md`）。`run_python` 同属 exec 类：配置了 `allow_commands` 时直接拒绝
+  （Python 代码不是「程序名 + 参数」，白名单无法约束）；`allow_cwd` 仍校验其工作区。
+- **exec 审计 fail-closed**：`run_command` / `run_python` 执行前写 `tool-start`、执行后写 `shell-run`；
+  `run_python` 的审计记录截断并脱敏的 `code`、exit/ok/elapsed/level/role/workspace/risks（risks 扫 `code`）；
+  审计写不进去时拒绝执行。
 - **沙箱**：`L2/L3` 的 shell / `run_python` / `http_request` 无网络或被隔离；`http_request` 永远只连公网
   并钉住已校验 IP（禁止 localhost、回环、私网、链路本地、云元数据）；Linux L1 下 `run_command` 可访问本机
   面板 API（默认无 token 时等于控制面），不要把 L1 当默认。
@@ -72,7 +76,7 @@
 | 档位 | 目标 | 工具集合 |
 |---|---|---|
 | `tier1` | 小模型（≤4B） | `get_time`、`read_file`、`list_dir`、`write_file`、`edit_file`、`run_command`、`web_search`、`web_fetch`、`view_image`（仅实际视觉实例下发） |
-| `tier2` | 中等模型 | 档 1（14 个，含条件下发的 `view_image`） + `glob`、`grep`、`move_file`、`delete_file`、`system_info` |
+| `tier2` | 中等模型 | 档 1（9 个，含条件下发的 `view_image`） + `glob`、`grep`、`move_file`、`delete_file`、`system_info`（合计 14 个） |
 | `tier3` | 大模型/MoE | 全部 23 个工具（含仅档 3 的 `run_in_background`、`read_output`、`stop_background`、`list_jobs`） |
 | `custom` | 用户手选 | 任意子集（保存 `tools_custom`；空清单就是无工具；`view_image` 也可勾选，实际仍看运行时视觉） |
 
@@ -166,11 +170,11 @@
   自定义档读卡段 `limit_<工具>`。**`0` = 每一次调用都要问**，**`-1` = 不限**（保存时控制台会
   二次确认）。**超限不熔断**：某个工具本轮超过上限后，**每一次**调用都强制审批；批准不写
   `asked`，否则批准一次就绕过了限额。回合上限只有 `max_rounds`（默认 50，夹到 1..999，**不接受 -1**）；
-它是全局 `[tools]` 设置，不是每卡/每会话，也不是每工具限额的一部分，可在控制台「权限与外观 → 模型权限」
-底部的「总回合上限（全局）」输入框修改（POST `/api/tools/config {max_rounds}`，下一条消息生效，所有卡共用）。
+它是全局 `[tools]` 设置，不是每卡/每会话，也不是每工具限额的一部分，可在控制台右栏
+「harness 功能（全局）」展开后的「总回合上限（全局）」输入框修改（POST `/api/tools/config {max_rounds}`，下一条消息生效，所有卡共用）。
 - **审计**：审批事件写 `panel/data/approval.log`（JSONL + 4MB 轮转：asked / decided / consumed /
   refused / grant / revoke / reset-asked / capacity）；shell 记录另写 `panel/data/shell-audit.log`
-  （命令、工作区、级别、风险、工具）。`shell` / 删除 / 工作区外写执行前必须先落审计，写不进去就
+  （命令、工作区、级别、风险、工具）。`run_command` / 删除 / 工作区外写执行前必须先落审计，写不进去就
   拒绝执行（fail closed）。
 - **HTTP 端点（2026-12-15 起）**：判定/签票只在**进程内**发生（`agent/executor` → `approval.check` /
   `approval.request`）；旧 `POST /api/tools/check`、`POST /api/tools/confirm/request` 无生产调用已删除。

@@ -12,7 +12,9 @@ ROOT = Path(__file__).resolve().parents[1]
 CORE = (ROOT / "web" / "assets" / "chat" / "core.js").read_text(encoding="utf-8")
 PURE = (ROOT / "web" / "assets" / "chat" / "pure.js").read_text(encoding="utf-8")
 SEND = (ROOT / "web" / "assets" / "chat" / "send.js").read_text(encoding="utf-8")
-SETTINGS = (ROOT / "web" / "assets" / "chat" / "events-settings.js").read_text(encoding="utf-8")
+# markup 已拆到 settings-markup.js（先加载），handlers 仍在 events-settings.js；静态守卫读两段合并文本。
+SETTINGS = ((ROOT / "web" / "assets" / "chat" / "settings-markup.js").read_text(encoding="utf-8") + "\n" +
+            (ROOT / "web" / "assets" / "chat" / "events-settings.js").read_text(encoding="utf-8"))
 FILL = (ROOT / "web" / "assets" / "chat" / "settings.js").read_text(encoding="utf-8")
 I18N = (ROOT / "web" / "assets" / "chat" / "i18n.js").read_text(encoding="utf-8")
 CSS = (ROOT / "web" / "assets" / "chat.css").read_text(encoding="utf-8")

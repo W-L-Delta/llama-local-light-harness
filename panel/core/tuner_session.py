@@ -17,7 +17,7 @@ from core.panelhwinfo import gpu_info
 from core.panelpaths import CREATE_NO_WINDOW, IS_WIN, ROOT
 from core.proc_panel import http_json
 from core.proc_server import health
-from core.recommend import gpu_share
+from core.recommend import gpu_share, layer_count
 
 from core.tuner_conf import (
     _free_port,
@@ -51,7 +51,8 @@ class _ProbeSession:
         self.cancel_event = cancel_event
         self.deadline = deadline
         self.log = log_fn
-        self.layers = int(meta.get("layers") or 0) or 99
+        # 层数缺失时与推荐页共用 recommend.layer_count 的回退值，不能再另猜 99 层。
+        self.layers = layer_count(meta)
         self.experts = int(meta.get("experts") or 0)
         self.ngl = int(info.get("ngl") or self.layers)
         self._lock = threading.Lock()
