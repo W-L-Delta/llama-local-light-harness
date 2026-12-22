@@ -206,6 +206,35 @@ def _python_dirs() -> list[str]:
     return out
 
 
+def _powershell_dirs() -> list[str]:
+    """可选 PowerShell 7 安装目录：便携版（LOCALAPPDATA\\Programs）或全机 Program Files。
+
+    只授权固定安装位置，不去授权 WindowsApps/MSIX 包目录。目录不存在就不算。
+    AppContainer 默认读不到用户 LOCALAPPDATA，所以要让 worker 能用 pwsh 必须把
+    这个目录加进共享 ACL 授权和 profile 授权；没有安装时返回空、正常回退 5.1。
+    """
+    candidates: list[Path] = []
+    local = os.environ.get("LOCALAPPDATA") or ""
+    if local:
+        candidates.append(Path(local) / "Programs" / "PowerShell" / "7")
+    program_files = os.environ.get("ProgramFiles") or r"C:\Program Files"
+    candidates.append(Path(program_files) / "PowerShell" / "7")
+    out: list[str] = []
+    seen: set[str] = set()
+    for directory in candidates:
+        try:
+            if not (directory / "pwsh.exe").is_file():
+                continue
+        except OSError:
+            continue
+        path = os.path.abspath(str(directory))
+        key = os.path.normcase(path)
+        if key not in seen:
+            seen.add(key)
+            out.append(path)
+    return out
+
+
 def _dedup_paths(paths: list[str]) -> list[str]:
     out: list[str] = []
     seen: set[str] = set()
@@ -239,6 +268,8 @@ def _shared_acl_targets(*, include_alias_root: bool = True) -> list[str]:
     """本安装共享的授权点：面板代码目录、Python 运行时、别名根。"""
     targets = _panel_acl_targets(PANEL_DIR)
     targets.extend(_python_dirs())
+    for ps_dir in _powershell_dirs():
+        targets.append(ps_dir)
     if include_alias_root and os.path.lexists(_alias_root()):
         targets.append(str(_alias_root()))
     return _dedup_paths(targets)
@@ -262,6 +293,10 @@ def _ensure_profile(workspace: str) -> _Profile:
             # Python 运行时只读/执行；旧版 Windows 的 AppContainer 只认 SID ACL。
             for py in _python_dirs():
                 _grant(Path(py), sid, "(OI)(CI)(RX)")
+            # 可选 PowerShell 7（run_command 优先 pwsh）；用户 LOCALAPPDATA 在沙箱里被改掉，
+            # 不授权的话 worker 里 shutil.which 找不到 pwsh，只能回退 5.1。
+            for ps_dir in _powershell_dirs():
+                _grant(Path(ps_dir), sid, "(OI)(CI)(RX)")
             # 只读代码：core 目录 + panel 顶层 .py（不授权 data / backups / 配置文件）
             # 顶层 panel 目录只给非继承的读/遍历（import 查找需要），不授权其子项；
             # data / backups / 配置仍然是默认拒绝。

@@ -46,6 +46,13 @@
 - **沙箱**：`L2/L3` 的 shell / `run_python` / `http_request` 无网络或被隔离；`http_request` 永远只连公网
   并钉住已校验 IP（禁止 localhost、回环、私网、链路本地、云元数据）；Linux L1 下 `run_command` 可访问本机
   面板 API（默认无 token 时等于控制面），不要把 L1 当默认。
+- **Windows 命令 shell**（2026-12-22）：`run_command` 优先用已安装的 PowerShell 7（`pwsh`，支持 `&&`），
+  找不到 `pwsh` 时才回退 Windows PowerShell 5.1（不支持 `&&`，用 `;`）。本机已安装 PowerShell 7.7.1；
+  沙箱 worker 需要 ACL 授权便携 PowerShell 目录（AppContainer 读不到 WindowsApps/MSIX 包目录），
+  由 `win_profiles._powershell_dirs()` 加入共享 ACL/profile 授权；`AC\Temp` 需预建以免 pwsh 启动告警。
+- **沙箱 cwd 是 junction 别名**：Windows `run_command` 里 `Get-Location` 显示 `C:\TLH-Sandbox\<id>`，
+  它是指向 `write_file`/`read_file` 所用工作区的 junction，**同一目录**，不是工作目录不一致；
+  `write_file("tool_test/...")` 后用 `run_command` 相对路径能读到同一文件。提示已写入工具 desc。
 - **`run_command` 工具描述里的环境提示**（2026-12-21）：沙箱可能断网（L2/L3）；`node` / `git` 可能不在沙箱 PATH；
   Windows PowerShell 5.1 下 `curl` 是 `Invoke-WebRequest` 的别名（可用 `curl.exe`）；
   `exit=` 只是进程退出码——多语句命令只有最后一条决定它，`try/catch` 吞掉异常后仍可能是 `exit=0`，

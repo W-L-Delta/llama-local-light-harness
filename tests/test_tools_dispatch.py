@@ -27,11 +27,34 @@ class ShellArgvTest(unittest.TestCase):
         self.assertNotIn("-lc", argv)
         self.assertNotIn("-l", argv)
 
-    def test_windows_keeps_no_profile_powershell(self):
-        with mock.patch.object(tools, "IS_WIN", True):
+    def test_windows_falls_back_to_windows_powershell(self):
+        with mock.patch.object(tools, "IS_WIN", True), \
+             mock.patch.object(tools, "_powershell_exe", return_value="powershell.exe"):
             argv = tools._shell_argv("dir")
         self.assertEqual(argv, ["powershell.exe", "-NoProfile", "-NonInteractive",
                                 "-Command", "dir"])
+
+    def test_windows_prefers_pwsh_without_profile(self):
+        with mock.patch.object(tools, "IS_WIN", True), \
+             mock.patch.object(tools, "_powershell_exe", return_value=r"C:\Apps\pwsh.exe"):
+            argv = tools._shell_argv("dir")
+        self.assertEqual(argv, [r"C:\Apps\pwsh.exe", "-NoProfile", "-NonInteractive",
+                                "-Command", "dir"])
+
+    def test_powershell_exe_prefers_portable_and_which_then_falls_back(self):
+        with mock.patch.object(tools, "IS_WIN", True), \
+             mock.patch.object(tools, "_powershell_candidates", return_value=[r"C:\Local\pwsh.exe"]), \
+             mock.patch.object(tools.os.path, "isfile", return_value=True), \
+             mock.patch.object(tools.shutil, "which", return_value=r"C:\Apps\pwsh.exe"):
+            self.assertEqual(tools._powershell_exe(), r"C:\Local\pwsh.exe")
+        with mock.patch.object(tools, "IS_WIN", True), \
+             mock.patch.object(tools, "_powershell_candidates", return_value=[]), \
+             mock.patch.object(tools.shutil, "which", return_value=r"C:\Apps\pwsh.exe"):
+            self.assertEqual(tools._powershell_exe(), r"C:\Apps\pwsh.exe")
+        with mock.patch.object(tools, "IS_WIN", True), \
+             mock.patch.object(tools, "_powershell_candidates", return_value=[]), \
+             mock.patch.object(tools.shutil, "which", return_value=None):
+            self.assertEqual(tools._powershell_exe(), "powershell.exe")
 
     def test_shell_description_documents_sandbox_environment_and_exit_semantics(self):
         entry = next(t for t in tools_catalog.TOOLS if t["name"] == "run_command")
@@ -47,6 +70,9 @@ class ShellArgvTest(unittest.TestCase):
                 self.assertIn("curl", desc)
                 self.assertIn("node/git", desc)
                 self.assertIn("PowerShell", desc)
+                self.assertIn("pwsh", desc)
+                self.assertIn("&&", desc)
+                self.assertIn("5.1", desc)
 
 
 class SandboxTempVisibilityTest(unittest.TestCase):
