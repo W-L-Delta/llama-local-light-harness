@@ -549,7 +549,7 @@
     accentCustom = false;
     userAvatarDraft = "";
     I18N.setLang("zh", { persist: true });
-    save(); syncSkinCfg(); renderAll(); connect(); toast(I18N.t("已恢复默认设置"));
+    save(); syncSkinCfg(); renderAll(); fillSettings(); connect(); toast(I18N.t("已恢复默认设置"));
   };
 
   // ---- 显式导出：classic script 之间只通过这份清单通信 ----

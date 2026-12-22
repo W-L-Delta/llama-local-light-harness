@@ -35,7 +35,7 @@
   }
 
   // ---------------- 状态 ----------------
-  function newConv(title) { return { id: uid(), title: title || LEGACY_DEFAULTS.convTitle, createdAt: Date.now(), perm: null, autoApprove: [], trustAsked: [], ctxUsed: 0, messages: [], draft: "", queue: [] }; }
+  function newConv(title) { return { id: uid(), title: title || LEGACY_DEFAULTS.convTitle, createdAt: Date.now(), perm: null, autoApprove: [], trustAsked: [], ctxUsed: 0, messages: [], draft: "", queue: [], queuePaused: false }; }
   function newWs(name, folder) {
     return { id: uid(), name: name || LEGACY_DEFAULTS.wsName, folder: folder || "", convs: [newConv()] };
   }
@@ -62,6 +62,7 @@
         messages: Array.isArray(c.messages) ? c.messages.filter((x) => x && x.role !== "system") : [],
         queue: Array.isArray(c.queue) ? c.queue.filter((x) => x && typeof x.text === "string" && x.text.trim())
           .slice(-50).map((x) => ({ id: x.id || uid(), text: String(x.text).slice(0, 20000), at: Number(x.at) || 0 })) : [],
+        queuePaused: !!c.queuePaused,
       })),
     }));
     if (!workspaces.length) workspaces.push(newWs(LEGACY_DEFAULTS.wsDefault, ""));

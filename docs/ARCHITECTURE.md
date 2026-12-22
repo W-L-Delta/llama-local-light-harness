@@ -346,10 +346,11 @@ extra_args = --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU
 AI 还在回答时，用户继续输入并点发送（或 Ctrl+Enter）不会开新请求，而是把这条消息**排进队列**；
 本轮正常结束后自动按顺序发出下一条，直到队列空。
 
-- 队列存在会话里（`conv.queue`，`panelsess` 的 `_META_KEYS` 会一并持久化），刷新/切会话不丢
+- 队列存在会话里（`conv.queue`，`panelsess` 的 `_META_KEYS` 会一并持久化），刷新/切会话不丢；
+  暂停状态存 `conv.queuePaused`（同样在 `_META_KEYS`），刷新后不会偷偷恢复自动发送
 - 忙碌时发送按钮文字变成「排队」，输入框始终可编辑；附件暂不支持排队（会提示）
 - 点「停止」只中止当前这一轮，并把队列**暂停**（不自动发下一条；半截回答按「中断」规则落库，
-  见下）；点队列栏的 ▶ 继续
+  见下）；点队列栏的 ▶ 继续。硬刷新接回的后台回合到达终态时仍走 `queueAfterTurn`，暂停标记保留
 - 队列是纯前端的：不新增接口，后端只当普通会话字段存
 
 ### 会话级并发、切换与滚动
@@ -364,7 +365,7 @@ AI 还在回答时，用户继续输入并点发送（或 Ctrl+Enter）不会开
 
 ### 中断、删除与提问底栏
 
-- 用户点「停止」（或模型半路断开）时，已经生成的内容不再丢弃：落一条
+- 用户点「停止」（显式调用 `/api/agent/cancel`），或上游模型半路断开时，已经生成的内容不再丢弃：落一条
   `role: "assistant", interrupted: true` 的消息，`content`/`reasoning` 是半截内容，
   `meta` 照样带用量；气泡里显示「（用户中断了这一轮）」/「（生成中断，回答不完整）」
 - 回传给模型时（`toApiMessage`）会在这条消息后面补“这一轮被中断、回答没写完”，
@@ -377,6 +378,17 @@ AI 还在回答时，用户继续输入并点发送（或 Ctrl+Enter）不会开
   提问起的整轮；不会越过下一条 user，也不会留下孤儿回答（B-04）
 - 用户消息的 `at` 是**实际发出去/被模型收到**的时间；排队任务在出队发送时才记录，
   所以显示的是真正开始执行的时间而不是排队时间
+- **订阅断开不再等于停止**：刷新/关页/网络断开只是退订，后台回合继续；半截回答只在取消或上游异常时标 interrupted
+
+### 后台回合、刷新续传与等待状态（2026-12-22）
+
+- **服务端后台回合**：`panel/agent/runs.py` 的登记表把一次 `/api/agent/stream` 变成受管后台线程（上限 8 个活跃回合；同一会话同时只允许一个）。`run_turn` 产出的事件按顺序进内存缓冲，HTTP/SSE 只是读者。结束时 `_SessionSink` 正常落库；终态回合短暂保留（120 秒、最多 8 个）用于「刚结束、页面刚好重连」的竞态。
+- **API**：`/api/agent/runs` 列出活跃回合（conv/turn_id/model/started_at）；`/api/agent/attach` 以 `{conv, turn_id, since}` 订阅已有回合——先重放缓冲里 `since` 之后的事件，再继续跟随；`/api/agent/cancel` 是停止入口（幂等，可带 turn_id 防误停新回合）。原来由 SSE 断线探测触发的 `signal.abort("客户端断开")` 已移除；只有显式取消或上游异常会终止 loop。开流前的校验错误仍走原 4xx/5xx JSON；开始 SSE 后的异常仍补 `error + turn.finished(error)`。
+- **聊天页重连**：`agent-client.js::followAgentTurn` 记录已收到的顶层事件数，连接意外结束/网络错误时改打 `/api/agent/attach` 用 `since` 续订，直到 `turn.finished`。`agent-runs.js` 启动时查 `/api/agent/runs`：先把非当前会话的活跃回合登记为只读忙碌占位（`core.js` 的 `streamForConv` 会回落到它，侧栏仍显示转圈/队列不重复发）；当前会话真正 attach 前先移除 `/api/sessions` 已画的当前轮部分落库尾部（保留到最后一条 user），再用 `agentSend({attach})` 从 0 重放事件重建实时气泡。切换会话后 `renderAll → agentAfterRender` 自动接上对应的远程回合；轮询发现后台回合结束会重新 `loadState`。重放期间 `.stream-raw`/`.turn-pending` 照常恢复，工具审批/提问事件也会重放回可操作卡片（票据仍受原 TTL 约束）。
+- **软刷新（A）**：Windows `MainForm.ReloadCurrent()` 在聊天页已加载时发送 `{"type":"soft-refresh"}` WebMessage；Linux `tlh_shell.py` 对聊天页执行 `window.tlhSoftRefresh()`（控制台仍是整页 reload）。`soft-refresh.js` 只重取 `/api/state`、工具、模型卡外观、同步运行回合，并 toast「界面数据已刷新」——不重建文档、不关闭设置弹窗、不切断 SSE。设置弹窗打开时 `renderAll` 跳过 `fillSettings()`，所以后台 409 重载/软刷新都不会覆盖未保存草稿。
+- **真实硬刷新**：浏览器 F5/重新加载/关页再开时，旧页的 fetch 会话消失，但服务端后台线程继续；新页 `loadState` 后由 `agent-runs.js` 自动重新 attach 并继续显示，最终消息正常落库。
+- **等待状态提示**：`agent-status.js` 在 assistant 气泡里维护一个 `role=status` 节点（`chat-refresh.css` 的 `.turn-pending` + 三点动画，reduced-motion 关闭动画）：发送后「正在准备请求…」→ `turn.started` 后「正在处理上下文（Prefill）…」→ 仅收到 `tool.call` 还没有正文/思考时「正在调用工具：{name}…」→ `tool.result` 后等待下一轮时「正在继续生成回答…」；关闭流式传输时首字到达后持续显示「正在生成回答…」。正文/思考首字、错误、停止/完成时都会清除，不会让占位与正文叠加。
+- 回归：`tests/test_agent_turns.py`（登记表重放/容量/取消/过期）、`tests/test_api_agent_http.py::RefreshResumeContractCase`（真 HTTP 断线不中止/attach 重放/显式取消）、`tests/test_browser_sse_smoke.py` 的 `prefill`、`soft-refresh`、`hard-reload`、`approval-status` 场景、`tests/test_agent_refresh_resume.py` 静态守卫、`tests/js/agent_client.test.cjs` 续订游标；旧「断线即 interrupted」用例已改为新契约。
 
 ### 前端模块化与加载
 
@@ -472,7 +484,7 @@ Permissions-Policy: camera=(), microphone=(), geolocation=()
 会话的控制面（prompt 组装、上下文裁剪、摘要、工具循环、流式解析、会话写入）在
 **面板**里，浏览器只负责渲染事件与 UI 状态。原设计文档在仓库外（审计资料，不在本仓库），要点：
 
-- 浏览器只通过 `/api/agent/stream`（及 `/run`、`/upload`、`/summarize`、`/delete`、附件读取
+- 浏览器只通过 `/api/agent/stream`（及 `/attach`、`/cancel`、`/runs`、`/run`、`/upload`、`/summarize`、`/delete`、附件读取
   `/api/agent/attachment`）与面板交互；请求体里的 `level` / `workspace` / `role` 不被读取，
   权威由服务端从会话与模型卡推导。
 - 服务端复用既有审批 / 审计 / 沙箱执行面（`ctl.exec_tool`）与工具目录；浏览器不再直连推理服务
@@ -486,9 +498,11 @@ Permissions-Policy: camera=(), microphone=(), geolocation=()
 ### 模块与依赖方向
 
 ```
-panel/api/agent.py  POST /api/agent/run | /stream | /upload | /summarize | /delete
+panel/api/agent.py  POST /api/agent/run | /stream | /attach | /cancel | /runs | /upload | /summarize | /delete
       │                GET  /api/agent/attachment?id=...
       │                （薄适配：不收 level/workspace，权威由 view 推导）
+      ▼
+panel/agent/runs.py  后台回合登记表：事件缓冲/游标等待/取消/完成保留（上限 8、终态 TTL 120s）
       ▼
 panel/agent/loop.py  run_turn()：多轮工具、步数、中断、强制收尾轮
       ├─ events.py      协议 v1：7 种事件 + tool.approval，顺序/终止校验
@@ -507,8 +521,11 @@ panel/cli.py        无头入口：python -m panel.cli --prompt "..."
 
 ### 浏览器侧
 
-- `web/assets/chat/agent-client.js`：把 `/api/agent/stream` 的帧解成事件；
-- `web/assets/chat/agent-render.js`：事件 → 气泡/工具卡片，审批弹窗、图片上传、重新生成；
+- `web/assets/chat/agent-client.js`：把 `/api/agent/stream` / `attach` 的帧解成事件；`followAgentTurn` 记录已收事件数并在断流后续订；
+- `web/assets/chat/agent-render.js`：事件 → 气泡/工具卡片，审批弹窗、图片上传、重新生成、`attach` 重放；
+- `web/assets/chat/agent-runs.js`：页面重载后查活跃后台回合、恢复忙碌占位、当前会话自动重连、终态刷新会话；
+- `web/assets/chat/agent-status.js`：首字前阶段提示（准备/Prefill/调用工具/继续生成）；
+- `web/assets/chat/soft-refresh.js`：原生壳聊天页「刷新」的应用内刷新（不重建文档）；
 - `web/assets/chat/tools.js` 的 `send()`：只把一轮交给 `agentSend`，不再有第二条控制面；
 - `summarize.js`：手动摘要按钮只调 `/api/agent/summarize`，压缩与落库在服务端。
 

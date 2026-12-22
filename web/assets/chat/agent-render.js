@@ -1,12 +1,6 @@
 (function () {
-// agent-render.js —— 把服务端事件渲染成聊天气泡（阶段 2 的接线层）
-//
-// 设计文档 §5.1：浏览器只渲染事件，不再组装 prompt。这里消费
-// `/api/agent/stream` 的协议事件，复用现有的渲染件（md / addRow / renderTrace /
-// appendMsgMeta），所以 Markdown、思考块、工具卡片、代码高亮都还是原来那套。
-//
-// `tools.js` 的 `send()` 直接调它：浏览器侧只有这一条控制面路径。
-// 返回 false 只表示"这一轮没开始"（没选模型 / 忙 / 输入为空），不会回落到旧循环。
+// agent-render.js —— 只渲染服务端回合事件：复用 md / addRow / renderTrace /
+// appendMsgMeta；send() 经这里进入唯一控制面。返回 false 表示本轮没有开始。
 
   // 事件 → 动作（纯函数，node 里可测；st 累积本轮的正文与思考）
   function planAgentEvent(ev, st) {
@@ -125,7 +119,9 @@
   // 服务端控制面的一轮。返回 null = 这种情况不接（由 send() 走老路径）。
   async function agentSend(opts) {
     const o = opts || {};
-    const regen = !!o.regen;                      // 重新生成：提问已在会话里，只重跑回答
+    const attached = o.attach && typeof o.attach === "object" ? o.attach : null;
+    const regen = !!o.regen || !!attached;        // 重新生成 / 刷新后重连：提问已在会话里
+    if (!window.modelId && attached && attached.model) window.modelId = attached.model;
     if (!window.modelId) {
       // 还没选模型：先连一次，连上再继续；不因此回落旧循环
       try {
@@ -138,9 +134,11 @@
     }
     const convRef = window.conv();
     if (!convRef) return false;
-    const gate = (typeof window.canStartTurn === "function")
-      ? window.canStartTurn(convRef.id)
-      : { ok: !window.busy, model: convRef.model || window.modelId || "" };
+    const gate = attached
+      ? { ok: true, model: attached.model || convRef.model || window.modelId || "" }
+      : ((typeof window.canStartTurn === "function")
+        ? window.canStartTurn(convRef.id)
+        : { ok: !window.busy, model: convRef.model || window.modelId || "" });
     if (!gate.ok) return false;
     const turnModel = String(gate.model || convRef.model || window.modelId || "");
     if (!convRef.model && turnModel) convRef.model = turnModel;
@@ -202,6 +200,7 @@
     if (typeof window.scrollBottom === "function") window.scrollBottom();
     // 一轮一个气泡：轨迹在 #thread，下一轮新气泡排在后面
     let bubble = window.addRow("assistant", "", null, null, null, turnModel);
+    if (typeof window.setTurnPending === "function") window.setTurnPending(bubble, "prepare");
     let roundAnswer = "", roundReasoning = "";
 
     const st = { answer: "", reasoning: "", tools: {} };
@@ -285,15 +284,23 @@
       await window.streamAgentTurn({
         conv: convRef.id,
         prompt: text,
-        regen: regen,
+        regen: regen && !attached,
+        attach: attached ? (attached.turnId || attached.turn_id || "") : "",
+        since: Number(o.since) || 0,
+        follow: true,
         attachments: attachmentIds,
         files: textFiles,
         signal: myCtrl.signal,
         onEvent: (ev) => {
+          if (ev.type === "turn.started") {
+            if (stream) stream.turnId = (ev.data && ev.data.turn_id) || "";
+            if (typeof window.setTurnPending === "function") window.setTurnPending(bubble, "context");
+          }
           for (const action of planAgentEvent(ev, st)) {
             if (action.kind === "content" || action.kind === "reasoning") {
               // 工具之后又来正文 = 新一轮：换气泡
               if (roundDone) startRound();
+              if (typeof window.clearTurnPending === "function") window.clearTurnPending(bubble);
               if (action.kind === "reasoning") {
                 roundReasoning += action.text;
                 appendLive("reasoning", action.text);
@@ -301,7 +308,11 @@
                 roundAnswer += action.text;
                 appendLive("content", action.text);
               }
+              if (!liveStream && typeof window.setTurnPending === "function") window.setTurnPending(bubble, "generating");
+            } else if (action.kind === "toolCall") {
+              if (typeof window.setTurnPending === "function") window.setTurnPending(bubble, "tool", action.name);
             } else if (action.kind === "ask") {
+              if (typeof window.clearTurnPending === "function") window.clearTurnPending(bubble);
               // 服务端正在等这个 ticket；别在 onEvent 里 await，交给内嵌卡片去回答。
               if (typeof window.showAskQuestion === "function") {
                 window.showAskQuestion(bubble, action);
@@ -326,6 +337,7 @@
                 });
               }
               roundDone = true;
+              if (typeof window.setTurnPending === "function") window.setTurnPending(bubble, "continue");
               if (typeof window.scrollStream === "function") window.scrollStream(convRef.id);
             } else if (action.kind === "approval") {
               // 不 await：服务端在等这张票，事件流此时本来就不会再往下走；
@@ -376,6 +388,7 @@
       }
     }
 
+    if (typeof window.clearTurnPending === "function") window.clearTurnPending(bubble);
     // ---- 流式结束：整段重绘（与旧路径 streamRound 的收尾一致）----
     const lastRoundHadText = !!(roundAnswer || roundReasoning);
     if (lastRoundHadText) {

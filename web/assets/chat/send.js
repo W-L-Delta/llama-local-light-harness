@@ -93,13 +93,19 @@
     }
     if (typeof renderQueue === "function") renderQueue();
   }
-  function stopStream(convId) {
-    let s = null;
-    if (typeof window.streamForConv === "function") {
-      const id = convId || (window.conv && window.conv() ? window.conv().id : "");
-      s = id ? window.streamForConv(id) : null;
+  async function stopStream(convId) {
+    const id = String(convId || (window.conv && window.conv() ? window.conv().id : "") || "");
+    const s = id && typeof window.streamForConv === "function" ? window.streamForConv(id) : null;
+    if (!s) return false;
+    try {
+      const r = await window.apiPost("/api/agent/cancel", {
+        conv: id, turn_id: s.turnId || s.turn_id || "",
+      });
+      return !!(r && r.ok);
+    } catch (e) {
+      toast(I18N.t("停止失败：{msg}", { msg: e && e.message ? e.message : String(e) }));
+      return false;
     }
-    if (s && s.ctrl) s.ctrl.abort();
   }
 
   // ---------------- 图片附件 ----------------

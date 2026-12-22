@@ -315,6 +315,8 @@ draft_n_min =              ; --spec-draft-n-min；空 = 不传（默认 0）
   会 spawn `panel/app.py` 的测试必须显式把 `LLAMA_PANEL_LOG` 指到临时目录。
 - 面板日志会记录请求异常；浏览器关页/刷新/取消导致的客户端断连（WinError 10053/10054 等）只记一行
   「客户端已断开 …」，不再写「内部错误」Traceback；其它异常仍按 500 错误号 + Traceback 记录。
+  对 `/api/agent/stream` 而言，刷新/关页只是退订 SSE，后台回合继续生成并可被新页面用 `/api/agent/attach` 接回；
+  真正停止回答由 `/api/agent/cancel` 显式触发。
 - 安装器自己的环境变量（`LLAMA_DIR`、`LLAMA_REF`、`LLAMA_API`、`LLAMA_MIRROR`、`LLAMA_SKIP_DOWNLOAD`、
   `TLH_NUGET_INDEX` 等）见 `docs/INSTALL-CONTRACT.md`。
 

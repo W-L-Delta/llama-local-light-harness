@@ -417,14 +417,14 @@ class PersistenceContractCase(AgentApiContractCase):
         self.assertIn("hello", user["content"])
 
 
-class InterruptContractCase(AgentApiContractCase):
-    """中断语义的端到端验证：客户端跑到一半断开，会话里必须留下 interrupted 占位。
+class RefreshResumeContractCase(AgentApiContractCase):
+    """刷新/断线后的新契约：断开只退订，回合继续；attach 重放；cancel 显式中断。
 
-    `loop` 的单测只覆盖事件顺序；这里验证的是真链路：
-    浏览器断开 → `_stream_write` 失败 → 打取消信号 → 生成器排空 →
-    loop 在检查点收尾 → `_SessionSink` 把带标记的半截回答写进会话文件。
+    旧契约把 TCP FIN 当停止并在断线时落 interrupted 占位。现在生成属于服务端后台
+    回合，页面刷新不打断回答；只有 `/api/agent/cancel` 才会让 loop 收尾为 interrupted。
     """
 
+    FULL = "第一段第二段第三段第四段"
     scripts = [[
         {"choices": [{"delta": {"content": "第一段"}}]},
         {"choices": [{"delta": {"content": "第二段"}}]},
@@ -435,37 +435,34 @@ class InterruptContractCase(AgentApiContractCase):
 
     def setUp(self):
         super().setUp()
-        self.upstream.delay = 0.3      # 每帧之间停一下，客户端才有机会中途断开
+        self.upstream.delay = 0.35      # 每帧之间停一下，便于中途断开/重连
 
-    def test_client_disconnect_leaves_interrupted_placeholder(self):
+    def _open_stream(self, path, body):
         conn = http.client.HTTPConnection("127.0.0.1", self.panel_port, timeout=30)
-        resp = None
-        try:
-            conn.request("POST", "/api/agent/stream",
-                         body=json.dumps({"prompt": "说长一点"}, ensure_ascii=False).encode("utf-8"),
-                         headers={"Content-Type": "application/json"})
-            resp = conn.getresponse()
-            self.assertEqual(resp.status, 200)
-            seen = b""
-            while b"message.delta" not in seen:
-                chunk = resp.read(64)
-                if not chunk:
-                    self.fail("流在收到第一段增量前就结束了")
-                seen += chunk
-        finally:
-            # 必须把 resp 也关掉：它持有 socket 的 makefile 引用，
-            # 只关 conn 的话 fd 还在，服务端看不到 FIN（这个坑很值得记一笔）。
-            if resp is not None:
-                resp.close()
+        conn.request("POST", path,
+                     body=json.dumps(body, ensure_ascii=False).encode("utf-8"),
+                     headers={"Content-Type": "application/json"})
+        resp = conn.getresponse()
+        self.assertEqual(resp.status, 200)
+        return conn, resp
+
+    @staticmethod
+    def _close(conn, resp):
+        # 必须把 resp 也关掉：它持有 socket 的 makefile 引用；只关 conn 服务端看不到 FIN。
+        if resp is not None:
+            resp.close()
+        if conn is not None:
             conn.close()
 
-        stored = self._wait_messages(lambda msgs: any(m.get("interrupted") for m in msgs))
-        interrupted = [m for m in stored
-                       if m.get("interrupted") and m.get("role") == "assistant"]
-        self.assertEqual(len(interrupted), 1, stored)
-        self.assertTrue(interrupted[0]["content"], "半截回答要保留")
-        self.assertNotEqual(interrupted[0]["content"], "第一段第二段第三段第四段", "不能是整轮跑完")
-        self.assertTrue(stored[0]["interrupted"], "提问上也要能删除这一轮")
+    @staticmethod
+    def _parse_sse(raw):
+        frames = []
+        for block in raw.decode("utf-8").split("\n\n"):
+            if not block.strip():
+                continue
+            head, _, data = block.partition("\ndata: ")
+            frames.append((head.replace("event: ", "").strip(), json.loads(data.strip())))
+        return frames
 
     def _wait_messages(self, predicate, timeout=20.0):
         path = self.data / "session-messages" / "c1.json"
@@ -481,6 +478,73 @@ class InterruptContractCase(AgentApiContractCase):
                 pass
             time.sleep(0.2)
         self.fail(f"等不到期望的会话状态，最后是：{last}")
+
+    def _first_delta_then_disconnect(self):
+        conn, resp = self._open_stream("/api/agent/stream", {"conv": "c1", "prompt": "说长一点"})
+        seen = b""
+        try:
+            while b"message.delta" not in seen:
+                chunk = resp.read(64)
+                if not chunk:
+                    self.fail("流在收到第一段增量前就结束了")
+                seen += chunk
+        finally:
+            self._close(conn, resp)
+        return seen
+
+    def test_client_disconnect_does_not_abort_turn(self):
+        self._first_delta_then_disconnect()
+        stored = self._wait_messages(
+            lambda msgs: any(m.get("role") == "assistant" and m.get("meta") for m in msgs))
+        answers = [m for m in stored if m.get("role") == "assistant" and not m.get("tool_calls")]
+        self.assertEqual(len(answers), 1, stored)
+        self.assertEqual(answers[0]["content"], self.FULL, "断开订阅不能截断后台生成")
+        self.assertFalse(answers[0].get("interrupted"), stored)
+        self.assertFalse(stored[0].get("interrupted"), "提问也不应被标成中断")
+
+    def test_attach_replays_buffered_events_and_finishes(self):
+        self._first_delta_then_disconnect()
+        status, body = self._post_json("/api/agent/runs", {})
+        self.assertEqual(status, 200, body)
+        run = next((r for r in body["runs"] if r["conv"] == "c1"), None)
+        self.assertIsNotNone(run, body)
+        frames = self._post_sse("/api/agent/attach",
+                                {"conv": "c1", "turn_id": run["turn_id"], "since": 0})
+        types = [name for name, _ in frames]
+        self.assertEqual(types[0], "turn.started")
+        self.assertEqual(types[-1], "turn.finished")
+        text = "".join(data.get("text", "") for name, data in frames
+                       if name == "message.delta" and data.get("channel") == "content")
+        self.assertEqual(text, self.FULL, "重连必须从缓冲重放完整事件，不漏已生成的字")
+        self.assertEqual(frames[-1][1]["finish_reason"], "stop")
+
+    def test_cancel_is_explicit_and_keeps_partial_answer(self):
+        conn, resp = self._open_stream("/api/agent/stream", {"conv": "c1", "prompt": "说长一点"})
+        seen = b""
+        try:
+            while b"message.delta" not in seen:
+                chunk = resp.read(64)
+                if not chunk:
+                    self.fail("流在收到第一段增量前就结束了")
+                seen += chunk
+            status, body = self._post_json("/api/agent/cancel", {"conv": "c1"})
+            self.assertEqual(status, 200, body)
+            self.assertTrue(body["found"], body)
+            while True:
+                chunk = resp.read(4096)
+                if not chunk:
+                    break
+                seen += chunk
+        finally:
+            self._close(conn, resp)
+        frames = self._parse_sse(seen)
+        self.assertEqual(frames[-1][1]["finish_reason"], "abort")
+        self.assertTrue(frames[-1][1]["message"].get("interrupted"))
+        stored = self._wait_messages(lambda msgs: any(m.get("interrupted") for m in msgs))
+        answer = [m for m in stored if m.get("role") == "assistant"][-1]
+        self.assertTrue(answer["content"], "显式停止要保留半截回答")
+        self.assertNotEqual(answer["content"], self.FULL, "取消后不能再跑完")
+        self.assertTrue(stored[0].get("interrupted"), "提问上也要能删除这一轮")
 
 
 class ConcurrencyContractCase(AgentApiContractCase):

@@ -81,6 +81,9 @@ class _Upstream(BaseHTTPRequestHandler):
         self.end_headers()
         delay = float(getattr(self.server, "delay", 0.0) or 0.0)
         try:
+            before_first = float(getattr(self.server, "delay_before", 0.0) or 0.0)
+            if before_first:
+                time.sleep(before_first)
             for obj in script:
                 self.wfile.write(_sse(obj))
                 self.wfile.flush()
@@ -127,6 +130,7 @@ class BrowserSseSmokeCase(unittest.TestCase):
         cls.upstream = ThreadingHTTPServer(("127.0.0.1", 0), _Upstream)
         cls.upstream.scripts = []
         cls.upstream.delay = 0.0
+        cls.upstream.delay_before = 0.0
         threading.Thread(target=cls.upstream.serve_forever, daemon=True).start()
         upstream_port = cls.upstream.server_address[1]
 
@@ -189,10 +193,11 @@ class BrowserSseSmokeCase(unittest.TestCase):
         cls.upstream.server_close()
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
-    def _reset(self, *, perm=None, scripts=None, delay=0.0, conv="c1"):
+    def _reset(self, *, perm=None, scripts=None, delay=0.0, delay_before=0.0, conv="c1"):
         self._write_index(perm=perm, conv=conv)
         self.upstream.scripts = list(scripts or [])
         self.upstream.delay = delay
+        self.upstream.delay_before = delay_before
 
     def _run_smoke(self, mode, path, extra=(), conv="c1"):
         proc = subprocess.run(
@@ -333,6 +338,93 @@ class BrowserSseSmokeCase(unittest.TestCase):
                         f"确认窗口打开时回答框被擦掉了：{check}")
         self.assertEqual((check.get("after") or {}).get("messages"), 0, check)
         self.assertFalse((check.get("after") or {}).get("answer"), check)
+
+    def test_10_prefill_shows_a_status_instead_of_an_empty_bubble(self):
+        self._reset(scripts=[answer_round("预填充完成后回答")], delay_before=1.8)
+        payload = self._run_smoke("prefill", "/chat")
+        check = payload.get("prefillCheck") or {}
+        self.assertTrue(check.get("sawPending"), f"首字前应显示 Prefill 状态：{check}")
+        self.assertIn("Prefill", (check.get("before") or {}).get("label", ""), check)
+        self.assertTrue((check.get("before") or {}).get("pending"), check)
+        self.assertEqual((check.get("before") or {}).get("answer"), "", "此时还没有正文")
+        self.assertFalse((check.get("after") or {}).get("pending"), "首字出现后状态应让位给正文")
+        self.assertTrue((check.get("after") or {}).get("answer"), check)
+        self.assertEqual(payload["content"], "预填充完成后回答")
+        self.assertFalse(payload["interrupted"], payload)
+
+    def test_11_soft_refresh_keeps_settings_draft_and_running_answer(self):
+        chunks = [{"choices": [{"delta": {"content": f"软刷新第{i}段"}}]} for i in range(14)]
+        chunks.append({"choices": [{"delta": {}, "finish_reason": "stop"}]})
+        self._reset(scripts=[chunks], delay=0.25)
+        payload = self._run_smoke("soft-refresh", "/chat")
+        check = payload.get("softRefreshCheck") or {}
+        before, after = check.get("before") or {}, check.get("after") or {}
+        self.assertTrue(check.get("opened"), f"设置应已打开：{check}")
+        self.assertTrue((check.get("soft") or {}).get("ok"), check)
+        self.assertTrue(before.get("open") and after.get("open"), f"软刷新不能关闭设置：{check}")
+        self.assertEqual(after.get("softImmediate"), "未保存的设置草稿（软刷新不能覆盖）", check)
+        self.assertEqual(after.get("draft"), "未保存的设置草稿（软刷新不能覆盖）",
+                         f"后台重绘也不能覆盖已打开设置的未保存草稿：{check}")
+        self.assertEqual(after.get("marker"), "same-document", "软刷新不能重建文档")
+        self.assertTrue(after.get("busy"), "软刷新不能中断当前回答")
+        self.assertTrue(check.get("grew"), f"刷新后正文应继续增长：{check}")
+        self.assertEqual(payload["content"], "".join(f"软刷新第{i}段" for i in range(14)))
+        self.assertFalse(payload["interrupted"], payload)
+
+    def test_12_hard_reload_resumes_the_running_answer(self):
+        chunks = [{"choices": [{"delta": {"content": f"刷新续传第{i}段"}}]} for i in range(14)]
+        chunks.append({"choices": [{"delta": {}, "finish_reason": "stop"}]})
+        self._reset(scripts=[chunks], delay=0.25)
+        payload = self._run_smoke("hard-reload", "/chat", extra=("--timeout", "60000"))
+        check = payload.get("hardReloadCheck") or {}
+        before, during = check.get("before") or {}, check.get("during") or {}
+        self.assertTrue(before.get("busy"), check)
+        self.assertTrue(before.get("answer"), check)
+        self.assertTrue(check.get("markerGone"), "应发生真正的页面重载")
+        self.assertTrue(during.get("markerGone"), check)
+        self.assertTrue(during.get("busy"), f"重载后应自动接回运行中的回合：{check}")
+        self.assertTrue(during.get("answer"), check)
+        self.assertTrue(during.get("answer", "").startswith(before.get("answer", "")),
+                        f"重放应从已生成内容接上：{check}")
+        self.assertEqual(payload["content"], "".join(f"刷新续传第{i}段" for i in range(14)))
+        self.assertEqual(payload["roles"], ["user", "assistant"])
+        self.assertFalse(payload["interrupted"], payload)
+        self.assertFalse(payload["failed"], payload)
+
+    def test_13_tool_first_turn_shows_calling_tool_instead_of_blank_bubble(self):
+        self._reset(perm="full", scripts=[
+            tool_round("write_file", {"path": "status.txt", "content": "先调工具也要有提示"}),
+            answer_round("写好了"),
+        ])
+        payload = self._run_smoke("approval-status", "/chat")
+        check = payload.get("toolPendingCheck") or {}
+        snap = check.get("snap") or {}
+        self.assertTrue(check.get("sawCall"), f"工具审批等待时应显示调用提示：{check}")
+        self.assertTrue(snap.get("pending"), check)
+        self.assertIn("正在调用工具：write_file", snap.get("label", ""), check)
+        self.assertEqual(snap.get("raw"), "", "此轮没有正文，不应等到有正文才提示")
+        self.assertFalse(snap.get("think"), "此轮没有思考")
+        self.assertTrue(snap.get("approvalOpen"), "此时应正在等待审批")
+        self.assertEqual(payload["content"], "写好了")
+        self.assertFalse(payload["interrupted"], payload)
+
+    def test_14_hard_reload_restores_pending_approval(self):
+        # 用独立会话：同一面板进程里 c1 在 test_13 已批准过同类 write_file（standard 只问一次）
+        self._reset(perm="full", conv="c5", scripts=[
+            tool_round("write_file", {"path": "after_reload.txt", "content": "审批后写入"}),
+            answer_round("审批后写好了"),
+        ])
+        payload = self._run_smoke("hard-reload-approval", "/chat", conv="c5")
+        check = payload.get("reloadApprovalCheck") or {}
+        snap = check.get("snap") or {}
+        self.assertTrue(check.get("ready"), check)
+        self.assertTrue(check.get("reopened"), f"硬刷新后原审批单应可继续操作：{check}")
+        self.assertTrue(snap.get("markerGone"), check)
+        self.assertTrue(snap.get("approvalOpen"), check)
+        self.assertEqual(payload["content"], "审批后写好了")
+        self.assertFalse(payload["interrupted"], payload)
+        self.assertTrue((self.ws / "after_reload.txt").is_file(), "恢复后的允许必须真的执行工具")
+        self.assertEqual((self.ws / "after_reload.txt").read_text(encoding="utf-8"), "审批后写入")
 
 
 if __name__ == "__main__":

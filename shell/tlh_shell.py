@@ -512,7 +512,14 @@ def main():
                 console.reload()
                 return
             idx = nb.get_current_page()
-            (console if idx == 1 else chat).reload()
+            if idx == 1:
+                console.reload()
+            else:
+                # 聊天页软刷新：只重取数据，保留打开的弹窗和进行中的后台回合订阅。
+                try:
+                    chat.run_javascript("window.tlhSoftRefresh&&window.tlhSoftRefresh()", None, None, None)
+                except Exception:
+                    chat.reload()
 
         header = Gtk.HeaderBar()
         header.set_show_close_button(True)
