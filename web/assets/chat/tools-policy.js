@@ -4,7 +4,7 @@
 //       必须在 tools.js 之前加载（加载顺序见 main.js 的 import 图；新增模块要同步进安装/更新清单）。
 
   // ---------------- 工具（照 DSH 分级） ----------------
-  let toolCfg = { level: "off", tools: [], workspace: "", max_rounds: 8 };
+  let toolCfg = { level: "off", tools: [], workspace: "", max_rounds: 50 };
   let connecting = false;
   async function loadTools() {
     try { toolCfg = await apiGet("/api/tools"); } catch (e) {}

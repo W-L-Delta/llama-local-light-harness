@@ -51,6 +51,21 @@ class ToolConfigTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 ctl.apply_tool_config({})
 
+    def test_max_rounds_only(self):
+        out, upd = self._apply({"max_rounds": 12})
+        self.assertEqual(upd.call_args[0][0], {"tools": {"max_rounds": "12"}})
+        self.assertEqual(out["level"], "read")
+
+    def test_max_rounds_validation(self):
+        for bad in (0, -1, 1000, "abc", 1.5):
+            with self.subTest(bad=bad):
+                with mock.patch.object(ctl, "update_conf") as upd:
+                    with self.assertRaises(ValueError):
+                        ctl.apply_tool_config({"max_rounds": bad})
+                upd.assert_not_called()
+        _, upd = self._apply({"max_rounds": "999"})
+        self.assertEqual(upd.call_args[0][0], {"tools": {"max_rounds": "999"}})
+
 
 class CardPermissionFallbackTest(unittest.TestCase):
     def setUp(self):
@@ -81,6 +96,16 @@ class ConsolePermissionUiTest(unittest.TestCase):
         self.assertNotIn("本机上限（全局）", UI)
         self.assertNotIn("trustGlobalCeiling", TRUST)
         self.assertNotIn("loadToolsConfig", TRUST)
+
+    def test_global_max_rounds_control_exists(self):
+        self.assertIn('id="maxRounds"', UI)
+        self.assertIn('id="maxRoundsSave"', UI)
+        self.assertIn('id="maxRoundsRow"', UI)
+        self.assertIn("总回合上限（全局）", UI)
+        self.assertIn("所有模型卡/会话共用", UI)
+        self.assertIn('api("/api/tools/config"', TRUST)
+        self.assertIn("max_rounds: raw", TRUST)
+        self.assertIn("state.data.maxRounds", TRUST)
 
     def test_custom_draft_survives_poll(self):
         # 点「自定义」后轮询重绘不能把胶囊弹回服务端旧值

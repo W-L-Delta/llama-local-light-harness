@@ -46,7 +46,7 @@ from tools_catalog import TOOL_TIERS, normalize_custom_tools
 
 
 def apply_tool_config(payload: dict) -> dict:
-    """改默认工具权限 / 工作区；只传其中一项也可以。"""
+    """改默认工具权限 / 工作区 / 全局总回合上限；只传其中一项也可以。"""
     updates: dict = {}
     raw_level = payload.get("level")
     if raw_level not in (None, ""):
@@ -55,6 +55,15 @@ def apply_tool_config(payload: dict) -> dict:
             raise ValueError("level 只能是 off / read / write / full")
         updates["level"] = level
     ws = str(payload.get("workspace") or "").strip()
+    raw_rounds = payload.get("max_rounds")
+    if raw_rounds not in (None, ""):
+        try:
+            rounds = int(str(raw_rounds).strip())
+        except (TypeError, ValueError):
+            raise ValueError("max_rounds 必须是 1..999 的整数") from None
+        if rounds < 1 or rounds > 999:
+            raise ValueError("max_rounds 必须是 1..999 的整数")
+        updates["max_rounds"] = str(rounds)
     if ws:
         try:
             target = Path(ws).expanduser()
@@ -77,7 +86,7 @@ def apply_tool_config(payload: dict) -> dict:
                 raise ValueError(f"无法创建工作区目录 {target}：{exc}") from exc
         updates["workspace"] = str(target)
     if not updates:
-        raise ValueError("缺少要修改的项：level / workspace")
+        raise ValueError("缺少要修改的项：level / workspace / max_rounds")
     update_conf({"tools": updates})
     return tools_state()
 
@@ -420,6 +429,8 @@ def build_state() -> dict:
         # 控制台「工具等级」：完整目录（勾自定义）与三档预设工具清单
         "tools": local_tools.catalog("full"),
         "toolTiers": local_tools.tier_catalog(),
+        # 全局「总回合上限」：一条用户消息里最多运行多少轮工具调用（1..999）。
+        "maxRounds": max(1, min(999, as_int(cfg_get(values, "tools", "max_rounds", "50"), 50))),
         "pool": {**pool_cfg(values), "instances": pool_instance_info(values)},
         "other_files": others,
         "platform": "win" if IS_WIN else "linux",

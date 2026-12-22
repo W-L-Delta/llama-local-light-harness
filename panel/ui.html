@@ -180,6 +180,16 @@
         <button class="btn" id="tierSave" type="button" data-i18n="保存工具等级">保存工具等级</button>
       </div>
     </div>
+    <div class="trust-tools" id="maxRoundsRow" style="flex-direction:column;align-items:stretch;gap:6px">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <label style="display:flex;gap:6px;align-items:center">
+          <span data-i18n="总回合上限（全局）">总回合上限（全局）</span>
+          <input type="number" id="maxRounds" min="1" max="999" step="1" style="width:90px">
+        </label>
+        <button class="btn" id="maxRoundsSave" type="button" data-i18n="保存">保存</button>
+      </div>
+      <span class="hint" data-i18n="一条用户消息里最多跑多少轮工具调用（1–999）；用尽后进入不带 tools 的收尾轮。全局设置，所有模型卡/会话共用。">一条用户消息里最多跑多少轮工具调用（1–999）；用尽后进入不带 tools 的收尾轮。全局设置，所有模型卡/会话共用。</span>
+    </div>
     <div class="trust-auto" id="trustAuto"></div>
     <div class="trust-note" data-i18n="信任等级决定问不问、每个工具每轮最多自动调几次；工具权限上限决定这张卡最多能用哪些工具；工具等级按模型能力适配给模型看的工具集，不改变权限上限。">信任等级决定问不问、每个工具每轮最多自动调几次；工具权限上限决定这张卡最多能用哪些工具；工具等级按模型能力适配给模型看的工具集，不改变权限上限。</div>
   </section>
