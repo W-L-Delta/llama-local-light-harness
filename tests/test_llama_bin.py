@@ -22,7 +22,10 @@ CHAT_SETTINGS = ((ROOT / "web" / "assets" / "chat" / "settings-markup.js").read_
 CHAT_I18N = (ROOT / "web" / "assets" / "chat" / "i18n.js").read_text(encoding="utf-8")
 CHAT_CSS = (ROOT / "web" / "assets" / "chat.css").read_text(encoding="utf-8")
 PS1 = (ROOT / "scripts" / "start-llama.ps1").read_text(encoding="utf-8-sig")
-SH = (ROOT / "scripts" / "start-llama.sh").read_text(encoding="utf-8") if (ROOT / "scripts" / "start-llama.sh").exists() else ""
+# 2026-12-23：start-llama.sh 拆出同目录 start-llama-common.sh；静态守卫读两段合并文本（find_server 在 helper）。
+_SH_MAIN = (ROOT / "scripts" / "start-llama.sh").read_text(encoding="utf-8") if (ROOT / "scripts" / "start-llama.sh").exists() else ""
+_SH_COMMON = ROOT / "scripts" / "start-llama-common.sh"
+SH = _SH_MAIN + ("\n" + _SH_COMMON.read_text(encoding="utf-8") if (_SH_MAIN and _SH_COMMON.exists()) else "")
 EXAMPLE = (ROOT / "scripts" / "llama.conf.example.ini").read_text(encoding="utf-8")
 RESERVED = (ROOT / "panel" / "modelcards_roles.py").read_text(encoding="utf-8")
 PICK_CS = (ROOT / "chat-app" / "src" / "PickFile.cs").read_text(encoding="utf-8-sig")
