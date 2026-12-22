@@ -10,10 +10,9 @@
 
 from __future__ import annotations
 
-import json
-import secrets
 import time
 
+from agent import http_support
 from agent import runs as agent_runs
 from agent import runtime
 from agent.prompt import MAX_FILES, attach_files
@@ -25,15 +24,62 @@ MAX_PROMPT = 20000
 def post_0_agent_run(h, path, payload, A):  # noqa: N802 - 路由函数命名跟随其它 handler
     """非流式：跑完整个回合，一次性返回收尾消息与事件类型序列。
 
+    与 `/stream` 共用 `agent_runs` 登记表：同会话互斥（409）、容量（503）、
+    `/api/agent/cancel` 可停、`/api/agent/runs` 可见；请求线程同步等回合结束。
     注意这里 **不开交互式审批**：非流式请求没法把 `tool.approval` 送到面前，
     等 300 秒票据只会把请求挂死。需要写操作请用 `/api/agent/stream`。
     """
+    from agent.cancel import CancelSignal
+
     try:
-        ctx = _prepare(payload, interactive=False)
+        # 先不写提问、也不截断旧回答：拿到回合准入（互斥/容量）之后再落盘。
+        ctx = _prepare(payload, interactive=False, persist_user=False)
     except runtime.RuntimeError_ as exc:
         return h._error(str(exc), 400)
 
-    events = list(run_turn(**ctx))
+    signal = CancelSignal()
+    ctx["signal"] = signal
+    conv = str(getattr(ctx.get("view"), "conv", "") or "")
+    model = str(getattr(ctx.get("view"), "alias", "") or "")
+    try:
+        job = agent_runs.create(conv, model, signal)
+    except agent_runs.TurnRejected as exc:
+        return h._error(str(exc), exc.status)
+    ctx["turn_id"] = job.turn_id
+    events: list = []
+    committed = False
+    try:
+        try:
+            _commit_start(ctx)
+        except Exception as exc:  # noqa: BLE001 - 准入后写入失败：旧历史未丢，明确回 409
+            return h._error("无法写入会话：" + str(exc), 409)
+        if ctx.get("regen"):
+            ctx["summary"], ctx["summary_up_to"] = _maybe_summarize(
+                ctx["view"], ctx["history"])
+        committed = True
+        try:
+            for event in run_turn(**_turn_kwargs(ctx)):
+                events.append(event)
+                job.publish(event)       # /attach 也可重放 /run 的事件缓冲
+        except Exception as exc:  # noqa: BLE001 - 控制面异常也走失败收尾，不留孤提问
+            detail = "服务端控制面异常：" + str(exc)
+            _record_failed_turn(ctx, detail)
+            extra = http_support.failure_events(job.turn_id, detail)
+            for event in extra:
+                job.publish(event)
+            events.extend(extra)
+        if not events or events[-1].type != "turn.finished":
+            detail = "服务端控制面异常：事件流没有终止帧"
+            _record_failed_turn(ctx, detail)
+            extra = http_support.failure_events(job.turn_id, detail)
+            if events and events[-1].type == "error":
+                extra = extra[1:]
+            for event in extra:
+                job.publish(event)
+            events.extend(extra)
+    finally:
+        # 还没真正开始（准入后写会话失败）就归还名额，不留无事件的完成记录
+        (agent_runs.finish if committed else agent_runs.drop)(job)
     final = events[-1]
     return h._json({
         "ok": final.finish_reason in ("stop", "length", "tool_calls"),
@@ -45,66 +91,36 @@ def post_0_agent_run(h, path, payload, A):  # noqa: N802 - 路由函数命名跟
     })
 
 
-def _sse_frame(data: dict) -> str:
-    return "event: {0}\ndata: {1}\n\n".format(
-        data.get("type", "message"), json.dumps(data, ensure_ascii=False, separators=(",", ":")))
+# SSE 帧/订阅、准入后写入与失败收尾在 agent.http_support；这里保留私有别名。
+_sse_frame = http_support.sse_frame
+_serve_job = http_support.serve_job
+_emit_terminal = http_support.emit_terminal
+_commit_start = http_support.commit_start
+_record_failed_turn = http_support.record_failed_turn
 
 
 def _terminal_events(ctx, code: str, message: str, turn_id: str = "") -> list[dict]:
     """异常收尾的 error + turn.finished(error)；不依赖 Builder 的当前状态。"""
-    turn = turn_id or ("t_err_" + secrets.token_hex(3))
-    detail = str(message)[:300]
-    return [
-        {"type": "error", "code": code, "message": detail,
-         "error_id": "e_" + secrets.token_hex(3)},
-        {"type": "turn.finished", "turn_id": turn, "finish_reason": "error",
-         "message": {"role": "assistant", "content": "", "failed": True, "failure": detail},
-         "usage": None},
-    ]
+    return http_support.terminal_events(turn_id, code, message)
 
 
-def _emit_terminal(h, ctx, code: str, message: str, turn_id: str = "") -> None:
-    """在已经发过 SSE 头之后补一个 error + turn.finished(error)。"""
-    for data in _terminal_events(ctx, code, message, turn_id):
-        try:
-            h._stream_write(_sse_frame(data))
-        except Exception:  # noqa: BLE001 - 客户端已经走了
-            return
-
-
-def _serve_job(h, job, since: int = 0) -> None:
-    """把后台回合的事件镜像给一条 SSE 连接；写失败只退订，不取消生成。"""
-    cursor = max(0, int(since))
-    try:
-        while True:
-            gone = getattr(h, "_client_gone", None)
-            if callable(gone):
-                try:
-                    if gone():
-                        return
-                except Exception:  # noqa: BLE001 - 探活失败按断开处理
-                    return
-            batch, done = job.wait_events(cursor, 0.2)
-            for data in batch:
-                if not h._stream_write(_sse_frame(data)):
-                    return
-                cursor += 1
-            if done and cursor >= job.count():
-                return
-    finally:
-        h._stream_end()
+def _turn_kwargs(ctx) -> dict:
+    """`run_turn` 的参数：准入辅助字段（regen 标记）不传进 loop。"""
+    return {key: value for key, value in ctx.items()
+            if key not in ("regen", "regen_mark_perm")}
 
 
 def _run_background_turn(job, ctx) -> None:
     ctx["turn_id"] = job.turn_id
     try:
-        for event in run_turn(**ctx):
+        for event in run_turn(**_turn_kwargs(ctx)):
             job.publish(event)
     except Exception as exc:  # noqa: BLE001 - 生产线程不能静默死掉，必须发终止帧
         if job.terminal:
             return
-        for data in _terminal_events(ctx, "agent_internal", "服务端控制面异常：" + str(exc),
-                                     job.turn_id):
+        detail = "服务端控制面异常：" + str(exc)
+        _record_failed_turn(ctx, detail)
+        for data in _terminal_events(ctx, "agent_internal", detail, job.turn_id):
             job.publish(data)
 
 
@@ -125,7 +141,6 @@ def post_1_agent_stream(h, path, payload, A):  # noqa: N802
 
     signal = CancelSignal()
     ctx["signal"] = signal
-    regen = bool(payload.get("regen")) if isinstance(payload, dict) else False
     conv = str(getattr(ctx.get("view"), "conv", "") or "")
     model = str(getattr(ctx.get("view"), "alias", "") or "")
     try:
@@ -136,22 +151,25 @@ def post_1_agent_stream(h, path, payload, A):  # noqa: N802
         agent_runs.drop(job)
         return                       # 长连接额度已满，_stream_start 已经回过 503
     ctx["turn_id"] = job.turn_id
-    if not regen and ctx.get("session") is not None:
-        try:
-            # 先把提问写盘，再启动生成：刷新后 /api/sessions 立刻看得到这一轮。
-            ctx["session"].append(ctx["user_message"])
-        except Exception as exc:  # noqa: BLE001 - 已经发过 SSE 头，只能回事件
-            for data in _terminal_events(ctx, "session_write_failed",
-                                         "无法写入会话：" + str(exc), job.turn_id):
-                job.publish(data)
-            agent_runs.finish(job)
-            _serve_job(h, job, 0)
-            return
+    try:
+        # 准入成功后才落盘：普通请求先写提问；regen 此时才截断上一轮回答。
+        _commit_start(ctx)
+        if ctx.get("regen"):
+            ctx["summary"], ctx["summary_up_to"] = _maybe_summarize(
+                ctx["view"], ctx["history"])
+    except Exception as exc:  # noqa: BLE001 - 已经发过 SSE 头，只能回事件
+        for data in _terminal_events(ctx, "session_write_failed",
+                                     "无法写入会话：" + str(exc), job.turn_id):
+            job.publish(data)
+        agent_runs.finish(job)
+        _serve_job(h, job, 0)
+        return
     try:
         agent_runs.launch(job, lambda item: _run_background_turn(item, ctx))
     except Exception as exc:  # noqa: BLE001 - 线程起不来也要给订阅者终止帧
-        for data in _terminal_events(ctx, "agent_internal",
-                                     "服务端控制面异常：" + str(exc), job.turn_id):
+        detail = "服务端控制面异常：" + str(exc)
+        _record_failed_turn(ctx, detail)      # 提问已落盘：不能让它孤零零留着
+        for data in _terminal_events(ctx, "agent_internal", detail, job.turn_id):
             job.publish(data)
         agent_runs.finish(job)
     _serve_job(h, job, 0)
@@ -224,6 +242,9 @@ def post_3_agent_summarize(h, path, payload, A):  # noqa: N802
         view = runtime.resolve_view(str(payload.get("conv") or "").strip())
     except runtime.RuntimeError_ as exc:
         return h._error(str(exc), 400)
+    if agent_runs.active_for(view.conv) is not None:
+        # 生成中的 loop 还会继续 append；此时按旧历史写 summary/summaryUpTo 会把两者写乱。
+        return h._error("这个会话正在回答，请先停止或等它结束", 409)
 
     from agent import sessions, summarize
 
@@ -263,6 +284,9 @@ def post_4_agent_delete(h, path, payload, A):  # noqa: N802
         view = runtime.resolve_view(str(payload.get("conv") or "").strip())
     except runtime.RuntimeError_ as exc:
         return h._error(str(exc), 400)
+    if agent_runs.active_for(view.conv) is not None:
+        # 生成中删掉正在回答的提问/整轮，后台 loop 还会按旧历史 append，历史会错位。
+        return h._error("这个会话正在回答，请先停止或等它结束", 409)
     from agent import sessions
 
     raw_index = payload.get("index")
@@ -286,11 +310,15 @@ def _prepare(payload, *, interactive: bool = True, persist_user: bool = True) ->
     """校验请求体并装配好 `run_turn` 的参数。
 
     上下文在这里统一处理（设计文档 §5.7：只有 Python 一份实现）：
-    先读存量历史与摘要 → 必要时压缩 → 再把提问写进会话 → 交给 loop。
+    先读存量历史与摘要 → 必要时压缩 →（persist_user 时）把提问写进会话 → 交给 loop。
+
+    `regen` 在这里只做**只读预检**：确认最后一条 user 后面有可丢的回答、复用它的
+    提问/附件。真正的截断由 `_commit_start` 在回合准入成功后执行，409/503/400 时
+    旧回答必须原样留在磁盘上。
     """
     if not isinstance(payload, dict):
         raise runtime.RuntimeError_("请求体必须是 JSON 对象")
-    regen = bool(payload.get("regen"))
+    regen = http_support.flag(payload.get("regen"))
     prompt = str(payload.get("prompt") or "").strip()
     if not regen:
         if not prompt:
@@ -305,22 +333,33 @@ def _prepare(payload, *, interactive: bool = True, persist_user: bool = True) ->
 
     from agent import sessions
     history = sessions.load_messages(view.conv)
+    regen_kept: dict | None = None
     if regen:
-        # 重新生成：把最后一条 user 之后的回答（含工具往返）丢掉，复用那条提问。
-        # 服务端做这件事，浏览器不需要再整包改写会话。
-        kept = sessions.drop_after_last_user(view.conv)
-        if kept is None:
+        # 重新生成：只读预检「最后一条 user + 其后的回答」存在；截断落盘等准入成功。
+        last_user = -1
+        for index in range(len(history) - 1, -1, -1):
+            message = history[index]
+            if isinstance(message, dict) and message.get("role") == "user":
+                last_user = index
+                break
+        if last_user < 0 or last_user == len(history) - 1:
             raise runtime.RuntimeError_("没有可重新生成的一轮")
-        prompt = str(kept.get("content") or "").strip()
+        regen_kept = dict(history[last_user])
+        prompt = str(regen_kept.get("content") or "").strip()
         if not prompt:
             raise runtime.RuntimeError_("上一轮提问是空的，无法重新生成")
-        history = sessions.load_messages(view.conv)
-        # `drop_after_last_user` 保留最后一条 user；它会被下面的 user_message 重新加回
-        # 请求，所以历史里必须去掉，否则模型会看到两条一样的提问。
-        if history and str(history[-1].get("role") or "") == "user":
-            history = history[:-1]
+        # `drop_after_last_user` 会保留最后一条 user；它会被下面的 user_message 重新
+        # 加回请求，所以历史里必须去掉它，否则模型会看到两条一样的提问。
+        history = history[:last_user]
 
-    summary, summary_up_to = _maybe_summarize(view, history)
+    if regen:
+        # 重新生成的摘要必须基于「截断后的历史」；准入失败时旧回答还在，不能先写摘要。
+        # 这里只读旧值，真正的 `_maybe_summarize` 在准入后截断成功再跑（见调用方）。
+        meta = sessions.read_meta(view.conv)
+        summary = str(meta.get("summary", ""))
+        summary_up_to = int(meta.get("summary_up_to") or 0)
+    else:
+        summary, summary_up_to = _maybe_summarize(view, history)
 
     # 文本附件在服务端拼进正文（与旧路径逐字一致），图片走 image_url 分段
     try:
@@ -345,10 +384,10 @@ def _prepare(payload, *, interactive: bool = True, persist_user: bool = True) ->
         if refs:
             # 页面显示用轻量 URL；真正给模型的 data URL 在 assemble 时由 resolver 生成。
             user_message["images"] = refs
-    if regen:
+    if regen_kept is not None:
         # 重新生成通常不重传附件：把原提问里的图片/附件 id 一起带回来。
-        kept_ids = kept.get("attachment_ids") or []
-        kept_images = kept.get("images") or []
+        kept_ids = regen_kept.get("attachment_ids") or []
+        kept_images = regen_kept.get("images") or []
         if kept_ids and "attachment_ids" not in user_message:
             user_message["attachment_ids"] = list(kept_ids)
         if kept_images and "images" not in user_message:
@@ -372,16 +411,12 @@ def _prepare(payload, *, interactive: bool = True, persist_user: bool = True) ->
     tools_notice = runtime.tools_notice_for(view, change_note, lang=lang)
     tools_notice = runtime.model_tools_notice(tools_notice, lang=lang)
 
-    if change_note:
-        if regen:
-            # 重新生成不新增提问：标记打到会话里那条被复用的提问上（刷新后仍能画分隔）
-            try:
-                sessions.mark_last_user_perm_changed(view.conv)
-            except Exception:  # noqa: BLE001 - 展示标记失败不影响请求
-                pass
-        else:
-            # 纯展示字段：to_api_message 只取 role/content/images，不会发给模型
-            user_message["perm_changed"] = True
+    regen_mark_perm = bool(change_note) and regen
+    if change_note and not regen:
+        # 纯展示字段：to_api_message 只取 role/content/images，不会发给模型
+        user_message["perm_changed"] = True
+    # regen 的 perm_changed 标记要等准入成功、旧回答截断后再打到被复用的提问上
+    # （见 `_commit_start`）：失败的 regen 请求不能在旧历史上先留下标记。
 
     # 这条消息也要落库：loop 只写它自己产出的消息，提问由调用方先写。
     # 流式端点会先把长连接额度拿到手（persist_user=False），成功后才写，
@@ -413,6 +448,8 @@ def _prepare(payload, *, interactive: bool = True, persist_user: bool = True) ->
         "perm_note": tools_notice,
         "summary_up_to": max(0, summary_up_to),
         "session": sink,
+        "regen": regen,
+        "regen_mark_perm": regen_mark_perm,
     }
 
 
@@ -455,41 +492,7 @@ def _maybe_summarize(view, history) -> tuple[str, int]:
         return summary, up_to
 
 
-class _SessionSink:
-    """把 loop 产出的消息写回会话文件（agent 是写入方）。"""
-
-    def __init__(self, conv: str, title: str = "") -> None:
-        self.conv = conv
-        self.title = title
-        self.written = 0
-
-    def append(self, message: dict) -> None:
-        from agent import sessions
-
-        # 标题只跟着第一条消息写一次，之后留空（否则每轮都会覆盖改过的标题）
-        title = self.title if self.written == 0 else None
-        sessions.append(self.conv, message, title=title)
-        self.written += 1
-        if message.get("interrupted") or message.get("failed"):
-            # 中断 / 失败都要让提问能「删除这一轮」：旧路径失败时也会给提问打这个标记
-            sessions.mark_last_user_interrupted(self.conv)
-
-    def rollback_user(self) -> bool:
-        """请求还没真正开始就被中止：删掉刚写的提问（旧 `rollbackBeforeStart()`）。
-
-        只有「这一轮除了提问什么都没写」时才回滚；已经写了回答/工具消息就保持现状，
-        避免把真实历史删掉。
-        """
-        if self.written != 1:
-            return False
-        from agent import sessions
-
-        try:
-            sessions.delete_turn(self.conv)
-        except Exception:  # noqa: BLE001 - 回滚失败就保留提问，不影响收尾
-            return False
-        self.written = 0
-        return True
+_SessionSink = http_support.SessionSink
 
 
 def _make_session(conv: str, title: str = ""):

@@ -53,6 +53,12 @@
       if (isDynamic(el)) return;
       el.setAttribute("title", t(el.getAttribute("data-i18n-title")));
     });
+    // 读屏器读的是 aria-label；控制台问号圈等图标按钮的可见名在 aria-label 里，
+    // 必须和 title/placeholder 一样随语言重译（chat 页没有该属性，不受影响）。
+    scope.querySelectorAll("[data-i18n-aria-label]").forEach((el) => {
+      if (isDynamic(el)) return;
+      el.setAttribute("aria-label", t(el.getAttribute("data-i18n-aria-label")));
+    });
     if (document.documentElement) document.documentElement.lang = lang === "en" ? "en" : "zh-CN";
   }
 

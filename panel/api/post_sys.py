@@ -27,8 +27,14 @@ def post_1_sessions(h, path, payload, A):
     if payload.get("baseUpdatedAt") is None:
         return h._json({"error": "保存请求缺少 baseUpdatedAt（多窗口保护必须带）",
                         "missing_base": True, "data": A.load_sessions()}, 428)
+    from core import panelsess as _panelsess
+
     try:
         size = A.save_sessions(payload)
+    except _panelsess.SessionCorrupt as exc:
+        # 消息文件损坏：load_sessions 已备份 `.corrupt-*` 并返回空会话；写路径拒绝覆盖。
+        return h._json({"error": "会话消息文件已损坏（已备份，拒绝覆盖）：" + str(exc),
+                        "corrupt": True, "data": A.load_sessions()}, 409)
     except A.SessionConflict:
         return h._json({"error": "另一个窗口已经更新过会话，请重新加载",
                         "conflict": True, "data": A.load_sessions()}, 409)
@@ -163,7 +169,11 @@ def post_17_trust(h, path, payload, A):
 
 
 def _tune_busy(A) -> bool:
-    """精调进行中？测试里的假 A 可能没有 TUNER，取不到就直接问真实单例。"""
+    """精调进行中？测试里的假 A 可能没有 TUNER，取不到就直接问真实单例。
+
+    只认快照字典里真正的 `running is True`：单测里用 `mock.Mock()` 当假 A 时，
+    `getattr(A, "TUNER")` / `snapshot()` 会自动生成真值 Mock，不能把它当精调在跑。
+    """
     tuner = getattr(A, "TUNER", None)
     if tuner is None:
         try:
@@ -171,9 +181,10 @@ def _tune_busy(A) -> bool:
         except Exception:  # noqa: BLE001
             return False
     try:
-        return bool(tuner and tuner.snapshot().get("running"))
+        snapshot = tuner.snapshot()
     except Exception:  # noqa: BLE001
         return False
+    return isinstance(snapshot, dict) and snapshot.get("running") is True
 
 
 def post_18_recommend_apply(h, path, payload, A):

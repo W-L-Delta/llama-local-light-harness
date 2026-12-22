@@ -15,6 +15,7 @@ from __future__ import annotations
 import ctypes
 import json
 import os
+import re
 import shutil
 import subprocess  # noqa: F401  测试会 patch win_mod.subprocess.run 检查不调用外部命令
 import sys
@@ -94,6 +95,7 @@ from .win_profiles import (
     STATE_VERSION,
     _PROFILES,
     _PROFILE_LOCK,
+    _PROFILE_PREFIX,
     _TLH_PREFIXES,
     _Profile,
     _dedup_paths,
@@ -113,6 +115,23 @@ from .win_profiles import (
     _tlh_registry_profiles,
     _write_state_file,
 )
+
+def _alias_from_profile_name(name: str) -> str:
+    """由 ``TLHSandbox<24hex>`` 推导出 ``C:\\TLH-Sandbox\\<24hex>`` 别名 junction。
+
+    别名目录与 profile 名用同一段工作区哈希（24 位 hex）。只有目录确实存在且
+    名字严格匹配时才返回；后续 ``_remove_alias`` 还会校验它在别名根内且是 junction。
+    """
+    prefix = _PROFILE_PREFIX.lower()
+    text = str(name or "")
+    if not text.lower().startswith(prefix):
+        return ""
+    key = text[len(prefix):].lower()
+    if not re.fullmatch(r"[0-9a-f]{24}", key):
+        return ""
+    candidate = _alias_root() / key
+    return str(candidate) if os.path.lexists(candidate) else ""
+
 
 class WindowsBackend:
     name = "windows_appcontainer"
@@ -145,10 +164,15 @@ class WindowsBackend:
             return out
 
     def cleanup_stale(self) -> dict[str, Any]:
-        """按本安装状态文件回收上次遗留的 profile/SID/别名/ACE（启动清理用）。
+        """按状态文件 + 注册表 Mappings 对账回收 TLH 遗留资源（启动清理用）。
 
-        只认状态文件里、名字或注册表 Moniker 属于 TLH 的记录；不扫描注册表里
-        其它安装的 TLH profile，也不碰非 TLH profile。幂等、不抛异常。
+        识别口径：状态文件里属于 TLH 的记录，加上注册表 Mappings 中 Moniker 以
+        ``TLHSandbox`` / ``TLHProbe`` 开头的 TLH profile。状态文件丢失（或旧安装、
+        临时测试工作区留下的 orphan profile）时，仍会按注册表里的 TLH SID 尝试
+        移除共享目标与 ``C:\\TLH-Sandbox`` 上的显式 ACE，并删除该 TLH profile。
+
+        只处理 TLH 自己的 SID，不碰 DSH / 其它 AppContainer；进程内正在用的
+        profile 会被跳过。幂等、不抛异常。
         """
         try:
             records = _read_state_file()
@@ -157,18 +181,49 @@ class WindowsBackend:
             mappings = _mapping_monikers()
             results: list[dict[str, Any]] = []
             skipped = 0
+            covered_sids: set[str] = set()
+            covered_names: set[str] = set()
             for name, rec in records.items():
                 sid = str(rec.get("sid") or "")
                 if name in active_names or (sid and sid in active_sids):
                     skipped += 1
+                    covered_names.add(name.lower())
+                    covered_sids.add(sid)
                     continue
                 if not _is_tlh_record(rec, mappings):
                     skipped += 1
                     continue
                 item = dict(rec)
                 item.setdefault("name", name)
+                covered_names.add(name.lower())
+                covered_sids.add(sid)
                 try:
                     results.append(_cleanup_record(item, prune_state=True, delete_alias=True))
+                except Exception as exc:  # noqa: BLE001
+                    results.append(_failed_record(item, exc))
+            # 对账：注册表里有、状态文件里没有的 TLH profile（含旧版只授权未记账的）
+            # 只对 TLH 自己的 SID 清共享目标 + 别名根 ACE，并删除该 TLH profile。
+            for item in _tlh_registry_profiles():
+                name = str(item.get("name") or "")
+                sid = str(item.get("sid") or "")
+                if not name or not sid:
+                    continue
+                if sid in covered_sids or name.lower() in covered_names:
+                    continue
+                if name in active_names or sid in active_sids:
+                    skipped += 1
+                    continue
+                covered_names.add(name.lower())
+                covered_sids.add(sid)
+                # 状态丢失时 workspace 无从得知，但别名目录名就是 profile 名去掉
+                # TLHSandbox 前缀的 24 位哈希，可据此安全删掉对应 junction。
+                item = dict(item)
+                alias = _alias_from_profile_name(name)
+                if alias:
+                    item["alias"] = alias
+                try:
+                    results.append(_cleanup_record(item, prune_state=False,
+                                                   delete_alias=bool(alias)))
                 except Exception as exc:  # noqa: BLE001
                     results.append(_failed_record(item, exc))
             out = _summarize(results)

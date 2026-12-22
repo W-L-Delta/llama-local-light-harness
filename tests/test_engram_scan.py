@@ -10,6 +10,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+try:  # `-m unittest tests.x`（包模式）与 `discover -s tests`（tests 目录在 sys.path）两种入口都可用
+    from tests._console import render_card_source
+except ImportError:  # 直接 `python tests/test_x.py` 时只有 tests 目录在 sys.path 上
+    from _console import render_card_source
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "panel"))
 from _gguf import build, kv_str, kv_u32  # noqa: E402
 import modelcards  # noqa: E402
@@ -115,8 +120,7 @@ class ScanUiFilterTest(unittest.TestCase):
     """
 
     def test_new_model_dialog_filters_engram(self):
-        js = (Path(__file__).resolve().parents[1] / "panel/assets/ui/render-card.js"
-              ).read_text(encoding="utf-8")
+        js = render_card_source()
         self.assertIn("!f.engram", js)
         self.assertIn("!f.mmproj", js)
         self.assertIn("!f.mtp", js)

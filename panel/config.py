@@ -70,13 +70,19 @@ def _inline_comment_tail(rest: str, section: str, key: str, value: str) -> str:
 
 
 def write_conf_bytes(data: bytes) -> None:
-    """原子替换配置文件：同目录临时文件 + os.replace，失败保留原文件。"""
+    """原子替换配置文件：同目录临时文件 + 带重试的 os.replace，失败保留原文件。
+
+    Windows 上目标正被 /api/state 之类的读者打开时 os.replace 会抛 WinError 5；
+    这是瞬时冲突，和 sidecar 写入共用 `atomicfile.replace_with_retry` 的短暂重试。
+    """
+    from core import atomicfile
+
     with CONF_LOCK:
         CONF.parent.mkdir(parents=True, exist_ok=True)
         tmp = CONF.with_name(f".{CONF.name}.{os.getpid()}.{threading.get_ident()}.tmp")
         try:
             tmp.write_bytes(data)
-            os.replace(tmp, CONF)
+            atomicfile.replace_with_retry(str(tmp), CONF)
         finally:
             try:
                 tmp.unlink(missing_ok=True)
@@ -90,7 +96,10 @@ def parse_conf(path: Path | None = None) -> dict:
     if not path.exists():
         return values
     try:
-        raw = path.read_text(encoding="utf-8-sig", errors="replace")
+        # 同一进程里的读与写共用 CONF_LOCK：Windows 上读者拿着句柄时 os.replace 会
+        # WinError 5；先串行化本进程读写，跨进程冲突再靠 write_conf_bytes 的重试。
+        with CONF_LOCK:
+            raw = path.read_text(encoding="utf-8-sig", errors="replace")
     except OSError:
         # 文件存在但读不了（权限/是目录/被锁）时返回空配置，
         # 由调用方区分「不存在」与「存在但损坏」，不要把接口打成 500

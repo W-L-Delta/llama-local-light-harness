@@ -17,7 +17,10 @@ import re
 import unittest
 from pathlib import Path
 
-from _chat_assets import loaded_scripts, loaded_urls, main_imports, script_tags, url_to_path
+try:  # 兼容 `python -m unittest tests.xxx` 与 `discover -s tests` 两种入口
+    from _chat_assets import loaded_scripts, loaded_urls, main_imports, script_tags, url_to_path
+except ImportError:  # pragma: no cover - 从 repo 根直跑 tests.<module> 时走这里
+    from tests._chat_assets import loaded_scripts, loaded_urls, main_imports, script_tags, url_to_path
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -200,14 +203,45 @@ class ChatGlobalsTest(unittest.TestCase):
         for before, after in (
             ("/assets/i18n.js", "/assets/chat/i18n.js"),
             ("/assets/chat/pure.js", "/assets/chat/core.js"),
+            ("/assets/chat/core.js", "/assets/chat/markdown.js"),
+            ("/assets/chat/markdown.js", "/assets/chat/render-msg.js"),
             ("/assets/chat/core.js", "/assets/chat/dialogs.js"),
             ("/assets/chat/dialogs.js", "/assets/chat/state.js"),
+            ("/assets/chat/render-ctx.js", "/assets/chat/render-meta.js"),
+            ("/assets/chat/render-meta.js", "/assets/chat/render-msg.js"),
+            ("/assets/chat/settings-markup.js", "/assets/chat/events-settings.js"),
             ("/assets/chat/render.js", "/assets/chat/init.js"),
             ("/assets/chat/init.js", "/assets/chat/skins.js"),
             ("/assets/chat/core.js", "/assets/chat/events.js"),
         ):
             self.assertLess(order.index(before), order.index(after),
                             f"{before} 应在 {after} 之前加载")
+
+    def test_split_leaf_modules_keep_their_public_exports(self):
+        """拆分出的叶子模块只通过显式 window 导出暴露原公开名，调用方无需改。"""
+        chat = ROOT / "web" / "assets" / "chat"
+        expected = {
+            "markdown.js": ("unescMath", "renderMath", "stashMath", "buildThink",
+                            "looksLikePath", "autoWrapBareMath", "md",
+                            "MATH_ENTITIES", "LATEX_CMD"),
+            "render-meta.js": ("copyText", "appendMsgMeta", "appendUserMeta",
+                               "appendInterruptedMark", "failureNote", "appendFailureMark",
+                               "enhanceCode", "toApiMessage"),
+            "settings-markup.js": ("SETTINGS_MARKUP",),
+        }
+        for fname, names in expected.items():
+            text = (chat / fname).read_text(encoding="utf-8")
+            for name in names:
+                self.assertIn(f"  window.{name} = {name};", text, f"{fname} 缺少导出 {name}")
+        # 公开名的归属：旧的 core/render-msg/events-settings 不再重复导出（跨文件导出唯一性已另测）。
+        core = (chat / "core.js").read_text(encoding="utf-8")
+        self.assertNotIn("  window.md = md;", core)
+        self.assertNotIn("  window.unescMath = unescMath;", core)
+        render_msg = (chat / "render-msg.js").read_text(encoding="utf-8")
+        self.assertNotIn("  window.appendUserMeta = appendUserMeta;", render_msg)
+        self.assertNotIn("  window.enhanceCode = enhanceCode;", render_msg)
+        settings = (chat / "events-settings.js").read_text(encoding="utf-8")
+        self.assertIn("setMask.innerHTML = SETTINGS_MARKUP;", settings)
 
     def test_chat_modules_are_covered_by_sync_install(self):
         """聊天页用到的每个脚本都要能被同步/安装清单覆盖。

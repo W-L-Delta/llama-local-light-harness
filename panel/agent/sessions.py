@@ -42,7 +42,18 @@ def _serialized(fn):
 
 
 class SessionWriteError(RuntimeError):
-    """会话写不进去（不存在 / 反复冲突）。调用方应当提示操作者，而不是假装成功。"""
+    """会话写不进去（不存在 / 反复冲突 / 消息文件损坏拒绝覆盖）。"""
+
+
+def _save(panelsess, payload) -> int:
+    """写盘；把「损坏文件拒绝覆盖」（SessionCorrupt）统一转成 SessionWriteError。
+
+    这类失败重试也没用（原文件坏着、不能拿空历史盖掉），不进入 CAS 重试循环。
+    """
+    try:
+        return panelsess.save_sessions(payload)
+    except panelsess.SessionCorrupt as exc:
+        raise SessionWriteError(str(exc) or "会话消息文件损坏，已拒绝覆盖") from exc
 
 
 def append(conv_id: str, message: Mapping[str, Any], *,
@@ -102,7 +113,7 @@ def append_many(conv_id: str, messages: Sequence[Mapping[str, Any]], *,
         payload["baseUpdatedAt"] = int(data.get("updatedAt") or 0)
         payload["updatedAt"] = int(time.time() * 1000)
         try:
-            size = panelsess.save_sessions(payload)
+            size = _save(panelsess, payload)
         except panelsess.SessionConflict as exc:
             last_error = str(exc) or "会话冲突"
             if attempt < attempts:
@@ -155,7 +166,7 @@ def set_summary(conv_id: str, summary: str, summary_up_to: int, *,
         payload["baseUpdatedAt"] = int(data.get("updatedAt") or 0)
         payload["updatedAt"] = int(time.time() * 1000)
         try:
-            size = panelsess.save_sessions(payload)
+            size = _save(panelsess, payload)
         except panelsess.SessionConflict as exc:
             last_error = str(exc) or "会话冲突"
             if attempt < attempts:
@@ -202,7 +213,7 @@ def drop_after_last_user(conv_id: str, *, attempts: int = MAX_ATTEMPTS) -> dict[
         payload["baseUpdatedAt"] = int(data.get("updatedAt") or 0)
         payload["updatedAt"] = int(time.time() * 1000)
         try:
-            panelsess.save_sessions(payload)
+            _save(panelsess, payload)
         except panelsess.SessionConflict:
             if attempt < attempts:
                 time.sleep(RETRY_DELAY * attempt)
@@ -270,7 +281,7 @@ def delete_turn(conv_id: str, index: int | None = None, *, attempts: int = MAX_A
         payload["baseUpdatedAt"] = int(data.get("updatedAt") or 0)
         payload["updatedAt"] = int(time.time() * 1000)
         try:
-            size = panelsess.save_sessions(payload)
+            size = _save(panelsess, payload)
         except panelsess.SessionConflict as exc:
             if attempt < attempts:
                 time.sleep(RETRY_DELAY * attempt)
@@ -308,7 +319,7 @@ def _mark_last_user_flag(conv_id: str, key: str, *, attempts: int = MAX_ATTEMPTS
         payload["baseUpdatedAt"] = int(data.get("updatedAt") or 0)
         payload["updatedAt"] = int(time.time() * 1000)
         try:
-            panelsess.save_sessions(payload)
+            _save(panelsess, payload)
             return True
         except panelsess.SessionConflict:
             if attempt < attempts:

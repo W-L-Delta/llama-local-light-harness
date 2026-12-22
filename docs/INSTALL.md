@@ -85,7 +85,7 @@ Linux 上没有 WinForms 外壳。安装脚本装的是 **浏览器入口 + syst
 | 对话界面 | 原生窗口 | 浏览器打开 `127.0.0.1:8090/chat`（或用可选 GTK 外壳） |
 | 控制台 | 程序内双面板，可浮出 | 浏览器新标签；GTK 外壳内是双面板 + 可浮出 |
 | 起服务 | `start-llama.ps1` | `start-llama.sh` |
-| 保活 | 计划任务（3 分钟） | systemd `Restart=on-failure`（秒级） |
+| 保活 | 计划任务（3 分钟） | systemd 用户 `tlh-keepalive.timer`（每 3 分钟 `start-llama.sh --ensure`）；`tlh-server` 本身不自动重启 |
 
 最省事：一条命令完成 clone + setup（参数会透传，例如 `| bash -s -- --backend vulkan`）：
 
@@ -158,7 +158,7 @@ bash scripts/setup-linux.sh --no-service --no-desktop
 bash scripts/setup-linux.sh --dry-run
 ```
 
-> `scripts/linux/` 只保留开发/自检用的三个脚本（`run.sh`、`06-check-server.sh`、`26-update-ui.sh`）；
+> `scripts/linux/` 只保留开发/自检用的两个脚本（`run.sh`、`06-check-server.sh`）和一份 README（见 [scripts/linux/README.md](../scripts/linux/README.md)）；
 > 日常只用 `setup-linux.sh`、`open-panel.sh` 和 `systemctl --user …` 管服务；
 > `start-llama.sh` 只在没有 systemd 会话（SSH / 容器）或排障时用。
 
@@ -166,13 +166,13 @@ bash scripts/setup-linux.sh --dry-run
 
 ```bash
 cd ~/llama-local-light-harness
-systemctl --user start tlh-server   # 起推理服务（安装时只 enable，不会自动启动）
+systemctl --user start tlh-server   # 起推理服务（也可以等 tlh-keepalive.timer 的 --ensure 拉起）
 ./scripts/open-panel.sh             # 打开界面（会确保面板在跑）
 systemctl --user status tlh-server  # 状态；换模型 / 改启动参数后 restart
 ```
 
 > 服务由 systemd 用户单元 `tlh-server` 管着，**不要**再手动跑 `./scripts/start-llama.sh` 起服务：
-> 两份进程会抢 8080，单元还会被 `Restart=on-failure` 拉回来。换模型用控制台的「应用并重启」，
+> 两份进程会抢 8080，`tlh-keepalive.timer` 每 3 分钟 `--ensure` 检查时还会把它拉起来。换模型用控制台的「应用并重启」，
 > 或 `systemctl --user restart tlh-server`；脚本的 `--stop/--switch/--restart` 在单元 active 时
 > 也已经改走 systemd。
 

@@ -8,6 +8,7 @@ const vm = require("vm");
 const root = path.join(__dirname, "..", "..");
 const pure = fs.readFileSync(path.join(root, "web", "assets", "chat", "pure.js"), "utf8");
 const core = fs.readFileSync(path.join(root, "web", "assets", "chat", "core.js"), "utf8");
+const markdown = fs.readFileSync(path.join(root, "web", "assets", "chat", "markdown.js"), "utf8");
 
 const sandbox = {
   window: { katex: { renderToString: (tex) => "<math>" + tex + "</math>" } },
@@ -23,6 +24,7 @@ const sandbox = {
 vm.createContext(sandbox);
 vm.runInContext(pure, sandbox, { filename: "pure.js" });
 vm.runInContext(core, sandbox, { filename: "core.js" });
+vm.runInContext(markdown, sandbox, { filename: "markdown.js" });
 
 const W = sandbox.window;
 let passed = 0;

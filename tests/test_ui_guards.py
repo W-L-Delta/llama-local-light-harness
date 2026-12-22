@@ -11,9 +11,9 @@ import unittest
 from pathlib import Path
 
 try:  # `-m unittest tests.x`（包模式）与 `discover -s tests`（tests 目录在 sys.path）两种入口都可用
-    from tests._console import actions_source
+    from tests._console import actions_source, console_css, render_card_source
 except ImportError:  # 直接 `python tests/test_x.py` 时只有 tests 目录在 sys.path 上
-    from _console import actions_source
+    from _console import actions_source, console_css, render_card_source
 
 ROOT = Path(__file__).resolve().parents[1]
 from _chat_assets import loaded_urls
@@ -95,7 +95,7 @@ class DefaultAppearanceTest(unittest.TestCase):
         self.assertIn("norm(themeHex) || norm(DEFAULT_THEME)", theme)
 
     def test_settings_labels_no_longer_say_black(self):
-        html = (ROOT / "web" / "assets" / "chat" / "events-settings.js").read_text(encoding="utf-8")
+        html = (ROOT / "web" / "assets" / "chat" / "settings-markup.js").read_text(encoding="utf-8")
         self.assertNotIn("恢复默认（黑）", html)
         self.assertNotIn("跟随主题色", html)
         self.assertIn("恢复默认（白）", html)
@@ -145,7 +145,7 @@ class GradientDirectionTest(unittest.TestCase):
         self.assertNotIn("linear-gradient(90deg, var(--accent-soft)", CHAT_CSS)
 
     def test_console_bubbles_are_vertical(self):
-        css = (ROOT / "panel/assets/ui.css").read_text(encoding="utf-8")
+        css = console_css()
         self.assertIn("linear-gradient(180deg, var(--accent-soft), var(--accent-faint))", css)
         self.assertNotIn("linear-gradient(90deg, var(--accent-soft)", css)
 
@@ -234,18 +234,19 @@ class InterruptedTurnTest(unittest.TestCase):
         self.assertIn("def mark_last_user_interrupted(", sessions)
 
     def test_render_has_user_meta_and_delete(self):
-        js = (ROOT / "web/assets/chat/render-msg.js").read_text(encoding="utf-8")
+        js = ((ROOT / "web/assets/chat/render-meta.js").read_text(encoding="utf-8") + "\n" +
+              (ROOT / "web/assets/chat/render-msg.js").read_text(encoding="utf-8"))  # 底栏在 meta，删除在 msg
         self.assertIn("function appendUserMeta(", js)
         self.assertIn("function deleteInterruptedTurn(", js)
         self.assertIn(".interrupted-mark", CHAT_CSS)
         self.assertIn(".umsg-meta", CHAT_CSS)
 
     def test_api_marks_interrupted_answer(self):
-        js = (ROOT / "web/assets/chat/render-msg.js").read_text(encoding="utf-8")
+        js = (ROOT / "web/assets/chat/render-meta.js").read_text(encoding="utf-8")
         self.assertIn("用户中断了这一轮，上面的回答没有写完", js)
 
     def test_delete_tooltip_explains_context(self):
-        js = (ROOT / "web/assets/chat/render-msg.js").read_text(encoding="utf-8")
+        js = (ROOT / "web/assets/chat/render-meta.js").read_text(encoding="utf-8")
         self.assertIn("删除这条提问和未完成的回答，避免污染上下文", js)
 
 
@@ -296,7 +297,7 @@ class ConsoleFirstPaintTest(unittest.TestCase):
         self.assertIn("llama-console-palette", theme)
 
     def test_console_root_defaults_are_white(self):
-        css = (ROOT / "panel/assets/ui.css").read_text(encoding="utf-8")
+        css = console_css()
         self.assertIn("--bg: #ffffff;", css)
         self.assertNotIn("--bg: #0b0f14;", css)
 
@@ -342,7 +343,7 @@ class NewCardManualPathTest(unittest.TestCase):
     "新建模型卡的手填路径：支持绝对路径、去掉粘贴带来的引号。"
 
     def test_manual_path_hint_and_quote_strip(self):
-        js = (ROOT / "panel/assets/ui/render-card.js").read_text(encoding="utf-8")
+        js = render_card_source()
         self.assertIn("支持绝对路径", js)
         self.assertIn("复制为路径", js)
 
@@ -367,7 +368,7 @@ class MtpUiTest(unittest.TestCase):
         self.assertIn('$("#mtpVramHint").textContent', js)
 
     def test_scan_hides_mtp_files(self):
-        js = (ROOT / "panel/assets/ui/render-card.js").read_text(encoding="utf-8")
+        js = render_card_source()
         self.assertIn("!f.mmproj && !f.mtp", js)
 
 
@@ -384,7 +385,7 @@ class MmprojMetadataGuardTest(unittest.TestCase):
         self.assertIn("mmproj_dim_ok", src)
 
     def test_build_models_reports_dim_reason(self):
-        src = (ROOT / "panel/modelcards.py").read_text(encoding="utf-8")
+        src = (ROOT / "panel/modelcards_fields.py").read_text(encoding="utf-8")  # modelcards 薄门面后的实现归属
         self.assertIn("mmproj_dim_ok", src)
         self.assertIn("维度匹配", src)
 
@@ -399,7 +400,7 @@ class AutoMmprojUiTest(unittest.TestCase):
         self.assertIn("/api/model-auto-mmproj", js)
 
     def test_new_card_scans_typed_dir(self):
-        js = (ROOT / "panel/assets/ui/render-card.js").read_text(encoding="utf-8")
+        js = render_card_source()
         self.assertIn("scanNearPath", js)
         self.assertIn("/api/models/scan?dir=", js)
 
@@ -408,28 +409,28 @@ class CardModalThemeTest(unittest.TestCase):
     """新建模型卡弹窗必须跟主题走：不能用写死的深色，也不能在浅色主题下变黑块。"""
 
     def test_modal_has_no_hardcoded_dark_colors(self):
-        js = (ROOT / "panel/assets/ui/render-card.js").read_text(encoding="utf-8")
+        js = render_card_source()
         for bad in ("#161d27", "#2a3644", "#dbe4ef", "background:rgba(0,0,0,.6)"):
             self.assertNotIn(bad, js, f"弹窗还在用写死的深色：{bad}")
 
     def test_modal_uses_theme_vars(self):
-        css = (ROOT / "panel/assets/ui.css").read_text(encoding="utf-8")
+        css = console_css()
         self.assertIn(".mcard-dlg{", css)
         self.assertIn("background:var(--panel)", css)
         self.assertIn(".mcard-mask{", css)
 
     def test_inputs_without_type_follow_theme(self):
-        css = (ROOT / "panel/assets/ui.css").read_text(encoding="utf-8")
+        css = console_css()
         self.assertIn("input:not([type])", css, "没写 type 的 input 也要吃主题样式")
         self.assertIn("::placeholder", css)
 
     def test_modal_inputs_have_explicit_type(self):
-        js = (ROOT / "panel/assets/ui/render-card.js").read_text(encoding="utf-8")
+        js = render_card_source()
         for name in ("nmKey", "nmLabel", "nmPath"):
             self.assertIn('id="%s" type="text"' % name, js)
 
     def test_modal_uses_class_not_inline_colors(self):
-        js = (ROOT / "panel/assets/ui/render-card.js").read_text(encoding="utf-8")
+        js = render_card_source()
         self.assertIn('mask.className = "mcard-mask"', js)
         self.assertIn('<div class="mcard-dlg">', js)
 

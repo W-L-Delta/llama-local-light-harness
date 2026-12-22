@@ -18,7 +18,7 @@
 | `[sampling]` | 采样参数兜底值（卡段没写时用） |
 | `[tools]` | 工具权限：`level` 默认级别、`workspace` 默认工作区（工具路径边界，不是沙箱）、`max_rounds` 全局总回合上限（1–999，默认 50；控制台右下「harness 功能（全局）」里可改，所有卡共用）；单卡上限在卡段 `tools_level`（未写回落 `level`） |
 | `[sandbox]` | 触宿主机工具的平台原生隔离：`level`（`off` / `L1` / `L2` / `L3`）；`ack` 是控制台风险确认写入的内部签名。**默认**：配置文件里没写/留空/未知值 = `off`；示例配置（新装复制）是 `L2` |
-| `[web]` | 联网：`enabled`（**默认 `false`**）、搜索链（`searxng` / `custom_api` / `custom_api_headers` / `engine` / `fallback`）、`max_results` / `scan_pages` / `fetch_pages` / `fetch_chars` / `max_chars`、`search_budget`、`timeout` 与按引擎的 `timeout_<引擎>`、`engine_fail_limit` / `engine_cooldown`、渲染（`render` / `render_timeout` / `render_max_kb`）、`site_api` / `jina` / `jina_base` / `search_fallback` / `use_system_proxy`、`block_private` |
+| `[web]` | 联网：搜索链（`searxng` / `custom_api` / `custom_api_headers` / `engine` / `fallback`）、`max_results` / `scan_pages` / `fetch_pages` / `fetch_chars` / `max_chars`、`search_budget`、`timeout` 与按引擎的 `timeout_<引擎>`、`engine_fail_limit` / `engine_cooldown`、渲染（`render` / `render_timeout` / `render_max_kb`）、`site_api` / `jina` / `jina_base` / `search_fallback` / `use_system_proxy`、`block_private`；`enabled`（**默认 `false`**）与卡段 `web` 仅旧配置兼容，不再决定工具可用性 |
 | `[chat]` | 对话程序：`summarize`、`sum_threshold`、`sum_keep` |
 | `[pool]` | **多模型就靠这个**：常驻集合里每张卡各跑一个 llama-server（各自端口），切模型不用重启；`enabled` / `models` / `port_base` / `ports`（`ports` 由面板自动写，读侧会防御坏值） |
 | `[panel]` | 控制台自身：`token`（可选访问口令，留空 = 不启用） |
@@ -94,11 +94,17 @@
   L3 额外拒绝危险系统调用与 pidfd_*/process_madvise 等）。seccomp 同时拒绝 x32 ABI 系统调用号
   （`__X32_SYSCALL_BIT`）；L3 不拦 `clone3`（避免破坏 glibc fork/线程的 ENOSYS 回退）。需要
   Landlock 5.13+ 与 seccomp；能力不足时报告缺失并降级提示。
-- **范围**：`list_dir/read_file/glob/grep/write_file/edit_file/apply_patch/delete_file/move_file/run_command/run_python`
-  走沙箱 worker；`web_search` / `web_fetch` / `http_request` / `system_info` / `get_time` / `ask_user` / `todo_write`
+- **范围**：`list_dir/read_file/glob/grep/write_file/edit_file/apply_patch/delete_file/move_file/run_command/run_python/run_in_background`
+  走沙箱 worker（`run_in_background` 经内部 runner `run_command_bg` 托管长驻 worker）；`web_search` / `web_fetch` / `http_request` /
+  `system_info` / `get_time` / `ask_user` / `todo_write` / `read_output` / `stop_background` / `list_jobs` / `view_image`
   留在面板主进程。`ask_user` 仅在交互式聊天里注册；`http_request` 永远只允许公网（不自动重定向/重试）。
 - **审计**：`panel/data/sandbox.log`（JSONL，4MB 轮转）记录 `level-set`、`risk-accepted`、`blocked`、
   `fallback`、`run`、`error`；现有 shell / 审批审计沿用不变。审计写入失败会走统一审计告警出口，不静默。
+- **ACL 账本与回收**：`panel/data/sandbox-profiles.json` 记录每个 profile 的 SID / 工作区 / 别名 / 授权时的
+  `panel` 根。只有 ACE 全部移除、别名删除、profile 删除都成功才删记录；任一步失败保留记录并写 `last_error`，
+  下次 `cleanup` / 启动清理重试。启动/退出清理还会按 `HKCU\…\AppContainer\Mappings` 里 `TLHSandbox*` /
+  `TLHProbe*` 的 TLH profile 对账（状态文件丢失也能撤共享目标与 `C:\TLH-Sandbox` 上的 TLH SID ACE），
+  只清 TLH 自己的 SID，不碰 DSH / 其它 AppContainer，也不动 `panel/data` 用户数据。
 - `ack` 由控制台自动写入，不要手工编辑；删除它或改 `level` 等于撤销风险确认。
 
 ### `[shell]` 白名单的边界（2026-12-14 审计收口）
@@ -111,11 +117,15 @@
   **不限制命令参数里引用的路径**（`cat /etc/passwd` 照样能读）。要限路径得用 OS 级沙箱/容器。
 - 两条都只是"防手滑"的粗粒度护栏；真正边界是工具权限（`run_command` 仅在 `full` 档可用）+ 审批 + 审计
   + `[sandbox]` 的可选隔离。
+- `run_python` 同属 exec 类：`allow_commands` 非空时直接拒绝（Python 代码不是「程序名 + 参数」，白名单无法约束），
+  `allow_cwd` 仍校验工作区；`run_command` / `run_python` 执行前写 `tool-start`、执行后写 `shell-run`
+  （`run_python` 记录截断并脱敏的 `code`、exit/ok/elapsed/level/role/workspace/risks）；审计不可写时拒绝执行。
 - 改配置后重启面板生效；面板没有给这两个键做 UI。
 
 ### `[web]` 联网与 SSRF（2026-12-14 审计收口）
 
 - **联网开关已移除（2026-12-22 工具改版）**：`[web] enabled` 与卡段 `web` 只为旧配置兼容保留，不再决定工具是否可见/可调用；
+  搜索摘要兜底（`search_snippets`）也不再读 `enabled`，只受 `[web] search_fallback` 与工具权限约束；
   `web_search` / `web_fetch` 只受工具等级（`tools_tier`）与权限上限约束。`http_request` 也是档 3 工具，
   需要 `full` 与审批，永远禁止 localhost/私网/云元数据，不自动重定向/重试。
   本次工具目录为 23 个：档 1 九个（含运行时条件出现的 `view_image`）、档 2 十四个、档 3 全部；
@@ -132,8 +142,12 @@
 - **`block_private = false`** 或内部 `trusted_local`（用户显式配置的本机端点，如回环地址上的
   SearXNG）：跳过内网拦截，走普通 urllib 路径。`trusted_local` 不是配置键，由面板对回环 SearXNG
   自动启用。
-- 无头渲染兜底是独立网络客户端：直连被 SSRF 拒绝时不进入渲染；含 meta refresh 的页面不渲染；
-  渲染前对目标主机做第二次解析并用 `--host-resolver-rules` 钉 IP（残余风险见 `panel/core/fetch.py` 注释）。
+- 无头渲染兜底是独立网络客户端：直连被 SSRF 拒绝时不进入渲染；只有直连确实拿到「2xx + 非空 + 非二进制」页面且
+  无 meta refresh 才进入渲染（直连失败 / 403 / 空响应不交给浏览器，保留 Jina/搜索兜底）。Edge 的全部 HTTP(S)
+  流量强制走 `127.0.0.1` 上的临时校验代理（`--proxy-server` + `--proxy-bypass-list=<-loopback>` + `--disable-quic`）：
+  每个绝对 URI / CONNECT 都解析全部 IP 并做与 `net.safe_url` 相同的 `_ip_blocked` 校验（`block_private=false` 时
+  按配置跳过内网拦截），只允许 http/https，连接钉已校验 IP；被拒请求返回 403 且不会向目标发起连接。
+  渲染前仍用 `--host-resolver-rules` 钉初始 host 作为第二道防线。
 
 ### 工作区、`/api/reveal` 与已删除的旧接口（2026-12-15）
 
@@ -280,7 +294,7 @@ draft_n_min =              ; --spec-draft-n-min；空 = 不传（默认 0）
 | 卸载 / 内存布尔项（`no_kv_offload` / `no_op_offload` / `mlock` / `no_mmap` / `cpu_moe` / `n_cpu_moe`） | 卡段 → 回落 `[server]` → 默认 | 卡段 → 回落 `[server]` → 默认 |
 | MoE 缓存（`moe_cache_mib` / `moe_cache_cpu_share`）与精调元数据（`tuned_build` / `tuned_at` / `tuned_fp`） | 卡段 → 回落 `[server]` → 默认 | 卡段 → 回落 `[server]` → 默认 |
 | `vision` | 卡段 → 回落 `[vision] enabled` | 卡段 → 回落 `[vision] enabled`；`enabled=true` 但卡段无 `mmproj` 时**不借用 base 的 `[model] mmproj`**（视为无投影） |
-| `web` | 卡段 → 回落 `[web] enabled` | 卡段 → 回落 `[web] enabled` |
+| `web` | 旧配置兼容字段：恒为 `true`，不参与工具过滤（不再回落 `[web] enabled`） | 同左 |
 | `tools_level` / `tools_tier` / `tools_custom` / `trust` | 卡段 → 回落 `[tools] level` / 推荐档 / 空 / 默认 `standard` | 卡段 → 回落 `[tools] level` / 推荐档 / 空 / 默认 `standard` |
 
 - 因此新增自建模型卡时，只需写与本卡不同的键；会回落的是上表列出的那几组，其余卡级参数必须写在自己的段里。

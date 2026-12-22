@@ -10,10 +10,14 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-from _chat_assets import loaded_urls
+try:
+    from _chat_assets import loaded_urls
+except ImportError:  # pragma: no cover - 从 repo 根直跑 tests.<module> 时走这里
+    from tests._chat_assets import loaded_urls
 SCRIPT = ROOT / "tests" / "js" / "syntax.test.cjs"
 SYNTAX = ROOT / "web" / "assets" / "chat" / "syntax.js"
 CORE = ROOT / "web" / "assets" / "chat" / "core.js"
+MARKDOWN = ROOT / "web" / "assets" / "chat" / "markdown.js"
 CSS = ROOT / "web" / "assets" / "chat.css"
 CHAT = ROOT / "web" / "chat.html"
 
@@ -41,9 +45,9 @@ class ChatSyntaxJsTest(unittest.TestCase):
         self.assertLess(urls.index('/assets/chat/syntax.js'), urls.index('/assets/chat/core.js'))
 
     def test_markdown_uses_the_highlighter(self):
-        core = CORE.read_text(encoding="utf-8")
-        self.assertIn("window.Syntax.render", core)
-        self.assertIn("codeIndent", core)  # 高亮器不可用时仍退回纯文本 + 缩进点
+        markdown = MARKDOWN.read_text(encoding="utf-8")
+        self.assertIn("window.Syntax.render", markdown)
+        self.assertIn("codeIndent", markdown)  # 高亮器不可用时仍退回纯文本 + 缩进点
 
     def test_code_block_background_is_fixed(self):
         css = CSS.read_text(encoding="utf-8")

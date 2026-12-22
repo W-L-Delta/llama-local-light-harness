@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
 """调参参考与一键推荐（门面 + 入口）。
 
-按职责拆成三块（2026-12，行为零变化）：
-* ``core.tuning_calc``：纯计算/显存预算（foreign_vram_mb、Engram 表位置、KV/offload/MoE 分摊）；
+按职责拆成四块（行为零变化）：
+* ``core.tuning_calc``：纯计算/显存预算（foreign_vram_mb、Engram 表位置、KV/offload/MoE 分摊、卡的四分量）；
+* ``core.tuning_reference``：调参参考的提示条目构建（纯函数）；
 * ``core.tuning_recommend``：问卷归一化、建议值/预算/原因构建、extra_args 清理；
 * ``core.tuning``（本模块）：对外 API 门面 + 入口与硬件探测，逐个 re-export 保持老导入点
   （``from core.tuning import ...``）不变。
@@ -61,12 +62,15 @@ from models import (
     image_size,
 )
 from core.tuning_calc import (  # 拆分后仍从本模块 re-export，且入口内部要用
+    MIB,
     _proc_pid,
     _rec_engram,
     _rec_moe,
     _rec_offload,
+    card_parts_mb,
     foreign_vram_mb,
 )
+from core.tuning_reference import build_reference_items
 from core.tuning_recommend import (  # 拆分后仍从本模块 re-export，且入口内部要用
     PURPOSE_ORDER,
     PURPOSE_PROFILES,
@@ -101,33 +105,6 @@ __all__ = [
 # PID 校验的实现只剩一份（core.proc_panel.pid_is_llama_server），这里保留旧名字：
 # 池/推荐/控制台三处必须同一口径，「各自实现一份」正是审计 P1-1 的成因。
 _pid_is_llama_server = pid_is_llama_server
-
-
-MIB = 1024.0 * 1024.0
-
-
-def card_parts_mb(info: dict) -> dict:
-    """W3-08：卡的四分量（主干 / Engram / MTP / 投影）与合计，单位 MiB。
-
-    用 `weights_size` 而不是 `size`：内置 Engram 表不混进主干参数/参数量。
-    缺字段时回退到旧口径（`size`）以兼容旧调用/测试。
-    """
-    info = info or {}
-
-    def mb(value):
-        return float(value or 0) / MIB
-
-    backbone = info.get("weights_size")
-    if backbone is None:
-        backbone = info.get("size") or 0
-    out = {
-        "backbone_mb": mb(backbone),
-        "engram_mb": mb(info.get("engram_size")),
-        "mtp_mb": mb(info.get("mtp_size")),
-        "mmproj_mb": mb(info.get("mmproj_size")),
-    }
-    out["total_mb"] = sum(out.values())
-    return out
 
 
 def current_server_pids(values: dict, instances: dict | None = None) -> set[int]:
@@ -283,70 +260,20 @@ def tuning_reference(role: str = "") -> dict:
         or bool(re.search(r"(?:^|\s)--(?:n-cpu-moe|cpu-moe)(?:\s|=|$)", extra))
     )
 
-    items = []
-    def item(code, level, values=None):
-        items.append({"code": code, "level": level, "values": values or {}})
-
-    if not info:
-        item("no_model", "warn")
-    elif total <= 0:
-        item("no_gpu", "warn")
-    else:
-        if layers <= 0:
-            item("ngl_unknown", "info", {"ngl": ngl})
-        elif ngl >= layers:
-            item("ngl_all", "ok", {"ngl": ngl, "layers": layers})
-        else:
-            item("ngl_partial", "info", {"ngl": ngl, "layers": layers})
-        if used_pct >= 85:
-            item("vram_high", "warn", {"used": used, "total": total, "pct": round(used_pct)})
-        elif used_pct and used_pct < 70:
-            item("vram_headroom", "ok", {"free": max(0, total - used), "total": total})
-        if ctx_train and ctx > ctx_train:
-            item("ctx_over_train", "warn", {"ctx": ctx, "train": ctx_train})
-        elif ctx >= 32768:
-            item("ctx_large", "info", {"ctx": ctx, "kv": round(kv_mb)})
-        q8 = ctk.startswith("q8") if ctk else False
-        q4 = ctk.startswith("q4") if ctk else False
-        if q8 and ctv.startswith("q8") and (used_pct >= 75 or ctx >= 32768):
-            item("kv_quant", "info", {"kv": round(kv_mb), "ctk": ctk, "ctv": ctv})
-        elif q4 and ctv.startswith("q4"):
-            item("kv_low", "ok", {"ctk": ctk, "ctv": ctv})
-        if not cur.get("flash_attn"):
-            item("flash_off", "info")
-        if experts > 1:
-            if has_cpu_moe:
-                item("moe_active", "ok", {"experts": experts})
-            else:
-                item("moe_hint", "info", {"experts": experts})
-        if parallel > 1:
-            item("parallel", "info", {"parallel": parallel, "ctx": ctx})
+    bench: dict = {}
+    if info and total > 0:
         bench = load_bench().get(role) or {}
         bench_k = str(bench.get("ctk") or "").strip().lower()
         bench_v = str(bench.get("ctv") or "").strip().lower()
         if bench_k and bench_v and (bench_k != ctk.strip().lower()
                                     or bench_v != ctv.strip().lower()):
             bench = {}  # 旧实测来自别的 KV 配置，不能拿来当参考
-        if bench.get("tps"):
-            depth = bench.get("tested_depth")
-            item("bench", "info", {"tps": round(float(bench["tps"]), 1),
-                                    "depth": int(depth) if depth else "—"})
-    # Engram（W3-05）：位置决定预算去向；没选位置也提示一句，避免按普通权重白算
-    if split["engram_mb"] > 0:
-        size_gb = round(split["engram_mb"] / 1024.0, 1)
-        if split["mode"] == "ssd":
-            item("engram_ssd", "ok", {"size": size_gb, "cache": round(split["ram_mb"])})
-        elif split["mode"] == "ram":
-            item("engram_ram", "info", {"size": size_gb})
-        elif split["mode"] == "vram":
-            item("engram_vram", "warn", {"size": size_gb})
-        else:
-            item("engram_mode_unset", "info", {"size": size_gb})
-    item("recommend_hint", "info")
-
-    # 只保留最有信息量的前 8 条；warn 优先
-    order = {"warn": 0, "ok": 1, "info": 2}
-    items = sorted(items, key=lambda x: order.get(x["level"], 3))[:8]
+    items = build_reference_items(
+        info=info, layers=layers, ngl=ngl, ctx=ctx, ctx_train=ctx_train,
+        used=used, total=total, used_pct=used_pct, kv_mb=kv_mb,
+        ctk=ctk, ctv=ctv, cur=cur, experts=experts,
+        has_cpu_moe=has_cpu_moe, parallel=parallel, bench=bench, split=split,
+    )
     return {
         "role": role,
         "label": info.get("label") or role,

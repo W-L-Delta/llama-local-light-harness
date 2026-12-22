@@ -67,16 +67,33 @@ class RenderReasonTest(unittest.TestCase):
 
     def test_ok(self):
         done = mock.Mock(stdout=b"<html><body>hello</body></html>")
+        run_mock = mock.Mock(return_value=done)
         html, why = self._render([
-            mock.patch.object(fetch.subprocess, "run", return_value=done)])
+            mock.patch.object(fetch.subprocess, "run", run_mock)])
         self.assertEqual(why, "ok")
         self.assertIn("hello", html)
+        # SEC-02：Edge 必须走 127.0.0.1 上的临时校验代理，且关闭回环隐式绕过。
+        argv = run_mock.call_args[0][0]
+        self.assertTrue(any(a.startswith("--proxy-server=http://127.0.0.1:") for a in argv),
+                        argv)
+        self.assertIn("--proxy-bypass-list=<-loopback>", argv)
+        self.assertIn("--disable-quic", argv)
+        self.assertIn("--dump-dom", argv)
 
     def test_resolver_block_is_ssrf(self):
         html, why = self._render([
             mock.patch.object(fetch, "_resolver_rule",
                               side_effect=fetch.net.SSRFBlocked("rebind"))])
         self.assertEqual((html, why), ("", "ssrf"))
+
+    def test_proxy_start_failure(self):
+        run_mock = mock.Mock()
+        html, why = self._render([
+            mock.patch.object(fetch.webproxy, "start_proxy",
+                              side_effect=OSError("bind failed")),
+            mock.patch.object(fetch.subprocess, "run", run_mock)])
+        self.assertEqual((html, why), ("", "proxy"))
+        run_mock.assert_not_called()
 
 
 if __name__ == "__main__":

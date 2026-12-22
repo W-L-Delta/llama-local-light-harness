@@ -1,9 +1,11 @@
 """模型卡门面（从 models.py 拆出，现为薄 re-export）：保持老导入点不变。
 
-实现按职责拆到两个模块：
+实现按职责拆到：
 * modelcards_scan —— 磁盘扫描 / GGUF 遍历 / 扫描上限（scan_models、_walk_gguf）；
-* modelcards_build —— 槽位、卡构建与设置、视觉投影校验（含 `mmproj_dim_ok`
-  维度匹配）、Engram/MTP 字段、配置段删除。
+* modelcards_build —— 卡构建与设置入口（build_models、card_settings），并 re-export
+  槽位/字段 helper；具体实现按域在 modelcards_roles（槽位、可用卡筛选、配置段删除）与
+  modelcards_fields（身份、视觉投影、MTP、按卡策略、Engram、采样参数、工具档位）；
+* modelcards_thinking —— 思考能力字段与 /props 兜底。
 
 调用方（app/ctl/ops/api、agent、tests）继续 `from modelcards import ...`，名字逐个
 显式导出，不再在这里放实现代码。

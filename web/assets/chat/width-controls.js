@@ -178,6 +178,16 @@
     setDisplayWidth(next);
   }
 
+  // 语言切换（llama-langchange）时重设拖柄的 aria-label / title，不重建拖柄本身。
+  function relabelWidthHandles() {
+    if (!window.I18N || typeof window.I18N.t !== "function") return;
+    const label = window.I18N.t("拖动调整回答宽度");
+    handles.forEach((handle) => {
+      handle.setAttribute("aria-label", label);
+      handle.setAttribute("title", label);
+    });
+  }
+
   function initWidthControls() {
     wcMain = document.querySelector ? document.querySelector("main") : null;
     wcChat = document.querySelector ? document.querySelector(".chat") : null;
@@ -191,14 +201,12 @@
       handle.addEventListener("lostpointercapture", onLostPointerCapture);
       handle.addEventListener("wheel", onWheel, { passive: false });
       handle.addEventListener("keydown", onKeyDown);
-      if (window.I18N && typeof window.I18N.t === "function") {
-        handle.setAttribute("aria-label", window.I18N.t("拖动调整回答宽度"));
-        handle.setAttribute("title", window.I18N.t("拖动调整回答宽度"));
-      }
       handle.setAttribute("tabindex", "0");
       handle.setAttribute("role", "separator");
       handle.setAttribute("aria-orientation", "vertical");
     });
+    relabelWidthHandles();
+    document.addEventListener("llama-langchange", relabelWidthHandles);
     refreshWidth();
     if (typeof ResizeObserver === "function") {
       try { new ResizeObserver(refreshWidth).observe(wcChat); } catch (e) {}
@@ -209,7 +217,7 @@
   const TLHWidthControls = {
     WIDTH_KEY, CONTENT_MIN, CONTENT_EDGE_BUDGET, DEFAULT_WIDTH,
     readWidthPreference, writeWidthPreference, resolveContentWidth, usableGutter,
-    refreshWidth, initWidthControls,
+    refreshWidth, initWidthControls, relabel: relabelWidthHandles,
   };
   const refreshChatWidth = refreshWidth;
   // ---- 显式导出：classic script 之间只通过这份清单通信 ----

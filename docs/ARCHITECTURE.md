@@ -78,8 +78,10 @@ extra_args = --cpu-moe
   `n_cpu_moe` → `[server]`；采样键 → `[sampling]`；卸载布尔项（`no_kv_offload` 等）→ `[server]`。
 - `mtp` / `mtp_model` / `extra_args` / `reasoning_format` / `draft_*` / `max_tokens` / `engram_*`
   一律只读各自卡段（base 读 `[gpu]`），**不回落** `[gpu]`。
-- `[vision] enabled` / `[web] enabled` 是全局默认，卡段 `vision` / `web` 可覆盖；自建卡即使
+- `[vision] enabled` 是视觉投影的全局默认，卡段 `vision` 可覆盖；自建卡即使
   `[vision] enabled=true`，没有自己卡段的 `mmproj` 时也不借用 base 的 `[model] mmproj`。
+  `[web] enabled` / 卡段 `web` 仅旧配置兼容保留，不再参与工具过滤；工具清单由 `tools_allowed`
+  （档位/自定义）∩ 权限上限决定。
 
 完整对照表见 `docs/CONFIG.md` 的「键的读取范围与回退」。
 
@@ -163,8 +165,8 @@ extra_args = --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU
   `draft_threads_batch` / `draft_n_max` / `draft_n_min`；一键推荐在 `mtp = true` 且配了
   独立草稿文件时按 `mtp_size` 全额预留显存（`recommend_card` 的 `budget.mtp_mb` /
   `peak_mb`，底层 `need_mb(..., draft_mb=)`；默认 `--spec-draft-ngl auto` 跟主模型
-  上卡，所以保守按全部上卡算；草稿文件存在但 MTP 未开启则不计）。调参参考的
-  `peak_mb` 与实例显存粗估也按同一口径计入
+  上卡，所以保守按全部上卡算；草稿文件存在但 MTP 未开启则不计）。实例显存粗估也按同一口径计入
+  （「调参参考」卡已从界面删除，`/api/tuning-reference` 后端建议接口仅保留，当前无前端轮询）。
 - 新建卡弹窗把 `mtp-*.gguf` 标记成草稿文件、不进主模型下拉；后端也拒绝把它当主模型。
   新建卡允许 `mtp_on=true` 且不带草稿文件（内置 MTP，B-06）；没有草稿文件时不再报
   「请先选择 MTP 草稿文件」
@@ -206,7 +208,8 @@ extra_args = --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU
 - 权限：会话级 `off / read / write / full`，外面只夹「这张卡的上限」（卡段 `tools_level`，
   未写时回落 `[tools] level`）；本机全局上限 `[tools] ceiling` 已于 2026-12-15 删除
 - 路径：默认必须落在工作区内（会话工作区；没设才用 `[tools] workspace`）；`full` 档才允许
-  工作区外，越界写 / 删除仍每次确认
+  `write_file` / `edit_file` / `apply_patch` 访问工作区外（越界每次确认，不受「始终允许」豁免）；
+  `delete_file` / `move_file` 永远限工作区，越界直接拒绝
 - 审批：**判定在后端**（[approval.py](../panel/core/approval.py)），前端只负责画弹窗。判定与签票
   都在服务端 agent 执行面（`agent/executor` → `approval.check` / `approval.request`）内完成：
   - 旧 HTTP 入口 `POST /api/tools/check`、`POST /api/tools/confirm/request` 无生产调用，已于
@@ -256,7 +259,8 @@ extra_args = --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU
   Linux 上先导入现有 `panel/tools.py`，套 Landlock/seccomp 后才读取请求；Windows 上隔离在
   `CreateProcess` 时已经生效。有子进程时由内核机制继承，不依赖 Python 清理。
 - 接入点仍在 `ctl.exec_tool()` 的原有权限/审批/审计检查**之后**；`web_search` / `web_fetch` 留在面板
-  （联网隔离后置），`todo_write` / `system_info` / `get_time` / `ask_user` 也不走沙箱；
+  （联网隔离后置），`todo_write` / `system_info` / `get_time` / `ask_user` / `read_output` /
+  `stop_background` / `list_jobs` / `view_image` 也不走沙箱（`run_in_background` 经 `run_command_bg` 走 worker 沙箱）；
   `http_request` 在面板进程里但永远只访问公网并钉住校验过的 IP。
 - 级别：L1 文件、L2 文件+网络、L3 再加权限/系统调用加固。请求高于本机可用级别时默认拦住，
   必须在控制台右栏「harness 功能（全局）→ 沙箱」显式确认风险后才按实际级别运行；`ack` 签名绑定当前能力组合，
@@ -314,7 +318,7 @@ extra_args = --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU
 - `chat-refresh.css` 的 `.chat::after` 是自定义模型卡背景的**四边主题色羽化**（`z-index:1`，在 `.chat-scroll` 的 z2 之下、不拦事件）：四条 `linear-gradient` 从 `var(--bg0)` 渐变到透明（左右 7%、上 5%、下 8%），只在 `#app.has-model-bg:not(.welcome-empty)` 时 opacity 1（0.9 秒过渡）；无背景不显示，欢迎空态也不显示（背景图仍是全幅模糊+薄纱），发出第一条消息/移除 welcome-empty 后羽化层淡入。它只做颜色渐隐、不做边缘高斯模糊，空会话磨砂/彭罗斯与有内容后清晰的逻辑不受影响
 - 消息气泡（`chat-refresh.css`）：用户与 AI 都回到高透明的 accent 渐变 `linear-gradient(135deg, var(--accent-soft), var(--accent-faint))`（不再加 `--user-bg`/`--panel2` 实底），仍在 `backdrop-filter: blur(18px)` 的玻璃层上
 - 自定义背景图文字自适应（`skins.js` + `chat-refresh.css`）：`crossfade` 时把图片缩成 24×24 画到 canvas，按 alpha 加权平均相对亮度，选 `#0f1115`（深字，`#app.bg-ink-dark`）或 `#f7f9fc`（浅字，`#app.bg-ink-light`）中与背景对比更高者；异步结果用序号 + 当前 `curImage` 校验，清空/失败/换图时先去掉旧类并回退主题字色，`window.__bgInk` 记录 `dark`/`light`。只在 `#app.has-model-bg.bg-ink-* .chat` 上覆盖 `--text/--dim/--dim2/--accent-text`、`color` 和一层同向细阴影；侧栏/顶栏/输入区不变。`applySkin` 把原主题字色副本 `--theme-text/--theme-dim/--theme-dim2/--theme-accent-text` 与 `--accent-text-on-dark/on-light` 写入 root+localStorage；CSS 用这些副本给本来不透明的岛（`.bub pre`、`.code-wrap`、`.bub code`、`details.think`、`table th`、`.approve-args`、`.file-chip`、`.file-pill`、`.trace-pill`、底栏 `.copy/.act`、`.av`）复位主题字色并去阴影，代码块继续用不透明的 `--code-*` 配色
-- 自适应文字的字周围轮廓（`chat-refresh.css`，纯 CSS，不包 span）：不再做色块，也不改 DOM（`render-msg.js` / `agent-render.js` / `skins.js` 已恢复无 chip 逻辑）。`bg-ink-light`（深底浅字）在 `.chat` 设暗色轮廓集、`bg-ink-dark`（浅底深字）设亮色轮廓集：`text-shadow` 8 个方向 1px（正交 .3 / 对角 .13）+ `0 0 1px` 与 `0 0 3px` 柔光（不透明度约 .26-.6，按用户反馈再调淡）。设置开关 `state.settings.textOutline` **默认 `false`（不勾选）**（`core.js DEF_SETTINGS`）：`events-settings.js` 的 `#sTextOutline` 复选写入/读回，`settings.js::fillSettings` 回填 `s.textOutline === true`；`render-msg.js::syncWelcomeState` 在 `textOutline === true` 时不给 `#app` 加 `no-text-outline`，默认/缺省/旧设置都按关闭处理（每次 tick/render 同步）。轮廓 CSS 挂在 `#app.has-model-bg:not(.no-text-outline).bg-ink-light/.bg-ink-dark .chat` 的独立 `text-shadow` 规则上；字色变量规则不带动画条件，关闭轮廓后仍照常按背景平均亮度切黑/白字，只勾勒字周围一圈轮廓，不铺底、不改气泡。侧栏/顶栏/输入区不变；本来不透明的岛（`pre`、`.code-wrap`、`.bub code`、`details.think`、`table th`、`.approve-args`、`.file-chip`、`.file-pill`、`.trace-pill`、底栏 `.copy/.act`、`.av`）仍把 `text-shadow` 复位为 none 并用主题原字色，代码块继续 `--code-*`；流式 `.stream-chunk` 也继承轮廓，无需额外 JS。`agent-render.js` 保持 19,980 B < 20 KB 上限
+- 自适应文字的字周围轮廓（`chat-refresh.css`，纯 CSS，不包 span）：不再做色块，也不改 DOM（`render-msg.js` / `agent-render.js` / `skins.js` 已恢复无 chip 逻辑）。`bg-ink-light`（深底浅字）在 `.chat` 设暗色轮廓集、`bg-ink-dark`（浅底深字）设亮色轮廓集：`text-shadow` 8 个方向 1px（正交 .3 / 对角 .13）+ `0 0 1px` 与 `0 0 3px` 柔光（不透明度约 .26-.6，按用户反馈再调淡）。设置开关 `state.settings.textOutline` **默认 `false`（不勾选）**（`core.js DEF_SETTINGS`）：`events-settings.js` 的 `#sTextOutline` 复选写入/读回，`settings.js::fillSettings` 回填 `s.textOutline === true`；`render-msg.js::syncWelcomeState` 在 `textOutline === true` 时不给 `#app` 加 `no-text-outline`，默认/缺省/旧设置都按关闭处理（每次 tick/render 同步）。轮廓 CSS 挂在 `#app.has-model-bg:not(.no-text-outline).bg-ink-light/.bg-ink-dark .chat` 的独立 `text-shadow` 规则上；字色变量规则不带动画条件，关闭轮廓后仍照常按背景平均亮度切黑/白字，只勾勒字周围一圈轮廓，不铺底、不改气泡。侧栏/顶栏/输入区不变；本来不透明的岛（`pre`、`.code-wrap`、`.bub code`、`details.think`、`table th`、`.approve-args`、`.file-chip`、`.file-pill`、`.trace-pill`、底栏 `.copy/.act`、`.av`）仍把 `text-shadow` 复位为 none 并用主题原字色，代码块继续 `--code-*`；流式 `.stream-chunk` 也继承轮廓，无需额外 JS。`agent-render.js` 保持 22,993 B < 24,000 B 上限（2026-12-23 审计修复后随 bundle budget 上调，`tests/test_bundle_budget.py`、`tests/test_chat_visual_refresh.py` 守住）
 - 代码块/语法高亮用 `skins.js::codePalette(light)` 输出 `--code-bg / --code-head / --code-text / --tok-*`，放在 `VARS` 列表里随皮肤切换；`chat.css` 保留旧规则作兜底，`chat-refresh.css` 负责新外观覆盖
 - v0.3.1 P0 的样式单独放在 `web/assets/chat-refresh.css`（不挤大 `chat.css`，保持单文件预算），`chat.html` 在 `chat.css` 之后加载它
 - **ask_user 卡片表面统一（2026-12-22）**：`tools-ui.js` 不再给 `.ask-card` 内联 `background:var(--panel2)/border:var(--border,#444)`；`chat-layout.css` 末尾统一：历史卡片（`.thread > .ask-row .ask-card`）用与 `.row.assistant .bub` 相同的渐变/边框/圆角/内边距并 `padding-left:43px`（头像32+gap11）对齐回答气泡；实时卡片（`.bub .ask-row .ask-card`）透明无边框无阴影，复用外层真实气泡背景，避免双重叠色；卡内 `.btn`/`textarea` 是实色 `--field` 小岛，恢复 `--theme-text`/`--theme-dim2` 并 `text-shadow:none`（禁用态 opacity .58），不能沿用 `bg-ink-light/bg-ink-dark` 给 `.chat` 的自适应 `--text`。同类的自适应背景反色审计仍覆盖 `.bub pre/.code-wrap/code/details.think/table th`、`.trace-pill`、`.file-pill/.file-chip`、`.approve-args`、`.amsg-meta/.umsg-meta` 的 copy/act、`.av`；聊天区其余纯文本/trace 正文/消息底栏使用自适应色。回归：`tests/test_chat_ask_surface.py`（静态）、`tests/test_browser_sse_smoke.py::test_16_ask_card_uses_bubble_surface_and_readable_controls_on_custom_background`（无头 Edge 模拟 `has-model-bg bg-ink-light`：历史卡片背景/背景色/圆角/位置/宽度=普通 assistant 气泡，实时卡片透明且缩进16px=气泡padding+border；问题仍白色、选项/实时选项/输入框恢复 rgb(15,17,21) 深色主题字、field 背景不透明、禁用选项 opacity .58、placeholder 主题 dim2）。
@@ -398,22 +402,22 @@ AI 还在回答时，用户继续输入并点发送（或 Ctrl+Enter）不会开
 - **参数模块**：`paramSwitches`（`.switch-grid` 的 `.switch-cell`：fa/contBatching/noKvOffload/noOpOffload/mlock/noMmap，以及 MoE 的 cpuMoe）、`paramSelects`（ctk/ctv）、`paramNumerics`（ngl/ctx/sThinkMax/threads,parallel,threadsBatch/batchSize,ubatchSize，以及 MoE nCpuMoe/moeCacheMib/moeCacheCpuShare）→ `advancedStartup`（默认装 MoE 字段，非 MoE 模型时显示）→ 分割线 → `paramSampling`（`.sampling-main` 固定 6 项 sTemp/sTopP/sTopK/sMinP/sPres/sRep；其余采样全在同卡后一个 `details.advanced` 里）→ 分割线 → `paramExtra`（extraArgs）。`render-form.js::arrangeModelSpecificFields(m)` 在 `fillFormValues` 末尾按 `m.experts>0` 把 `#moeSwitchField`/`#moeNumericField` 节点在 `#switchFields`/`#numericFields` 与 `#advancedStartupFields` 间移动（同一 DOM 节点，无重复 id），并切换 `#advancedStartup.hidden`。其他模型条件项沿用此模式。
 - **文件模块**：`filesCard` 拥有 `modelFileItem`（模型文件 + 自动发现）、`mmprojItem`（mmprojFile + vision 开关/visionHint + btnAutoMmproj/保存投影）、`mtpItem`（mtp 开关 + mtpModel + mtpHint/mtpVramHint + draftThreads/draftThreadsBatch/draftNMax/draftNMin）、`engramItem`（engramMode/engramPath/清空/保存/engramStatus）。MTP/Engram 的内置优先、外置覆盖语义与启动器代码不变；视觉仅认真实 mmproj，不做内置探测。
 - **harness 功能（全局）**：`<details id="harnessGroup">` 默认关闭（无 open），`summary.group-head` 含 `#harnessNet/#harnessSum/#harnessRounds`（`render-form.js::refreshHarnessSummary`，`render.js::refresh` 每次轮询调用）与 `#harnessSandbox`（`sandbox.js::sandboxSummary` 在 `/api/sandbox` 响应里更新）；展开后含 `requestCard`（web/summary/`maxRoundsRow`）与 `sandboxCard`。`trustCard` 不再有 maxRoundsRow。
-- **调参参考**：UI `#tipsCard/#tipsList/#tipsMeta` 全部删除，`refreshTips` 不再请求 `/api/tuning-reference`；`render-status.js` 保留 `TIP_TEXT` 数据和受保护的兼容空入口（旧测试/其它入口不报错），但 DOM 不存在时直接 return。`i18n-en.js` 删除已无引用的旧 markup 词条。
+- **调参参考**：UI `#tipsCard/#tipsList/#tipsMeta` 全部删除，`renderTips/refreshTips` 是空入口、不再请求 `/api/tuning-reference`。2026-12-23 审计后 `render-status.js` 连不再渲染的 `TIP_TEXT/TIP_META` 旧数据也删除，`i18n-en.js`/`i18n-advice.js` 清理只由它存活的词条；`/api/tuning-reference` 后端接口保留供兼容调用。
 - **think_max_tok 自动保存**：`render-form.js::saveThinkMax(role,rawValue)` 沿用 `POST /api/model/request-params {model,think_max_tok}`，`sThinkMax` input 900ms 防抖 / blur / Enter 触发；成功后只在同一模型仍选中时更新 `#thinkMaxHint` 为「已自动保存 · {time}；应用并重启模型后生效」；值域 0–65536 校验失败提示未保存；无 `sThinkMaxSave` 按钮，`actions.js` 旧 handler 已删。`fillForm()` 不覆盖该自动保存项的值以外的其它草稿（`renderFormTexts` 只重绘文案）。它仍是要 `--reasoning-budget`/应用并重启才生效的启动参数，不自动重启。
 - **切卡 dirty 保护**：`render-form.js::formDirtySnapshot/captureFormBaseline/isFormDirty` 只比较 `#paramsCard,#filesCard` 内需「应用并重启」的输入/选择框（排除 `sThinkMax` 和个性化自动保存项），`fillForm()` 末尾重置基线；`state.applyNote==="recommend"` 也算未应用。`actions-pool.js` 点另一张 `.model` 卡时先 `!window.confirm(T("当前模型有尚未应用并重启的修改。切换会丢弃这些修改，仍要切换吗？"))` 则 return，不切、不自动保存/重启；dirty 判断对旧单元测试的 DOM stub 做了 `querySelectorAll/appendChild/classList` 防护。
-- **CSS**：`panel/assets/ui.css` 末尾 `2026-12-22 console workspace redesign` 区块：最大宽 1480、两栏 `minmax(340px,.82fr) minmax(0,1.18fr)`、1120px 以下单列；粘性 `.action-bar`；`.param-section/.param-title/.param-divider/.param-grid.two`（数值两列，720px 以下单列）；`.switch-grid/.switch-cell`；`details.advanced` 统一样式；`.file-item/.file-head/.file-subgrid` 文件行；`details.harness-group` 折叠摘要与 caret；更轻的卡片阴影。未改主题变量，深浅色跟随原 palette。
+- **CSS**：`panel/assets/ui-console.css`（2026-12-23 从 `ui.css` 尾部原样拆出，`ui.html` 在 `ui.css` 之后加载）里的 `2026-12-22 console workspace redesign` 区块：最大宽 1480、两栏 `minmax(340px,.82fr) minmax(0,1.18fr)`、1120px 以下单列；粘性 `.action-bar`；`.param-section/.param-title/.param-divider/.param-grid.two`（数值两列，720px 以下单列）；`.switch-grid/.switch-cell`；`details.advanced` 统一样式；`.file-item/.file-head/.file-subgrid` 文件行；`details.harness-group` 折叠摘要与 caret；更轻的卡片阴影。未改主题变量，深浅色跟随原 palette。
 - **守卫/回归**：`tests/test_console_groups.py`（两栏归属/顺序/边界/6采样/高级采样/MTP位置/MoE初始高级/折叠/prompt位置）、`tests/test_console_redesign.py`（删tips无网络、think自动保存、切卡confirm源码顺序、harness摘要更新）、`tests/test_launch_card_split.py`、`tests/test_sandbox_ui.py`、`tests/test_think_max_tok.py`等更新。真实无头 Edge 新 `console-redesign` 模式（`scripts/dev/browser_sse_smoke.mjs`，`tests/test_browser_sse_smoke.py::test_18...`）：1500×1000 临时面板 `/` 实测无横向溢出、左右并排坐标、左四块/右四块顺序、harness 默认折叠且摘要由真实 state/sandbox 更新、6 个直接开关与 6 个采样输入、MoE/非MoE 节点搬移、think_max 输入→900ms→拦截到真实 POST body `{model:"base",think_max_tok:321}` 且提示“已自动保存…应用并重启模型后生效”、自动保存项不 dirty、ctx 改动 dirty、fillForm 重置；无页面 errors。截图可临时 `--screenshot <png>`（仅测试辅助）。
 
 ### 控制台改版二次细化（2026-12-22）：模型卡去重 / 就地改名 / 问号圈
 
 - `render.js::renderModels` 顶部名称改为 `m.display_name || m.label`（此前只看 `m.label`，改名不改卡面）；重绘签加入 `label/display_name`。删除下方 `.m-alias` 重复行；`复制`（模型 ID）和新增 `改名` 入口移到 `.m-top-actions`，紧挨 quant 徽章；卡片不再出现两遍名字。`actions-pool.js` 委托 `[data-rename]`：`window.prompt(T("给「{label}」改名（留空恢复默认显示名）"), m.display_name||"")` → `POST /api/model-name {role,name}` → toast → `#modelList.dataset.sig=""` + `refresh()`（让 `renderModels` 重建）→ selected 卡同步 `#sModelName`、`renderFormTextsFromState`；`#editModelName` 也改成优先 `display_name`。错误走既有 `保存失败：{msg}` toast。原个性化设置里的 `#sModelName` 自动保存入口保留。
 - **注释收成问号圈**：`panel/ui.html` 把 35 个静态说明 `.hint`/`.trust-note`（卡片/分组说明、参数提示、文件/采样/额外参数/联网备选/沙盒说明/审计说明、maxRounds 解释等）改成 `<span class="help-dot" role="button" tabindex="0" aria-expanded="false" title="完整说明" data-i18n-title="完整说明">?</span>`。`data-i18n-title` 让共享 I18N 在切换语言时翻译浮层文本；`aria-label`/`?` 保持小圆形图标。`trustToolsHint`/`samplingHint` 这类 JS 会写说明的也改成 help-dot：trust.js / render-form.js 改设 `.title`，不再写 textContent。保存结果、autosave 状态、当前模型/运行状态、错误、计算后的 hint 等动态状态仍直接显示（`applyNote/thinkMaxHint/visionHint/mtpHint/engramStatus/promptHint/trustWho/tierLine/...`）。
-- `tooltip.js` 保留原 hover `[title]/[data-tip]` 主题化浮层，并增加点击固定的 `.help-dot`：捕获阶段 click 阻止 summary/label 触发，`togglePinned` 展开/收起，`aria-expanded` 同步；Enter/Space 键盘可开，Esc、点外面或再次点击关闭；hover hide 不关闭 pinned；`busy` 等状态动态文本不受影响。`.tip` 改为可换行（max-width 380px、圆角12、line-height1.65）以显示长说明；ui.css 新增 `.help-dot` 小圆及 focus-visible，`.m-rename`/`.m-top-actions` 样式。
+- `tooltip.js` 保留原 hover `[title]/[data-tip]` 主题化浮层，并增加点击固定的 `.help-dot`：捕获阶段 click 阻止 summary/label 触发，`togglePinned` 展开/收起，`aria-expanded` 同步；Enter/Space 键盘可开，Esc、点外面或再次点击关闭；hover hide 不关闭 pinned；`busy` 等状态动态文本不受影响。`.tip` 改为可换行（max-width 380px、圆角12、line-height1.65）以显示长说明；`ui-console.css`（拆分前在 ui.css）含 `.help-dot` 小圆及 focus-visible、`.m-rename`/`.m-top-actions`、模型卡键盘焦点环与 `prefers-reduced-motion` 降级。
 - 测试：`tests/test_console_redesign.py` 新增去重/改名/help-dot 守卫；`test_browser_sse_smoke` 的 `console-redesign` 模式新增真实点击问号圈（打开 aria-expanded=true/tip 可见含说明，再点关闭）和真实 `/api/model-name` 改名（临时 base 假卡：旧名字→新名字、`.m-alias` 0、改名/复制入口存在、`sModelName` 同步），继续全绿。
 
 ### 聊天设置四栏模块 + 全局默认背景（2026-12-23）
 
-- `web/assets/chat/events-settings.js` 的 `setMask.innerHTML` 重排为 `.settings-dlg` / `.dlg-b > .set-grid`，四张 `.set-mod` 卡片（保持全部旧控件 id）：`#setPersonal` 个性化（sUserName/sUserAvatarImg/sAccent/sAccentColor/sBgImage/btnBgImage/btnBgImageReset）、`#setFiles` 文件选取（sLlamaExe…、sRootFolder/sMigrateLegacy、sConsoleRow）、`#setDisplay` 显示设置（sLang、sShowSpaces/sTextOutline/sStream 三个拨动开关、sScrollReply）、`#setHarness` harness设置（sSystem、默认折叠的 sSysAdv/buildSystem 高级、sToolLevel，以及 toolHint/modelPromptHint/sumHint 动态状态）。顶部「我的资料」旧 profile-box/标题移除；CSS 在 `web/assets/chat-layout.css` 末尾（`settings four-module layout`，原 chat-refresh 仍 <40KB）：宽屏 `repeat(4,minmax(0,1fr))`、≤1180 两列、≤680 单列，模块各带边框/圆角/标题分隔线，弹窗 max-width1420。
+- 设置弹窗模板（2026-12-23 拆分后在 `web/assets/chat/settings-markup.js` 的 `window.SETTINGS_MARKUP`，`events-settings.js` 负责 `setMask.innerHTML = SETTINGS_MARKUP` 与全部事件绑定）重排为 `.settings-dlg` / `.dlg-b > .set-grid`，四张 `.set-mod` 卡片（保持全部旧控件 id）：`#setPersonal` 个性化（sUserName/sUserAvatarImg/sAccent/sAccentColor/sBgImage/btnBgImage/btnBgImageReset）、`#setFiles` 文件选取（sLlamaExe…、sRootFolder/sMigrateLegacy、sConsoleRow）、`#setDisplay` 显示设置（sLang、sShowSpaces/sTextOutline/sStream 三个拨动开关、sScrollReply）、`#setHarness` harness设置（sSystem、默认折叠的 sSysAdv/buildSystem 高级、sToolLevel，以及 toolHint/modelPromptHint/sumHint 动态状态）。顶部「我的资料」旧 profile-box/标题移除；CSS 在 `web/assets/chat-layout.css` 末尾（`settings four-module layout`，原 chat-refresh 仍 <40KB）：宽屏 `repeat(4,minmax(0,1fr))`、≤1180 两列、≤680 单列，模块各带边框/圆角/标题分隔线，弹窗 max-width1420。
 - **全局默认背景**：`DEF_SETTINGS.background=""`（`core.js`）存 rev（非 data URL）；`syncSkinCfg` 把 `background` 放入 `window.__skinCfg`。`skins.js::tick` 的 `imageUrl` 优先级：`custom.bg`（当前模型卡的 modelLook 背景 URL）→ `cfg.background`（`/api/model-background?role=__default__&rev=<rev>`）→ 空（主题渐变）；`window.__hasModelBackground` 同时覆盖全局默认背景，因此欢迎空态磨砂/自适应字色都走既有路径。
 - 后端复用 `panel/core/modellook.py` sidecar：新增 `DEFAULT_BACKGROUND_ROLE="__default__"`；同一个 `save_background/clear_background/background_bytes/public_entry/background_rev` 校验（data URL ≤1.5M、同目录原子写）。`state_look()` 跳过 `__` 开头保留键，所以全局背景不会出现在 `/api/model-look` 的模型卡 entries/aliases，不会误覆盖某张卡；`/api/model-background?role=__default__` 能读到字节。未加新路由/未改启动器。
 - 设置 UI：`settings.js::fillSettings` 根据 `state.settings.background` 显示 `#sBgImage` 缩略图/隐藏与 `#sBgHint`（已设置自定义背景/未设置：使用主题渐变）；`events-settings.js` 的 `resizeBackgroundToDataUrl(file)`（FileReader→Image→canvas 最宽1920 JPEG .82）→ `POST /api/model-background {role:"__default__",background:dataUrl}` → `state.settings.background=j.look.bg` → `syncSkinCfg()` 即时预览 → `settings.js::updateDefaultBackgroundUI()`（只刷新背景预览/状态，**不整表 fillSettings**，保留设置弹窗里其它未保存草稿）/toast「背景图已更新」；清除按钮 POST `{role:"__default__",clear:true}` → 清 settings.background → sync/`updateDefaultBackgroundUI()`/toast「已清除背景图」；上传/清除的失败只写 `#sBgHint`。保存按钮仍保存整套 state.settings（含 background rev）；恢复默认时若曾有全局背景会异步 POST 清 sidecar，并重置 settings（模型卡自己的背景不动）。
@@ -443,8 +447,8 @@ AI 还在回答时，用户继续输入并点发送（或 Ctrl+Enter）不会开
 - 守卫在 `tests/test_frontend_modules.py`：解析 `main.js` 的 import 图检查每个模块已被加载、无跨文件导出重名、
   叶子模块 IIFE + 导出清单、import 目标存在、关键顺序、同步覆盖；`tests/_chat_assets.py` 是共用的加载顺序解析器。
 - 大文件拆分（2026-12-19，行为不变）：
-  - 前端：`web/assets/chat/core.js` 531 行，保留状态/流登记/主题外观/网络/基础工具；弹窗、文件夹选择、头像缩放
-    移到 `dialogs.js`（157 行）。
+  - 前端：`web/assets/chat/core.js` 保留状态/流登记/主题外观/网络/基础工具；弹窗、文件夹选择、头像缩放
+    移到 `dialogs.js`。
   - 精调：`panel/core/tuner.py` 1650 行拆为门面（`tuner.py`）+ `tuner_types`（常量/异常）、`tuner_metrics`
     （探针/指标/duel）、`tuner_search`（参数/候选/搜索）、`tuner_conf`（临时配置/进程参数/闸门）、
     `tuner_session`（候选会话）、`tuner_runner`（Tuner 状态机）。
@@ -455,8 +459,64 @@ AI 还在回答时，用户继续输入并点发送（或 Ctrl+Enter）不会开
     `api/post_models.py` → `post_models_cards/meta/params.py`；`api/post_sys.py` → `post_sys_files.py`。
   - 原模块仍是门面：`from core.tuner import ...`、`from tools import ...`、`post_models.ROUTES` 等旧导入点与
     `ROUTES` 形状不变，名字显式 re-export；`mock.patch` 指向真正拥有符号的实现模块。
-- 控制台 `panel/ui.html` 仍按原有 classic `<script>` 顺序加载（23 个，`tests/_console.py` 守顺序），本次未迁移；
-  后续如需继续去全局化，可沿用对话页的 module 入口模式逐页改造。
+- **大文件拆分（2026-12-23 全量审计）**：拆分后除纯页面标记 `panel/ui.html` 外，生产源码 / 前端 JS / 样式 / 脚本 /
+  测试全部 ≤600 行；`tests/test_module_sizes.py` 守这条线（`panel/ui.html` 是唯一登记例外：单页标记、无内联
+  脚本/样式，拆它需要模板拼接/构建步骤）。拆分保持行为/导出/加载顺序不变，`main.js` 与 `panel/ui.html` 仍是
+  两个页面依赖顺序的唯一来源。
+  - 聊天页 JS：`core.js` → `markdown.js`（Markdown/数学/思考块，导出 `md` 等 9 名）；`render-msg.js` →
+    `render-meta.js`（图标/复制/中断与失败标注/meta/enhanceCode/toApiMessage）；`events-settings.js` →
+    `settings-markup.js`（设置弹窗模板 `window.SETTINGS_MARKUP`）。`main.js` 顺序：core → markdown → … →
+    render-meta → render-msg → … → settings-markup → events-settings。
+  - 控制台：`render-card.js` → `render-card-trust.js`（新建卡信任/工具档位自动判定 `initNewCardTrust`）；
+    `ui.css` 尾部 redesign/help-dot/focus/reduced-motion 区块 → `ui-console.css`（`ui.html` 在 `ui.css` 后加载）；
+    `i18n-en.js` 后半 → `i18n-en-console.js`（`ui/i18n.js` 注册 `UI_I18N_EN` + `UI_I18N_EN_CONSOLE` 两份词表）。
+  - Python 生产：`tools.py` → 门面 + `tools_common`（门面延迟引用）/`tools_fs`（文件类）/`tools_exec`
+    （命令·系统·网络类）；`modelcards_build.py` → 门面 + `modelcards_roles`（槽位/角色）/`modelcards_fields`
+    （身份/视觉/MTP/Engram/采样/工具档位字段）；`agent/loop.py` → 编排 + `loop_messages.py`（消息形状/payload）
+    + 新 `agent/http_support.py`（SSE/订阅/准入后截断/失败收尾）；`core/tuning.py` → `core/tuning_reference.py`
+    （参考条目组装）+ `tuning_calc.card_parts_mb`；`core/panelsess.py` → `core/panelsess_io.py`（读重试/损坏备份/
+    冲突异常）；新增 `core/webproxy.py`（web_fetch 渲染校验代理）、`core/background_limits.py`（后台任务终态上限）。
+  - 浏览器冒烟脚手架：`scripts/dev/browser_sse_smoke.mjs` → 入口 + `smoke-lib/session/console/layout/settings/
+    chat/chat-states/module.mjs`；`tests/test_browser_sse_smoke.py` 抽 `tests/_browser_smoke.py`。
+  - 大测试拆分：`test_tuner` → +`test_tuner_search/conf/overview`；`test_agent_loop` → +`_timing/_abort/_limits`；
+    `test_models` → +`test_models_cards`；`test_launcher_parity` → +`_cards/_switch`；`test_api_smoke` → +`_mutations`；
+    `test_api_agent_http` → +`_contracts`；`console_dropdown.test.cjs` → +`console_dropdown_lifecycle.test.cjs`；
+    公共夹具进 `tests/_*.py|.cjs` 私有 helper。审计回归测试集中在 `tests/test_audit_*_2026_12_23*.py` 与
+    `tests/js/audit_*_2026_12_23.test.cjs`。
+- 控制台 `panel/ui.html` 仍按 classic `<script>` 顺序加载（24 个；`tests/_console.py` 的合并读取 helper 与
+  `tests/test_frontend_modules.py` 守顺序/重名/同步），本次未迁移 module 入口；`panel/ui.html` 纯标记
+  （无内联脚本/样式）是行数守卫的唯一例外。后续去全局化可沿用对话页的 module 入口模式逐页改造。
+
+### 2026-12-23 全量审计修复摘要（行为级）
+
+- **web_fetch 渲染 SSRF**：新增 `panel/core/webproxy.py`（本地校验代理）。`render_html` 让 Edge 全部 HTTP(S) 请求
+  （含 meta refresh / 子资源 / 重定向）经 `--proxy-server` 走代理；代理逐请求按 `core.net` 同一套规则解析并校验
+  公网地址、连接时钉已校验 IP、拒绝回环/私网/保留地址，`--proxy-bypass-list=<-loopback>` 强制回环也走代理、
+  `--disable-quic` 关 QUIC；`_render_fallback_allowed` 只在直连确实拿到过 2xx 非空内容时才允许浏览器渲染兜底。
+  `search_snippets` 不再受旧 `[web] enabled` 门控（联网总开关已移除）。
+- **审批弹窗**：`approveTool` 展示服务端 `verdict.reason` 与逐条 `verdict.risks` 标签；`danger/outside/risk`
+  优先用服务端 verdict，缺字段时按 reason（越界/超限/强制）与 risks 推断——不再只靠前端词法重算。
+- **`run_python` 并入 exec 类**：与 `run_command` 一样走 `tool-start`/`shell-run` 审计（写不进去拒绝执行）；
+  `[shell] allow_commands` 非空时明确拒绝 `run_python`（白名单约束不了 Python 代码）；`risks` 扫描 `code` 并脱敏。
+- **后台任务**：终态记录全局 32 / 每会话 10 上限（`core/background_limits.py`）；`_cleanup_old_dirs` 只删除
+  TLH 自己命名且内容符合的日志目录；stop/manager 审计失败写 WARN 日志。
+- **沙箱 profile 账本**：ACE 移除失败时保留状态记录待重试；`cleanup_stale` 合并注册表 TLH profile 对账；
+  状态记录保存授权时的 panel 根；`test_sandbox_windows` 把授权目标指向临时克隆的 panel，不再改仓库/安装目录 ACL。
+- **后端**：`/api/agent/run` 也走 `TurnRegistry`（同会话互斥 409、可 cancel/runs/attach）；regen 截断移到
+  准入成功后（409/503/400 不再丢旧回答）；delete/summarize 遇活跃回合返回 409；会话消息文件损坏先备份
+  `.corrupt-*` 并拒绝覆盖、瞬时读失败重试；`config`/`modellook` 原子替换带重试；取消信号传到已发出的
+  `run_command`/`run_python`（宿主路径杀进程树，沙箱 worker 内执行后丢弃结果）；精调/推荐 layers 回退统一 32；
+  `/api/pool*` 增加精调/JOB 忙守卫。
+- **聊天前端**：首个事件前失败恢复输入/草稿/附件并让队列条目回队首；`/api/agent/runs` 页面可见时低频无条件对账；
+  `mdCached` key 纳入 `showSpaces`；切会话重取审批状态；拖柄/轮次条 aria 随语言；设置/确认弹窗焦点管理；
+  ask_user 实时卡片挂 `#thread`（不再被下一轮气泡 innerHTML 清掉）；`sReset` 清 llama 路径 dirty；发送启动锁防双击。
+- **控制台前端**：切卡无条件回填高级采样（不泄漏上一张卡的 seed/mirostat）；自定义信任输入轮询不重建失焦；
+  promote-base 后重填表单/`promptModel`；模型卡 `.m-pool`/`.m-del` 点击不穿透切卡；Engram/投影保存后刷新状态；
+  异步 suggest 回包校验当前卡；模型卡键盘可达；help-dot/placeholder 英文补齐（`data-i18n-aria-label`）；
+  `prefers-reduced-motion` 降级；清理 `TIP_TEXT/TIP_META` 死数据与 4 个控制台死词条，i18n 守卫收紧为精确匹配。
+- 守卫：`tests/test_module_sizes.py`（≤600 行）；审计回归测试 `tests/test_audit_*_2026_12_23*.py`、
+  `tests/js/audit_*_2026_12_23.test.cjs`；CI Node 20→22（浏览器 smoke 真正执行）、static ruff 阻断集补 `B`、
+  `node --check` 覆盖 `.mjs/.cjs`。
 
 ### 浏览器安全头
 
@@ -477,7 +537,7 @@ Permissions-Policy: camera=(), microphone=(), geolocation=()
 - `connect-src` 放行整个回环网段：`/v1/models` 仍由聊天页**直连 llama-server**（`render.js`），
   端口可配、常驻实例还会用 8081+，写死端口会坏；流式对话已改走面板的 `POST /api/agent/stream`
   （同源，不再需要直连 8080）。外网来源仍然一律不放。
-- `style-src` 必须留 `'unsafe-inline'`：`chat.html` 4 处 + `ui.html` 43 处内联样式，登录页还有一段 `<style>`；
+- `style-src` 必须留 `'unsafe-inline'`：`chat.html` 4 处 + `ui.html` 40 处内联样式，登录页还有一段 `<style>`；
   要收紧得先把它们改成 class，暂时不做。
 - 守卫：`tests/test_security_headers.py` 禁止内联脚本/事件处理器出现，并校验策略本身；
   `tests/test_api_smoke.py` / `tests/test_auth.py` 校验 `/`、`/chat`、401 登录页都真的带上了头。
@@ -546,7 +606,7 @@ panel/api/agent.py  POST /api/agent/run | /stream | /attach | /cancel | /runs | 
 panel/agent/runs.py  后台回合登记表：事件缓冲/游标等待/取消/完成保留（上限 8、终态 TTL 120s）
       ▼
 panel/agent/loop.py  run_turn()：多轮工具、步数、中断、强制收尾轮
-      ├─ events.py      协议 v1：7 种事件 + tool.approval，顺序/终止校验
+      ├─ events.py      协议 v1：10 种事件（含 tool.approval / tool.ask / prompt.progress，以 TYPE 为准），顺序/终止校验
       ├─ prompt.py      纯函数：system 组装、历史→消息、权限提醒、附件围栏
       ├─ transport.py   上游 SSE 解析 + 流式 HTTP + 非流式 complete()
       ├─ executor.py    包 ctl.exec_tool + 审批两阶段 + 输出预算裁剪

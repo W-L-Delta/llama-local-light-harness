@@ -96,19 +96,21 @@ class RecSpeedSourceTest(unittest.TestCase):
 
 class DisplayCopyTest(unittest.TestCase):
     def test_bubble_badge_uses_completion_tokens_only(self):
-        js = (ROOT / "web" / "assets" / "chat" / "render-msg.js").read_text(encoding="utf-8")
+        js = (ROOT / "web" / "assets" / "chat" / "render-meta.js").read_text(encoding="utf-8")
         self.assertIn("const tok = cTok > 0 ? cTok : totalTok;", js)
         self.assertIn("⚡ 为 completion tokens（{c}）；prompt {p} 另计", js)
         i18n = (ROOT / "web" / "assets" / "chat" / "i18n.js").read_text(encoding="utf-8")
         self.assertIn('"⚡ 为 completion tokens（{c}）；prompt {p} 另计"', i18n)
 
     def test_tuning_advice_uses_test_depth_not_max_ctx(self):
+        # 2026-12-22 两栏改版删除了左侧「调参参考」卡：旧 TIP_TEXT 长句不再渲染（FE-08 已清死数据），
+        # 后端仍按实测深度（不是 server max ctx）生成 bench 提示项。
         status = (ROOT / "panel" / "assets" / "ui" / "render-status.js").read_text(encoding="utf-8")
-        self.assertIn("实测深度约 {depth} tokens", status)
         self.assertNotIn("记录于 ctx", status)
+        self.assertNotIn("实测深度约 {depth} tokens", status, "调参参考死文案应已随卡删除")
         self.assertIn('item("bench", "info", {"tps": round(float(bench["tps"]), 1),\n'
                       '                                    "depth": int(depth) if depth else "—"})',
-                      (ROOT / "panel" / "core" / "tuning.py").read_text(encoding="utf-8"))
+                      (ROOT / "panel" / "core" / "tuning_reference.py").read_text(encoding="utf-8"))
 
     def test_console_labels_explain_decode_and_log_scope(self):
         ui = (ROOT / "panel" / "ui.html").read_text(encoding="utf-8")

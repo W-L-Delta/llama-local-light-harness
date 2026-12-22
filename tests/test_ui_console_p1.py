@@ -19,14 +19,19 @@ import subprocess
 import unittest
 from pathlib import Path
 
+try:  # `-m unittest tests.x`（包模式）与 `discover -s tests`（tests 目录在 sys.path）两种入口都可用
+    from tests._console import console_css, console_en
+except ImportError:  # 直接 `python tests/test_x.py` 时只有 tests 目录在 sys.path 上
+    from _console import console_css, console_en
+
 ROOT = Path(__file__).resolve().parents[1]
 DROPDOWN = ROOT / "panel" / "assets" / "ui" / "dropdown.js"
 TRUST = ROOT / "panel" / "assets" / "ui" / "trust.js"
 THEME = ROOT / "panel" / "assets" / "ui" / "theme.js"
 RENDER = ROOT / "panel" / "assets" / "ui" / "render.js"
-UI_CSS = ROOT / "panel" / "assets" / "ui.css"
+UI_CSS = console_css()
 UI_HTML = ROOT / "panel" / "ui.html"
-I18N_EN = ROOT / "panel" / "assets" / "ui" / "i18n-en.js"
+I18N_EN = console_en()
 SKINS = ROOT / "web" / "assets" / "chat" / "skins.js"
 SHELL = ROOT / "shell" / "tlh_shell.py"
 THEME_NODE_TEST = ROOT / "tests" / "js" / "console_theme.test.cjs"
@@ -105,7 +110,7 @@ class ThemeAliasVarsTest(unittest.TestCase):
 
     def test_alias_vars_are_used_by_console_css(self):
         # 这几个变量的使用点是权限说明 / 边框；只改 theme.js 不写用法也谈不上可读
-        css = read(UI_CSS)
+        css = UI_CSS
         for needle in ("color: var(--dim2)", "border: 1px solid var(--line2)",
                        "background:var(--panel2)"):
             self.assertIn(needle, css)
@@ -150,7 +155,7 @@ class ConfigBannerTest(unittest.TestCase):
 
     def test_warning_has_english_entry(self):
         js = read(RENDER)
-        en = read(I18N_EN)
+        en = I18N_EN
         self.assertIn('T("%s"' % WARNING_KEY, js)
         self.assertIn('"%s":' % WARNING_KEY, en,
                       "i18n-en.js 缺 warning 的英文词条（英文界面会漏出中文）")
@@ -162,7 +167,7 @@ class ConfigBannerTest(unittest.TestCase):
         self.assertIn("（当前按默认值显示；写配置前请先检查该文件是否损坏）", ctl)
 
     def test_banner_colors_use_theme_vars(self):
-        css = read(UI_CSS)
+        css = UI_CSS
         start = css.index(".banner {")
         banner = css[start:css.index("}", start) + 1]
         for name in ("--banner-bg", "--banner-line", "--banner-fg"):

@@ -8,14 +8,19 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-from _chat_assets import loaded_urls
+try:
+    from _chat_assets import loaded_urls
+except ImportError:  # pragma: no cover - 从 repo 根直跑 tests.<module> 时走这里
+    from tests._chat_assets import loaded_urls
 CHAT = ROOT / "web" / "assets" / "chat"
 CSS = (CHAT.parent / "chat.css").read_text(encoding="utf-8")
 INIT = (CHAT / "init.js").read_text(encoding="utf-8")
 TOOLS_JS = (CHAT / "tools.js").read_text(encoding="utf-8")
 QUEUE_JS = (CHAT / "queue.js").read_text(encoding="utf-8")
 DIALOGS = (CHAT / "dialogs.js").read_text(encoding="utf-8")
-RENDER_MSG = (CHAT / "render-msg.js").read_text(encoding="utf-8")
+# 消息渲染层已拆成 render-meta.js（先加载：底栏/复制/失败提示）+ render-msg.js；死代码与缓存守卫看两段合并文本。
+RENDER_MSG = ((CHAT / "render-meta.js").read_text(encoding="utf-8") + "\n" +
+              (CHAT / "render-msg.js").read_text(encoding="utf-8"))
 EVENTS = (CHAT / "events.js").read_text(encoding="utf-8")
 SETTINGS = (CHAT / "events-settings.js").read_text(encoding="utf-8")
 CHAT_HTML = (ROOT / "web" / "chat.html").read_text(encoding="utf-8")

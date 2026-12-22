@@ -1,8 +1,11 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """重试装饰器本身的行为：成功即返回、瞬时失败重试、用尽后仍抛错。"""
 import unittest
 
-from _retry import retry
+try:
+    from _retry import retry
+except ImportError:  # pragma: no cover - 从 repo 根直跑 tests.<module> 时走这里
+    from tests._retry import retry
 
 
 class RetryTest(unittest.TestCase):

@@ -10,8 +10,6 @@ import i18n  # noqa: E402
 
 # 每条 PATTERN 的代表性真实消息（顺序与 i18n.PATTERNS 一一对应；加规则必须同时加样本）。
 PATTERN_SAMPLES = [
-    ("「qwen」这张卡没有开联网",
-     "Web access is disabled for model card \u201cqwen\u201d"),
     ("「qwen」这张卡的工具上限是 read，不能按 full 执行",
      "Model card \u201cqwen\u201d allows tools up to read; cannot run at full"),
     ("「base」是保留段名，不能当槽位名",
@@ -68,8 +66,6 @@ class I18nTests(unittest.TestCase):
 
     def test_bracket_model_card_messages_are_fully_translated(self):
         """B-21/DC-10：`「` 前缀曾把整句英文翻译截成只剩左引号。"""
-        self.assertEqual(i18n.translate("「qwen」这张卡没有开联网", "en"),
-                         "Web access is disabled for model card \u201cqwen\u201d")
         self.assertEqual(
             i18n.translate("「qwen」这张卡的工具上限是 read，不能按 full 执行", "en"),
             "Model card \u201cqwen\u201d allows tools up to read; cannot run at full")
@@ -147,10 +143,18 @@ class I18nTests(unittest.TestCase):
             "备份会话失败：",
             "没有权限读取: ",
             "没有权限读取：",
+            # 联网开关移除后，这两条消息已无生产者
+            "联网未开启（这张卡没开联网，[web] enabled 也是 false）",
+            "请用户在控制台这张卡里打开联网，或把全局联网开关打开",
         ):
             self.assertNotIn(key, i18n.EN, "无用/不可达 EN 键应删除：" + key)
-        # 14 条被 PREFIXES 遮蔽的 PATTERNS：保留 `「…」` 两条（改由 PATTERN 整句翻译），
-        # 其余 12 条与 PREFIXES 等价已删除；另补保留段名规则 → 共 7 条。
+        # 联网开关移除后，「这张卡没有开联网」PATTERN 已无生产者：
+        # 不再命中，也不再作为「不完整翻译」被前缀单独替换。
+        stale = "「qwen」这张卡没有开联网"
+        self.assertEqual(i18n.translate(stale, "en"), stale)
+        self.assertFalse(any(p.search(stale) for p, _ in i18n.PATTERNS))
+        # 14 条被 PREFIXES 遮蔽的 PATTERNS：保留 `「…」` 一条（工具上限，改由 PATTERN
+        # 整句翻译），其余 12 条与 PREFIXES 等价已删除；另补保留段名规则 → 共 6 条。
         self.assertEqual(len(i18n.PATTERNS), len(PATTERN_SAMPLES))
 
     def test_tool_result(self):

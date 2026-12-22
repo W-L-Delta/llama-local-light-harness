@@ -525,6 +525,13 @@ class SystemPromptWiringCase(W8StoreCase):
         ctx = api_agent._prepare({"prompt": "", "regen": True, "conv": "w8c1"},
                                  persist_user=False)
         self.assertIn("已移除工具", ctx["perm_note"])
+        # 预检只读：还没拿到回合准入，旧回答与提问上的标记都必须原样留在磁盘
+        messages = panelsess.load_sessions()["workspaces"][0]["convs"][0]["messages"]
+        self.assertEqual([m["role"] for m in messages], ["user", "assistant"],
+                         "只读预检不能先丢旧回答")
+        self.assertFalse(messages[0].get("perm_changed"))
+        # 准入成功后才截断旧回答，并给复用的提问打分隔标记
+        api_agent._commit_start(ctx)
         messages = panelsess.load_sessions()["workspaces"][0]["convs"][0]["messages"]
         self.assertEqual([m["role"] for m in messages], ["user"], "重新生成会丢掉旧回答")
         self.assertTrue(messages[0].get("perm_changed"))

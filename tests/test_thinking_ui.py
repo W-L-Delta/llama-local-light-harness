@@ -9,15 +9,15 @@ import unittest
 from pathlib import Path
 
 try:  # 包模式与 tests 目录两种入口都可用
-    from tests._console import actions_source
+    from tests._console import actions_source, console_en
 except ImportError:
-    from _console import actions_source
+    from _console import actions_source, console_en
 
 ROOT = Path(__file__).resolve().parents[1]
 UI = (ROOT / "panel" / "ui.html").read_text(encoding="utf-8")
 FORM = (ROOT / "panel" / "assets" / "ui" / "render-form.js").read_text(encoding="utf-8")
 ACTIONS = actions_source()
-CONSOLE_I18N = (ROOT / "panel" / "assets" / "ui" / "i18n-en.js").read_text(encoding="utf-8")
+CONSOLE_I18N = console_en()
 
 CHAT_HTML = (ROOT / "web" / "chat.html").read_text(encoding="utf-8")
 SIDEBAR = (ROOT / "web" / "assets" / "chat" / "render-sidebar.js").read_text(encoding="utf-8")

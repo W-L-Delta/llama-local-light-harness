@@ -22,6 +22,12 @@ sys.path.insert(0, str(PANEL))
 LOCAL_ROOTS = {
     "config", "core", "trust", "models", "api", "tools", "i18n",
     "ctl", "ops", "httpbase", "modelcards", "modelsidecar", "modelnames",
+    # 2026-12-19 拆出的工具 / 模型卡实现模块：from-import 的名字也要逐个存在
+    "tools_catalog", "tools_common", "tools_fs", "tools_exec",
+    "modelcards_build", "modelcards_roles", "modelcards_fields",
+    "modelcards_scan", "modelcards_thinking",
+    # agent 包（含 loop_messages / loop_finalize / http_support 等子模块）同样要查
+    "agent", "param_meta",
 }
 BUILTINS = set(dir(builtins)) | {
     "__name__", "__file__", "__doc__", "__package__", "__spec__", "__loader__",
@@ -71,7 +77,12 @@ class ImportResolutionTest(unittest.TestCase):
                 for alias in node.names:
                     if alias.name == "*":
                         continue
-                    if not hasattr(target_mod, alias.name):
+                    if hasattr(target_mod, alias.name):
+                        continue
+                    # `from core import llama_props` 这类写法会在运行期按需加载子模块；
+                    # 单独跑本守卫时父包属性还没挂上，先尝试导入 target.name 再判缺失。
+                    sub = f"{target}.{alias.name}"
+                    if import_quiet(sub) is None:
                         missing.append(f"{path.relative_to(PANEL)}:{node.lineno} "
                                        f"{target}.{alias.name}")
         self.assertGreater(checked, 100, "应该检查到上百条本地 import，脚本逻辑可能失效了")

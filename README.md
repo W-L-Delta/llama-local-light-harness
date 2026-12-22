@@ -66,7 +66,7 @@ Linux 默认没有 WinForms 外壳：`open-panel.sh` 会打开浏览器界面。
 > - [ModelScope 魔搭社区](https://modelscope.cn/models)
 > - [hf-mirror（Hugging Face 国内镜像）](https://hf-mirror.com/)
 >
-> 在站内搜索模型名 + GGUF，按显存选择量化版本（如 `Q4_K_M`）；下载后放到 `models/`，或在安装时用 `-Model` 指定。
+> 在站内搜索模型名 + GGUF，按显存选择量化版本（如 `Q4_K_M`）；下载后放到 `models/`（Linux 这样即可；Windows 安装时也可用 `-Model <gguf>` 指定并写入配置）。
 >
 > Windows 源码包由 `setup.ps1` 检查环境并编译外壳，仍需 Python 3.10+、WebView2 Runtime 和 llama.cpp；Linux 包仍依赖系统 Python 和 systemd。
 > 后端选择、国内镜像、手动安装、升级与卸载等完整说明见 [docs/INSTALL.md](docs/INSTALL.md)。
@@ -82,10 +82,11 @@ Linux 默认没有 WinForms 外壳：`open-panel.sh` 会打开浏览器界面。
 - 按工作区管理会话；模型与会话绑定
 - 每条回答可复制 / 重新生成 / 删除本轮，并显示 token 数、tok/s 和完成时间
 - 支持同模型多会话并发（受该模型的并发槽数限制）
+- 输入区可改当前模型卡的单轮上限（`max_tokens`，16–32768，保存后下一条消息生效）
 
 ### 控制台与调参
 
-- 按模型卡管理启动参数、采样、KV 量化、上下文、并发、视觉投影、`max_tokens` 和模型提示词
+- 按模型卡管理启动参数、采样、KV 量化、上下文、并发、视觉投影和模型提示词
 - **一键推荐**：根据显卡、GGUF 信息、用途和上下文/并发需求生成参数，可预览、可修改，只写当前卡
 - **自动精调**：用真实探测和实测速度寻找更合适的参数
 - 对话测速、运行日志、配置备份与回滚

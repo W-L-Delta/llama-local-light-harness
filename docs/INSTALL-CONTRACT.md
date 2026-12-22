@@ -129,8 +129,9 @@ Linux 会迁移旧单元 `llama-server` → `tlh-server`，清理旧版桌面入
    （截至 2026-12-15 报告记录的上游 b13331：Linux 首选 12.8、Windows 首选 12.4；上游更新后会变）。
    需要指定后端用 `--backend` / `-Backend`。
 
-`llama-bin-hashes.txt` 目前保留 b12681 两条（主包 + cudart）：在 Windows 作为优先 pin，在 Linux 作为
-交叉校验 / 离线兜底；新版本用 API digest 校验，无需先写表。
+`llama-bin-hashes.txt` 目前只保留 b12681 的**两条 Ubuntu 条目**（主包 + cudart）：供 Linux 交叉校验 / 离线兜底；
+Windows 当前没有同名 pin，因此走 GitHub API 的 `assets[].digest`（有同名 pin 时才 pin 优先；以后若补 Windows
+同名条目才走 pin 优先）。新版本用 API digest 校验，无需先写表。
 WebView2 的三个 DLL 额外做 Authenticode 签名校验（NuGet 包本身没有签名；`chat-app\lib` 已存在时跳过下载与校验；
 CI 使用固定版本，安装器取 NuGet 最新稳定版）。
 

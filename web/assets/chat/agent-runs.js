@@ -82,9 +82,9 @@
       const res = await window.apiPost("/api/agent/runs", {});
       const list = res && Array.isArray(res.runs) ? res.runs : [];
       const ids = new Set(list.map((r) => String(r && r.conv || "")));
-      let gone = false;
+      let gone = false, changed = false;
       for (const cid of Array.from(runsRemote.keys())) {
-        if (!ids.has(cid)) { runsRemote.delete(cid); gone = true; }
+        if (!ids.has(cid)) { runsRemote.delete(cid); gone = changed = true; }
       }
       for (const raw of list) {
         const cid = String(raw && raw.conv || "");
@@ -97,13 +97,15 @@
         const old = runsRemote.get(cid);
         if (old && old.turnId === String(raw.turn_id || "")) continue;
         runsRemote.set(cid, runEntry(raw));
+        changed = true;
       }
       if (gone) {
         try { await window.loadState({ preserveActive: true }); } catch (e) { /* 下一拍再对账 */ }
         if (typeof window.renderConvs === "function") window.renderConvs();
         if (typeof window.renderChat === "function") window.renderChat({ noScroll: true });
         if (typeof window.refreshCtx === "function") window.refreshCtx();
-      } else if (typeof window.renderConvs === "function") {
+      } else if (changed && typeof window.renderConvs === "function") {
+        // 没有变化就不重建侧栏：空闲低频轮询不能每拍替换焦点所在的会话行。
         window.renderConvs();
       }
       if (typeof window.refreshBusyUI === "function") window.refreshBusyUI();
@@ -135,8 +137,16 @@
     if (document.visibilityState === "hidden") return;
     if (runsRemote.size || runsAttaching.size) void syncAgentRuns({ force: true });
   }, 2000);
+  // 页面可见时无条件低频对账：别的窗口新开的回合、本地续传失败后服务端仍在跑的回合，
+  // 没有本地占位也要能被发现/attach；隐藏时不轮询，有占位时仍由 2s 快轮询跟进。
+  const RUNS_IDLE_POLL_MS = 4000;
+  setInterval(() => {
+    if (document.visibilityState === "hidden") return;
+    if (runsRemote.size || runsAttaching.size) return;
+    void syncAgentRuns({ force: true });
+  }, RUNS_IDLE_POLL_MS);
   window.addEventListener("focus", () => {
-    if (runsRemote.size) void syncAgentRuns({ force: true });
+    void syncAgentRuns({ force: true });
   });
 
   // ---- 显式导出：classic script 之间只通过这份清单通信 ----

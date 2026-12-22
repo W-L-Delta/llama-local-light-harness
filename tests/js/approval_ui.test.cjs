@@ -23,12 +23,13 @@ const sandbox = {
   // 每次用例覆盖这三个桩
   trustPolicy: () => ({ ask: "kind", level: "standard", steps: 3 }),
   dialog: () => { throw new Error("dialog 桩没装"); },
-  I18N: { t: (s) => s },
-  esc: (s) => String(s),
+  I18N: { t: (s, p) => String(s).replace(/\{(\w+)\}/g, (m, k) => (p && k in p ? String(p[k]) : m)) },
+  esc: (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;"),
   toolKind: () => "write",
   riskOf: () => "mid",
   KIND_LABEL: { write: "写入" },
-  RISK_LABEL: { mid: "中等风险" },
+  RISK_LABEL: { mid: "中等风险", high: "高危", low: "低风险" },
   TRUST_LABEL: { standard: "标准", strict: "严格", loose: "宽松", never: "从不" },
   ASK_LABEL: { kind: "按类询问", always: "每次都问", risk: "只问高危", never: "从不询问（越界/超限仍问）" },
 };
@@ -149,6 +150,97 @@ const main = async () => {
       await approveTool("write_file", { path: "a.txt" }, { kind: "write", risk: "high" });
       assert.ok(!/从不询问（高危除外）|仍会各确认一次/.test(captured.body), `${ask} 模式仍有旧 B 文案`);
     }
+  });
+
+  // ---- SEC-03：生产形状（tool.approval 事件只有 reason / risks，没有 kind/risk/outside）----
+  await check("SEC-03 生产形状：reason 越出工作区 → 高危 + 越界文案，并展示 reason", async () => {
+    setAsk("kind");
+    clickAllow({ hasRemember: false });
+    const reason = "越出工作区：D:\\outside\\x.txt（每次都需要确认一次；「始终允许」不覆盖越界操作）";
+    const ans = await approveTool("write_file", { path: '"D:\\outside\\x.txt"' }, { reason, risks: [] });
+    assert.strictEqual(ans.remember, false);
+    assert.strictEqual(captured.danger, true, "reason 含越出工作区必须按高危（不能只靠本地词法 mid）");
+    assert.ok(captured.body.includes("越出工作区"), "必须展示服务端 reason");
+    assert.ok(captured.body.includes("工作区之外"), "越界写要用越界文案");
+    assert.ok(/高危操作/.test(captured.title), "标题按高危显示");
+  });
+
+  await check("SEC-03 生产形状：risks 标签逐条展示，risks 非空判高危", async () => {
+    setAsk("never");
+    clickAllow({ hasRemember: false });
+    await approveTool("run_command", { command: "shutdown -s" },
+      { reason: "这张卡设置为每次都问", risks: ["关机 / 重启", "强制结束进程"] });
+    assert.strictEqual(captured.danger, true, "risks 非空必须判高危");
+    for (const tag of ["关机 / 重启", "强制结束进程"]) {
+      assert.ok(captured.body.includes(tag), "risks 标签缺失：" + tag);
+      assert.ok(captured.body.includes("approve-risk"), "risks 应逐条渲染为标签");
+    }
+  });
+
+  await check("SEC-03 生产形状：超限 reason → 高危并原样展示（不再静默当普通确认）", async () => {
+    setAsk("kind");
+    clickAllow({ hasRemember: false });
+    await approveTool("write_file", { path: "a.txt" },
+      { reason: "本轮 write_file 已调用 2 次（上限 1），继续执行需要你确认", risks: [] });
+    assert.strictEqual(captured.danger, true);
+    assert.ok(captured.body.includes("已调用 2 次（上限 1）"));
+  });
+
+  await check("SEC-03 action 全量传入：kind=approval 不遮蔽工具类别", async () => {
+    setAsk("kind");
+    clickAllow({ hasRemember: false });
+    await approveTool("write_file", { path: '"D:\\outside\\x.txt"' },
+      { kind: "approval", callId: "c1", name: "write_file", arguments: {}, ticket: "tk",
+        reason: "越出工作区：D:\\outside\\x.txt", risks: [] });
+    assert.strictEqual(captured.danger, true);
+    assert.ok(captured.body.includes("写入"), "工具类别仍应是写入（不能被 action.kind='approval' 顶成『工具』）");
+    assert.ok(captured.body.includes("工作区之外"));
+  });
+
+  await check("SEC-03 服务端 verdict 字段优先：risk/outside/label 被采用", async () => {
+    setAsk("kind");
+    clickAllow({ hasRemember: false });
+    await approveTool("delete_file", { path: "a.txt" },
+      { kind: "delete", kind_label: "删除", risk: "high", risk_label: "高危", outside: true,
+        reason: "越出工作区：x", risks: [] });
+    assert.strictEqual(captured.danger, true);
+    assert.ok(captured.body.includes("工作区之外"), "outside=true 用越界文案");
+    assert.ok(captured.title.includes("高危") && captured.title.includes("删除"));
+  });
+
+  await check("SEC-03 旧本地兜底保留：空 verdict / 旧 {kind,risk} 形状仍按原样显示", async () => {
+    setAsk("kind");
+    clickAllow({ hasRemember: false });
+    await approveTool("write_file", { path: "a.txt" }, { kind: "write", risk: "mid" });
+    assert.strictEqual(captured.danger, false);
+    assert.ok(captured.body.includes("中等风险"));
+    clickAllow({ hasRemember: false });
+    await approveTool("write_file", { path: "a.txt" }, {});
+    assert.strictEqual(captured.danger, false, "空 verdict 回退本地 riskOf（mid）");
+    assert.ok(captured.body.includes("中等风险"));
+  });
+
+  await check("SEC-03 reason/risks 转义：不可信服务端文本不能注入 HTML", async () => {
+    setAsk("kind");
+    clickAllow({ hasRemember: false });
+    await approveTool("write_file", { path: "a.txt" }, {
+      reason: '越出工作区：<img src=x onerror="alert(1)">',
+      risks: ["<script>alert(2)</script>"],
+    });
+    assert.ok(!captured.body.includes("<img"), "reason 未转义");
+    assert.ok(!captured.body.includes("<script>"), "risks 未转义");
+    assert.ok(captured.body.includes("&lt;img"));
+    assert.ok(captured.body.includes("&lt;script&gt;"));
+  });
+
+  await check("SEC-03 生产形状下 always 显式勾选才 remember=true", async () => {
+    setAsk("always");
+    clickAllow({ hasRemember: true, rememberChecked: true });
+    const ans = await approveTool("write_file", { path: '"D:\\outside\\x.txt"' },
+      { reason: "越出工作区：D:\\outside\\x.txt", risks: [] });
+    assert.strictEqual(ans.ok, true);
+    assert.strictEqual(ans.remember, true);
+    assert.strictEqual(captured.danger, true);
   });
 
   if (failures.length) {

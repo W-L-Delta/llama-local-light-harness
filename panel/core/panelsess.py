@@ -51,11 +51,9 @@ _META_KEYS = ("title", "createdAt", "perm", "autoApprove", "trustAsked",
               "draft", "model", "userPick", "ctxUsed", "queue", "queuePaused",
               "toolsSig", "toolsNotice")
 
-_SESS_LOCK = threading.Lock()
+_SESS_LOCK = threading.RLock()
 
 
-class SessionConflict(ValueError):
-    """客户端基于旧版本会话快照写入：拒绝整包覆盖，避免另一个窗口的新会话被归档。"""
 """写锁：多标签页 / 外壳同时保存时串行化，避免索引与文件互相踩。"""
 
 _FINGERPRINTS: dict[str, str] = {}
@@ -74,25 +72,34 @@ def _atomic_write(path: Path, text: str) -> None:
     try:
         tmp.write_text(text, encoding="utf-8")
         # Windows：目标文件正被另一个线程读时 os.replace 会 WinError 5
-        # （Python 的 open 不带 FILE_SHARE_DELETE）。并发跑会话时会偶发
-        # （2026-12-13 CI 六线程用例抓到），读是瞬时的，短暂重试即可。
-        for attempt in range(6):
-            try:
-                os.replace(tmp, path)
-                break
-            except PermissionError:
-                if attempt == 5:
-                    raise
-                time.sleep(0.02 * (attempt + 1))
+        # （Python 的 open 不带 FILE_SHARE_DELETE）。和 sidecar 共用同一套退避重试。
+        from core import atomicfile
+
+        atomicfile.replace_with_retry(str(tmp), path)
     finally:
         tmp.unlink(missing_ok=True)
 
 
+# 低层读取/损坏留档/写冲突异常在 panelsess_io（只碰单文件）；这里保留同名别名。
+from core.panelsess_io import (  # noqa: E402
+    CorruptJSON,
+    SessionConflict,
+    SessionCorrupt,
+    backup_corrupt as _backup_corrupt,
+    conv_body_ok as _conv_body_ok,
+    guard_overwrite,
+    read_json,
+)
+
+
 def _read_json(path: Path):
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
+    """带进程内读锁的 JSON 读：同进程读写不再撞 Windows os.replace 的读锁窗口。
+
+    跨进程读者仍可能让 replace 瞬时 PermissionError：写侧重试，读侧在 read_json 里
+    对 OSError 短重试；两边都不会把「暂时读不到」当成空会话。
+    """
+    with _SESS_LOCK:
+        return read_json(path)
 
 
 def _conv_file(cid: str) -> Path:
@@ -162,7 +169,10 @@ def set_conv_tools_state(conv_id: str, signature: str,
     if not _valid_id(cid):
         return False
     with _SESS_LOCK:
-        raw = _read_json(SESS_FILE) if SESS_FILE.exists() else None
+        try:
+            raw = _read_json(SESS_FILE) if SESS_FILE.exists() else None
+        except CorruptJSON:
+            return False
         if not isinstance(raw, dict):
             return False
         meta = _find_conv_meta(raw, cid)
@@ -282,6 +292,9 @@ def _gc_orphans(keep: set[str]) -> int:
         return 0
     removed = 0
     for path in MSG_DIR.glob("*.json"):
+        # 损坏留档（`<id>.corrupt-*.json`）不是会话文件，不能当孤儿归档走。
+        if ".corrupt-" in path.name or not _valid_id(path.stem):
+            continue
         if path.stem in keep:
             continue
         _archive_deleted(path, path.stem)
@@ -343,8 +356,15 @@ def _rebuild_from_messages() -> dict | None:
     for path in sorted(MSG_DIR.glob("*.json")):
         if not _valid_id(path.stem):
             continue
-        body = _read_json(path)
-        if not isinstance(body, dict):
+        try:
+            body = _read_json(path)
+        except CorruptJSON:
+            backup = _backup_corrupt(path)
+            log(f"会话 {path.stem} 的消息文件损坏，重建索引时跳过"
+                + (f"（已备份为 {backup.name}）" if backup else ""))
+            continue
+        if not _conv_body_ok(body):
+            _backup_corrupt(path)
             continue
         convs.append(_conv_meta({**body, "id": path.stem}, path.stem))
     if not convs:
@@ -367,30 +387,46 @@ def _rebuild_from_messages() -> dict | None:
 # --------------------------------------------------------------------------
 def load_index() -> dict | None:
     """只读索引（不含消息）。给只需要工作区目录的调用方用，避免读全部消息。"""
-    raw = _read_json(SESS_FILE) if SESS_FILE.exists() else None
-    if raw is None:
-        if SESS_FILE.exists():
-            # 文件在但解析失败：先留档再重建
-            try:
-                shutil.copy2(SESS_FILE, SESS_FILE.parent
-                             / f"chat-sessions.corrupt-{time.strftime('%Y%m%d-%H%M%S')}.json")
-            except OSError:
-                pass
+    corrupt = False
+    raw = None
+    try:
+        raw = _read_json(SESS_FILE) if SESS_FILE.exists() else None
+        if raw is not None and not isinstance(raw, dict):
+            corrupt = True
+            raw = None
+    except CorruptJSON:
+        corrupt = True
+        raw = None
+    if corrupt:
+        # 文件在但损坏：先留档，再从会话文件尽力重建（读失败会抛 OSError，不静默清空）
+        backup = _backup_corrupt(SESS_FILE)
+        log("会话索引损坏" + (f"，已备份为 {backup.name}" if backup else "")
+            + "，尝试从会话文件重建")
         raw = _rebuild_from_messages()
         if raw is None:
             return None
         with _SESS_LOCK:
             _atomic_write(SESS_FILE, json.dumps(raw, ensure_ascii=False, indent=1))
         return raw
-    if not isinstance(raw, dict):
-        return None
+    if raw is None:
+        raw = _rebuild_from_messages()
+        if raw is None:
+            return None
+        with _SESS_LOCK:
+            _atomic_write(SESS_FILE, json.dumps(raw, ensure_ascii=False, indent=1))
+        return raw
     if _looks_legacy(raw):
         return _migrate_legacy(raw)
     return raw
 
 
 def load_sessions():
-    """索引 + 各会话消息拼回旧形状；索引不存在时返回 None（与旧行为一致）。"""
+    """索引 + 各会话消息拼回旧形状；索引不存在时返回 None（与旧行为一致）。
+
+    消息文件 JSON 损坏：先留档 `.corrupt-*`，本函数按空会话返回（只读展示不炸）；
+    写路径（save_sessions）会检测到损坏并拒绝覆盖，避免把整段历史盖没。
+    瞬时读失败（PermissionError 等）由 `_read_json` 重试，仍失败则抛出而不是当空。
+    """
     index = load_index()
     if not isinstance(index, dict):
         return None
@@ -402,7 +438,22 @@ def load_sessions():
             if not isinstance(meta, dict):
                 continue
             cid = str(meta.get("id") or "")
-            body = _read_json(_conv_file(cid)) if _valid_id(cid) else None
+            body = None
+            corrupt = False
+            if _valid_id(cid):
+                path = _conv_file(cid)
+                try:
+                    body = _read_json(path)
+                except CorruptJSON:
+                    corrupt = True
+                if body is not None and not _conv_body_ok(body):
+                    corrupt = True
+                if corrupt:
+                    backup = _backup_corrupt(path)
+                    log(f"会话 {cid} 的消息文件损坏"
+                        + (f"，已备份为 {backup.name}" if backup else "")
+                        + "，按空会话返回（写入会被拒绝，避免覆盖原文件）")
+                    body = None
             if isinstance(body, dict):
                 meta["messages"] = body.get("messages") or []
                 meta["summary"] = body.get("summary") or ""
@@ -410,7 +461,7 @@ def load_sessions():
                 if not meta.get("title"):
                     meta["title"] = body.get("title") or ""
             else:
-                if _valid_id(cid):
+                if _valid_id(cid) and not corrupt:
                     log(f"会话 {cid} 的消息文件缺失或损坏，按空会话返回")
                 meta.setdefault("messages", [])
                 meta.setdefault("summary", "")
@@ -504,7 +555,11 @@ def save_sessions(payload) -> int:
         #    否则 B 窗口的旧快照会把 A 窗口刚建的会话从索引里挤掉并归档。
         base = payload.get("baseUpdatedAt")
         if base is not None:
-            current = _read_json(SESS_FILE) if SESS_FILE.exists() else None
+            try:
+                current = _read_json(SESS_FILE) if SESS_FILE.exists() else None
+            except CorruptJSON as exc:
+                _backup_corrupt(SESS_FILE)
+                raise SessionConflict("会话索引损坏，已备份；请重新加载后再保存") from exc
             current_upd = int((current or {}).get("updatedAt") or 0) if isinstance(current, dict) else 0
             try:
                 base_upd = int(base or 0)
@@ -512,13 +567,16 @@ def save_sessions(payload) -> int:
                 base_upd = 0
             if base_upd != current_upd:
                 raise SessionConflict("另一个窗口已经更新过会话，请重新加载")
-        # 1) 先写会话文件；失败就抛，索引保持上一次的完整状态
+        # 1) 已有消息文件若是损坏 JSON：先备份再拒绝覆盖（不能拿空会话把历史盖掉）
+        for cid, _body, _fp in changed:
+            guard_overwrite(_conv_file(cid), cid)
+        # 2) 先写会话文件；失败就抛，索引保持上一次的完整状态
         for cid, body, fp in changed:
             text = json.dumps(body, ensure_ascii=False, separators=(",", ":"))
             _atomic_write(_conv_file(cid), text)
             _FINGERPRINTS[cid] = fp
             written += len(text.encode("utf-8"))
-        # 2) 索引最后写（元数据/草稿/updatedAt 都在这里）
+        # 3) 索引最后写（元数据/草稿/updatedAt 都在这里）
         fp_index = _index_fingerprint(index)
         if fp_index != _INDEX_FP:
             _backup_index()
@@ -526,7 +584,7 @@ def save_sessions(payload) -> int:
         text = json.dumps(index, ensure_ascii=False, indent=1)
         _atomic_write(SESS_FILE, text)
         written += len(text.encode("utf-8"))
-        # 3) 索引成功落盘后才清理已删除会话的孤儿文件
+        # 4) 索引成功落盘后才清理已删除会话的孤儿文件
         removed = _gc_orphans(keep)
     if removed:
         log(f"已清理 {removed} 个被删除会话的消息文件（留档在 backups/deleted/）")

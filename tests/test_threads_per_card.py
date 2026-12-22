@@ -15,13 +15,18 @@ from _gguf import build  # noqa: E402
 import models  # noqa: E402
 import ops  # noqa: E402
 
+try:  # `-m unittest tests.x`（包模式）与 `discover -s tests`（tests 目录在 sys.path）两种入口都可用
+    from tests._console import console_en
+except ImportError:  # 直接 `python tests/test_x.py` 时只有 tests 目录在 sys.path 上
+    from _console import console_en
+
 ROOT = Path(__file__).resolve().parents[1]
 PS1 = (ROOT / "scripts" / "start-llama.ps1").read_text(encoding="utf-8-sig")
 SH_PATH = ROOT / "scripts" / "start-llama.sh"
 SH = SH_PATH.read_text(encoding="utf-8") if SH_PATH.exists() else ""
 FORM = (ROOT / "panel" / "assets" / "ui" / "render-form.js").read_text(encoding="utf-8")
 UI = (ROOT / "panel" / "ui.html").read_text(encoding="utf-8")
-I18N_EN = (ROOT / "panel" / "assets" / "ui" / "i18n-en.js").read_text(encoding="utf-8")
+I18N_EN = console_en()
 
 
 class ThreadsPerCardModelTest(unittest.TestCase):

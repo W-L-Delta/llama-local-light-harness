@@ -87,11 +87,13 @@ class TuningMoeHintTest(unittest.TestCase):
         self.assertNotIn("moe_hint", _codes(ref))
 
     def test_active_tip_wording_is_not_tied_to_extra_args(self):
+        # 2026-12-22 调参参考卡删除后，这段提示文案已从控制台与词表移除（FE-08 清死数据）；
+        # 后端仍输出 moe_active code（见上面的 code 断言），旧文案不能残留在界面/词表里。
         status = (ROOT / "panel" / "assets" / "ui" / "render-status.js").read_text(encoding="utf-8")
         advice = (ROOT / "panel" / "assets" / "ui" / "i18n-advice.js").read_text(encoding="utf-8")
         new = "已启用 CPU MoE（--cpu-moe / --n-cpu-moe）：专家在 CPU，优先保证注意力层在 GPU。"
-        self.assertIn(new, status)
-        self.assertIn(new, advice)
+        self.assertNotIn(new, status, "调参参考死文案应已清理")
+        self.assertNotIn(new, advice, "调参参考死词条应已清理")
         self.assertNotIn("已使用 --n-cpu-moe：专家在 CPU", status)
         self.assertNotIn("已使用 --n-cpu-moe：专家在 CPU", advice)
 

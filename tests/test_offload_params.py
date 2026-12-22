@@ -12,9 +12,9 @@ from pathlib import Path
 from unittest import mock
 
 try:  # `-m unittest tests.x`（包模式）与 `discover -s tests`（tests 目录在 sys.path）两种入口都可用
-    from tests._console import actions_source
+    from tests._console import actions_source, console_en, render_card_source
 except ImportError:  # 直接 `python tests/test_x.py` 时只有 tests 目录在 sys.path 上
-    from _console import actions_source
+    from _console import actions_source, console_en, render_card_source
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "panel"))
 from _gguf import build  # noqa: E402
@@ -29,8 +29,8 @@ SH = SH_PATH.read_text(encoding="utf-8") if SH_PATH.exists() else ""
 UI = (ROOT / "panel" / "ui.html").read_text(encoding="utf-8")
 ACTIONS = actions_source()
 FORM = (ROOT / "panel" / "assets" / "ui" / "render-form.js").read_text(encoding="utf-8")
-CARD = (ROOT / "panel" / "assets" / "ui" / "render-card.js").read_text(encoding="utf-8")
-I18N_EN = (ROOT / "panel" / "assets" / "ui" / "i18n-en.js").read_text(encoding="utf-8")
+CARD = render_card_source()
+I18N_EN = console_en()
 
 BOOL_KEYS = ("no_kv_offload", "no_op_offload", "mlock", "no_mmap", "cpu_moe")
 

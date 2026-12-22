@@ -14,6 +14,7 @@ from core.panelhwinfo import decode_bytes
 from core.panelpaths import CREATE_NO_WINDOW, IS_WIN, ROOT, log as panel_log
 from core.proc_pool import pool_cfg, pool_instance_cmd, port_in_use, stop_pool_instance
 from core.proc_server import control_cmd, health, keepalive_state, server_port, set_keepalive
+from core.recommend import layer_count
 from core.tuning import apply_recommend, hardware_snapshot
 from models import as_int, build_models, card_settings, gguf_meta
 
@@ -175,7 +176,7 @@ class Tuner:
         try:
             meta = gguf_meta(str(info.get("path") or ""))
             hw = hardware_snapshot(exclude_role=role)
-            layers = int(meta.get("layers") or 0) or 99
+            layers = layer_count(meta)
             experts = int(meta.get("experts") or 0)
             is_moe = experts > 1
             self._log(f"开始精调 {role}：{info.get('label') or role}")

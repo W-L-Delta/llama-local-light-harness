@@ -12,210 +12,18 @@
 """
 
 import json
-import os
-import shutil
-import socket
-import subprocess
 import sys
-import tempfile
-import threading
-import time
 import unittest
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / "scripts" / "dev" / "browser_sse_smoke.mjs"
-BROWSERS = [
-    r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
-    r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
-    r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-    r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
-]
-
-CONF = """[tools]
-level = read
-workspace = {ws}
-
-[gpu]
-tools_level = full
-
-[server]
-alias = qwen
-port = {port}
-"""
+try:
+    from ._browser_smoke import BrowserSmokeBase, answer_round, tool_round
+except ImportError:  # `python -m unittest discover -s tests` 时测试目录直接在 sys.path 上
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from _browser_smoke import BrowserSmokeBase, answer_round, tool_round
 
 
-def _sse(obj):
-    return ("data: " + json.dumps(obj, ensure_ascii=False) + "\n\n").encode("utf-8")
-
-
-def answer_round(text):
-    return [
-        {"choices": [{"delta": {"content": text}}]},
-        {"choices": [{"delta": {}, "finish_reason": "stop"}],
-         "usage": {"prompt_tokens": 3, "completion_tokens": 2}},
-    ]
-
-
-def tool_round(name, args, call_id="call_1"):
-    return [
-        {"choices": [{"delta": {"tool_calls": [{
-            "index": 0, "id": call_id, "type": "function",
-            "function": {"name": name, "arguments": json.dumps(args, ensure_ascii=False)},
-        }]}}]},
-        {"choices": [{"delta": {}, "finish_reason": "tool_calls"}]},
-    ]
-
-
-class _Upstream(BaseHTTPRequestHandler):
-    protocol_version = "HTTP/1.0"
-
-    def do_POST(self):  # noqa: N802
-        size = int(self.headers.get("Content-Length") or 0)
-        self.rfile.read(size)
-        scripts = getattr(self.server, "scripts", None) or []
-        script = scripts.pop(0) if scripts else answer_round("浏览器收到")
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream")
-        self.end_headers()
-        delay = float(getattr(self.server, "delay", 0.0) or 0.0)
-        try:
-            before_first = float(getattr(self.server, "delay_before", 0.0) or 0.0)
-            if before_first:
-                time.sleep(before_first)
-            for obj in script:
-                self.wfile.write(_sse(obj))
-                self.wfile.flush()
-                if delay:
-                    time.sleep(delay)
-            self.wfile.write(b"data: [DONE]\n\n")
-        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
-            return
-
-    def log_message(self, *args):
-        pass
-
-
-def _free_port():
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
-
-
-def _browser():
-    for path in BROWSERS:
-        if Path(path).is_file():
-            return path
-    return ""
-
-
-class BrowserSseSmokeCase(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.node = shutil.which("node")
-        cls.browser = _browser()
-        if not cls.node or not cls.browser:
-            raise unittest.SkipTest("没有 node 或无头浏览器，跳过浏览器冒烟")
-        if not SCRIPT.is_file():
-            raise unittest.SkipTest("browser_sse_smoke.mjs 不见了")
-
-        cls.tmp = Path(tempfile.mkdtemp(prefix="browser-smoke-"))
-        cls.ws = cls.tmp / "ws"
-        cls.ws.mkdir()
-        cls.data = cls.tmp / "data"
-        cls.data.mkdir()
-        cls._write_index()
-
-        cls.upstream = ThreadingHTTPServer(("127.0.0.1", 0), _Upstream)
-        cls.upstream.scripts = []
-        cls.upstream.delay = 0.0
-        cls.upstream.delay_before = 0.0
-        threading.Thread(target=cls.upstream.serve_forever, daemon=True).start()
-        upstream_port = cls.upstream.server_address[1]
-
-        conf = cls.tmp / "llama.conf.ini"
-        conf.write_text(CONF.format(ws=str(cls.ws).replace("\\", "/"), port=upstream_port),
-                        encoding="utf-8")
-
-        env = dict(os.environ)
-        env.update({
-            "LLAMA_CPP_ROOT": str(ROOT),
-            "LLAMA_PANEL_CONF": str(conf),
-            "LLAMA_PANEL_DATA": str(cls.data),
-            # B-19：面板日志写临时目录，不污染仓库 panel/panel.log
-            "LLAMA_PANEL_LOG": str(cls.tmp / "panel-app.log"),
-            "PYTHONIOENCODING": "utf-8",
-        })
-        cls.panel_port = _free_port()
-        cls.panel_log = open(cls.tmp / "panel.log", "wb")
-        cls.panel = subprocess.Popen(
-            [sys.executable, str(ROOT / "panel" / "app.py"), "--port", str(cls.panel_port)],
-            env=env, cwd=str(ROOT), stdout=cls.panel_log, stderr=subprocess.STDOUT,
-        )
-        deadline = time.time() + 40
-        while time.time() < deadline:
-            try:
-                import urllib.request
-
-                with urllib.request.urlopen(
-                        f"http://127.0.0.1:{cls.panel_port}/api/state", timeout=2) as resp:
-                    if resp.status == 200:
-                        return
-            except Exception:  # noqa: BLE001
-                time.sleep(0.3)
-        raise RuntimeError("面板没起来")
-
-    @classmethod
-    def _write_index(cls, perm=None, conv="c1"):
-        index = {
-            "v": 1, "settings": {}, "activeWs": "w1", "activeConv": conv,
-            "workspaces": [{"id": "w1", "name": "冒烟", "folder": str(cls.ws).replace("\\", "/"),
-                            "includeListing": False,
-                            "convs": [{"id": conv, "perm": perm, "model": "qwen"}]}],
-        }
-        (cls.data / "chat-sessions.json").write_text(json.dumps(index, ensure_ascii=False),
-                                                     encoding="utf-8")
-        for name in ("c1.json", "c2.json", "c3.json", "c4.json", "c5.json"):
-            (cls.data / "session-messages" / name).unlink(missing_ok=True)
-        # 审批状态也要清：kind 模式下批准过一类工具，后续同类调用就不问了
-        (cls.data / "approval-state.json").unlink(missing_ok=True)
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.panel.terminate()
-        try:
-            cls.panel.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            cls.panel.kill()
-        cls.panel_log.close()
-        cls.upstream.shutdown()
-        cls.upstream.server_close()
-        shutil.rmtree(cls.tmp, ignore_errors=True)
-
-    def _reset(self, *, perm=None, scripts=None, delay=0.0, delay_before=0.0, conv="c1"):
-        self._write_index(perm=perm, conv=conv)
-        self.upstream.scripts = list(scripts or [])
-        self.upstream.delay = delay
-        self.upstream.delay_before = delay_before
-
-    def _run_smoke(self, mode, path, extra=(), conv="c1"):
-        proc = subprocess.run(
-            [self.node, str(SCRIPT),
-             "--url", f"http://127.0.0.1:{self.panel_port}{path}",
-             "--browser", self.browser,
-             "--mode", mode,
-             "--cdp-port", str(_free_port()),
-             "--conv", conv,
-             "--prompt", "浏览器冒烟：你好",
-             "--timeout", "45000",
-             *extra],
-            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=240,
-        )
-        if proc.returncode == 3:
-            self.skipTest("浏览器环境不可用（CDP 起不来）：" + (proc.stderr or "").strip()[:300])
-        self.assertEqual(proc.returncode, 0, f"浏览器冒烟失败：\n{proc.stdout}\n{proc.stderr}")
-        return json.loads(proc.stdout.strip().splitlines()[-1])
+class BrowserSseSmokeCase(BrowserSmokeBase):
 
     # -- 场景 ----------------------------------------------------------
 
@@ -476,7 +284,8 @@ class BrowserSseSmokeCase(unittest.TestCase):
         self.assertEqual(reload["saved"], "1100")
 
     def test_16_ask_card_uses_bubble_surface_and_readable_controls_on_custom_background(self):
-        # 真实渲染：历史/重载后的 ask_user 卡片在 .thread 顶层、实时卡片在 assistant .bub 内。
+        # 真实渲染：历史/重载后与实时的 ask_user 卡片都在 .thread 顶层（2026-12-23 FE-17：实时卡片
+        # 不再放进 assistant .bub，避免下一轮 startRound/finalizeRound 的 innerHTML 把它清掉）。
         # 模拟深色背景图的自适应浅色字（bg-ink-light）——卡片表面必须与普通回答气泡一致，
         # 不能再用浅色 panel2 盖一层导致白字白底；实色按钮/输入框恢复主题原色。
         self._reset()
@@ -485,21 +294,18 @@ class BrowserSseSmokeCase(unittest.TestCase):
         self.assertEqual(payload["errors"], [], payload["errors"])
         self.assertEqual(snap["adaptive"], "rgb(247, 249, 252)", snap)
         hist, bubble, live = snap["hist"], snap["liveBubble"], snap["liveCard"]
-        self.assertIn("gradient", hist["bgImage"], hist)
-        self.assertEqual(hist["bgImage"], bubble["bgImage"],
-                         "历史询问卡片的背景应与普通 assistant 气泡相同")
-        self.assertEqual(hist["bgColor"], bubble["bgColor"])
-        self.assertEqual(hist["radius"], bubble["radius"])
-        self.assertAlmostEqual(hist["left"], bubble["left"], delta=1.5,
-                               msg="询问卡片应与普通回答气泡左边对齐")
-        self.assertAlmostEqual(hist["width"], bubble["width"], delta=1.5)
-        self.assertEqual(live["bgImage"], "none",
-                         "实时询问卡片在已有回答气泡内不能再叠一层背景")
-        self.assertEqual(live["bgColor"], "rgba(0, 0, 0, 0)")
-        self.assertEqual(live["borderTop"], "0px")
-        self.assertAlmostEqual(live["left"], bubble["left"] + 16, delta=1.5,
-                               msg="实时卡片应贴在气泡的 padding 内，而不是独立凸出")
-        self.assertAlmostEqual(live["width"], bubble["width"] - 32, delta=1.5)
+        for name, card in (("hist", hist), ("live", live)):
+            self.assertIn("gradient", card["bgImage"], (name, card))
+            self.assertEqual(card["bgImage"], bubble["bgImage"],
+                             f"{name} 询问卡片的背景应与普通 assistant 气泡相同")
+            self.assertEqual(card["bgColor"], bubble["bgColor"])
+            self.assertEqual(card["radius"], bubble["radius"])
+            self.assertAlmostEqual(card["left"], bubble["left"], delta=1.5,
+                                   msg=f"{name} 询问卡片应与普通回答气泡左边对齐")
+            self.assertAlmostEqual(card["width"], bubble["width"], delta=1.5)
+        self.assertEqual(live["bgImage"], hist["bgImage"],
+                         "实时与历史询问卡片应使用同一套顶层气泡表面")
+        self.assertAlmostEqual(live["left"], hist["left"], delta=1.5)
         self.assertEqual(snap["questionColor"], snap["liveQuestionColor"])
         self.assertNotEqual(snap["questionColor"], snap["bodyColor"],
                             "背景图自适应浅色字应仍然生效（问题文字不是深色主题字）")

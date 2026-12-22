@@ -16,12 +16,13 @@
 #     Linux 立即中止整个脚本（exit 3，不写配置 / systemd 单元 / 桌面入口，R-12）；
 #     Windows 由未捕获异常中止（不写配置/外壳/保活）。
 #
-# 下面保留 b12681 两条（主包 + cudart）：Windows 作为优先 pin，Linux 作为交叉校验 / 离线兜底；
+# 下面只保留 b12681 的两条 Ubuntu 条目（主包 + cudart）：供 Linux 交叉校验 / 离线兜底；
+# Windows 当前没有同名 pin，走 GitHub API 的 assets[].digest（有同名 pin 时才 pin 优先）；
 # 值同时与 GitHub API 的 assets[].digest 一致（可交叉验证）：
 #   https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/b12681
 #
-# 升级到新版本时：通常不用改本表（用 API digest 校验）。若要离线安装某个版本、或想让
-# Windows 优先用 pin / Linux 交叉校验该版本，就把实际 sha256 按「文件名 + 空白 + 哈希」
-# 补成主包、cudart 两行。
+# 升级到新版本时：通常不用改本表（用 API digest 校验）。若要离线安装某个版本、或想给
+# Windows 加同名 pin / 让 Linux 交叉校验该版本，就把实际 sha256 按「文件名 + 空白 + 哈希」
+# 补成主包、cudart 两行（Windows 条目要用 Windows 资产名）。
 llama-b12681-bin-ubuntu-cuda-13.5-x64.tar.gz   7b7d43b4e31806a97b15a6981268c7b8f6c7898bf628fcac12cfc1e4304748dc
 cudart-llama-b12681-bin-ubuntu-cuda-13.5-x64.tar.gz   05b6aa1b8fb70437c5b32c5b24f3b2ea4a488781be0821e64290b1e71d0b4c17

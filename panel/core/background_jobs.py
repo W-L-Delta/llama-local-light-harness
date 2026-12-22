@@ -23,6 +23,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from core import background_limits
+from core.background_limits import (MAX_FINISHED_PER_CONV, MAX_FINISHED_TOTAL,  # noqa: F401
+                                    warn_audit as _warn_audit)
 from core.panelhwinfo import decode_bytes
 from core.sandbox.contract import SANDBOX_TMP_PREFIX
 
@@ -70,29 +73,15 @@ class BackgroundJobs:
             self._jobs.clear()
 
     def _prune_locked(self, now: float) -> None:
-        dead = [k for k, j in self._jobs.items()
-                if j.status != "running" and now - j.finished_at > KEEP_FINISHED_SECONDS]
-        for k in dead:
-            job = self._jobs.pop(k, None)
+        for key in background_limits.finished_to_drop(self._jobs, now, KEEP_FINISHED_SECONDS):
+            job = self._jobs.pop(key, None)
             if job:
                 shutil.rmtree(job.log_dir, ignore_errors=True)
 
     def _cleanup_old_dirs(self, workspace: str, now_wall: float) -> None:
-        try:
-            items = list(Path(workspace).iterdir())
-        except OSError:
-            return
+        """只回收 TLH 自己建的后台任务目录（严格命名 + 仅含日志/取消标记）。"""
         active = {j.log_dir for j in self._jobs.values() if j.status == "running"}
-        for item in items:
-            if not item.is_dir() or not item.name.startswith(LOG_DIR_PREFIX):
-                continue
-            if str(item) in active:
-                continue
-            try:
-                if now_wall - item.stat().st_mtime > KEEP_FINISHED_SECONDS:
-                    shutil.rmtree(item, ignore_errors=True)
-            except OSError:
-                continue
+        background_limits.cleanup_old_dirs(workspace, now_wall, KEEP_FINISHED_SECONDS, active)
 
     def start(self, conv: str, command: str, workspace: str) -> dict[str, Any]:
         cid = str(conv or "").strip()
@@ -177,10 +166,12 @@ class BackgroundJobs:
             try:
                 from core import shellguard
 
-                shellguard.audit({"event": "background-stop", "job": job.id,
-                                  "command": job.command[:2000], "status": status})
-            except Exception:  # noqa: BLE001 - 审计失败不能阻止收尾
-                pass
+                result = shellguard.audit({"event": "background-stop", "job": job.id,
+                                           "command": job.command[:2000], "status": status})
+                if isinstance(result, dict) and not result.get("ok"):
+                    _warn_audit(str(result.get("error") or "background-stop"))
+            except Exception as exc:  # noqa: BLE001 - 审计失败不能阻止收尾，但要可见
+                _warn_audit(f"background-stop（{type(exc).__name__}: {exc}）")
         return {"ok": True, "status": status, "exit_code": exit_code, "error": error,
                 "pending": status == "running", "job": job}
 
@@ -263,14 +254,16 @@ class BackgroundJobs:
         try:
             from core import shellguard
 
-            shellguard.audit({
+            audit_result = shellguard.audit({
                 "event": "shell-run", "command": job.command[:2000], "exit": exit_code,
                 "ok": status == "exited", "job": job.id, "background": True,
                 "elapsed": round(time.time() - job.started_at, 2),
                 "risks": shellguard.risk_reasons(job.command),
             })
-        except Exception:  # noqa: BLE001 - 审计失败不能把已完成的后台任务弄坏
-            pass
+            if isinstance(audit_result, dict) and not audit_result.get("ok"):
+                _warn_audit(str(audit_result.get("error") or "background shell-run"))
+        except Exception as exc:  # noqa: BLE001 - 审计失败不能把已完成的后台任务弄坏，但要可见
+            _warn_audit(f"background shell-run（{type(exc).__name__}: {exc}）")
 
     def read(self, job_id: str, conv: str, offset: int = 0, wait_ms: int = 0) -> dict[str, Any]:
         cid = str(conv or "").strip()

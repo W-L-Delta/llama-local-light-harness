@@ -13,6 +13,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+try:  # `-m unittest tests.x`（包模式）与 `discover -s tests`（tests 目录在 sys.path）两种入口都可用
+    from tests._console import console_en
+except ImportError:  # 直接 `python tests/test_x.py` 时只有 tests 目录在 sys.path 上
+    from _console import console_en
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "panel"))
 
@@ -194,7 +199,7 @@ class RecommendRamReserveUiTest(unittest.TestCase):
     """推荐询问页的内存预留：默认 3GB，用户可改，结果预算按所选值显示。"""
 
     REC_JS = (ROOT / "panel" / "assets" / "ui" / "recommend.js").read_text(encoding="utf-8")
-    EN = (ROOT / "panel" / "assets" / "ui" / "i18n-en.js").read_text(encoding="utf-8")
+    EN = console_en()
 
     def test_form_exposes_reserve_with_default_3(self):
         self.assertIn('id="recRamReserve"', self.REC_JS)

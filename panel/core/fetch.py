@@ -16,7 +16,7 @@ import subprocess
 import tempfile
 import urllib.parse
 
-from core import htmltext, net, platform, search
+from core import htmltext, net, platform, search, webproxy
 from core.webconf import WEB
 _EDGE_PATHS = (
     r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
@@ -121,20 +121,29 @@ def _meta_refresh_to_private(body: str, base: str) -> bool:
     return False
 
 
-def _render_fallback_allowed(body: str, base: str) -> bool:
-    """渲染兜底前的 SSRF 兜底：含 meta refresh 的页面不交给无头浏览器。
+def _render_fallback_allowed(body: str, base: str, *, direct_ok: bool = True) -> bool:
+    """渲染兜底前的 SSRF 兜底：只有直连确实拿到的非空 2xx 页面才交给无头浏览器。
 
-    直连层的 302 已有逐跳校验；但无头浏览器跟随 meta refresh 是独立网络客户端，
-    可绕过 net.safe_url。含 refresh 的页面通常本身内容也已不可靠，直接放弃渲染，
-    保留 Jina/搜索兜底。
+    * ``direct_ok=False``：直连失败 / 403 / 非 2xx / 空响应 —— 不渲染（保留 Jina/搜索兜底）。
+    * body 为空或明显二进制 —— 不渲染。
+    * 含 meta refresh（无论目标公网还是内网）—— 不渲染，避免导航级跳转。
+
+    浏览器侧还有第二道防线：``render_html`` 会把 Edge 的全部流量导向
+    ``core.webproxy`` 的本地校验代理（逐请求校验 + 钉 IP）。
     """
-    return not _meta_refresh_urls(body, base)
+    if not direct_ok:
+        return False
+    text = str(body or "")
+    if not text.strip() or looks_binary(text):
+        return False
+    return not _meta_refresh_urls(text, base)
 
 
 _RENDER_REASON = {
     "ok": "成功",
     "ssrf": "SSRF 拒绝",
     "no-edge": "没有 Edge",
+    "proxy": "校验代理启动失败",
     "timeout": "超时",
     "crash": "浏览器崩溃",
     "empty": "返回空 DOM",
@@ -144,9 +153,12 @@ _RENDER_REASON = {
 def render_html(url: str) -> tuple[str, str]:
     """用 Edge 无头模式渲染页面，返回 (DOM, reason)。
 
-    reason 用于把「为什么没渲染出来」写进 web_fetch 的 tried（审计 Q2）：以前统一
-    返回空串，只看到「失败或未找到 Edge」，分不清是没装浏览器、超时、
-    被 SSRF 拦了还是页面真的空。
+    Edge 是独立网络客户端：所有 HTTP(S) 请求强制走 ``core.webproxy`` 的本地校验
+    代理（逐请求校验目标、只允许 http(s)、钉已校验 IP，并关闭 Chromium 对回环的
+    隐式代理绕过），meta refresh / 302 / 子资源都无法直接访问内网。
+
+    reason 用于把「为什么没渲染出来」写进 web_fetch 的 tried（审计 Q2）：分不清
+    是没装浏览器、超时、被 SSRF 拦了、代理起不来还是页面真的空。
     """
     try:
         # 无头浏览器是真正的网络客户端，内网地址必须在这里再挡一次
@@ -159,15 +171,20 @@ def render_html(url: str) -> tuple[str, str]:
     limit_kb = int(WEB.get("render_max_kb", 4096))
     timeout = float(WEB.get("render_timeout", 45))
     tmp = tempfile.mkdtemp(prefix="llama-render-")
+    proxy = None
     try:
         extra = [] if platform.IS_WIN else ["--no-sandbox", "--disable-dev-shm-usage"]
-        # block_private 打开时（默认）禁用脚本与图片：页面 JS 和内嵌资源是
-        # 无头浏览器绕过 IP 校验去访问内网的主要途径
-        harden = []
+        # 常开缩减后台流量；proxy 强制所有请求走校验代理，--disable-quic 防止
+        # 浏览器绕过 HTTP 代理用 QUIC 直连目标。
+        harden = ["--no-first-run", "--disable-quic", "--disable-background-networking",
+                  "--disable-component-update", "--disable-default-apps",
+                  "--disable-sync", "--metrics-recording-only"]
+        # block_private 打开时（默认）再禁用脚本与图片：即使代理有漏，页面 JS /
+        # 内嵌资源也不是访问内网的通道。
         if WEB.get("block_private", True):
-            harden = ["--disable-javascript", "--blink-settings=imagesEnabled=false"]
-        # 把目标主机钉在已校验的 IP 上，降低 DNS 重绑定在浏览器侧的窗口。
-        # 解析失败时维持旧行为（不 pin，交给浏览器自己解析）。
+            harden += ["--disable-javascript", "--blink-settings=imagesEnabled=false"]
+        # 把目标主机钉在已校验的 IP 上，作为代理之外的第二道 DNS 重绑定防线。
+        # 解析失败时维持旧行为（不 pin，交给代理重新解析校验）。
         pin: list[str] = []
         try:
             pin = _resolver_rule(url)
@@ -176,9 +193,17 @@ def render_html(url: str) -> tuple[str, str]:
         except Exception:  # noqa: BLE001
             pin = []
         try:
+            proxy = webproxy.start_proxy(timeout=max(15.0, timeout + 5.0))
+        except Exception:  # noqa: BLE001
+            return "", "proxy"
+        # <-loopback> 关闭 Chromium 对回环地址的隐式“不走代理”绕过：meta refresh
+        # 到 127.0.0.1 / localhost 也必须经代理，从而按 SSRF 规则被拒。
+        proxy_flags = ["--proxy-server=" + proxy.url,
+                       "--proxy-bypass-list=<-loopback>"]
+        try:
             proc = subprocess.run(
-                [edge, "--headless=new", "--disable-gpu", "--no-first-run", *extra,
-                 *harden, *pin,
+                [edge, "--headless=new", "--disable-gpu", *extra, *harden, *pin,
+                 *proxy_flags,
                  f"--user-data-dir={tmp}", "--virtual-time-budget=8000",
                  "--dump-dom", url],
                 capture_output=True, timeout=timeout,
@@ -196,6 +221,11 @@ def render_html(url: str) -> tuple[str, str]:
     except Exception:  # noqa: BLE001
         return "", "crash"
     finally:
+        if proxy is not None:
+            try:
+                proxy.stop()
+            except Exception:  # noqa: BLE001
+                pass
         try:
             shutil.rmtree(tmp, ignore_errors=True)
         except Exception:
@@ -343,9 +373,11 @@ def _title_of(markup: str) -> str:
 
 
 def search_snippets(url: str, want: int = 3, hint: str = "") -> str:
-    """抓不到页面时，用搜索摘要兜底。"""
-    if not WEB.get("enabled"):
-        return ""
+    """抓不到页面时，用搜索摘要兜底。
+
+    不再看 ``[web] enabled``：联网开关已移除，该键只为旧配置兼容保留；搜索兜底
+    只受 ``[web] search_fallback`` 与工具权限控制。
+    """
     try:
         net.safe_url(url)            # 内网/回环一律不搜
     except ValueError:
@@ -402,6 +434,9 @@ def web_fetch(url: str) -> str:
 
     # 1) 直连（成功且正文够长才用）
     direct_ok = False
+    # 直连是否真的拿到了「2xx + 非空 + 非二进制」的页面：浏览器渲染兜底的准入条件。
+    # 直连失败 / 403 / 空响应时为 False —— 不再把错误页面交给独立网络客户端 Edge。
+    direct_seen = False
     title_hint = ""
     is_pdf = False
     pdf_raw = b""
@@ -410,6 +445,7 @@ def web_fetch(url: str) -> str:
         if looks_binary(body):
             tried.append("直连：返回了二进制内容")
         else:
+            direct_seen = bool(str(body or "").strip())
             text = _html_to_text(ctype, body)
             if looks_blocked(text):
                 tried.append("直连：疑似风控/登录页")
@@ -485,17 +521,25 @@ def web_fetch(url: str) -> str:
         except Exception as exc:  # noqa: BLE001
             tried.append(f"Jina：{exc}")
 
-    # 2) 浏览器渲染
+    # 2) 浏览器渲染：只对「直连确实拿到非空 2xx 页面」的 URL 兜底。直连失败 / 403 /
+    #    空响应不交给 Edge（保留 Jina/搜索兜底）；浏览器侧还有校验代理兜底。
     if mode != "off":
-        if not _render_fallback_allowed(body, url):
-            tried.append("浏览器渲染：页面含 meta refresh，出于 SSRF 防护跳过")
+        if not _render_fallback_allowed(body, url, direct_ok=direct_seen):
+            if not direct_seen:
+                tried.append("浏览器渲染：直连未成功（错误/空响应），出于 SSRF 防护跳过")
+            else:
+                tried.append("浏览器渲染：页面含 meta refresh 或内容为空，出于 SSRF 防护跳过")
         else:
             html, why = render_html(url)
             if html:
                 if not title_hint:
                     title_hint = _title_of(html)
                 text = htmltext.extract_main_text(html)
-                if looks_blocked(text):
+                if webproxy.REJECT_MARKER in html:
+                    # Edge 的 --dump-dom 拿到的是校验代理的 403 错误页（例如页面 meta
+                    # refresh 指向 127.0.0.1 被拒）：不当成正常正文返回给模型。
+                    tried.append("浏览器渲染：页面请求被校验代理拒绝（SSRF 防护）")
+                elif looks_blocked(text):
                     tried.append("浏览器渲染：遇到登录墙/风控页")
                 elif len(text.strip()) >= 40:
                     return finish(url, "text/html", text, "浏览器渲染")

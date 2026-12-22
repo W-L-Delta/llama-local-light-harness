@@ -261,7 +261,7 @@ def post_7_models_new(h, path, payload, A):
       `engram_mode=""` 或之后在控制台把位置改回「不启用」= 禁用（读侧忽略
       `engram_path`，不加载、不计预算）。主模型带内置表时也允许选外置表，
       启用后外置表替代内置表（llama.cpp --ple 的额外 shard 覆盖）。
-      外置表 + 空 mode 的读侧语义见 `modelcards_build._engram_fields` / `core.engram.budget`。
+      外置表 + 空 mode 的读侧语义见 `modelcards_fields._engram_fields` / `core.engram.budget`。
     """
     key = str(payload.get("key") or "").strip().lower()
     rel = str(payload.get("file") or "").strip()

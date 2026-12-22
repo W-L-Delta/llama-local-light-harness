@@ -169,9 +169,12 @@ function fillForm() {
       dry_base: "sDryBase", dry_allowed_length: "sDryAllowed",
       dry_penalty_last_n: "sDryLastN",
     };
+    // 无条件回填（空值回落 ""）：后端给每张卡补齐全部采样键，空串表示「用默认」。
+    // 以前只在非空时赋值，切到没设高级采样的卡会残留上一张卡的 seed/n_predict/mirostat，
+    // 「应用并重启」时就被写进新卡的段里。
     Object.keys(advMap).forEach((k) => {
       const el = $("#" + advMap[k]);
-      if (el && s[k] != null && s[k] !== "") el.value = s[k];
+      if (el) el.value = s[k] ?? "";
     });
     if ($("#sThinkMax")) $("#sThinkMax").value = (m && m.think_max_tok) || 0;
     const pool = d.pool || {};

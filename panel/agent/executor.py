@@ -131,8 +131,7 @@ class Executor:
 
         注意签名：**没有** level / workspace / role 参数——这三个只能来自 `view`。
         """
-        if signal is not None and signal.aborted:
-            raise ExecutionCancelled(signal.reason or "已取消")
+        _raise_if_aborted(signal)
 
         tool = str(name or "").strip()
         args = dict(arguments or {})
@@ -189,7 +188,7 @@ class Executor:
             return self._pending(tool, args, verdict, force=forced,
                                  force_reason=force_confirm)
 
-        return self._execute(tool, args)
+        return self._execute(tool, args, signal=signal)
 
     def resume(self, pending: Mapping[str, Any], *, signal: CancelSignal | None = None) -> ToolOutcome:
         """等操作者对一张票据的决定，再决定执行还是拒绝。
@@ -204,7 +203,9 @@ class Executor:
         if decision == "aborted":
             raise ExecutionCancelled("已取消")
         if decision == "allow":
-            return self._execute(tool, args, ticket=ticket)
+            # 审批通过后、真正执行前还有一次取消窗口：已停止就不再启动工具。
+            _raise_if_aborted(signal)
+            return self._execute(tool, args, ticket=ticket, signal=signal)
         reason = {
             "deny": "用户拒绝执行",
             "timeout": "审批超时，已拒绝执行",
@@ -221,6 +222,7 @@ class Executor:
         status = str((wait or {}).get("status") or "gone")
         answer = str((wait or {}).get("answer") or "")
         if status == "answered":
+            _raise_if_aborted(signal)
             return self._render("ask_user", ok=True, output="用户回答：" + answer)
         if status == "aborted":
             raise ExecutionCancelled("已取消")
@@ -235,25 +237,35 @@ class Executor:
 
     # -- 内部 ----------------------------------------------------------
 
-    def _execute(self, tool: str, args: Mapping[str, Any], *, ticket: str = "") -> ToolOutcome:
+    def _execute(self, tool: str, args: Mapping[str, Any], *, ticket: str = "",
+                 signal: CancelSignal | None = None) -> ToolOutcome:
+        _raise_if_aborted(signal)
         self.calls += 1
+        payload = {
+            "name": tool,
+            "args": dict(args),
+            # 下面三个是**服务端推导**的权威值；任何调用方都无法覆盖
+            "level": self.level,
+            "workspace": self.view.workspace,
+            "role": self.view.role,
+            "conv": self.view.conv,
+            "lang": self.lang,
+            "ticket": ticket,
+        }
+        if signal is not None:
+            # 执行面（tools_exec 的 run_command/run_python）可据此轮询中止并杀掉子进程；
+            # 其它工具/旧 runner 忽略这个可选键即可。
+            payload["should_stop"] = lambda: bool(signal.aborted)  # noqa: E731
         try:
-            result = self._call_runner({
-                "name": tool,
-                "args": dict(args),
-                # 下面三个是**服务端推导**的权威值；任何调用方都无法覆盖
-                "level": self.level,
-                "workspace": self.view.workspace,
-                "role": self.view.role,
-                "conv": self.view.conv,
-                "lang": self.lang,
-                "ticket": ticket,
-            })
+            result = self._call_runner(payload)
         except ExecutionCancelled:
             raise
         except Exception as exc:  # noqa: BLE001 - 与前端 `catch (e) { r2 = {ok:false, error} }` 对齐
+            _raise_if_aborted(signal)
             return self._render(tool, ok=False, error=str(exc) or exc.__class__.__name__)
 
+        # 执行期间被停止：结果作废（即使执行面已经跑完，也不能再进历史/事件）。
+        _raise_if_aborted(signal)
         if not isinstance(result, Mapping):
             return self._render(tool, ok=False, error="执行面返回了非法结果")
         if result.get("ok"):
@@ -419,6 +431,12 @@ class Executor:
             return text, False
         self._budget -= cap
         return text[:cap] + TRUNCATE_NOTE, True
+
+
+def _raise_if_aborted(signal: CancelSignal | None) -> None:
+    """取消信号已触发时抛 ExecutionCancelled（原因沿用 signal.reason）。"""
+    if signal is not None and signal.aborted:
+        raise ExecutionCancelled(str(getattr(signal, "reason", "") or "已取消"))
 
 
 def _default_requester(*args: Any, **kwargs: Any) -> Mapping[str, Any]:

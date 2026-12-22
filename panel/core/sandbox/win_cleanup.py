@@ -22,13 +22,19 @@ from .win_profiles import (
     _record_acl_targets,
     _remove_sid_ace,
     _shared_acl_targets,
+    _state_mark_error,
     _state_remove_matching,
 )
 
 def _cleanup_record(rec: Mapping[str, Any], *, extra_targets: list[str] | None = None,
                     prune_state: bool = True, delete_alias: bool = True,
                     state_path: str | os.PathLike[str] | None = None) -> dict[str, Any]:
-    """回收一条 profile：显式 ACE -> 别名 junction -> AppContainer profile -> 状态记录。"""
+    """回收一条 profile：显式 ACE -> 别名 junction -> AppContainer profile -> 状态记录。
+
+    只有 ACE 全部移除成功、别名确实删掉、profile 也确实删除后，才从状态文件删掉这条
+    记录。任一步失败都保留记录（写 last_error）供下次启动/退出重试 —— 账本丢了，
+    残留的显式 ACE 就再也定位不到 SID。
+    """
     name = str(rec.get("name") or "")
     sid = str(rec.get("sid") or "")
     ws = str(rec.get("workspace") or "")
@@ -54,14 +60,20 @@ def _cleanup_record(rec: Mapping[str, Any], *, extra_targets: list[str] | None =
 
     alias_existed = bool(alias) and os.path.lexists(alias)
     alias_removed = False
+    alias_failed = False
     if delete_alias and alias:
+        alias_err = ""
         try:
-            alias_removed, err = _remove_alias(alias)
+            alias_removed, alias_err = _remove_alias(alias)
         except Exception as exc:  # noqa: BLE001
             alias_removed = False
-            err = f"删除别名异常（{alias}）：{type(exc).__name__}: {exc}"
-        if err:
-            errors.append(err)
+            alias_err = f"删除别名异常（{alias}）：{type(exc).__name__}: {exc}"
+        if alias_err:
+            errors.append(alias_err)
+        if alias_err or (alias_existed and not alias_removed):
+            alias_failed = True
+            if not alias_err:
+                errors.append(f"删除别名失败（{alias}）：路径仍存在")
 
     profile_deleted = True
     if name:
@@ -73,27 +85,42 @@ def _cleanup_record(rec: Mapping[str, Any], *, extra_targets: list[str] | None =
         if err:
             errors.append(err)
 
+    cleanup_failed = bool(ace_errors or alias_failed or not profile_deleted)
     state_removed = 0
-    if prune_state and profile_deleted and (name or sid):
-        try:
-            state_removed = _state_remove_matching(
-                names={name} if name else set(), sids={sid} if sid else set(),
-                path=state_path)
-        except Exception as exc:  # noqa: BLE001
-            errors.append(f"更新状态文件失败：{type(exc).__name__}: {exc}")
+    state_kept = False
+    if prune_state and (name or sid):
+        if cleanup_failed:
+            # 账本不能丢：保留记录并记下最后一次错误，下次 cleanup / 启动清理再试。
+            state_kept = True
+            try:
+                _state_mark_error(names={name} if name else set(),
+                                  sids={sid} if sid else set(),
+                                  error="；".join(errors) or "cleanup failed",
+                                  path=state_path)
+            except Exception as exc:  # noqa: BLE001
+                errors.append(f"更新状态文件失败：{type(exc).__name__}: {exc}")
+        else:
+            try:
+                state_removed = _state_remove_matching(
+                    names={name} if name else set(), sids={sid} if sid else set(),
+                    path=state_path)
+            except Exception as exc:  # noqa: BLE001
+                state_kept = True
+                errors.append(f"更新状态文件失败：{type(exc).__name__}: {exc}")
 
     return {
         "name": name, "sid": sid,
         "acl_targets": len(targets), "ace_ok": ace_ok, "ace_errors": ace_errors,
         "alias_existed": alias_existed, "alias_removed": alias_removed,
         "profile_deleted": bool(profile_deleted), "state_removed": state_removed,
+        "state_kept": state_kept,
         "errors": errors,
     }
 
 
 _SUMMARY_KEYS = ("profiles", "profiles_deleted", "profiles_failed", "aliases",
                  "aliases_removed", "ace_targets", "ace_ok", "ace_errors",
-                 "state_entries_removed")
+                 "state_entries_removed", "state_kept")
 
 
 def _empty_summary() -> dict[str, Any]:
@@ -118,6 +145,8 @@ def _summarize(results: list[dict[str, Any]]) -> dict[str, Any]:
         out["ace_ok"] += int(rec.get("ace_ok") or 0)
         out["ace_errors"] += int(rec.get("ace_errors") or 0)
         out["state_entries_removed"] += int(rec.get("state_removed") or 0)
+        if rec.get("state_kept"):
+            out["state_kept"] += 1
         out["errors"].extend(rec.get("errors") or [])
     return out
 
@@ -136,7 +165,7 @@ def _failed_record(rec: Mapping[str, Any], exc: BaseException) -> dict[str, Any]
         "name": str(rec.get("name") or ""), "sid": str(rec.get("sid") or ""),
         "acl_targets": 0, "ace_ok": 0, "ace_errors": 0,
         "alias_existed": False, "alias_removed": False,
-        "profile_deleted": False, "state_removed": 0,
+        "profile_deleted": False, "state_removed": 0, "state_kept": False,
         "errors": [f"清理 profile 失败（{rec.get('name')}）：{type(exc).__name__}: {exc}"],
     }
 
@@ -289,6 +318,7 @@ def cleanup_all(extra_dirs: Any = None, extra_workspaces: Any = None, *,
         for rec_result in results:
             errors.extend(rec_result.get("errors") or [])
 
+        failed_links: set[str] = set()
         for link, _target in junctions:
             try:
                 removed, err = _remove_alias(link)
@@ -301,6 +331,7 @@ def cleanup_all(extra_dirs: Any = None, extra_workspaces: Any = None, *,
                 stats["junctions_removed"] += 1
             elif os.path.lexists(link):
                 stats["junctions_failed"] += 1
+                failed_links.add(os.path.normcase(os.path.abspath(str(link))))
 
         root = _alias_root()
         try:
@@ -310,11 +341,44 @@ def cleanup_all(extra_dirs: Any = None, extra_workspaces: Any = None, *,
         except OSError as exc:
             errors.append(f"删除空别名根失败（{root}）：{exc}")
 
+        # 只从状态账本删掉「确实清干净」的记录；ACE/别名/profile 任一步失败就保留
+        # 记录并写 last_error，避免像旧实现那样把唯一能定位 SID 的账本删掉。
+        clean_names: set[str] = set()
+        clean_sids: set[str] = set()
+        kept_names: set[str] = set()
+        kept_sids: set[str] = set()
+        for rec, res in zip(records.values(), results, strict=False):
+            rname = str(rec.get("name") or "")
+            rsid = str(rec.get("sid") or "")
+            alias_key = ""
+            if rec.get("alias"):
+                alias_key = os.path.normcase(os.path.abspath(str(rec.get("alias"))))
+            failed = (bool(res.get("errors")) or not res.get("profile_deleted")
+                      or bool(alias_key and alias_key in failed_links))
+            if failed:
+                if rname:
+                    kept_names.add(rname)
+                if rsid:
+                    kept_sids.add(rsid)
+            else:
+                if rname:
+                    clean_names.add(rname)
+                if rsid:
+                    clean_sids.add(rsid)
+
         removed_state = 0
         for path in state_paths:
-            if path.exists():
-                removed_state += _state_remove_matching(
-                    names=all_names, sids=set(records), path=path)
+            if not path.exists():
+                continue
+            removed_state += _state_remove_matching(
+                names=clean_names, sids=clean_sids, path=path)
+            if kept_names or kept_sids:
+                try:
+                    _state_mark_error(names=kept_names, sids=kept_sids,
+                                      error="；".join(errors) or "cleanup failed",
+                                      path=path)
+                except Exception as exc:  # noqa: BLE001
+                    errors.append(f"更新状态文件失败（{path}）：{type(exc).__name__}: {exc}")
         stats["state_entries_removed"] = removed_state
 
         with _PROFILE_LOCK:

@@ -1,6 +1,7 @@
 // i18n.js —— 控制台 i18n 逻辑：注册词表 + 语言切换后重渲染动态文案
-// 说明：词条数据按主题拆到 ui/i18n-en.js（界面/外壳类）与 ui/i18n-advice.js
-//      （动作/提示长句 + 调参建议），本文件不再内联词表。
+// 说明：词条数据按主题拆到 ui/i18n-en.js（界面/外壳/模型卡/参数）、
+//      ui/i18n-en-console.js（推荐/信任/沙箱/状态/日志/精调/改版）与
+//      ui/i18n-advice.js（动作/提示长句），本文件不再内联词表。
 //      静态 DOM 用 data-i18n / data-i18n-title / data-i18n-placeholder，
 //      动态文案用 I18N.t("中文源")。语言跟随聊天设置（localStorage["llama-lang"]），
 //      控制台不提供语言选择器；本页收到 storage 事件后由共享 i18n 自动切换。
@@ -11,6 +12,7 @@
 
   // 词条数据文件（ui.html 里先于本文件加载，纯数据挂在 window 上）
   I18N.register(window.UI_I18N_EN || {});
+  I18N.register(window.UI_I18N_EN_CONSOLE || {});
 
   // ---- 语言初始化：本脚本在 body 末尾加载（DOM 已解析），先按 localStorage 定语言。
   //      共享 i18n 之后还会在 DOMContentLoaded 再 apply 一次，重复执行无害。

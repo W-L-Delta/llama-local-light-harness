@@ -11,16 +11,34 @@
   }
 
   function approveTool(name, args, verdict) {
+    const v = verdict || {};
     const pol = trustPolicy();
-    // 种类 / 风险以后端判定为准（v0.2.5）；后端没给时才回落到本地映射
-    const kind = (verdict && verdict.kind) || toolKind(name);
-    const risk = (verdict && verdict.risk) || riskOf(name, args);
-    const kindText = I18N.t((verdict && verdict.kind_label) || KIND_LABEL[kind] || "工具");
-    const riskText = I18N.t((verdict && verdict.risk_label) || RISK_LABEL[risk] || risk);
-    const outside = risk === "high" && kind === "write";
+    // 风险以服务端判定为准：事件只带 reason/risks 时从两项推断越界/超限/高危，
+    // 本地 riskOf/outsideWorkspace 只作兜底（它们不剥引号、不展开 ~、不解析软链）。
+    const reason = String(v.reason || "").trim();
+    const risks = Array.isArray(v.risks) ? v.risks.map((x) => String(x || "")).filter(Boolean) : [];
+    const serverHigh = risks.length > 0 || /越出工作区|越界|超限|强制|上限/.test(reason);
+    // action 全量传入时 kind="approval" 是动作类型，不是工具类别；工具 kind 只在已知类别时采用。
+    const kind = v.toolKind || (KIND_LABEL[v.kind] ? v.kind : "") || toolKind(name);
+    const risk = v.risk || (serverHigh ? "high" : riskOf(name, args));
+    const kindText = I18N.t(v.kind_label || KIND_LABEL[kind] || "工具");
+    const riskText = I18N.t(v.risk_label || RISK_LABEL[risk] || risk);
+    const outside = typeof v.outside === "boolean" ? v.outside
+      : (/越出工作区|越界/.test(reason) || (risk === "high" && kind === "write"));
     const detail = outside
       ? I18N.t("模型想用 <b>{name}</b> 动<b>工作区之外</b>的内容", { name: esc(name) })
       : I18N.t("模型想执行一次{risk}的 <b>{name}</b>（{kind}）", { risk: riskText, name: esc(name), kind: kindText });
+    // 服务端判定给出的原因与高危标签逐条展示（纯文本转义，不拼未转义 HTML）。
+    const reasonHtml = reason
+      ? '<div class="approve-reason" role="note" style="margin-top:8px;padding:6px 9px;border-left:3px solid var(--amber);background:var(--sunken);font-size:12px;line-height:1.6">'
+        + esc(reason) + "</div>"
+      : "";
+    const risksHtml = risks.length
+      ? '<div class="approve-risks" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">'
+        + risks.map((r) => '<span class="approve-risk" style="padding:1px 8px;border:1px solid var(--danger-fg);border-radius:999px;color:var(--danger-fg);font-size:11.5px">'
+          + esc(r) + "</span>").join("")
+        + "</div>"
+      : "";
     // 询问策略说明：不同 ask 模式的「问法」完全不同，写错会让操作者以为程序坏了。
     // C 方案（既定）：never 下工作区内写 / 删 / shell 都不弹窗，只有越界路径与
     // 超限强制审批仍会问；弹窗只在真的需要确认时出现（越界 / 超限 / 其它 ask 模式）。
@@ -50,6 +68,7 @@
       dialog({
         title: I18N.t("{risk}操作：{kind}（{name}）", { risk: riskText, kind: kindText, name: name }),
         body: '<div style="font-size:12.5px;line-height:1.7">' + detail + "</div>" +
+              reasonHtml + risksHtml +
               '<pre class="approve-args">' + esc(shortJson(args, 1200)) + "</pre>" +
               askHint +
               '<div class="hintx">' + I18N.t("信任等级：{trust} · {ask}<br>不是权限——权限决定能不能用，信任等级只决定问不问、每个工具每轮能用几次",
@@ -230,9 +249,21 @@
     st.style.color = m ? "var(--dim)" : "var(--amber)";
   }
 
-  // 实时提问：卡片内嵌在当前回答气泡；提交后不等在这里，服务端会继续发 tool.result。
+  // 实时提问：卡片挂到 #thread（与历史 renderTrace 的 ask_user 卡片一致）。气泡会在下一轮
+  // startRound/finalizeRound 被整段覆写/移除，挂进气泡会把已答的问题一起清掉。
+  // 提交后不等在这里，服务端会继续发 tool.result。
   function showAskQuestion(bubble, action) {
     if (!bubble || !action) return null;
+    const thread = (document.getElementById && document.getElementById("thread"))
+      || (bubble.closest && bubble.closest(".row") && bubble.closest(".row").parentNode)
+      || bubble.parentNode || bubble;
+    const callId = String(action.callId || "");
+    if (callId && thread.querySelectorAll) {
+      for (const old of thread.querySelectorAll(".ask-card")) {
+        // 重连重放同一 call_id 时不重复挂卡片
+        if (old.dataset.callId === callId) return { card: old, status: old.querySelector(".ask-status") };
+      }
+    }
     const built = makeAskCard(action, true);
     built.card.dataset.ticket = String(action.ticket || "");
     const submit = async (cancel, value) => {
@@ -264,14 +295,16 @@
     built.card.querySelectorAll(".ask-option").forEach((b) => {
       b.onclick = () => submit(false, b.textContent || "");
     });
-    bubble.appendChild(built.wrap);
+    thread.appendChild(built.wrap);
     if (built.input && typeof built.input.focus === "function") built.input.focus();
     return built;
   }
 
   function settleAskUser(bubble, action) {
     if (!bubble || !action) return false;
-    const cards = bubble.querySelectorAll ? bubble.querySelectorAll(".ask-card") : [];
+    // 实时卡片在 #thread 顶层，不在气泡里（气泡可能已被下一轮换掉）。
+    const root = (document.getElementById && document.getElementById("thread")) || bubble;
+    const cards = root.querySelectorAll ? root.querySelectorAll(".ask-card") : [];
     let card = null;
     for (const c of cards) {
       if (c.dataset.callId === String(action.callId || "")) { card = c; break; }

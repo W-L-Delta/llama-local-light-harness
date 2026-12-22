@@ -9,6 +9,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+try:  # `-m unittest tests.x`（包模式）与 `discover -s tests`（tests 目录在 sys.path）两种入口都可用
+    from tests._console import console_en
+except ImportError:  # 直接 `python tests/test_x.py` 时只有 tests 目录在 sys.path 上
+    from _console import console_en
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "panel"))
 
@@ -117,7 +122,7 @@ class PanelEstimateMtpTest(unittest.TestCase):
 class MtpRecommendationUiTest(unittest.TestCase):
     def test_hint_and_budget_are_wired(self):
         form = (ROOT / "panel" / "assets" / "ui" / "render-form.js").read_text(encoding="utf-8")
-        en = (ROOT / "panel" / "assets" / "ui" / "i18n-en.js").read_text(encoding="utf-8")
+        en = console_en()
         rec = (ROOT / "panel" / "assets" / "ui" / "recommend.js").read_text(encoding="utf-8")
         doc = (ROOT / "docs" / "ARCHITECTURE.md").read_text(encoding="utf-8")
         self.assertIn("MTP 开启时一键推荐计入", form)

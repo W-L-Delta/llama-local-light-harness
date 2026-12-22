@@ -14,6 +14,11 @@ def read(name):
     return (CHAT / name).read_text(encoding="utf-8")
 
 
+def settings_src():
+    """设置弹窗源码：markup 已拆到 settings-markup.js，与 events-settings.js 的 handlers 合并检查。"""
+    return read("settings-markup.js") + "\n" + read("events-settings.js")
+
+
 class WelcomeStateTest(unittest.TestCase):
     def test_empty_state_uses_penrose_mark_and_large_heading(self):
         src = read("render-msg.js")
@@ -70,7 +75,7 @@ class WelcomeStateTest(unittest.TestCase):
 
     def test_default_user_label_is_me_and_welcome_says_here_is(self):
         self.assertIn('I18N.t("我")', read("render-msg.js"))
-        self.assertIn('data-i18n-placeholder="我"', read("events-settings.js"))
+        self.assertIn('data-i18n-placeholder="我"', settings_src())
         self.assertIn('"我": "Me"', read("i18n.js"))
         self.assertNotIn('"这里是": "This is me"', read("i18n.js"))
         self.assertIn('I18N.t("你好，这里是 TL Harness")', read("render-msg.js"))
@@ -126,8 +131,8 @@ class SidebarRefreshTest(unittest.TestCase):
 
     def test_directory_listing_feature_and_controls_are_removed(self):
         self.assertNotIn("chipListing", HTML)
-        self.assertNotIn('id="sWsListing"', read("events-settings.js"))
-        self.assertNotIn("includeListing", read("state.js") + read("events.js") + read("events-settings.js") + read("settings.js"))
+        self.assertNotIn('id="sWsListing"', settings_src())
+        self.assertNotIn("includeListing", read("state.js") + read("events.js") + settings_src() + read("settings.js"))
         self.assertNotIn("chipListing", read("render-sidebar.js") + read("events.js") + read("settings.js"))
         runtime = (ROOT / "panel" / "agent" / "runtime.py").read_text(encoding="utf-8")
         view = (ROOT / "panel" / "agent" / "view.py").read_text(encoding="utf-8")
@@ -255,17 +260,17 @@ class VisualTokenTest(unittest.TestCase):
         self.assertIn("#app.has-model-bg.bg-ink-light .chat .file-pill,", CSS)
         self.assertIn("#app.has-model-bg.bg-ink-dark .chat .file-pill,", CSS)
         self.assertIn(".bub .stream-raw .stream-chunk {", CSS)
-        # 流式代码仍不必修改（轮廓是继承的 text-shadow；agent-render 因 ask_user 接线与
-        # prompt.progress → prefill 的少量事件映射，上限随 bundle budget 一起调到 23KB）
+        # 流式代码仍不必修改（轮廓是继承的 text-shadow；agent-render 因 ask_user 接线、
+        # prompt.progress 映射与 FE-02/FE-21 启动锁/失败恢复，上限随 bundle budget 一起调到 24KB）
         renderer = read("agent-render.js")
         self.assertNotIn("decorateInkChips", renderer)
-        self.assertLess(len(renderer.encode("utf-8")), 23_000)
+        self.assertLess(len(renderer.encode("utf-8")), 24_000)
 
     def test_text_outline_setting_toggle_default_off(self):
         core = read("core.js")
         self.assertIn("textOutline: false", core)
         self.assertNotIn("textOutline: true", core)
-        settings_ui = read("events-settings.js")
+        settings_ui = settings_src()
         self.assertIn('id="sTextOutline"', settings_ui)
         self.assertIn('data-i18n="背景图文字加淡轮廓"', settings_ui)
         self.assertIn('data-i18n="关闭后仍按背景明暗自动切换黑/白字"', settings_ui)
@@ -287,11 +292,11 @@ class VisualTokenTest(unittest.TestCase):
         # 否则下方按钮会贴到输入框的焦点描边上；水平也留 10px。
         self.assertIn(".fld .rowline{display:flex;gap:10px}", CSS)
         self.assertIn(".fld .rowline + .rowline{margin-top:10px}", CSS)
-        self.assertIn('id="sSaveLlama"', read("events-settings.js"))
-        self.assertIn('id="sSaveRestartLlama"', read("events-settings.js"))
+        self.assertIn('id="sSaveLlama"', settings_src())
+        self.assertIn('id="sSaveRestartLlama"', settings_src())
 
     def test_settings_checkboxes_render_as_toggle_switches(self):
-        ui = read("events-settings.js")
+        ui = settings_src()
         self.assertIn('setMask.id = "settingsMask";', ui)
         for cid in ("sSysOverride", "sShowSpaces", "sTextOutline", "sStream"):
             self.assertIn('id="%s"' % cid, ui)
@@ -305,9 +310,9 @@ class VisualTokenTest(unittest.TestCase):
         self.assertIn('#settingsMask input[type="checkbox"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }', CSS)
 
     def test_tables_fill_their_scroll_border(self):
-        core = read("core.js")
-        self.assertIn('class="table-scroll"><table>', core)
-        self.assertIn("</table></div>", core)
+        markdown = read("markdown.js")
+        self.assertIn('class="table-scroll"><table>', markdown)
+        self.assertIn("</table></div>", markdown)
         self.assertIn(".bub .table-scroll { width: 100%;", CSS)
         self.assertIn(".bub .table-scroll table { display: table; width: 100%;", CSS)
 

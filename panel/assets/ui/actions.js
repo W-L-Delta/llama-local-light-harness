@@ -33,16 +33,26 @@
   if (autoMmBtn) {
     autoMmBtn.addEventListener("click", async () => {
       if (!promptModel) return;
+      const role = promptModel.role;
       autoMmBtn.disabled = true;
       try {
         const r = await fetch("/api/model-auto-mmproj", {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ role: promptModel.role }),
+          body: JSON.stringify({ role }),
         });
         const j = await r.json();
         if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
         toast(T("已配对视觉投影：{file}", { file: j.mmproj }));
         if (typeof refresh === "function") await refresh();
+        // 回包只回写仍属于请求那张卡的视图（切卡后不能用旧卡结果覆盖新卡表单）
+        if (promptModel && promptModel.role === role && state.selected === role) {
+          const m = state.data && state.data.models && state.data.models[role];
+          const mmEl = $("#mmprojFile");
+          if (mmEl && document.activeElement !== mmEl) mmEl.value = (m && m.mmproj) || j.mmproj || "";
+          const vEl = $("#vision");
+          if (m && vEl) vEl.disabled = !m.vision_ok;
+          if (typeof renderFormTextsFromState === "function") renderFormTextsFromState();
+        }
       } catch (e) {
         toast(e.message, true);
       } finally {
@@ -203,17 +213,23 @@
   // Engram（W3-07）：保存位置/外置表；只写 conf，重启交给「应用并重启」
   async function saveEngram(path) {
     const btn = $("#engramSave");
+    // 请求开始时锁定角色：切卡后回包只能回写原卡，不能串到新选中的卡
+    const role = state.selected;
     if (btn) btn.disabled = true;
     try {
       const r = await fetch("/api/model/engram", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ model: state.selected, mode: $("#engramMode").value, path: path }),
+        body: JSON.stringify({ model: role, mode: $("#engramMode").value, path: path }),
       });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
       toast(T("Engram 设置已保存；点「应用并重启」后生效"));
-      const m = state.data && state.data.models && state.data.models[state.selected];
+      const m = state.data && state.data.models && state.data.models[role];
       if (m) { m.engram_mode = j.engram_mode; m.engram_path_cfg = j.engram_path; }
+      // #engramStatus 依赖 /api/state 计算的 engram_present / engram_size / engram_error，
+      // 只改 mode/path 两个字段不够：重新拉状态后再按当前卡重绘文案。
+      if (typeof refresh === "function") await refresh();
+      if (state.selected === role && typeof renderFormTextsFromState === "function") renderFormTextsFromState();
     } catch (e) {
       toast(T("保存失败：{msg}", { msg: e.message }), true);
     } finally {

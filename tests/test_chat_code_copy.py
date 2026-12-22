@@ -9,7 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CSS = (ROOT / "web" / "assets" / "chat.css").read_text(encoding="utf-8")
-RENDER = (ROOT / "web" / "assets" / "chat" / "render-msg.js").read_text(encoding="utf-8")
+RENDER = (ROOT / "web" / "assets" / "chat" / "render-meta.js").read_text(encoding="utf-8")
 
 
 def _enhance_block():

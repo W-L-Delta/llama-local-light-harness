@@ -47,11 +47,23 @@ python scripts/release_build.py --release-tag v0.3.0 --linux-tag v0.3.0-linux
 - `git status` 只剩不入库的 `scripts/sync-linux-from-win.sh`；
 - 本机完整测试通过，或已用最终提交的 CI 全量结果替代；
 - 确认 `dist/` 里的新资产时间/校验和，旧 v0.2.x / 旧 v0.3.0 zip 不要误传；
+- **发布说明先做 published 副本**：`docs/release-notes-v0.3.0.md` 里的 docs 链接是仓库内相对链接，
+  直接 `--notes-file` 传到 GitHub Release 正文会按 Release 页面解析成 404。仓库里的历史 release notes
+  保持原样不改；先复制一份临时副本（建议放 `dist/release-notes-v0.3.0-published.md`，属未入库构建产物），
+  把相对 docs 链接替换成 GitHub main 绝对 URL（如
+  `https://github.com/W-L-Delta/llama-local-light-harness/blob/main/docs/INSTALL.md`），确认副本里不再有
+  `](INSTALL.md)` 这类相对链接，再用副本 `--notes-file`。
 - 在 `v0.3.0` tag 上建**一个** Release，只挂两个资产（`v0.3.0-linux` 不单独建 Release）：
 
-```bash
-gh release create v0.3.0 dist/TLH-v0.3.0-win.zip dist/TLH-v0.3.0-linux.zip \
-  --title "v0.3.0 — TL Harness v0.3.0" --notes-file docs/release-notes-v0.3.0.md
+```powershell
+# 生成 published 副本：4 个 docs 相对链接 → GitHub main 绝对 URL（也可用 sed/手动替换）
+$notes = "dist/release-notes-v0.3.0-published.md"
+(Get-Content docs/release-notes-v0.3.0.md -Raw) `
+  -replace '\]\((INSTALL|CONFIG|TOOLS|USAGE)\.md\)', '](https://github.com/W-L-Delta/llama-local-light-harness/blob/main/docs/$1.md)' |
+  Set-Content -Path $notes -Encoding UTF8
+
+gh release create v0.3.0 dist/TLH-v0.3.0-win.zip dist/TLH-v0.3.0-linux.zip `
+  --title "v0.3.0 — TL Harness v0.3.0" --notes-file $notes
 ```
 
 发布后核对 Release 的资产名/大小/SHA-256，并确认 Release 页面没有混入示例图片或旧资产。发布记录与即时的 SHA-256

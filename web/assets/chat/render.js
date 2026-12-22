@@ -8,7 +8,10 @@
     const settingsOpen = !!(window.setMask && window.setMask.style.display !== "none");
     renderWs(); renderConvs(); renderHeader(); renderChat();
     if (!settingsOpen) fillSettings();
+    else if (typeof window.refreshSettingsTexts === "function") window.refreshSettingsTexts();
     updatePermChip(); refreshCtx();
+    // 切换会话/新建/切工作区/重绘后按当前会话重拉自动批准，权限气泡与菜单才跟得上。
+    if (typeof window.refreshApproval === "function") void window.refreshApproval();
     if (typeof window.syncStreamMirror === "function") window.syncStreamMirror();
     if (typeof window.refreshBusyUI === "function") window.refreshBusyUI();
     if (window.I18N) I18N.apply(document);

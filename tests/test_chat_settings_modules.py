@@ -4,7 +4,9 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-EV = (ROOT / "web" / "assets" / "chat" / "events-settings.js").read_text(encoding="utf-8")
+# 设置弹窗源码 = markup（settings-markup.js，先加载）+ handlers（events-settings.js）。
+EV = ((ROOT / "web" / "assets" / "chat" / "settings-markup.js").read_text(encoding="utf-8") + "\n" +
+      (ROOT / "web" / "assets" / "chat" / "events-settings.js").read_text(encoding="utf-8"))
 SET = (ROOT / "web" / "assets" / "chat" / "settings.js").read_text(encoding="utf-8")
 CORE = (ROOT / "web" / "assets" / "chat" / "core.js").read_text(encoding="utf-8")
 SKINS = (ROOT / "web" / "assets" / "chat" / "skins.js").read_text(encoding="utf-8")

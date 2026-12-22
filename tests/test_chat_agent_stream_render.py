@@ -14,7 +14,11 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-RENDER_MSG = (ROOT / "web" / "assets" / "chat" / "render-msg.js").read_text(encoding="utf-8")
+# 消息渲染源码 = render-meta.js（先加载：底栏/失败提示/复制）+ render-msg.js（气泡/线程/欢迎态）。
+RENDER_MSG = "\n".join(
+    (ROOT / "web" / "assets" / "chat" / name).read_text(encoding="utf-8")
+    for name in ("render-meta.js", "render-msg.js")
+)
 AGENT_RENDER = (ROOT / "web" / "assets" / "chat" / "agent-render.js").read_text(encoding="utf-8")
 
 

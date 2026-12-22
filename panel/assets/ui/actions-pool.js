@@ -113,6 +113,12 @@
       refresh();
       return;
     }
+    // 点「常驻」文字/标签（不是 checkbox 本体）：让 <label> 的原生激活去转发点击，
+    // 这里不能落到下面的切卡分支（否则顺带弹 dirty 确认并覆盖未保存编辑）。
+    if (ev.target.closest(".m-pool")) return;
+    // 删卡由 render-card.js 的 document 级 [data-del] 监听处理；这里直接放行，
+    // 同样不能穿透到切卡分支（否则点 × 先触发一次切卡/dirty 确认）。
+    if (ev.target.closest("[data-del]")) return;
     const rename = ev.target.closest("[data-rename]");
     if (rename) {
       ev.stopPropagation();
@@ -155,19 +161,27 @@
       ev.stopPropagation();
       const ok = window.confirm(T("把 base 的模型、参数、别名搬成一张普通卡？转换后 base 变成空占位槽；旧会话仍用同一个模型 ID，不用重选。"));
       if (!ok) return;
+      let promotedRole = "";
       try {
         const jr = await api("/api/models/promote-base", {
           method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
         });
         toast(T("base 已转成普通卡：{role}", { role: jr.role || "" }));
         if (jr.role) {
+          promotedRole = jr.role;
           state.selected = jr.role;
           if (typeof setApplyNote === "function") setApplyNote("");
         }
       } catch (err) {
         toast(T("转换失败：{msg}", { msg: err.message }), true);
       }
-      refresh();
+      await refresh();
+      // 转卡后 base 被清空、新卡接管原配置：必须按新 role 重填表单并让 promptModel
+      // 指向新卡，否则提示词/显示名/思考上限/模型文件等自动保存仍写到已清空的 base。
+      if (promotedRole && typeof fillForm === "function") {
+        if (state.data && state.data.models && state.data.models[promotedRole]) fillForm();
+        else if (typeof promptModel !== "undefined") promptModel = null;
+      }
       return;
     }
     const card = ev.target.closest(".model");
@@ -186,4 +200,25 @@
     fillForm();
     if (typeof renderTrust === "function") renderTrust();
     if (typeof refreshTips === "function") refreshTips();
+  });
+
+  // 模型卡键盘可达：卡片本身 role=button/tabindex=0，改名/复制/删除也各自可聚焦。
+  // Enter/Space 走原生 click 的同一套委托（改名/复制/删卡/切卡都复用上面的处理），
+  // 不重复实现逻辑；焦点在 checkbox/按钮等原生控件上时不拦截。
+  $("#modelList").addEventListener("keydown", (ev) => {
+    if (ev.key !== "Enter" && ev.key !== " " && ev.key !== "Spacebar") return;
+    if (ev.repeat || ev.isComposing) return;
+    const target = ev.target;
+    if (!target || typeof target.closest !== "function") return;
+    const action = target.closest(".m-rename, .m-copy, .m-del");
+    if (action) {
+      ev.preventDefault();
+      if (typeof action.click === "function") action.click();
+      return;
+    }
+    const card = target.closest(".model");
+    if (card && target === card) {
+      ev.preventDefault();
+      if (typeof card.click === "function") card.click();
+    }
   });
