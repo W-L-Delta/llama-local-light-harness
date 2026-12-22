@@ -18,7 +18,7 @@
     if (typeof window.agentAfterRender === "function") window.agentAfterRender();
   }
 
-  // 下拉选项的签名：内容不变时 connect() 不重建 <option>（F-09）。
+  // 下拉选项的签名：内容不变时 connect() 不重建 <option>。
   // 8 秒轮询重建会触发共享下拉的 MutationObserver 刷新，把正在浏览的高亮/焦点拉回选中项。
   function modelListSignature(list) {
     const cat = (modelCatalog || []).map((c) => {
@@ -50,7 +50,7 @@
       const keep = sel.value;
       const sig = modelListSignature(list);
       // 菜单打开中：即使列表变了也推迟重建，等下一轮（8s 后）菜单关了再重建；
-      // 列表没变：直接跳过，不重置正在浏览的高亮/键盘焦点（F-09）。
+      // 列表没变：直接跳过，不重置正在浏览的高亮/键盘焦点。
       if (sel.dataset.sig !== sig && !modelMenuOpen(sel)) {
         sel.innerHTML = "";
         const seen = new Set();

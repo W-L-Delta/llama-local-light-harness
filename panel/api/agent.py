@@ -91,10 +91,8 @@ def post_0_agent_run(h, path, payload, A):  # noqa: N802 - 路由函数命名跟
     })
 
 
-# SSE 帧/订阅、准入后写入与失败收尾在 agent.http_support；这里保留私有别名。
-_sse_frame = http_support.sse_frame
+# SSE 订阅、准入后写入与失败收尾在 agent.http_support；这里保留私有别名。
 _serve_job = http_support.serve_job
-_emit_terminal = http_support.emit_terminal
 _commit_start = http_support.commit_start
 _record_failed_turn = http_support.record_failed_turn
 
@@ -183,9 +181,17 @@ def post_1b_agent_attach(h, path, payload, A):  # noqa: N802
     job = agent_runs.get(conv, str(payload.get("turn_id") or "").strip())
     if job is None:
         return h._error("没有可恢复的进行中回合", 404)
-    try:
-        since = int(payload.get("since") or 0)
-    except (TypeError, ValueError):
+    raw_since = payload.get("since")
+    if raw_since is None or raw_since == "":
+        since = 0
+    elif isinstance(raw_since, bool):
+        return h._error("since 必须是非负整数", 400)
+    elif isinstance(raw_since, int):
+        since = raw_since
+    elif isinstance(raw_since, str) and raw_since.strip().isascii() \
+            and raw_since.strip().isdigit():
+        since = int(raw_since.strip())
+    else:
         return h._error("since 必须是非负整数", 400)
     if since < 0 or since > job.count():
         return h._error("since 超出范围", 400)

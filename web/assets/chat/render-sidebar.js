@@ -15,7 +15,7 @@
     state.workspaces.forEach((w) => {
       const el = document.createElement("div");
       el.className = "ws" + (w.id === state.activeWs ? " active" : "");
-      // 键盘可访问性（P2-13）：整行可 Tab 聚焦，Enter/Space 等同点击；
+      // 键盘可访问性：整行可 Tab 聚焦，Enter/Space 等同点击；
       // 行内的重命名/删除也是独立可聚焦按钮（span 用 role=button 模拟）。
       el.innerHTML = WS_ICON + '<span class="nm"></span>'
         + '<span class="ren" role="button" tabindex="0" title="' + I18N.t("重命名工作区")
@@ -32,7 +32,7 @@
         if (w.id === state.activeWs) return;
         saveDraft();
         // 切工作区不中止模型回答；答完的会话仍在后台运行，回来可继续看实时内容。
-        clearAttachments();   // 切工作区：A 的待发附件不能带到 B（P2-17）
+        clearAttachments();   // 切工作区：A 的待发附件不能带到 B
         state.activeWs = w.id;
         state.activeConv = w.convs[0].id;
         save(); renderAll(); applyDraft();
@@ -65,7 +65,7 @@
     });
     const head = $("convHead");
     if (head) {
-      // 动态文案（带工作区名）：apply 不再覆盖；语言切换由 renderAll→renderWs 重写（F-01）
+      // 动态文案（带工作区名）：apply 不再覆盖；语言切换由 renderAll→renderWs 重写
       head.setAttribute("data-i18n-dynamic", "1");
       head.textContent = I18N.t("会话 · {name}", { name: wsNameText(ws()) });
     }
@@ -127,7 +127,7 @@
     target.convs.unshift(c);
     state.activeWs = target.id;
     state.activeConv = c.id;
-    clearAttachments();   // 会话被移动到别的工作区：待发附件属于旧上下文（P2-17）
+    clearAttachments();   // 会话被移动到别的工作区：待发附件属于旧上下文
     save(); renderAll(); applyDraft();
     toast(I18N.t("已移动到「{name}」", { name: wsNameText(target) }));
   }
@@ -151,7 +151,7 @@
       },
     });
     if (!box) return;
-    // 空名或直接接受翻译后的默认标题「新会话」时，存储仍写中文哨兵（F-03）
+    // 空名或直接接受翻译后的默认标题「新会话」时，存储仍写中文哨兵
     c.title = (!box.name || box.name === I18N.t("新会话"))
       ? window.LEGACY_DEFAULTS.convTitle : box.name;
     save(); renderConvs(); renderHeader();
@@ -168,7 +168,7 @@
         input.value = wsNameText(w);
         const submit = () => {
           const val = input.value.trim();
-          // 输入框显示的是翻译后的名字：没改就保留原中文哨兵，避免把 Default workspace 落盘（F-03）；
+          // 输入框显示的是翻译后的名字：没改就保留原中文哨兵，避免把 Default workspace 落盘；
           // 清空仍按旧行为回落到默认名「工作区」（由下面 w.name 赋值兜底）。
           const keep = val === wsNameText(w);
           close({ name: keep ? w.name : val });
@@ -260,7 +260,7 @@
         if (c.id === state.activeConv) return;
         saveDraft();
         // 切会话不中止模型回答；发送准入由 canStartTurn 按模型/加载状态拦截。
-        clearAttachments();   // 切会话：A 的待发附件不能带到 B（P2-17）
+        clearAttachments();   // 切会话：A 的待发附件不能带到 B
         state.activeConv = c.id;
         save(); renderAll(); applyDraft();
         $("input").focus();

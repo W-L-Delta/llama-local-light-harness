@@ -192,7 +192,7 @@
     state.selected = card.dataset.role;
     // 「一键推荐已写入（未重启）」只属于写它的那张卡；切卡就清掉。
     if (typeof setApplyNote === "function") setApplyNote("");
-    // 切卡要立刻重绘权限卡并清掉上一张卡的「自定义」草稿（控制台 P2-4）：
+    // 切卡要立刻重绘权限卡并清掉上一张卡的「自定义」草稿：
     // 否则 2.5s 轮询之前这里仍显示上一张卡的权限，期间保存会把旧卡的 ask/steps
     // 写到新卡上。renderTrust 依赖 state.selected，所以必须在赋值之后调用。
     if (typeof resetTrustDraft === "function") resetTrustDraft();

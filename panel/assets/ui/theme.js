@@ -86,7 +86,7 @@
       wv.postMessage(JSON.stringify({
         type: "theme", caption: caption, text: text, border: border,
         // 显式给强调色：以前靠「border 位置传的就是 accent」这条隐式约定，
-        // 浮出窗口/菜单各猜各的（审计 P3-24）。
+        // 浮出窗口/菜单各猜各的。
         accent: accent || border,
       }));
     } catch (e) {}

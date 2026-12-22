@@ -27,7 +27,6 @@ from pathlib import Path
 
 UNIT = "tlh-server"
 KEEPALIVE_TIMER = "tlh-keepalive.timer"
-KEEPALIVE_SERVICE = "tlh-keepalive.service"
 SHOW_PROPS = "LoadState,UnitFileState,ActiveState,MainPID,ActiveEnterTimestampMonotonic"
 _CACHE = {"scope": "", "at": 0.0}
 _TTL = 60.0

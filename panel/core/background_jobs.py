@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import os
 import secrets
-import shutil
 import signal
 import subprocess
 import tempfile
@@ -76,7 +75,7 @@ class BackgroundJobs:
         for key in background_limits.finished_to_drop(self._jobs, now, KEEP_FINISHED_SECONDS):
             job = self._jobs.pop(key, None)
             if job:
-                shutil.rmtree(job.log_dir, ignore_errors=True)
+                background_limits.remove_job_dir(job.log_dir)
 
     def _cleanup_old_dirs(self, workspace: str, now_wall: float) -> None:
         """只回收 TLH 自己建的后台任务目录（严格命名 + 仅含日志/取消标记）。"""
@@ -129,7 +128,11 @@ class BackgroundJobs:
                 if job.status != "running":
                     return
             try:
-                with open(flag, "x", encoding="ascii") as fh:
+                if background_limits.is_link_path(job.log_dir):
+                    return
+                fd = os.open(str(flag), os.O_WRONLY | os.O_CREAT | os.O_EXCL
+                             | getattr(os, "O_NOFOLLOW", 0), 0o600)
+                with os.fdopen(fd, "w", encoding="ascii") as fh:
                     fh.write(f"{time.time():.3f}\n")
                 return
             except FileExistsError:
@@ -359,13 +362,15 @@ def _kill_process_tree(proc: subprocess.Popen) -> None:
             pass
 
 
-def _read_capped_pipe(proc: subprocess.Popen, log_path: Path, terminate=None) -> dict[str, str]:
-    """把子进程 stdout/stderr 持续写入日志，超过上限就杀进程树。"""
+def _read_capped_pipe(proc: subprocess.Popen, log_path: Path, terminate=None,
+                      log_file=None) -> dict[str, str]:
+    """把子进程 stdout/stderr 持续写入日志（优先用已校验的 log_file 句柄），超限杀进程树。"""
     state = {"truncated": "0"}
     total = 0
     over = False
     try:
-        with open(log_path, "wb") as fh:
+        fh = log_file if log_file is not None else open(log_path, "wb")
+        with fh:
             while True:
                 try:
                     data = os.read(proc.stdout.fileno(), 65536)
@@ -412,22 +417,30 @@ def tool_run_command_bg(args: dict, workspace: str, level: str, web_ok: bool | N
     rel = str(args.get("_log_file") or "").strip()
     if not rel or os.path.isabs(rel) or ".." in Path(rel).parts:
         return {"ok": False, "tool": "run_command_bg", "error": "非法日志路径"}
-    target = (Path(workspace) / rel).resolve()
     root = Path(workspace).resolve()
+    if background_limits.log_path_has_link(root, rel):
+        return {"ok": False, "tool": "run_command_bg",
+                "error": "日志目录是符号链接/junction，拒绝写入"}
+    target = (Path(workspace) / rel).resolve()
     try:
         target.relative_to(root)
     except ValueError:
         return {"ok": False, "tool": "run_command_bg", "error": "日志路径越界"}
+    if background_limits.log_path_has_link(root, target.relative_to(root).as_posix()):
+        return {"ok": False, "tool": "run_command_bg",
+                "error": "日志目录是符号链接/junction，拒绝写入"}
     try:
         timeout = float(args.get("_timeout") or JOB_TIMEOUT)
     except (TypeError, ValueError):
         timeout = JOB_TIMEOUT
     cancel_flag = target.parent / CANCEL_FILE_NAME
+    log_fh = None
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
         if cancel_flag.exists():
             return {"ok": False, "tool": "run_command_bg", "cancelled": True,
                     "exit_code": None, "error": "已按要求停止后台任务"}
+        log_fh = background_limits.open_log_no_follow(target, root)
         proc = subprocess.Popen(
             local_tools._shell_argv(cmd), stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -436,9 +449,13 @@ def tool_run_command_bg(args: dict, workspace: str, level: str, web_ok: bool | N
             cwd=workspace or None,
         )
     except Exception as exc:  # noqa: BLE001
+        if log_fh is not None:
+            log_fh.close()
         return {"ok": False, "tool": "run_command_bg", "error": f"{type(exc).__name__}: {exc}"}
+    state: dict[str, str] = {}
     pump = threading.Thread(
-        target=lambda: _read_capped_pipe(proc, target, lambda: _kill_process_tree(proc)),
+        target=lambda: state.update(_read_capped_pipe(
+            proc, target, lambda: _kill_process_tree(proc), log_fh)),
         daemon=True,
     )
     pump.start()
@@ -481,13 +498,8 @@ def tool_run_command_bg(args: dict, workspace: str, level: str, web_ok: bool | N
         return {"ok": False, "tool": "run_command_bg", "timed_out": True,
                 "error": f"后台命令运行超过 {timeout:g} 秒，已终止",
                 "exit_code": code}
-    # 输出超限时 reader 会杀进程，进程通常以非零退出；用标记返回给 manager。
-    truncated = False
-    try:
-        tail = target.read_bytes()[-200:]
-        truncated = b"output limit reached" in tail
-    except OSError:
-        pass
+    # 输出超限由 reader 直接报告（不再回读可能已被替换的日志路径）。
+    truncated = state.get("truncated") == "1"
     if truncated:
         return {"ok": False, "tool": "run_command_bg", "output_limit": True,
                 "error": f"后台命令输出超过 {MAX_LOG_BYTES} 字节，已终止",

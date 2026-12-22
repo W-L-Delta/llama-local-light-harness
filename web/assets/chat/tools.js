@@ -1,5 +1,5 @@
 (function () {
-// tools.js —— 浏览器侧只剩"入口"（阶段 4 之后）
+// tools.js —— 浏览器侧只剩"入口"（控制面已迁到服务端）
 //
 // 旧控制面（直连推理服务、解析上游 SSE、多轮工具循环、客户端 prompt 组装、
 // 权限签名提醒）已经整体搬到面板：见 panel/agent/ 的 events / prompt / transport / executor / loop。

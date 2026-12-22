@@ -159,7 +159,7 @@ def external_table_info(path_str: str) -> dict:
 def validate_external(model_path: str, table_path: str) -> str:
     """校验外置 Engram 表；返回错误文案，空串 = 通过（W3-04）。
 
-    规则（与 `P §9.4` 一致，外部表覆盖内置表的修正）：
+    规则（外部表覆盖内置表）：
     - 文件必须存在、是 `.gguf`、能解析出 `per_layer_token_embd.weight`；
     - 路径不能含引号/逗号/空格（`--ple` 会被命令行拆开）；
     - 不能是主模型文件本身，也不能是主模型的分片；

@@ -6,17 +6,33 @@ tools.run() 统一裁剪）或 dict（_err 错误）；成功/失败的字段文
 """
 from __future__ import annotations
 
-import fnmatch
+import json
+import os
 import re
 import shutil
+import subprocess
+import sys
 from pathlib import Path
 
+from core import grep_scan
 from core.panelhwinfo import decode_bytes
 from core.paths import inside, resolve_path
 from core.sandbox.contract import SANDBOX_TMP_PREFIX
-from tools_catalog import LEVELS, MAX_GREP_HITS, MAX_READ_BYTES, level_of
+from tools_catalog import (
+    CREATE_NO_WINDOW,
+    LEVELS,
+    MAX_GREP_HITS,
+    MAX_READ_BYTES,
+    level_of,
+)
 
 from tools_common import _err
+
+# grep 的正则在宿主进程里跑在独立子进程中；超过这个秒数就 kill，防止灾难性回溯
+# 持 GIL 把整个面板卡死。子进程脚本与环境标记见 core/grep_scan.py。
+GREP_TIMEOUT = 5
+_GREP_SCAN = Path(__file__).resolve().parent / "core" / "grep_scan.py"
+_WORKER_PATH = Path(__file__).resolve().parent / "core" / "sandbox" / "worker.py"
 
 
 def _resolve(workspace: str, rel: str, level: str) -> Path:
@@ -91,45 +107,90 @@ def _tool_glob(args: dict, workspace: str, level: str, web_ok: bool | None = Non
     return f"共 {len(hits)} 个文件（只显示前 400）\n" + "\n".join(hits[:400])
 
 
+def _in_sandbox_worker() -> bool:
+    """当前进程是否是沙箱 worker（是则 grep 进程内扫描，不再递归起子进程）。
+
+    Linux worker 由 adapter 显式设置 TLH_SANDBOX_PLUGIN；Windows adapter 的
+    _worker_env 没有这个变量，所以再按 __main__ 的脚本路径认 core/sandbox/worker.py。
+    """
+    if os.environ.get("TLH_SANDBOX_PLUGIN"):
+        return True
+    main_file = getattr(sys.modules.get("__main__"), "__file__", None)
+    if not main_file:
+        return False
+    try:
+        return Path(main_file).resolve() == _WORKER_PATH
+    except (OSError, RuntimeError):
+        return False
+
+
+def _grep_request(root: Path, pattern, include) -> bytes:
+    """把扫描参数序列化给 grep_scan 子进程（ASCII JSON，孤立代理字符也能安全传）。"""
+    return json.dumps({
+        "root": str(root),
+        "pattern": pattern,
+        "include": include,
+        "max_read_bytes": MAX_READ_BYTES,
+        "max_hits": MAX_GREP_HITS,
+        "max_files": grep_scan.MAX_FILES,
+        "sandbox_prefix": SANDBOX_TMP_PREFIX,
+    }, ensure_ascii=True).encode("utf-8")
+
+
+def _grep_in_subprocess(root: Path, pattern, include):
+    """宿主进程里用独立子进程扫描并设硬超时；成功返回 {"ok": True, ...}，失败返回 _err。"""
+    try:
+        done = subprocess.run(
+            [sys.executable, "-I", "-B", str(_GREP_SCAN)],
+            input=_grep_request(root, pattern, include),
+            capture_output=True, timeout=GREP_TIMEOUT, creationflags=CREATE_NO_WINDOW,
+        )
+    except subprocess.TimeoutExpired:
+        # subprocess.run 超时会 kill 子进程并等它退出；正则回溯卡在子进程里，面板线程不受影响。
+        return _err("grep", f"正则匹配超时（可能是灾难性回溯），已中止：{GREP_TIMEOUT} 秒内没跑完",
+                    "简化 pattern：避免嵌套量词（如 (a+)+），先用普通关键字或更短的模式")
+    except OSError as exc:
+        return _err("grep", f"grep 子进程启动失败：{type(exc).__name__}: {exc}",
+                    "重试一次；仍失败请重启面板，或先用 read_file 查看文件")
+    stderr = (done.stderr or b"").decode("utf-8", "replace").strip()
+    if done.returncode != 0:
+        return _err("grep", f"grep 子进程异常退出（exit={done.returncode}）："
+                            f"{stderr[-300:] or '（无错误输出）'}",
+                    "重试一次；仍失败请缩小 path/include，或先用 read_file 查看文件")
+    try:
+        payload = json.loads((done.stdout or b"").decode("utf-8", "replace"))
+    except ValueError:
+        return _err("grep", "grep 子进程返回了无法解析的结果", "重试一次；仍失败请重启面板")
+    if not isinstance(payload, dict) or payload.get("ok") is not True:
+        detail = payload.get("error") if isinstance(payload, dict) else ""
+        return _err("grep", f"grep 扫描失败：{detail or '未知错误'}",
+                    "先搜普通关键字；括号、点、加号这类字符记得转义")
+    hits, scanned, full = payload.get("hits"), payload.get("scanned"), payload.get("full")
+    if (not isinstance(hits, list) or not all(isinstance(h, str) for h in hits)
+            or not isinstance(scanned, int) or not isinstance(full, bool)):
+        return _err("grep", "grep 子进程返回的结果格式不对", "重试一次；仍失败请重启面板")
+    return {"ok": True, "hits": hits, "scanned": scanned, "full": full}
+
+
 def _tool_grep(args: dict, workspace: str, level: str, web_ok: bool | None = None):
     root = _resolve(workspace, args.get("path") or ".", level)
     pattern = args.get("pattern") or ""
     include = args.get("include") or "*"
     try:
-        rx = re.compile(pattern)
+        re.compile(pattern)
     except re.error as exc:
         return _err("grep", f"正则写错了：{exc}", "先搜普通关键字；括号、点、加号这类字符记得转义")
-    hits, scanned = [], 0
-    full = False
-    for path in root.rglob("*"):
-        if full:
-            break
-        if not path.is_file():
-            continue
-        if _is_sandbox_tmp(path, root):  # 沙箱内部 TEMP/HOME 不参与文件搜索
-            continue
-        if not inside(root, path):      # is_file() 会跟随符号链接
-            continue
-        if not fnmatch.fnmatch(path.name, include):
-            continue
-        try:
-            if path.stat().st_size > MAX_READ_BYTES:
-                continue
-        except OSError:
-            continue
-        scanned += 1
-        if scanned > 3000:
-            break
-        try:
-            for n, line in enumerate(decode_bytes(path.read_bytes()).splitlines(), 1):
-                if rx.search(line):
-                    rel = str(path.relative_to(root)).replace("\\", "/")
-                    hits.append(f"{rel}:{n}: {line.strip()[:200]}")
-                    if len(hits) >= MAX_GREP_HITS:
-                        full = True
-                        break
-        except OSError:
-            continue
+    if _in_sandbox_worker():
+        # 沙箱 worker 本身已有 120 秒硬超时；在 worker 内直接扫，不再递归 spawn 子进程。
+        result = {"ok": True, **grep_scan.scan(
+            root, pattern, include=include, max_read_bytes=MAX_READ_BYTES,
+            max_hits=MAX_GREP_HITS, max_files=grep_scan.MAX_FILES,
+            sandbox_prefix=SANDBOX_TMP_PREFIX)}
+    else:
+        result = _grep_in_subprocess(root, pattern, include)
+    if result.get("ok") is not True:
+        return result
+    hits, scanned, full = result["hits"], result["scanned"], result["full"]
     if not hits:
         return f"（没有命中；扫描了 {scanned} 个文件）"
     extra = "（已达上限，缩小 pattern 或 include 再看）" if full else ""

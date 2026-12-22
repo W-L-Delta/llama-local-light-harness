@@ -77,7 +77,7 @@ def main(argv: list[str] | None = None, *, transport=None, executor=None,
         print(f"无法确定会话权限：{exc}", file=sys.stderr)
         return EXIT_FAIL
 
-    prompt_input = _prompt_input(view)          # 已含目录清单（runtime 里算好）
+    prompt_input = _prompt_input(view)          # 目录清单已删除：runtime 固定 include_listing=False
     executor = executor or _executor(view, args.allow_write, args.allow_full)
     tools = _tool_schema(view, getattr(executor, "cap", ""))
     chat_kwargs = _thinking_kwargs(view)

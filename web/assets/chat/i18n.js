@@ -315,7 +315,7 @@ I18N.register({
   "（生成中断，回答不完整）": "(Generation was interrupted; the answer is incomplete)",
   "重新生成": "Regenerate",
   "删除本轮": "Delete this turn",
-  // ---- P2-9/12/13/15/16/19：失败落库、流式思考、键盘提示、回答底栏、队列 ----
+  // ---- 失败落库、流式思考、键盘提示、回答底栏、队列 ----
   "思考中…": "Thinking…",
   "看起来是模型输出被截断（单次生成上限 {n} token），工具调用参数不完整。可以把任务拆小（例如分章写入），或点输入区的单轮上限按钮调大。":
     "The model output looks truncated (max {n} tokens per reply), so the tool call arguments are incomplete. Split the task (e.g. write chapter by chapter) or raise the limit with the max-token pill in the composer.",
@@ -333,7 +333,7 @@ I18N.register({
   "这条排队消息没有发出去，已放回队列":
     "This queued message was not sent; it has been put back in the queue.",
   "工具权限已更新，已提醒模型": "Tool permissions updated; the model has been told",
-  // ---- W4-22：六份聊天模块残余硬编码中文收口 ----
+  // ---- 聊天模块残余硬编码中文收口 ----
   "{done}，{msg}": "{done}, {msg}",
   "{done}，但 {msg}": "{done}, but {msg}",
   "{done}；{msg}": "{done}; {msg}",
@@ -406,7 +406,7 @@ I18N.register({
   "请先设置总工作区": "Set a total workspace first",
   "读取图片失败：{msg}": "Failed to read the image: {msg}",
   "默认工作区": "Default workspace",
-  // ---- W4-22：其它聊天模块的可见 UI 文案 ----
+  // ---- 其它聊天模块的可见 UI 文案 ----
   "{name}（{chars} 字）": "{name} ({chars} characters)",
   "删除失败：{msg}": "Delete failed: {msg}",
   "只读浏览，不会修改目录内容。双击进入子目录。": "Read-only browsing; nothing is modified. Double-click to enter a subfolder.",
@@ -506,7 +506,7 @@ I18N.register({
   "跳到第 {turn} 轮": "Jump to turn {turn}",
   "第 {turn} 轮": "Turn {turn}",
 
-  // ---- settings four-module layout + global default background (2026-12-23) ----
+  // ---- 设置弹窗四栏布局 + 全局默认聊天背景 ----
   "个性化": "Personalization",
   "文件选取": "Files",
   "显示设置": "Display",
@@ -514,7 +514,11 @@ I18N.register({
   "背景图": "Background image",
   "未设置：使用主题渐变": "Not set: uses the theme gradient",
   "全局默认聊天背景；模型卡单独设置的背景优先，未设置时用这里的兜底图。": "Global default chat background. A model card's own background takes precedence; otherwise this fallback is used.",
+  "图片预览": "Image preview",
+  "查看图片": "View image",
   "已设置自定义背景": "Custom background is set",
+  "已选择背景图（保存后生效）": "Background image selected (takes effect after saving)",
+  "已清除背景图（保存后生效）": "Background image cleared (takes effect after saving)",
   "背景图已更新": "Background updated",
   "已清除背景图": "Background cleared",
   "上传失败：{msg}": "Upload failed: {msg}",

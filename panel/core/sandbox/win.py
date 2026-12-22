@@ -21,6 +21,7 @@ import subprocess  # noqa: F401  测试会 patch win_mod.subprocess.run 检查�
 import sys
 import tempfile
 import threading
+import time
 import uuid
 from ctypes import wintypes
 from pathlib import Path
@@ -91,6 +92,7 @@ from .win_cleanup import (
     cleanup_all,
 )
 from .win_profiles import (
+    RECENT_PROFILE_SECONDS,
     STATE_FILE,
     STATE_VERSION,
     _PROFILES,
@@ -103,6 +105,7 @@ from .win_profiles import (
     _ensure_profile,
     _is_tlh_record,
     _mapping_monikers,
+    _owned_names,
     _panel_acl_targets,
     _profile_name,
     _python_dirs,
@@ -110,6 +113,7 @@ from .win_profiles import (
     _record_acl_targets,
     _remove_sid_ace,
     _shared_acl_targets,
+    _skip_stale_profile,
     _state_add,
     _state_remove_matching,
     _tlh_registry_profiles,
@@ -172,26 +176,37 @@ class WindowsBackend:
         移除共享目标与 ``C:\\TLH-Sandbox`` 上的显式 ACE，并删除该 TLH profile。
 
         只处理 TLH 自己的 SID，不碰 DSH / 其它 AppContainer；进程内正在用的
-        profile 会被跳过。幂等、不抛异常。
+        profile、其它存活进程拥有的、近期创建且非本进程创建的 profile 会保守跳过；
+        旧孤儿（旧创建时间或已退出进程）仍会回收。幂等、不抛异常。
         """
         try:
+            now = time.time()
             records = _read_state_file()
-            active_names = {p.name for p in _PROFILES.values()}
+            owned_names = _owned_names()
+            active_names = {p.name.lower() for p in _PROFILES.values()}
             active_sids = {p.sid for p in _PROFILES.values()}
             mappings = _mapping_monikers()
             results: list[dict[str, Any]] = []
             skipped = 0
             covered_sids: set[str] = set()
             covered_names: set[str] = set()
+
+            def _skip(name: str, sid: str, rec: dict[str, Any] | None, alias: str) -> bool:
+                return bool(_skip_stale_profile(
+                    name=name, sid=sid, rec=rec, alias=alias, now=now,
+                    recent_seconds=RECENT_PROFILE_SECONDS, active_names=active_names,
+                    active_sids=active_sids, owned_names=owned_names))
+
             for name, rec in records.items():
                 sid = str(rec.get("sid") or "")
-                if name in active_names or (sid and sid in active_sids):
+                if not _is_tlh_record(rec, mappings):
+                    skipped += 1
+                    continue
+                alias = str(rec.get("alias") or "") or _alias_from_profile_name(name)
+                if _skip(name, sid, rec, alias):
                     skipped += 1
                     covered_names.add(name.lower())
                     covered_sids.add(sid)
-                    continue
-                if not _is_tlh_record(rec, mappings):
-                    skipped += 1
                     continue
                 item = dict(rec)
                 item.setdefault("name", name)
@@ -210,15 +225,15 @@ class WindowsBackend:
                     continue
                 if sid in covered_sids or name.lower() in covered_names:
                     continue
-                if name in active_names or sid in active_sids:
+                # 状态丢失时 workspace 无从得知，但别名目录名就是 profile 名去掉
+                # TLHSandbox 前缀的 24 位哈希，可据此安全删掉对应 junction。
+                alias = _alias_from_profile_name(name)
+                if _skip(name, sid, None, alias):
                     skipped += 1
                     continue
                 covered_names.add(name.lower())
                 covered_sids.add(sid)
-                # 状态丢失时 workspace 无从得知，但别名目录名就是 profile 名去掉
-                # TLHSandbox 前缀的 24 位哈希，可据此安全删掉对应 junction。
                 item = dict(item)
-                alias = _alias_from_profile_name(name)
                 if alias:
                     item["alias"] = alias
                 try:

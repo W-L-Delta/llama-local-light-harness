@@ -20,6 +20,8 @@ import ipaddress
 import re
 import socket
 import ssl
+import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -32,6 +34,10 @@ MAX_BYTES = 2 * 1024 * 1024
 MAX_REDIRECTS = 5
 BLOCK_HOSTS = ("localhost", "localhost.localdomain")
 REDIRECT_CODES = (301, 302, 303, 307, 308)
+# 总时限（含连接/响应头/响应体/全部重定向跳）：逐次 socket timeout 会被慢速滴流重置，
+# 这里再加一道不可重置的 deadline。
+HTTP_TOTAL_TIMEOUT = 60.0
+GET_TOTAL_TIMEOUT = 60.0
 
 
 class SSRFBlocked(ValueError):
@@ -41,6 +47,11 @@ class SSRFBlocked(ValueError):
     与普通 URL/网络错误的调用方（fetch.web_fetch 不再进入 Jina/浏览器兜底）
     用 isinstance(exc, net.SSRFBlocked) 判断。
     """
+
+
+class HTTPTimeout(TimeoutError, ValueError):
+    """一次 HTTP 调用超过总时限（连接/响应头/响应体慢速滴流）；同时是 TimeoutError 与
+    ValueError，超时一律不返回半截响应当成功。"""
 
 
 # 显式拒绝网段（is_global 对它们不可靠，见 CVE-2024-4032 的语义变更）
@@ -194,45 +205,134 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
             raise
 
 
-def _pinned_get(url: str, host: str, port: int, addrs: list[str],
-                timeout: float, headers: dict) -> tuple[int, object, bytes]:
-    """按已校验 IP 列表逐个尝试直连，返回 (status, headers, body)（不跟随重定向）。"""
+def _timeout_error(limit: float, url: str = "") -> HTTPTimeout:
+    where = f"（{url}）" if url else ""
+    return HTTPTimeout(f"读取超时：本次请求超过总时限 {float(limit):g} 秒{where}，已中止（不返回半截内容）")
+
+
+def _deadline_after(limit: float) -> float:
+    return time.monotonic() + max(0.01, float(limit))
+
+
+def _total_limit(cap: float, timeout: float) -> float:
+    """总时限至少 cap；调用方显式给了更大的逐次超时则按它放宽（不缩短已有配置）。"""
+    return max(max(0.01, float(cap)), float(timeout or 0))
+
+
+def _cut_connection(conn) -> None:
+    """总 deadline 到点 shutdown 连接：慢速响应头/阻塞读取也会被一起掐断。"""
+    sock = getattr(conn, "sock", None)
+    if sock is not None:
+        try:
+            sock.shutdown(socket.SHUT_RDWR)
+        except Exception:  # noqa: BLE001 - 已关闭/尚未连接时无需处理
+            pass
+
+
+def _arm_deadline(conn, deadline: float):
+    timer = threading.Timer(max(0.0, deadline - time.monotonic()), _cut_connection, args=(conn,))
+    timer.daemon = True
+    timer.start()
+    return timer
+
+
+def _read_body(resp, limit: int, deadline: float, conn, total_limit: float,
+               url: str = "") -> bytes:
+    """分块读响应体并核对总 deadline；超时抛 HTTPTimeout，不把半截当成功。"""
+    chunks: list[bytes] = []
+    size = 0
+    target = max(1, int(limit))
+    read1 = getattr(resp, "read1", None)
+    while size < target:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise _timeout_error(total_limit, url)
+        try:
+            conn.sock.settimeout(max(0.001, remaining))
+        except (AttributeError, OSError):
+            pass
+        try:
+            n = min(65536, target - size)
+            chunk = read1(n) if read1 is not None else resp.read(n)
+        except HTTPTimeout:
+            raise
+        except TimeoutError as exc:
+            raise _timeout_error(total_limit, url) from exc
+        except (OSError, http.client.HTTPException) as exc:
+            if time.monotonic() >= deadline:
+                raise _timeout_error(total_limit, url) from exc
+            raise
+        if not chunk:
+            break
+        chunks.append(chunk)
+        size += len(chunk)
+    if time.monotonic() > deadline:
+        raise _timeout_error(total_limit, url)
+    return b"".join(chunks)
+
+
+def _pinned_exchange(method: str, url: str, host: str, port: int, addrs: list[str],
+                     timeout: float, headers: dict, body: bytes | None, *,
+                     limit: int, total_limit: float, deadline: float | None = None):
+    """按已校验 IP 逐个直连（不跟随重定向），在总 deadline 内读回 (status, reason, headers, raw)。"""
     parsed = urllib.parse.urlsplit(url)
     target = parsed.path or "/"
     if parsed.query:
         target += "?" + parsed.query
     connect_host = _host_ascii(host)
+    if deadline is None:
+        deadline = _deadline_after(total_limit)
     last_exc: Exception | None = None
     for ip in addrs:
-        conn = None
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise _timeout_error(total_limit, url)
+        conn = timer = None
         try:
+            sock_timeout = max(0.01, min(float(timeout), remaining))
             if parsed.scheme == "https":
                 conn = _PinnedHTTPSConnection(
-                    connect_host, port, ip, timeout=timeout,
+                    connect_host, port, ip, timeout=sock_timeout,
                     context=ssl.create_default_context())
             else:
-                conn = _PinnedHTTPConnection(connect_host, port, ip, timeout=timeout)
-            conn.request("GET", target, headers=headers)
+                conn = _PinnedHTTPConnection(connect_host, port, ip, timeout=sock_timeout)
+            conn.request(method, target, body=body, headers=headers)
+            if time.monotonic() >= deadline:
+                raise _timeout_error(total_limit, url)
+            timer = _arm_deadline(conn, deadline)
             resp = conn.getresponse()
+            raw = _read_body(resp, limit, deadline, conn, total_limit, url)
+            return resp.status, str(resp.reason or ""), resp.headers, raw
+        except HTTPTimeout:
+            raise
         except (OSError, http.client.HTTPException, ssl.SSLError) as exc:
+            if time.monotonic() >= deadline:
+                raise _timeout_error(total_limit, url) from exc
             last_exc = exc
+        finally:
+            if timer is not None:
+                timer.cancel()
             if conn is not None:
                 try:
                     conn.close()
                 except Exception:  # noqa: BLE001
                     pass
-            continue
-        try:
-            body = resp.read(MAX_BYTES)
-            return resp.status, resp.headers, body
-        finally:
-            try:
-                conn.close()
-            except Exception:  # noqa: BLE001
-                pass
     if last_exc is not None:
+        if isinstance(last_exc, TimeoutError):
+            raise HTTPTimeout(f"请求超时：{url} 在总时限内没有完成（{last_exc}）") from last_exc
         raise last_exc
     raise OSError(f"连接失败：{url}")
+
+
+def _pinned_get(url: str, host: str, port: int, addrs: list[str],
+                timeout: float, headers: dict, *,
+                deadline: float | None = None) -> tuple[int, object, bytes]:
+    """按已校验 IP 列表逐个尝试直连（不跟随重定向）；多 IP 重试共享总 deadline，超时抛 HTTPTimeout。"""
+    status, _reason, resp_headers, body = _pinned_exchange(
+        "GET", url, host, port, addrs, timeout, headers, None,
+        limit=MAX_BYTES, total_limit=_total_limit(GET_TOTAL_TIMEOUT, timeout),
+        deadline=deadline)
+    return status, resp_headers, body
 
 
 # --------------------------------------------------------------------------
@@ -247,46 +347,14 @@ HTTP_MAX_REQUEST_BYTES = 256 * 1024
 def _pinned_request(method: str, url: str, host: str, port: int, addrs: list[str],
                     timeout: float, headers: dict, body: bytes | None,
                     max_bytes: int):
-    """单次请求（不跟随重定向）；返回 (status, reason, headers, raw, truncated)。"""
-    parsed = urllib.parse.urlsplit(url)
-    target = parsed.path or "/"
-    if parsed.query:
-        target += "?" + parsed.query
-    connect_host = _host_ascii(host)
-    last_exc: Exception | None = None
-    for ip in addrs:
-        conn = None
-        try:
-            if parsed.scheme == "https":
-                conn = _PinnedHTTPSConnection(
-                    connect_host, port, ip, timeout=timeout,
-                    context=ssl.create_default_context())
-            else:
-                conn = _PinnedHTTPConnection(connect_host, port, ip, timeout=timeout)
-            conn.request(method, target, body=body, headers=headers)
-            resp = conn.getresponse()
-            raw = resp.read(max_bytes + 1)
-            truncated = len(raw) > max_bytes
-            if truncated:
-                raw = raw[:max_bytes]
-            return resp.status, str(resp.reason or ""), dict(resp.getheaders()), raw, truncated
-        except (OSError, http.client.HTTPException, ssl.SSLError) as exc:
-            last_exc = exc
-            if conn is not None:
-                try:
-                    conn.close()
-                except Exception:  # noqa: BLE001
-                    pass
-            continue
-        finally:
-            if conn is not None:
-                try:
-                    conn.close()
-                except Exception:  # noqa: BLE001
-                    pass
-    if last_exc is not None:
-        raise last_exc
-    raise OSError(f"连接失败：{url}")
+    """单次请求（不跟随重定向）；多 IP 重试共享总 deadline=HTTP_TOTAL_TIMEOUT，超时抛 HTTPTimeout。"""
+    status, reason, resp_headers, raw = _pinned_exchange(
+        method, url, host, port, addrs, timeout, headers, body,
+        limit=max_bytes + 1, total_limit=_total_limit(HTTP_TOTAL_TIMEOUT, timeout))
+    truncated = len(raw) > max_bytes
+    if truncated:
+        raw = raw[:max_bytes]
+    return status, reason, dict(resp_headers), raw, truncated
 
 
 def _http_charset(ctype: str) -> str | None:
@@ -310,7 +378,9 @@ def _http_body_text(raw: bytes, ctype: str) -> str:
 def http_request(url: str, *, method: str = "GET", headers: dict | None = None,
                  body: bytes | None = None, timeout: float = HTTP_TIMEOUT,
                  max_bytes: int = HTTP_MAX_RESPONSE) -> dict:
-    """发送单次原始 HTTP 请求。禁止 localhost/内网，不使用系统代理、不自动重定向。"""
+    """发送单次原始 HTTP 请求（禁止内网/系统代理/自动重定向）；timeout 是逐次 socket 超时，
+    整次调用另受 HTTP_TOTAL_TIMEOUT 总时限约束，超时抛 HTTPTimeout（不返回半截响应）。
+    """
     method = str(method or "GET").strip().upper()
     if method not in HTTP_METHODS:
         raise ValueError(f"method 只能是 {'/'.join(HTTP_METHODS)}")
@@ -391,10 +461,13 @@ def _http_get(url: str, timeout: float | None = None, headers: dict | None = Non
     headers：额外请求头（自定义搜索 API 的鉴权头）。
     trusted_local：显式配置的本机端点，跳过内网拦截。
     直连（block_private 开、未开系统代理）时连接钉在已校验 IP 上；走系统代理时
-    交给代理解析，只做前置校验（见模块 docstring）。
+    交给代理解析，只做前置校验（见模块 docstring）。直连的全部重定向跳共享一个
+    总时限 GET_TOTAL_TIMEOUT，慢速滴流超时抛 HTTPTimeout。
     """
     if timeout is None:
         timeout = float(WEB.get("timeout", 15))
+    total_limit = _total_limit(GET_TOTAL_TIMEOUT, timeout)
+    deadline = _deadline_after(total_limit)
     base_headers = {
         "User-Agent": UA,
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
@@ -412,10 +485,14 @@ def _http_get(url: str, timeout: float | None = None, headers: dict | None = Non
     for _ in range(MAX_REDIRECTS + 1):
         if strict:
             status, resp_headers, raw = _pinned_get(cur, host, port, addrs, timeout,
-                                                    base_headers)
+                                                    base_headers, deadline=deadline)
             final = cur
         else:
-            status, resp_headers, raw, final = _urllib_get(cur, timeout, base_headers)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise _timeout_error(total_limit, cur)
+            status, resp_headers, raw, final = _urllib_get(
+                cur, max(0.01, min(float(timeout), remaining)), base_headers)
 
         if status in REDIRECT_CODES:
             loc = resp_headers.get("Location") or ""

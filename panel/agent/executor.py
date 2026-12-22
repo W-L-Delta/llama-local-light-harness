@@ -216,7 +216,7 @@ class Executor:
                             hint="需要的话重新发起；票据是一次性的，参数改过也要重新批准")
 
     def resume_ask(self, pending: Mapping[str, Any], *, signal: CancelSignal | None = None) -> ToolOutcome:
-        """等用户回答/取消提问；返回值必须是同 call_id 的最终 ToolOutcome。"""
+        """等操作者回答/取消提问；返回值必须是同 call_id 的最终 ToolOutcome。"""
         ticket = str(pending.get("ticket") or "")
         wait = self._wait_ask(ticket, signal)
         status = str((wait or {}).get("status") or "gone")

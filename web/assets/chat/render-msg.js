@@ -22,11 +22,11 @@
   }
 
   // 模型有时会把历史里的 [标识] 学过去，或把 </think> 漏进正文，这里清掉
-  // （气泡名字行直接用完整显示名 nameFor()，旧 shortModel 已删除，DC-06）。
+  // （气泡名字行直接用完整显示名 nameFor()，旧 shortModel 已删除）。
 
   // opts.container：批量渲染时传入 DocumentFragment，避免每行都往已经挂载的线程里插
   // （renderChat 一次插入并只滚一次；逐行 scrollBottom 在长会话里会强制 N 次重排）。
-  // Markdown 渲染结果按源文本缓存（审计 P3-21）：切换语言/重画长会话时
+  // Markdown 渲染结果按源文本缓存：切换语言/重画长会话时
   // renderChat 会对每条消息重跑 md()，内容没变就没必要重算。
   const _mdCache = new Map();
   function mdCached(text) {
@@ -42,7 +42,7 @@
 
   function addRow(role, text, images, files, reasoning, model, opts) {
     // 新会话首条消息到达时，先把「开始新的对话」空态清掉。以前 streamingConv 守卫
-    // 让 renderChat() 直接返回，占位会一直悬在对话上方（审计 P1-3）。
+    // 让 renderChat() 直接返回，占位会一直悬在对话上方。
     const threadBox = $("thread");
     const empty = threadBox && threadBox.querySelector(".empty");
     if (empty) empty.remove();
@@ -154,12 +154,11 @@
     }
   }
 
-  // 工具输出截断/预算已服务端化（panel/agent/executor.py）；旧 clipToolOutput /
-  // toolBudgetLeft 已删除（DC-02）。
+  // 工具输出截断/预算已服务端化（panel/agent/executor.py）；旧 clipToolOutput / toolBudgetLeft 已删除。
 
   // 最后一轮是否真正收尾：末尾必须有最终 assistant 消息（带落库 meta、无 tool_calls、
   // 未被中断/失败）。工具调用链停在 assistant.tool_calls 或 tool 回执时没有 assistant
-  // 元信息可挂「删除本轮」，必须在最后一条用户提问上给删除入口（这次实测的缺口）。
+  // 元信息可挂「删除本轮」，必须在最后一条提问上给删除入口。
   function lastTurnCompleted(c) {
     const ms = c && c.messages ? c.messages : [];
     const tail = ms[ms.length - 1];
@@ -282,13 +281,13 @@
       syncWelcomeState();
       return;
     }
-    // 批量插入（P2-12）：行先进 DocumentFragment，末尾一次 append + 一次滚到底，
+    // 批量插入：行先进 DocumentFragment，末尾一次 append + 一次滚到底，
     // 不再每加一行就强制 scrollBottom（长会话/长回答会让滚动和布局反复抖动）。
     const frag = document.createDocumentFragment();
     const lastUser = lastUserIndex(c);
     c.messages.forEach((m, i) => {
       if (m.role === "tool" || m.role === "system") return;
-      // W8-03：这一轮请求前权限/工具变了，模型已经收到新的工具列表（标记随提问落库）
+      // 这一轮请求前权限/工具变了，模型已经收到新的工具列表（标记随提问落库）
       if (m.role === "user" && m.perm_changed) {
         const sep = document.createElement("div");
         sep.className = "perm-sep";
@@ -299,7 +298,7 @@
       const bub = (m.tool_calls && !hasText && !m.reasoning)
         ? null : addRow(m.role, m.content, m.images, m.files, m.reasoning, m.model || c.model || "",
                         { container: frag, msgIndex: i });
-      // 失败原因要显示在用量条上面（P2-9）：刷新后仍能一眼看到「为什么没回答」
+      // 失败原因要显示在用量条上面：刷新后仍能一眼看到「为什么没回答」
       if (bub && m.failed) appendFailureMark(bub, m);
       // 历史回答：用量条跟思考过程一样从消息里恢复（只有最后一条显示重新生成/删除）；
       // 被中断的那条不提供重新生成，删除入口放在对应的提问上

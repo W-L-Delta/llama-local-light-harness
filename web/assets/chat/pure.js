@@ -6,10 +6,10 @@
 // 因为模块化之后它们仍然从 window 上取。
 //
 // 新增纯函数请放这里，并在测试里补一条断言。
-// 注意：旧控制面（原浏览器直连推理）的纯函数已随阶段 4 一起删除：
+// 注意：旧控制面（原浏览器直连推理）的纯函数已删除：
 // capReasoning / MAX_REASONING、thinkingKwargs、permissionNotice(+FromSignatures)、
 // parseSseLine、mergeToolCalls、isAbortError、abortError、decodeTps、countTurns、splitIndex
-// ——它们的服务端等价物在 panel/agent/{prompt,runtime,transport,summarize,loop}.py（DC-01/07）。
+// ——它们的服务端等价物在 panel/agent/{prompt,runtime,transport,summarize,loop}.py。
 
 function sanitizeAnswer(text) {
     let t = String(text || "");
@@ -63,7 +63,7 @@ function looksLikeCode(text) {
 
 // 代码块缩进标记：只给**行首缩进**包一层 <span class="ind">，点由 CSS 背景画。
 // 旧写法把每个空格都包成 <span class="sp"> 再用绝对定位 ::after 画点，一段 40 行代码
-// 就有上千个定位元素，点和字互相重叠（F-04）；现在 DOM 数量只跟行数有关。
+// 就有上千个定位元素，点和字互相重叠；现在 DOM 数量只跟行数有关。
 function codeIndent(html) {
   const src = String(html == null ? "" : html);
   if (!src) return "";

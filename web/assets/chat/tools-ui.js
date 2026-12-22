@@ -80,7 +80,7 @@
         onOpen(box, close) {
           const yes = box.querySelector("[data-yes]");
           yes.onclick = () => {
-            // SEC-01：只有真的渲染出「始终允许」复选框时才可能 remember=true。
+            // 只有真的渲染出「始终允许」复选框时才可能 remember=true。
             // kind/risk/never 模式没有这个复选框，绝不默认 remember —— 否则一次
             // 「允许」会被后端当成永久放行（grant）或把同类高危记进 asked。
             const rb = box.querySelector("#apRemember");
@@ -113,7 +113,7 @@
   }
 
   // 写/追加成功后把大段正文换成「路径 + 字数」的逻辑已服务端化（panel/agent/loop.py）；
-  // 前端不再裁剪 tool_call 参数（旧 trimWrittenArgs / TRIM_KEEP 已删除，DC-01 收尾）。
+  // 前端不再裁剪 tool_call 参数（旧 trimWrittenArgs / TRIM_KEEP 已删除）。
 
   function createdPath(tc, result) {
     const name = tc.function.name;

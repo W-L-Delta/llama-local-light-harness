@@ -56,9 +56,16 @@
   function setDisplayWidth(rawWidth) {
     const column = columnWidth();
     const width = resolveContentWidth(column, rawWidth);
+    // 与 resolveContentWidth 的钳制同一口径：最小 640，最大随对话列增长（列宽-176），
+    // 随窗口/容器刷新一起更新，读屏才知道当前可调范围。
+    const maxWidth = Math.max(CONTENT_MIN, column - CONTENT_EDGE_BUDGET);
     wcMain.style.setProperty("--tlh-chat-width", Math.round(width) + "px");
     wcMain.classList.toggle("width-handles-off", !usableGutter(column, width));
-    handles.forEach((h) => h.setAttribute("aria-valuenow", String(Math.round(width))));
+    handles.forEach((h) => {
+      h.setAttribute("aria-valuemin", String(CONTENT_MIN));
+      h.setAttribute("aria-valuemax", String(Math.round(maxWidth)));
+      h.setAttribute("aria-valuenow", String(Math.round(width)));
+    });
     if (typeof window.refreshTurnRail === "function") window.refreshTurnRail();
     return width;
   }

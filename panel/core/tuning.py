@@ -153,8 +153,8 @@ def hardware_snapshot(exclude_role: str = "") -> dict:
     `current_server_pids` 按 PID 排除在外，而重启会先释放它，所以等价于「加回自己」。
     """
     values = parse_conf()
-    # 不要 force：/api/tuning-reference 是 2.5s 轮询，force 会每 2.5s spawn 一个
-    # nvidia-smi（审计 P2-1）。gpu_info 自带 TTL 缓存，推荐对几秒的偏差不敏感。
+    # 不要 force：/api/tuning-reference 接口保留供手动/兼容调用，当前没有前端定时
+    # 轮询；force 会立刻 spawn 一个 nvidia-smi。gpu_info 自带 TTL 缓存，推荐对几秒的偏差不敏感。
     gpu = gpu_info() or {}
     mem = memory_info(0) or {}
     total = int(gpu.get("total_mb") or 0)
@@ -465,7 +465,7 @@ def recommend_card(payload: dict) -> dict:
                         notes.append(
                             "CPU 专家 MoE：按剩余显存自动选 --ubatch-size %d（prefill 更快）" % ub_try)
                     break
-    # 内存侧：可用 = 总内存 − 当前已占用 − 用户在询问页设置的预留（默认 3 GiB）；
+    # 内存侧：可用 = 总内存 − 当前已占用 − 操作者在询问页设置的预留（默认 3 GiB）；
     # 超出就是 mmap/SSD 页缓存。只做预算展示和告警，不改变 llama.cpp 的加载方式。
     moe_ram = {}
     if experts > 1 and hw.get("ram_total_gb"):

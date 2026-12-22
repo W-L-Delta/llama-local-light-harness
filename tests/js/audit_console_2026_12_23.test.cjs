@@ -1,4 +1,4 @@
-// audit_console_2026_12_23.test.cjs —— 控制台前端审计（2026-12-23）行为回归：表单 / 推荐 / 信任轮询
+// audit_console_2026_12_23.test.cjs —— 控制台前端审计行为回归：表单 / 推荐 / 信任轮询
 //
 // 用 node + vm + 最小 DOM stub 运行真实的控制台 classic 模块，覆盖：
 //   FE-01 fillForm 切卡清空高级采样（空值回落 ""，doApply payload 不再带上一张卡的值）
@@ -329,6 +329,49 @@ const {
     const namePost = fetches.find((f) => f.url === "/api/model-name");
     ok(promptPost && promptPost.body.role === "newmodel", "保存提示词应写 newmodel，实际: " + (promptPost && promptPost.body.role));
     ok(namePost && namePost.body.role === "newmodel", "保存显示名应写 newmodel，实际: " + (namePost && namePost.body.role));
+  });
+
+  await test("FE-14 控制台切语言：rerenderDynamic 重拉沙箱状态并安全重绘 trustAuto（仅元素存在时）", async () => {
+    const env = makeEnv();
+    env.doc.getElementById = (id) => env.get(id);
+    const calls = { sandbox: 0, trustAuto: [], trust: 0 };
+    const state = baseState({ a: model("a") }, "a");
+    env.get("trustAuto"); env.get("sandboxStatus"); env.get("modelList");
+    const sandbox = consoleSandbox(env, {
+      state,
+      I18N: {
+        lang: "zh", register() {}, init() {},
+        t: (s, p) => (p ? String(s).replace(/\{(\w+)\}/g, (m, k) => (k in p ? String(p[k]) : m)) : String(s)),
+      },
+      renderModels: () => {}, renderFormTextsFromState: () => {}, renderStatus: () => {},
+      renderTrust: () => { calls.trust += 1; },
+      refreshTips: () => {}, rerenderRecommendIfOpen: () => {}, renderLogs: () => {},
+      loadSandbox: () => { calls.sandbox += 1; },
+      renderTrustAuto: (role, m) => { calls.trustAuto.push([role, m && m.role]); },
+      TLSelect: undefined,
+    });
+    load(sandbox, ["i18n.js"]);
+    const listeners = env.doc._listeners["llama-langchange"] || [];
+    ok(listeners.length === 1, "i18n.js 应注册 llama-langchange 监听");
+    listeners[0]();
+    ok(calls.trust === 1, "renderTrust 应被调用");
+    ok(calls.sandbox === 1, "语言切换后应重拉/重绘沙箱状态: " + calls.sandbox);
+    ok(calls.trustAuto.length === 1 && calls.trustAuto[0][0] === "a" && calls.trustAuto[0][1] === "a",
+      "应重绘当前角色 trustAuto: " + JSON.stringify(calls.trustAuto));
+
+    // 元素不存在 / state 未就绪：安全跳过，不抛错
+    const env2 = makeEnv();
+    env2.doc.getElementById = () => null;
+    const calls2 = { sandbox: 0, trustAuto: 0 };
+    const sandbox2 = consoleSandbox(env2, {
+      state: null,
+      I18N: { lang: "zh", register() {}, init() {}, t: (s) => s },
+      renderTrust: () => {}, loadSandbox: () => { calls2.sandbox += 1; },
+      renderTrustAuto: () => { calls2.trustAuto += 1; },
+    });
+    load(sandbox2, ["i18n.js"]);
+    (env2.doc._listeners["llama-langchange"] || [])[0]();
+    ok(calls2.sandbox === 0 && calls2.trustAuto === 0, "元素不存在时不调用沙箱/信任重绘");
   });
 
   report();

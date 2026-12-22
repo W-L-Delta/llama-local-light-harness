@@ -264,7 +264,7 @@
   }
 
   async function createDefaultWorkspace(root) {
-    // 目录名按当前语言；存储名写中文哨兵，显示层用 wsNameText 翻译（F-03）
+    // 目录名按当前语言；存储名写中文哨兵，显示层用 wsNameText 翻译
     const folderName = I18N.t("默认工作区");
     const sub = await uniqueSubdir(root, folderName);
     const dst = joinPath(root, sub);
@@ -273,7 +273,7 @@
     state.workspaces.push(w);
     state.activeWs = w.id;
     state.activeConv = w.convs[0].id;
-    clearAttachments();   // 新工作区/新会话：旧会话的待发附件不能带过来（P2-17）
+    clearAttachments();   // 新工作区/新会话：旧会话的待发附件不能带过来
     return w;
   }
 
@@ -311,7 +311,7 @@
     let root = rootWorkspace();
     if (!root) {
       // 老配置 / 设置被清过：已经有工作区目录时从它的父目录恢复总工作区，
-      // 不再每次进入页面都弹「选择总工作区」（2026-12-13 实测反馈）
+      // 不再每次进入页面都弹「选择总工作区」
       const inferred = rootFromWorkspaces();
       if (inferred) {
         state.settings.rootWorkspace = inferred;
@@ -366,7 +366,7 @@
       if (note) toast(note);
       root = rootWorkspace();
     }
-    // 存储名可能是中文哨兵（默认工作区/工作区），目录名按当前语言生成（F-03）
+    // 存储名可能是中文哨兵（默认工作区/工作区），目录名按当前语言生成
     const sub = await uniqueSubdir(root, wsNameText({ name }) || name);
     const dst = joinPath(root, sub);
     await ensureDir(dst);
@@ -374,7 +374,7 @@
     state.workspaces.push(w);
     state.activeWs = w.id;
     state.activeConv = w.convs[0].id;
-    clearAttachments();   // 新建工作区会切到新会话：旧会话的待发附件不能带过来（P2-17）
+    clearAttachments();   // 新建工作区会切到新会话：旧会话的待发附件不能带过来
     save();
     renderAll();
     return w;

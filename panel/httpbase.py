@@ -320,11 +320,14 @@ class PanelHTTPBase(BaseHTTPRequestHandler):
 
     # ---- 路由 ----
     def _guard(self) -> bool:
-        """所有请求的统一入口校验：Host 必须是本机回环，Origin 必须同源。
+        """所有请求的统一入口校验：必须有 Host、Host 必须是本机回环、Origin 必须同源。
 
         只接受回环 Host（127.0.0.1 / localhost / ::1，以及 --host 指定回环 IP 时
         的同一个 IP）。防 DNS 重绑定：恶意站点把自己的域名解析到 127.0.0.1 时，
-        浏览器发出的 Host / Origin 仍是 evil.com:8090，这里直接拒绝。
+        浏览器发出的 Host / Origin 仍是 evil.com:8090，这里直接拒绝。缺 Host 的
+        请求直接拒绝（HTTP/1.1 客户端都会带；不再把空 Host 当作放行）。
+        带 ``Sec-Fetch-Site: cross-site`` 的跨站请求（例如第三方页面的 img GET
+        触发昂贵路由）一律 403；无该头的脚本/CLI 请求不受影响。
 
         不支持 LAN 访问：--host 给非回环地址会在启动时被拒绝（见 main），
         否则浏览器 Host 白名单就得放开到网卡 IP，DNS rebinding 防护会失效。
@@ -344,8 +347,17 @@ class PanelHTTPBase(BaseHTTPRequestHandler):
             allowed_hosts.add(f"{extra}:{port}")
             allowed_hosts.add(extra)
         host = (self.headers.get("Host") or "").strip().lower()
-        if host and host not in allowed_hosts:
+        if not host:
+            self._error("host header required", 400)
+            return False
+        if host not in allowed_hosts:
             self._error("host not allowed", 403)
+            return False
+        # Fetch Metadata：跨站页面发起的请求（含 GET / img / 表单）直接拒绝。缺席该头
+        # 的老客户端（curl/脚本/测试）不拦；same-origin / same-site / none 放行。
+        fetch_site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
+        if fetch_site and fetch_site not in ("same-origin", "same-site", "none"):
+            self._error("cross-site request not allowed", 403)
             return False
         origin = (self.headers.get("Origin") or "").strip().lower()
         allowed_origins = {f"http://127.0.0.1:{port}", f"http://localhost:{port}",

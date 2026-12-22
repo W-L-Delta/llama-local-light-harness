@@ -297,7 +297,7 @@
       btnStop.title = poolMode ? T("停掉全部常驻实例（常驻集合保留）") : T("停止 llama-server");
     }
     // 选中的是空槽（如清空后的 base）：没有模型文件，禁用「应用并重启 / 一键推荐」，
-    // 免得点了才被后端拒（2026-12-13）
+    // 免得点了才被后端拒
     const selCard = state.data && state.data.models ? state.data.models[state.selected] : null;
     const emptySel = !!(selCard && (selCard.empty || !selCard.exists));
     ["#btnApply", "#btnRestart", "#btnStop", "#btnTest"].forEach((s) => { $(s).disabled = busy; });
@@ -344,7 +344,7 @@
     });
   }
 
-  // 2026-12-22 控制台改版后左侧「调参参考」卡已删除：渲染入口保留为空函数供旧调用，
+  // 控制台改版后左侧「调参参考」卡已删除：渲染入口保留为空函数供旧调用，
   // 不再保留已无人引用的旧提示词表，也不再查询已删除的 DOM id / 请求接口。
   function renderTips() {}
   async function refreshTips() {}

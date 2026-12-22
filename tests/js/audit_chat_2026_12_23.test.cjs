@@ -1,4 +1,4 @@
-// audit_chat_2026_12_23.test.cjs —— 2026-12-23 聊天前端审计修复的行为测试（node + vm，不碰浏览器）
+// audit_chat_2026_12_23.test.cjs —— 聊天前端审计修复的行为测试（node + vm，不碰浏览器）
 //
 // FE-02 首个事件前失败：输入/草稿/附件恢复、返回 false（队列条目回队首）、已 started 后不恢复；
 // FE-03 agent-runs：页面可见时低频无条件发现/attach、隐藏不轮询、列表未变不重建侧栏；失败收尾主动对账；
@@ -24,6 +24,82 @@ const failures = [];
 async function check(name, fn) {
   try { await fn(); passed += 1; }
   catch (e) { failures.push(name + ": " + (e.stack || e.message)); }
+}
+
+// ============================================================ FE-20 后台会话队列暂停
+function queuePausedEnv() {
+  const convA = { id: "A", queue: [{ id: "q1", text: "A1", at: 1 }, { id: "q2", text: "A2", at: 2 }], queuePaused: false, draft: "" };
+  const convB = { id: "B", queue: [], queuePaused: false, draft: "" };
+  const state = { workspaces: [{ id: "w1", folder: "", convs: [convA, convB] }], activeWs: "w1", activeConv: "B" };
+  const timers = [], saved = [], sent = [], toasts = [];
+  const dock = { hidden: true, innerHTML: "", querySelector: () => null, querySelectorAll: () => [] };
+  const env = {
+    console, state, timers, saved, sent, toasts, dock,
+    conv: () => state.workspaces[0].convs.find((c) => c.id === state.activeConv),
+    modelId: "m1", convBusy: () => false,
+    I18N: { t: (s, p) => (p ? String(s).replace(/\{(\w+)\}/g, (m, k) => (k in p ? String(p[k]) : m)) : String(s)) },
+    esc: (s) => String(s),
+    $: (id) => (id === "queueDock" ? dock : null),
+    save: () => { saved.push(JSON.parse(JSON.stringify(state))); },
+    toast: (m) => { toasts.push(m); },
+    send: async (opts) => { sent.push(opts); return true; },
+    setTimeout: (fn) => { timers.push(fn); return timers.length; },
+  };
+  env.window = env;
+  vm.createContext(env);
+  vm.runInContext(ROOT_CHAT("queue.js"), env, { filename: "queue.js" });
+  return { env, state, convA, convB, timers, saved, sent, toasts, dock };
+}
+
+async function fe20Tests() {
+  await check("FE-20 后台会话回合结束：目标会话队列置 paused 并持久化，切回显示已暂停且不自动发", async () => {
+    const q = queuePausedEnv();
+    assert.strictEqual(q.state.activeConv, "B");
+    q.env.queueAfterTurn(false, "A", false);
+    assert.strictEqual(q.convA.queuePaused, true, "A 在后台结束时必须标 paused（不再静默等待）");
+    assert.deepStrictEqual(q.convA.queue.map((x) => x.id), ["q1", "q2"], "消息不能丢、顺序不变");
+    assert.strictEqual(q.convB.queuePaused, false, "不能误改当前会话 B");
+    assert.strictEqual(q.timers.length, 0, "后台会话不能排自动发送定时器");
+    assert.strictEqual(q.sent.length, 0, "后台结束不能自动发送 A 的队列");
+    assert.ok(q.saved.length >= 1, "要通过 save() 持久化会话元数据");
+    const snap = q.saved[q.saved.length - 1];
+    const savedA = snap.workspaces[0].convs.find((c) => c.id === "A");
+    const savedB = snap.workspaces[0].convs.find((c) => c.id === "B");
+    assert.strictEqual(savedA.queuePaused, true, "save() 快照里 A 的 queuePaused 应为 true（随整份 state 落盘）");
+    assert.deepStrictEqual(savedA.queue.map((x) => x.id), ["q1", "q2"]);
+    assert.strictEqual(savedB.queuePaused, false);
+
+    // 切回 A：renderQueue 显示「已暂停」而不是静默等待；仍不自动发
+    q.state.activeConv = "A";
+    q.env.renderQueue();
+    assert.strictEqual(q.dock.hidden, false, "A 有队列时队列坞应显示");
+    assert.ok(q.dock.innerHTML.includes("已暂停"), "切回 A 应显示「已暂停」: " + q.dock.innerHTML);
+    assert.ok(q.dock.innerHTML.includes("队列 2 条"), "应保留两条消息:" + q.dock.innerHTML);
+    assert.strictEqual(q.timers.length, 0, "切回后不自动排发送");
+    assert.strictEqual(q.sent.length, 0, "切回后仍不自动发（操作者点 ▶ 才续发）");
+
+    // 操作者手动点 ▶：恢复发送且条目按顺序消费
+    q.env.queueStartNext({ convId: "A" });
+    // queueStartNext 是 async，但 send 同步 resolve：等一拍
+    await flush();
+    assert.strictEqual(q.sent.length, 1, "点 ▶ 后才发送");
+    eqJson(q.sent[0], { text: "A1", fromQueue: true, convId: "A" });
+    assert.strictEqual(q.convA.queuePaused, false, "续发后清除暂停标记");
+    assert.deepStrictEqual(q.convA.queue.map((x) => x.id), ["q2"], "剩余条目顺序不变");
+  });
+
+  await check("FE-20 当前会话正常结束仍按原语义自动续发（不误标 paused）", async () => {
+    const q = queuePausedEnv();
+    q.state.activeConv = "A";
+    q.env.queueAfterTurn(false, "A", false);
+    assert.strictEqual(q.convA.queuePaused, false, "正常结束且当前就在 A 时不应标暂停");
+    assert.strictEqual(q.timers.length, 1, "仍应排 200ms 自动发送定时器");
+    q.timers[0]();
+    await flush();
+    assert.strictEqual(q.sent.length, 1, "自动发送下一条");
+    eqJson(q.sent[0], { text: "A1", fromQueue: true, convId: "A" });
+    assert.deepStrictEqual(q.convA.queue.map((x) => x.id), ["q2"]);
+  });
 }
 
 // ============================================================ FE-02 / FE-21 的 agentSend 沙箱
@@ -507,6 +583,7 @@ async function fe21Tests() {
   await fe03Tests();
   await fe06Tests();
   await fe11Tests();
+  await fe20Tests();
   await fe21Tests();
   if (failures.length) {
     failures.forEach((f) => console.error("FAIL " + f));

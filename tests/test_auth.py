@@ -36,7 +36,10 @@ class _FakeGuardHandler:
 
     def __init__(self, path, headers=None):
         self.path = path
-        self.headers = headers or {}
+        # 真实客户端（urllib / http.client / 浏览器）都会带 Host；这里默认补一个合法
+        # Host，让 token / ping 用例只测自己关心的东西。缺 Host 的场景显式传 {}。
+        self.headers = ({"Host": f"127.0.0.1:{self.panel_port}"} if headers is None
+                        else dict(headers))
         self.replies = []
 
     def _error(self, message, status=400):
@@ -81,7 +84,8 @@ class PingExemptionTest(unittest.TestCase):
         self.assertEqual(handler.replies[0][0], 403)
 
     def test_ping_still_checks_origin(self):
-        ok, handler = self._guard("/api/ping", {"Origin": "http://evil.example"})
+        ok, handler = self._guard("/api/ping",
+                                  {"Host": "127.0.0.1:8090", "Origin": "http://evil.example"})
         self.assertFalse(ok)
         self.assertEqual(handler.replies[0][0], 403)
 

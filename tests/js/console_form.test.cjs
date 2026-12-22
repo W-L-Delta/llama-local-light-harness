@@ -1,6 +1,6 @@
 // console_form.test.cjs —— 控制台表单（render-form.js / i18n.js）运行时测试。
 //
-// 背景（审计 2026-12-06 控制台 P2-5 / P2-6）：
+// 背景：
 //   5. 语言切换以前会调 fillForm()，按服务端状态重写全部输入，把操作者还没保存的
 //      参数（ngl / ctx / 采样 / 提示词…）整份冲掉。现在只调 renderFormTextsFromState。
 //   6. 保存失败（webRender / SearXNG / 自定义 API / 摘要…）以前只 alert，控件还停在

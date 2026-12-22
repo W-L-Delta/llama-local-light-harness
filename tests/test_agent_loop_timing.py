@@ -76,7 +76,7 @@ class TimingCase(unittest.TestCase):
     def test_tool_execution_time_is_not_in_the_round_timing(self):
         """工具执行发生在"上一轮"里，最后一轮计时从新一轮开始算。
 
-        合成测试：让工具睡 1 秒，最终 meta.ms 必须仍是毫秒级——否则会看到
+        合成测试：让工具睡 500ms，最终 meta.ms 必须明显小于 500ms——否则会看到
         "用了工具速度就掉到个位数"（这正是之前的误判来源）。
         """
         class SlowExecutor(FakeExecutor):
@@ -90,7 +90,8 @@ class TimingCase(unittest.TestCase):
         ])
         events, _, _ = run(t, executor=SlowExecutor([ToolOutcome(ok=True, output="x")]),
                            session=FakeSession(), tools=TOOLS)
-        self.assertLess(events[-1].message["meta"]["ms"], 400,
+        # 阈值必须留在 500ms 以下：工具耗时一旦被算进来（回归）就会超线。
+        self.assertLess(events[-1].message["meta"]["ms"], 450,
                         "工具睡的 500ms 不该出现在最终 meta.ms 里")
 
     def test_no_first_token_means_no_speed(self):

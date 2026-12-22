@@ -82,15 +82,6 @@ def terminal_events(turn_id: str, code: str, message: str) -> list[dict]:
     ]
 
 
-def emit_terminal(h, ctx, code: str, message: str, turn_id: str = "") -> None:
-    """在已经发过 SSE 头之后补一个 error + turn.finished(error)。"""
-    for data in terminal_events(turn_id, code, message):
-        try:
-            h._stream_write(sse_frame(data))
-        except Exception:  # noqa: BLE001 - 客户端已经走了
-            return
-
-
 def serve_job(h, job, since: int = 0) -> None:
     """把后台回合的事件镜像给一条 SSE 连接；写失败只退订，不取消生成。"""
     cursor = max(0, int(since))

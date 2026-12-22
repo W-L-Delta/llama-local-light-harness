@@ -66,7 +66,7 @@
     return hit ? hit.role : "";
   }
 
-  // 旧多模型「换模型继续」流程已移除，lastAssistantModel 不再需要（DC-06）。
+  // 旧多模型「换模型继续」流程已移除，lastAssistantModel 不再需要。
 
   // ---- 显式导出：classic script 之间只通过这份清单通信 ----
   window.handleModelChange = handleModelChange;

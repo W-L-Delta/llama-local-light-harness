@@ -282,7 +282,7 @@ window.UI_I18N_EN_CONSOLE = {
   "精调已开始": "Tuning started",
   "已回退公式基线": "Reverted to the formula baseline",
 
-  // ---------------- 2026-12-22 控制台两栏改版：分组、提示与切换保护 ----------------
+  // ---------------- 控制台两栏改版：分组、提示与切换保护 ----------------
   "参数": "Parameters",
   "按类型分组；启动参数改动后点「应用并重启」": "Grouped by type; press Apply & restart after changing launch parameters",
   "开关类参数": "Switches",
@@ -321,7 +321,7 @@ window.UI_I18N_EN_CONSOLE = {
   "运行状态与测试": "Status & tests",
   "服务、显存内存与对话测速": "Service, GPU/RAM usage, and chat benchmark",
 
-  // ---------------- 2026-12-22 模型卡：去掉重复别名行，加入就地改名 ----------------
+  // ---------------- 模型卡：就地改名 / 复制模型 ID ----------------
   "改名": "Rename",
   "修改这张卡的显示名": "Rename this model card",
   "复制模型 ID": "Copy model ID",

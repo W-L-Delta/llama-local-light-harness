@@ -197,8 +197,16 @@ namespace LlamaChat
                 {
                     // B-16：不再忽略失败——告知操作者是没装 Python、端口被占还是面板没就绪
                     ShowPanelProblem(Program.LastPanelError);
+                    // 未就绪（尤其端口被非 TLH 程序占用）时不导航：IsPanelUrl 只认 host/port，
+                    // 否则外站页面会进带原生消息桥的 WebView。保持空白，并记下面板不可用，
+                    // 看门狗在 /api/ping 恢复后仍会走「面板已恢复」分支自动导航聊天页。
+                    panelDown = true;
+                    chatLoaded = false;
                 }
-                chatView.CoreWebView2.Navigate(Program.ChatUrl);
+                else
+                {
+                    chatView.CoreWebView2.Navigate(Program.ChatUrl);
+                }
                 ApplyLang(Program.ReadLangEn());
 
                 // 截图/调试用：启动后直接浮出控制台（默认不设置这个环境变量，行为不变）
@@ -272,13 +280,51 @@ namespace LlamaChat
             if (consoleLoaded || consoleLoading || consoleView.CoreWebView2 == null) return;
             consoleNavSeq++;
             consoleLoading = true;
+            int seq = consoleNavSeq;
+#pragma warning disable 4014
+            LoadConsoleAsync(seq);
+#pragma warning restore 4014
+        }
+
+        // 内嵌控制台同样带原生消息桥与文件选择框：8090 被非 TLH 程序占用时不能导航外站。
+        // 只有 /api/ping 认出 TLH 面板（Ok / 旧版 401）才导航；Foreign 或 Down（含面板慢启动）
+        // 都保持空白，沿用 B-15 的探活重试等面板可用；导航后失败仍由 NavigationCompleted 重试。
+        private async System.Threading.Tasks.Task LoadConsoleAsync(int seq)
+        {
             try
             {
+                Program.PanelProbeResult probe = Program.ProbePanel(Program.PingUrl);
+                if (probe == Program.PanelProbeResult.Foreign)
+                {
+                    Program.LogShell("内嵌控制台：端口 8090 被其它程序占用，暂不加载页面，等待面板可用");
+                }
+                if (probe != Program.PanelProbeResult.Ok && probe != Program.PanelProbeResult.Unauthorized)
+                {
+                    while (seq == consoleNavSeq && !IsDisposed)
+                    {
+                        bool recovered = await Program.RetryConsoleNavigateAsync(
+                            delegate
+                            {
+                                if (seq == consoleNavSeq) consoleView.CoreWebView2.Navigate(Program.ConsoleUrl);
+                            },
+                            delegate { return seq == consoleNavSeq && !IsDisposed; });
+                        if (seq != consoleNavSeq) return;
+                        if (recovered)
+                        {
+                            // 与 NavigationCompleted 的 recovered 分支一致：导航已发起，成功/失败交回既有事件处理。
+                            consoleLoaded = true;
+                            consoleLoading = false;
+                            return;
+                        }
+                    }
+                    return;
+                }
+                if (seq != consoleNavSeq) return;
                 consoleView.CoreWebView2.Navigate(Program.ConsoleUrl);
             }
             catch
             {
-                consoleLoading = false;
+                if (seq == consoleNavSeq) consoleLoading = false;
             }
         }
 

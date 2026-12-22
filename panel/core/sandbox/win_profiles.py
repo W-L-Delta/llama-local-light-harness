@@ -36,7 +36,6 @@ _PROFILES: dict[str, _Profile] = {}
 # 写入失败只是丢记录（由进程内 _PROFILES 兜底），绝不阻塞沙箱运行。
 STATE_VERSION = 1
 _PROFILE_PREFIX = "TLHSandbox"
-_PROBE_PREFIX = "TLHProbe"
 _TLH_PREFIXES = ("tlhsandbox", "tlhprobe")
 _REG_MAPPINGS = (
     r"Software\Classes\Local Settings\Software\Microsoft\Windows"
@@ -53,9 +52,130 @@ def _state_path() -> Path:
 STATE_FILE = _state_path()
 _STATE_LOCK = threading.Lock()
 
+# 最近创建的 profile 可能仍被另一个 TLH 面板/测试使用，cleanup_stale 保守跳过。
+RECENT_PROFILE_SECONDS = 600.0
+# 本进程创建过的 profile 名（小写）：即使刚建也允许本进程清理（重试/重启语义）。
+_CREATED_NAMES: set[str] = set()
+
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _mark_created(name: str) -> None:
+    text = str(name or "").strip().lower()
+    if text:
+        _CREATED_NAMES.add(text)
+
+
+def _forget_created(name: str) -> None:
+    _CREATED_NAMES.discard(str(name or "").strip().lower())
+
+
+def _owned_names() -> set[str]:
+    return set(_CREATED_NAMES)
+
+
+def _pid_alive(pid: int) -> bool:
+    """best-effort 判断 pid 是否仍存活（只用于跳过其它进程可能仍在用的 profile）。"""
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return False
+    if pid <= 0 or pid == os.getpid():
+        return pid == os.getpid()
+    if os.name == "nt":
+        try:
+            import ctypes
+            from ctypes import wintypes
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+            k32.OpenProcess.restype = wintypes.HANDLE
+            k32.GetExitCodeProcess.argtypes = [wintypes.HANDLE,
+                                               ctypes.POINTER(wintypes.DWORD)]
+            k32.GetExitCodeProcess.restype = wintypes.BOOL
+            k32.CloseHandle.argtypes = [wintypes.HANDLE]
+            k32.CloseHandle.restype = wintypes.BOOL
+            handle = k32.OpenProcess(0x1000, False, pid)  # QUERY_LIMITED_INFORMATION
+            if not handle:
+                return False
+            try:
+                code = wintypes.DWORD()
+                if not k32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                    return False
+                return int(code.value) == 259  # STILL_ACTIVE
+            finally:
+                k32.CloseHandle(handle)
+        except Exception:  # noqa: BLE001 - 判定失败按已退出处理，不阻塞清理
+            return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+def _record_created_ts(rec: Mapping[str, Any]) -> float | None:
+    raw = rec.get("created")
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    try:
+        dt = datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    try:
+        return dt.timestamp()
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
+def _recent_alias(alias: str, now: float, recent_seconds: float) -> bool:
+    """别名 junction 的 lstat mtime 落在最近窗口内（近似创建时间）。"""
+    if not alias:
+        return False
+    try:
+        mtime = os.lstat(str(alias)).st_mtime
+    except OSError:
+        return False
+    return 0 <= now - mtime <= recent_seconds
+
+
+def _skip_stale_profile(*, name: str, sid: str, rec: Mapping[str, Any] | None,
+                        alias: str, now: float, recent_seconds: float,
+                        active_names: Any, active_sids: Any, owned_names: Any,
+                        pid_alive: Any = None) -> str:
+    """cleanup_stale 的保守过滤：返回非空跳过原因；空字符串表示可以清理。
+
+    跳过：本进程 ``_PROFILES`` 活跃的、其它存活进程拥有的、近期创建且非本进程创建的。
+    旧格式/无时间信息的状态记录按旧孤儿清理；注册表-only 且无别名时间信息则保守跳过，
+    避免删掉另一个进程刚创建、还没写账本/别名的 profile。
+    """
+    low = str(name or "").lower()
+    if low in {str(x).lower() for x in (active_names or ())}:
+        return "active"
+    if sid and sid in {str(x) for x in (active_sids or ())}:
+        return "active"
+    if low in {str(x).lower() for x in (owned_names or ())}:
+        return ""
+    if rec is not None:
+        pid = rec.get("pid")
+        if isinstance(pid, int) and not isinstance(pid, bool) and pid != os.getpid():
+            check = pid_alive if pid_alive is not None else _pid_alive
+            if check(pid):
+                return "owner-alive"
+        created = _record_created_ts(rec)
+        if created is not None:
+            return "recent" if 0 <= now - created <= recent_seconds else ""
+        return "recent" if _recent_alias(alias, now, recent_seconds) else ""
+    if _recent_alias(alias, now, recent_seconds):
+        return "recent"
+    return "" if alias else "unknown-age"
 
 
 def _read_state_file(path: str | os.PathLike[str] | None = None) -> dict[str, dict[str, Any]]:
@@ -119,6 +239,8 @@ def _state_add(prof: _Profile) -> bool:
             # 而不是想当然地清当前进程所在的安装（旧记录没有该键时回退当前 PANEL_DIR）。
             "panel": str(PANEL_DIR),
             "created": old.get("created") or _now(),
+            # 创建者进程：cleanup_stale 据此跳过仍存活进程正在用的 profile。
+            "pid": os.getpid(),
         }
         return _write_state_file(records)
 
@@ -235,7 +357,7 @@ def _powershell_dirs() -> list[str]:
     """可选 PowerShell 7 安装目录：便携版（LOCALAPPDATA\\Programs）或全机 Program Files。
 
     只授权固定安装位置，不去授权 WindowsApps/MSIX 包目录。目录不存在就不算。
-    AppContainer 默认读不到用户 LOCALAPPDATA，所以要让 worker 能用 pwsh 必须把
+    AppContainer 默认读不到宿主 LOCALAPPDATA，所以要让 worker 能用 pwsh 必须把
     这个目录加进共享 ACL 授权和 profile 授权；没有安装时返回空、正常回退 5.1。
     """
     candidates: list[Path] = []
@@ -320,7 +442,7 @@ def _ensure_profile(workspace: str) -> _Profile:
             # Python 运行时只读/执行；旧版 Windows 的 AppContainer 只认 SID ACL。
             for py in _python_dirs():
                 _grant(Path(py), sid, "(OI)(CI)(RX)")
-            # 可选 PowerShell 7（run_command 优先 pwsh）；用户 LOCALAPPDATA 在沙箱里被改掉，
+            # 可选 PowerShell 7（run_command 优先 pwsh）；宿主 LOCALAPPDATA 在沙箱里被改掉，
             # 不授权的话 worker 里 shutil.which 找不到 pwsh，只能回退 5.1。
             for ps_dir in _powershell_dirs():
                 _grant(Path(ps_dir), sid, "(OI)(CI)(RX)")
@@ -346,6 +468,7 @@ def _ensure_profile(workspace: str) -> _Profile:
                 pass
             raise
         _PROFILES[ws] = prof
+        _mark_created(name)
         return prof
 
 

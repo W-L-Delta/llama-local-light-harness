@@ -75,9 +75,9 @@
   @keyframes conv-marquee{from{transform:translateX(0)}to{transform:translateX(calc(-1 * var(--shift,0px)))}}
   .ws .del,.ws .ren,.conv .del,.conv .ren{visibility:hidden;color:var(--dim2)}
   .ws:hover .del,.ws:hover .ren,.conv:hover .del,.conv:hover .ren{visibility:visible}
-  /* 键盘 Tab 进到行内按钮时也要显示（P2-13）：只在 hover 显示的话键盘看不见目标 */
+  /* 键盘 Tab 进到行内按钮时也要显示：只在 hover 显示的话键盘看不见目标 */
   .ws:focus-within .del,.ws:focus-within .ren,.conv:focus-within .del,.conv:focus-within .ren{visibility:visible}
-  /* 伪按钮（div/span）的键盘焦点环：键盘操作时清楚知道当前在哪（P2-13） */
+  /* 伪按钮（div/span）的键盘焦点环：键盘操作时清楚知道当前在哪 */
   button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible,
   .ws:focus-visible, .conv:focus-visible, .ws .ren:focus-visible, .ws .del:focus-visible,
   .conv .ren:focus-visible, .conv .del:focus-visible, .side-foot .row:focus-visible,
@@ -185,7 +185,7 @@
   .queue-dock .qlist{display:flex;flex-direction:column;gap:4px;max-height:132px;overflow-y:auto}
   .queue-dock .qrow{display:flex;align-items:flex-start;gap:8px;padding:5px 8px;font-size:12px;color:var(--dim);
     background:var(--field);border:1px solid var(--line);border-radius:8px}
-  /* 队列全文可见（P2-19）：以前 nowrap+ellipsis，长任务只能靠 hover 原生 title，
+  /* 队列全文可见：以前 nowrap+ellipsis，长任务只能靠 hover 原生 title，
      现在直接换行显示完整内容，title 仍保留作辅助。 */
   .queue-dock .qtext{flex:1;min-width:0;white-space:normal;overflow-wrap:anywhere;word-break:break-word}
   .queue-dock .qx{background:transparent;border:0;padding:0 2px;color:var(--dim2);cursor:pointer;font-size:13px;line-height:1}
@@ -240,7 +240,7 @@
   .bub pre{font-family:ui-monospace,"Cascadia Code","JetBrains Mono",Consolas,monospace;
     tab-size:4;-moz-tab-size:4;line-height:1.55}
   /* 代码块行首缩进的「空格点」：用背景画，不参与布局。
-     以前是每个空格一个绝对定位 ::after，长代码里上千个点互相叠、字也发虚（F-04）。 */
+     以前是每个空格一个绝对定位 ::after，长代码里上千个点互相叠、字也发虚。 */
   .bub pre .ind{background-image:radial-gradient(circle at 50% 55%,#555 0 .9px,transparent 1.4px);
     background-size:1ch 1.55em;background-repeat:repeat-x;background-position:0 50%;opacity:.5}
   /* 代码块固定 VS Code Dark+ 底色：不跟随主题色，否则关键词颜色会被主题背景吃掉 */
@@ -302,12 +302,12 @@
     border-radius:6px;background:none;color:var(--dim2);font:inherit;padding:2px 6px;cursor:pointer}
   .umsg-meta .act:hover{color:var(--red);border-color:var(--line2);background:var(--field)}
   /* 被中断的回答：气泡里补一句说明 */
-  /* 请求失败（非操作者中止）落库后的失败说明（P2-9） */
+  /* 请求失败（非操作者中止）落库后的失败说明 */
   .failure-mark{margin-top:8px;padding-top:6px;border-top:1px dashed var(--line2);color:var(--red);
     font-size:12px;line-height:1.6;overflow-wrap:anywhere}
   .failure-hint{margin-top:6px;color:var(--amber);font-size:11.5px;line-height:1.6}
   /* 主题化提示：代替原生黑色 title 框（渐变强调色胶囊 + 深色/浅色自适应文字）。
-     长文本（权限 chip 的「已按上限收着」、文件路径等）必须能换行看到全文（P2-19）：
+     长文本（权限 chip 的「已按上限收着」、文件路径等）必须能换行看到全文：
      tooltip.js 已经把 title 摘掉，这里再 nowrap+ellipsis 的话信息就彻底看不到了。 */
   .tip{position:fixed;z-index:9999;max-width:min(520px,calc(100vw - 24px));padding:6px 12px;
     border-radius:12px;background:linear-gradient(180deg,var(--accent-soft),var(--accent-faint)),var(--bg);
@@ -317,7 +317,7 @@
   .tip[hidden]{display:none}
   .interrupted-mark{margin-top:8px;padding-top:6px;border-top:1px dashed var(--line2);
     color:var(--amber);font-size:11.5px;font-family:ui-monospace,Consolas,"Cascadia Code",monospace}
-  /* 代码块「复制」按钮：放在代码块上方单独一行，不再绝对定位压住第一行文字（2026-12-13 实测反馈） */
+  /* 代码块「复制」按钮：放在代码块上方单独一行，不再绝对定位压住第一行文字（实测反馈） */
   .code-wrap{margin:8px 0}
   .code-head{display:flex;justify-content:flex-end;align-items:center;gap:6px;margin-bottom:4px}
   .code-wrap pre{margin:0}
@@ -347,7 +347,7 @@
   .tok-sel{color:#d7ba7d}
   .empty{margin:auto;text-align:center;color:var(--dim2);font-size:13px;padding:40px 20px}
   .empty b{display:block;color:var(--dim);font-size:15px;margin-bottom:8px}
-  /* W8-03：模型收到工具权限更新提醒时，在对应的提问上方画一条小分隔 */
+  /* 模型收到工具权限更新提醒时，在对应的提问上方画一条小分隔 */
   .perm-sep{margin:14px 0 2px;text-align:center;color:var(--dim2);font-size:11.5px;letter-spacing:.02em}
   .perm-sep::before,.perm-sep::after{content:"";display:inline-block;width:40px;height:1px;background:var(--line2);vertical-align:middle;margin:0 8px}
 
@@ -500,7 +500,7 @@
 
   @property --bg { syntax: "<color>"; inherits: true; initial-value: #ffffff; }
   /* 初始值必须与 :root 的白色主题一致：变量在计算期失效时会落回这里，
-     以前这里还是旧深色值，浅色主题下会闪一下深底（审计 P2-17）。 */
+     以前这里还是旧深色值，浅色主题下会闪一下深底。 */
   @property --bg0 { syntax: "<color>"; inherits: true; initial-value: #ffffff; }
   @property --bg1 { syntax: "<color>"; inherits: true; initial-value: #f2f2f2; }
   @property --panel { syntax: "<color>"; inherits: true; initial-value: rgba(255,255,255,.88); }
@@ -536,7 +536,7 @@
 
 .perm-menu .it.disabled { opacity: .45; cursor: not-allowed; }
 
-  /* ---------- 最小响应式 + 动效降级（审计 P3-22） ---------- */
+  /* ---------- 最小响应式 + 动效降级 ---------- */
   @media (max-width: 900px) {
     aside { width: 216px; flex-basis: 216px; }
     .thread { padding: 16px 12px 24px; }

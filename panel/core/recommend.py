@@ -116,7 +116,7 @@ def moe_ram_budget(weights_mb: float, share: float, ram_total_gb: float | None,
     """内存侧估算：CPU 专家填 RAM，超过可用量就是 SSD 页缓存。
 
     可用量 = 总内存 − 当前已占用 − 预留量；预留量不复刻 Strata 的 10 GiB，
-    由推荐询问页用户填（默认 3 GiB）。这里只做预算展示/告警，不改变
+    由推荐询问页的操作者填写（默认 3 GiB）。这里只做预算展示/告警，不改变
     llama.cpp 的加载方式。
     """
     cpu = max(0.0, float(weights_mb or 0) * (1.0 - float(share or 0)))

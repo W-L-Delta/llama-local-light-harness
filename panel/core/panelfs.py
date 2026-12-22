@@ -96,7 +96,7 @@ def _sanitize_json(payload, depth: int = 0):
 
 
 def fs_list(path_value: str) -> dict:
-    """只读列目录：工作区选路径、把目录清单塞进上下文都走这里。"""
+    """只读列目录：工作区/文件夹选择器用。"""
     if not path_value:
         roots = []
         if IS_WIN:

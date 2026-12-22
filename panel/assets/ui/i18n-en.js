@@ -2,7 +2,7 @@
 // 纯数据：只把词条挂到 window.UI_I18N_EN，由 ui/i18n.js 注册（中文源文作 key）。
 // 其余词条（一键推荐 / 信任 / 沙箱 / 状态 / 测速 / 日志 / 精调 / 改版）在 i18n-en-console.js。
 window.UI_I18N_EN = {
-  // ---------------- W9 原生文件选择 ----------------
+  // ---------------- 原生文件选择 ----------------
   "浏览…": "Browse…",
   "选择模型文件": "Choose a model file",
   "选择 MTP 草稿文件": "Choose an MTP draft file",
@@ -19,7 +19,7 @@ window.UI_I18N_EN = {
   "无法连接面板": "Cannot reach the panel",
   "更换后点「应用并重启」生效；保存只写配置": "Press Apply & restart to take effect after changing; saving only writes the config",
   "改完保存投影，再点「应用并重启」生效": "Save the projector, then press Apply & restart to take effect",
-  // ---------------- W3-13 建卡自动发现 ----------------
+  // ---------------- 建卡自动发现 ----------------
   "Engram 表（自动发现；不需要外置表时留空）": "Engram table (auto-detected; leave empty for embedded tables)",
   "MTP 草稿文件（可选）": "MTP draft file (optional)",
   "启用 MTP": "Enable MTP",
@@ -342,7 +342,7 @@ window.UI_I18N_EN = {
   "高级采样": "Advanced sampling",
   "该模型自己的段": "This model's own section",
   "空=关闭": "Empty = off",
-  // FE-13：高级采样下拉/占位符/标题与问号圈的读屏名（英文模式不再漏中文）
+  // 高级采样下拉/占位符/标题与问号圈的读屏名（英文模式不再漏中文）
   "说明": "Help",
   "0 = 关闭": "0 = off",
   "空=随机": "Empty = random",

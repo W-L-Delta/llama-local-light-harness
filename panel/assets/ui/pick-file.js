@@ -1,5 +1,5 @@
 (function () {
-// pick-file.js —— W9：原生文件选择（聊天页 / 控制台共用）
+// pick-file.js —— 原生文件选择（聊天页 / 控制台共用）
 // 说明：外壳 WebView2 里走 C# 的 OpenFileDialog（postMessage 桥）；纯浏览器或旧外壳
 // 走面板的 POST /api/pick-file（Windows PowerShell / Linux zenity·kdialog）。
 // 返回 {ok, canceled, path, error}；取消不算错误。

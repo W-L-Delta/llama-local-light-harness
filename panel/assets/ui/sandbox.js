@@ -10,7 +10,7 @@
     fs_isolation: "文件隔离", net_isolation: "网络隔离",
     privilege_hardening: "权限/系统调用加固",
   };
-  // S-04：L1 只做文件隔离、不隔离网络；Linux L1 的 shell 可访问本机面板 API（默认无 token 时等于控制面）。
+  // L1 只做文件隔离、不隔离网络；Linux L1 的 shell 可访问本机面板 API（默认无 token 时等于控制面）。
   // 不改 L1 语义/后端，只把风险显式写在级别状态与降级确认里。
   const L1_WARNING = "文件隔离仅限制文件访问、不隔离网络；Linux 下 shell 可访问本机面板 API（默认无 token 时等于控制面）。";
 

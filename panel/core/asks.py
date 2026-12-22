@@ -9,7 +9,6 @@
 """
 from __future__ import annotations
 
-import json
 import secrets
 import threading
 import time
@@ -87,7 +86,7 @@ def request(conv: str, question: str, options: list[str] | None = None) -> dict:
 
 
 def answer(ticket: str, payload: str, *, cancel: bool = False) -> dict:
-    """提交用户回答；一张票只能成功提交一次。"""
+    """提交界面回答；一张票只能成功提交一次。"""
     tid = str(ticket or "").strip()
     if not tid:
         return {"ok": False, "error": "缺少提问票据"}
@@ -112,7 +111,7 @@ def answer(ticket: str, payload: str, *, cancel: bool = False) -> dict:
 
 def wait_answer(ticket: str, timeout: float = ASK_TTL, step: float = 0.05,
                 should_stop=None) -> dict:
-    """等用户回答/取消；返回 {status: answered|cancelled|timeout|gone|aborted, answer}。
+    """等操作者回答/取消；返回 {status: answered|cancelled|timeout|gone|aborted, answer}。
 
     `wait_answer` 取走票据（一次性）；调用方必须把返回值转成同 call_id 的
     tool.result，不能让它悬挂在事件流里。
@@ -150,7 +149,3 @@ def snapshot() -> dict:
     with _LOCK:
         _prune_locked(time.time())
         return {"pending": len(_TICKETS)}
-
-
-def _dumps(value) -> str:  # pragma: no cover - 留给调试
-    return json.dumps(value, ensure_ascii=False, sort_keys=True)

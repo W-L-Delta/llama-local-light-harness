@@ -17,7 +17,7 @@
     const el = $("mCtx");
     el.classList.toggle("warn", pct >= 70 && pct < 90);
     el.classList.toggle("danger", pct >= 90);
-    // 动态标题（带用量）：apply 不再覆盖；语言切换由 renderAll→refreshCtx 重写（F-01）
+    // 动态标题（带用量）：apply 不再覆盖；语言切换由 renderAll→refreshCtx 重写
     el.setAttribute("data-i18n-dynamic", "1");
     el.title = ctxLimit
       ? I18N.t("上下文占用：{used} / {limit} tokens（{pct}%）· 点击看明细",

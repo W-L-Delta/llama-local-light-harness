@@ -117,7 +117,7 @@
   // 「自定义」正在编辑时，轮询重绘不能被服务端旧值顶掉（实测反馈：点自定义几秒后跳回去）
   let trustDraft = null;
 
-  // 切模型卡时立刻作废草稿（控制台 P2-4）：
+  // 切模型卡时立刻作废草稿：
   // 以前只靠 2.5s 轮询里 renderTrust 的 role 检查，切卡后这段时间里点「保存」
   // 会把上一张卡的自定义 ask/steps 写到新卡上；切卡时同步清掉并立即重绘。
   function resetTrustDraft() {
@@ -237,7 +237,7 @@
     const ask = trustDraft ? trustDraft.ask
       : (m.trust_ask || (TRUST_META[baseLevel] || {}).ask || "kind");
     const limits = trustDraft ? trustDraft.limits : limitsOf(m);
-    // 2026-12-23：这一长段询问策略/每轮限额不再直接堆在卡面上，收进旁边的问号圈；
+    // 这一长段询问策略/每轮限额不再直接堆在卡面上，收进旁边的问号圈；
     // title/data-tip 由 tooltip.js 在 hover/点击时显示完整纯文本。
     const trustLineText = T("询问：{ask} · 每轮限额：{limits}", {
       ask: T(TRUST_ASK_TEXT[ask] || ask),
@@ -354,7 +354,7 @@
     });
   });
   // 卡本身已保存为 custom 时没有草稿：直接改询问策略/限额也要先建草稿，
-  // 否则下一次 2.5s 轮询会按服务端旧值把非焦点字段改回去（FE-04）。
+  // 否则下一次 2.5s 轮询会按服务端旧值把非焦点字段改回去。
   function ensureCustomDraft(askValue) {
     if (trustDraft && trustDraft.level === "custom" && trustDraft.role === state.selected) return trustDraft;
     const m = trustCard();
@@ -447,7 +447,7 @@
         }));
       } catch (e) {
         toast(e.message, true);
-        // 保存失败把下拉回填成服务端值（控制台 P2-6）：否则界面停在没写进去的权限上
+        // 保存失败把下拉回填成服务端值：否则界面停在没写进去的权限上
         renderTrust();
       }
     });

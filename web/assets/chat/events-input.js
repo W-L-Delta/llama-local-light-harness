@@ -4,7 +4,7 @@
 
   // ---- 粘贴自动识别（手动代码块按钮已移除；fence 仍用于粘贴的代码围栏） ----
   // 文本附件按扩展名选语言围栏的逻辑在服务端（panel/agent/prompt.py CODE_LANG）；
-  // 前端旧 CODE_LANG 表已删除（DC-01 收尾）。
+  // 前端旧 CODE_LANG 表已删除。
 
   function fence(text, lang) {
     const body = text.replace(/```/g, "ʼʼʼ");
@@ -86,7 +86,7 @@
   $("input").addEventListener("paste", async (e) => {
     const cd = e.clipboardData || {};
     try {
-      // 调试埋点只记类型/数量：剪贴板正文和 file:// 路径可能含隐私（P2-11），
+      // 调试埋点只记类型/数量：剪贴板正文和 file:// 路径可能含隐私，
       // 以前把前 120 字 POST 到 panel/data/ui-debug.log，浏览器里谁都可能看到。
       const types = cd.types ? Array.from(cd.types) : [];
       uiLog("paste types=" + JSON.stringify(types) +
@@ -138,7 +138,7 @@
     const dt = e.dataTransfer;
     if (!dt) return;
     try {
-      // 同上：拖放埋点也只记类型/数量，不把文件名之外的正文/URI 写进日志（P2-11）
+      // 同上：拖放埋点也只记类型/数量，不把文件名之外的正文/URI 写进日志
       const types = dt.types ? Array.from(dt.types) : [];
       uiLog("drop types=" + JSON.stringify(types) +
             " files=" + (dt.files ? dt.files.length : 0));
@@ -158,7 +158,7 @@
       return;
     }
     // 没命中附件分支也必须阻止默认：拖一段普通文本/链接会把整个 SPA 导航走
-    // （Windows 外壳没有后退按钮，草稿直接丢 —— 审计 P1-4）。
+    // （Windows 外壳没有后退按钮，草稿直接丢）。
     e.preventDefault();
     e.stopPropagation();
   }, true);

@@ -128,6 +128,7 @@
   搜索摘要兜底（`search_snippets`）也不再读 `enabled`，只受 `[web] search_fallback` 与工具权限约束；
   `web_search` / `web_fetch` 只受工具等级（`tools_tier`）与权限上限约束。`http_request` 也是档 3 工具，
   需要 `full` 与审批，永远禁止 localhost/私网/云元数据，不自动重定向/重试。
+  **直连总时限**：`http_request` 与 `web_fetch` 直连默认 60 秒硬上限（含响应头/响应体读取与重定向各跳；慢速滴流也会被中止，超时错误「读取超时」不返回半截内容）；逐次 `timeout` 仍单独生效，显式配置更大的 `timeout` 时总时限相应放宽。走系统代理/trusted_local 的 urllib 路径仍只有逐次 socket 超时（已知残余）。
   本次工具目录为 23 个：档 1 九个（含运行时条件出现的 `view_image`）、档 2 十四个、档 3 全部；
   `ask_user`/`http_request`/`run_python`/`run_in_background`/`read_output`/`stop_background`/`list_jobs` 在档 3，`run_command` 在档 1
   但权限 `full` 才可调用。详见 `docs/TOOLS.md`。

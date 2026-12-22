@@ -1,4 +1,4 @@
-// audit_console_render_2026_12_23.test.cjs —— 控制台前端审计（2026-12-23）行为回归：模型卡 / 新建卡 / 按需刷新 / i18n
+// audit_console_render_2026_12_23.test.cjs —— 控制台前端审计行为回归：模型卡 / 新建卡 / 按需刷新 / i18n
 //
 // 用 node + vm + 最小 DOM stub 运行真实的控制台 classic 模块，覆盖：
 //   FE-07 .m-pool/.m-del 点击不穿透到切卡
@@ -493,6 +493,49 @@ const {
     sandbox.I18N.setLang("zh", { persist: false });
     ok(ariaEl.getAttribute("aria-label") === "说明", "切回中文应恢复 aria-label=说明");
   });
+  // ================================================================ §6 newModelCard 对话框 + Esc
+  await test("§6 新建模型卡：dialog 语义，Esc 关闭并撤掉 document 监听（非 Esc 不关）", async () => {
+    const env = makeEnv();
+    const state = baseState({ a: model("a") }, "a");
+    let mask = null;
+    let removed = false;
+    env.doc.body.appendChild = (el) => {
+      el.parentNode = env.doc.body; el.parentElement = env.doc.body;
+      mask = el;
+    };
+    env.doc.removeEventListener = (type, fn) => {
+      env.doc._listeners[type] = (env.doc._listeners[type] || []).filter((f) => f !== fn);
+    };
+    const sandbox = consoleSandbox(env, {
+      state,
+      T: (s, vars) => String(s).replace(/\{(\w+)\}/g,
+        (m, k) => (vars && vars[k] !== undefined) ? String(vars[k]) : m),
+      esc: (s) => String(s == null ? "" : s),
+      TRUST_META: { conservative: { label: "保守", desc: "d" }, standard: { label: "标准", desc: "d" }, lenient: { label: "宽松", desc: "d" } },
+      TRUST_RANK: { conservative: 0, standard: 1, lenient: 2, custom: 1 },
+      fetch: async () => ({ ok: true, json: async () => ({ files: [] }) }),
+    });
+    const ctx = load(sandbox, ["render-card-trust.js", "render-card.js"]);
+    await ctx.newModelCard();
+    await flush(2);
+    ok(!!mask, "newModelCard 应把弹窗 append 到 body");
+    ok(mask.getAttribute("role") === "dialog", "弹窗应有 role=dialog");
+    ok(mask.getAttribute("aria-modal") === "true", "弹窗应有 aria-modal=true");
+    ok(mask.getAttribute("aria-labelledby") === "nmTitle", "弹窗应由标题 nmTitle 命名");
+    ok(mask.innerHTML.indexOf('id="nmTitle"') >= 0, "标题应有 id=nmTitle");
+    mask.remove = () => { removed = true; };
+    const listeners = env.doc._listeners.keydown || [];
+    ok(listeners.length >= 1, "应挂 document keydown 监听（Esc）");
+    const onKey = listeners[listeners.length - 1];
+    let prevented = false;
+    onKey({ key: "Enter", isComposing: false, keyCode: 13, preventDefault() { prevented = true; } });
+    ok(!prevented && !removed, "非 Esc 不能关闭弹窗");
+    onKey({ key: "Escape", isComposing: false, keyCode: 27, preventDefault() { prevented = true; } });
+    ok(prevented, "Esc 应 preventDefault 并关闭");
+    ok(removed, "Esc 应关闭（移除）弹窗");
+    ok(!(env.doc._listeners.keydown || []).includes(onKey), "关闭后应撤掉 document keydown 监听");
+  });
+
   report();
 })().catch((e) => {
   console.error(e && e.stack ? e.stack : e);

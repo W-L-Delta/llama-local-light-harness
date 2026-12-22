@@ -278,8 +278,8 @@ def process_names(pids, force: bool = False) -> dict:
     nvidia-smi 的 compute-apps 只给 PID，界面需要名字才好认。这里只做展示，
     不参与「是不是本机服务」的判断——那个必须按 PID 排除。Windows 一次
     ``tasklist`` 批量解析，Linux 读 /proc/<pid>/comm（再退 cmdline）。
-    结果缓存 15 秒：/api/tuning-reference 每 2.5s 轮询一次，不缓存就是每轮
-    都拉一遍进程表。
+    结果缓存 15 秒：/api/tuning-reference 接口保留供手动/兼容调用，当前没有前端
+    定时轮询；不缓存时每次调用都会重新拉一遍进程表。
     """
     wanted = set()
     for raw in pids or ():

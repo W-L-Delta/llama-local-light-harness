@@ -32,7 +32,7 @@
     try {
       state = await loadState();
       // 用上次持久化的信任签名做基线：没变就不要清「已批准」记录
-      // 语言以服务端 settings.language 为准并写回 localStorage（控制台只读 localStorage，F-06）
+      // 语言以服务端 settings.language 为准并写回 localStorage（控制台只读 localStorage）
       I18N.adoptServerLang(state.settings && state.settings.language);
       document.title = I18N.t("TL Harness");
       document.addEventListener("llama-langchange", () => {
@@ -52,7 +52,7 @@
   // 此时 state.settings 与 model-look 都到齐了，才允许皮肤引擎首次套色；
   // 在它之前 theme-boot.js 已同步贴好上次的整套调色板，不能先落回默认白/蓝。
   if (typeof window.__enableSkins === "function") window.__enableSkins();
-  // 一次聚焦只刷一次（审计 P3-19）：以前两个 focus 监听都调 loadTools()，
+  // 一次聚焦只刷一次：以前两个 focus 监听都调 loadTools()，
   // 一次聚焦打两次请求；页面隐藏时全部跳过。
   function refreshPeripheral() {
     if (document.visibilityState === "hidden") return;
@@ -82,7 +82,7 @@
         });
       }
       // 信任等级/卡设置改了要尽快生效：20s 轮询 + 切回标签页时立刻刷新。
-      // 隐藏时不再空转（审计 P3-19）。
+      // 隐藏时不再空转。
       setInterval(() => { if (document.visibilityState !== "hidden") refreshPeripheral(); }, 20000);
       // 配置色在 WebView2 里不一定触发 focus：保留一条很轻的 5 秒兜底
       setInterval(() => { if (document.visibilityState !== "hidden") loadModelLook(); }, 5000);
@@ -102,11 +102,32 @@
 
   // 窄屏侧栏抽屉 + Ctrl/Cmd+K 新建会话（按钮上的 kbd 提示必须有真实快捷键）。
   (function initMobileChrome() {
-    const menu = $("mobileMenu"), scrim = $("sideScrim");
+    const menu = $("mobileMenu"), scrim = $("sideScrim"), sidebar = $("sidebar");
+    // 窄屏关闭的抽屉还在 DOM 里、只是移出屏外：补 inert + aria-hidden，Tab 不会跑到看不见的
+    // 侧栏控件上。桌面宽屏侧栏常显，不加这两个属性（否则读屏/键盘都进不去）。
+    function syncSidebarA11y(open) {
+      if (!sidebar) return;
+      const hidden = (window.innerWidth || 0) <= 960 && !open;
+      if (hidden) {
+        sidebar.setAttribute("inert", "");
+        sidebar.setAttribute("aria-hidden", "true");
+      } else {
+        sidebar.removeAttribute("inert");
+        sidebar.removeAttribute("aria-hidden");
+      }
+    }
     function setSidebar(open) {
+      // 先记下焦点是否在抽屉里（套上 inert 后浏览器会先把焦点移走），关闭时好把它还回唤出按钮。
+      const focusInside = !!(sidebar && document.activeElement
+        && typeof sidebar.contains === "function" && sidebar.contains(document.activeElement));
       document.body.classList.toggle("sidebar-open", !!open);
       if (scrim) scrim.setAttribute("aria-hidden", open ? "false" : "true");
+      syncSidebarA11y(!!open);
+      if (!open && focusInside && menu && (window.innerWidth || 0) <= 960) {
+        try { menu.focus(); } catch (e) {}
+      }
     }
+    syncSidebarA11y(false);
     if (menu) menu.addEventListener("click", () => setSidebar(!document.body.classList.contains("sidebar-open")));
     if (scrim) scrim.addEventListener("click", () => setSidebar(false));
     const closeOnPick = () => { if (window.innerWidth <= 960) setSidebar(false); };
@@ -120,6 +141,8 @@
     if (newHead) newHead.addEventListener("click", closeOnPick);
     window.addEventListener("resize", () => {
       if (window.innerWidth > 960) setSidebar(false);
+      // 跨过 960px 断点但没开/关过抽屉：也要同步 inert，窄屏关闭时不能继续 Tab 到屏外侧栏。
+      else syncSidebarA11y(document.body.classList.contains("sidebar-open"));
     });
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && document.body.classList.contains("sidebar-open")) {

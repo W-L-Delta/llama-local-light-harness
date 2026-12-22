@@ -24,7 +24,7 @@ from _agent_loop_helpers import (  # noqa: E402
 
 
 class PermissionTailReminderCase(unittest.TestCase):
-    """工具变更说明只在 system；绝不伪装成 user 消息，也不每轮重复成用户指令。"""
+    """工具变更说明只在 system；绝不伪装成 user 消息，也不每轮重复成操作者指令。"""
 
     def test_reminder_lives_in_system_and_never_as_user_on_each_round(self):
         note = "【系统提醒】工具设置通知：\n（系统提示：本轮可用工具已变更。已移除工具：write_file。请以本轮 tools 定义为准。）"

@@ -29,7 +29,7 @@
       if (cur !== autoTrust) {
         trustHint.style.color = "var(--amber)";
         trustHint.textContent = T("⚠ 已偏离自动判定（{label}）：{desc}", {
-          // 表里的 label/desc 是中文源文，必须再包一层 T()，否则英文界面会漏中文（F-02）
+          // 表里的 label/desc 是中文源文，必须再包一层 T()，否则英文界面会漏中文
           label: T((TRUST_META[autoTrust] || {}).label || ""),
           desc: T((TRUST_META[cur] || {}).desc || ""),
         });

@@ -8,7 +8,7 @@
   let queueSending = false;
 
   // 按会话 id 找会话。队列必须操作「排队时那个会话」：以前 queueAfterTurn 用当前
-  // 选中的会话，操作者中途切走后会拿错会话的队列、甚至把 A 的排队消息发到 B（P2-16）。
+  // 选中的会话，操作者中途切走后会拿错会话的队列、甚至把 A 的排队消息发到 B。
   function convById(id) {
     const want = String(id || "");
     if (!want || !state || !Array.isArray(state.workspaces)) return null;
@@ -80,7 +80,7 @@
   }
 
   // 发送失败 / 早退：把条目放回队首（保留原 id），等点 ▶ 或下一轮再发。
-  // 以前 queueTakeNext 先出队再 send，send 的早退路径会把它静默丢掉（P2-16）。
+  // 以前 queueTakeNext 先出队再 send，send 的早退路径会把它静默丢掉。
   function queueRestoreFront(convId, item) {
     const c = convForQueue(convId);
     if (!c || !item) return;
@@ -132,7 +132,7 @@
   }
 
   // 本轮结束后的钩子：被停止/失败 → 暂停；正常结束 → 自动发下一条。
-  // convId 必须是「刚结束的这一轮所属会话」：操作者中途切走后不能再按当前会话找队列（P2-16）。
+  // convId 必须是「刚结束的这一轮所属会话」：操作者中途切走后不能再按当前会话找队列。
   function queueAfterTurn(aborted, convId, failed) {
     const cid = String(convId || (conv() && conv().id) || "");
     if (!cid) return;
@@ -142,8 +142,13 @@
       return;
     }
     if (queuePaused(cid)) return;
-    // 已经切到别的会话：队列保留，但不自动发（回答会落在看不见的会话里）
-    if (!conv() || conv().id !== cid) return;
+    // 已经切到别的会话：不自动发（回答会落在看不见的会话里），但要把目标会话的
+    // 队列标成「已暂停」并持久化（queuePaused 是会话元数据，save() 会写全部会话；
+    // 切回时 renderQueue 即可显示「已暂停」）。仍不自动发送，消息与顺序不变。
+    if (!conv() || conv().id !== cid) {
+      queueSetPaused(true, cid);
+      return;
+    }
     setTimeout(() => {
       const busyHere = typeof window.convBusy === "function" && window.convBusy(cid);
       if (!busyHere && queueCount(cid) && !queuePaused(cid) && conv() && conv().id === cid) {

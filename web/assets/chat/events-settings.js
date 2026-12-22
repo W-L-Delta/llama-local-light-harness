@@ -9,7 +9,7 @@
   setMask.style.display = "none";
   setMask.innerHTML = SETTINGS_MARKUP;
   document.body.appendChild(setMask);
-  // 设置弹窗也是对话框：读屏要能识别（审计 P3-18）；标题 id 在 markup 里，aria-labelledby 指过去。
+  // 设置弹窗也是对话框：读屏要能识别；标题 id 在 markup 里，aria-labelledby 指过去。
   setMask.setAttribute("role", "dialog");
   setMask.setAttribute("aria-modal", "true");
   setMask.setAttribute("aria-labelledby", "settingsTitle");
@@ -18,6 +18,9 @@
   const setClose = () => {
     if (setMask.style.display === "none") return;
     setMask.style.display = "none";
+    // 关闭（未保存）→ 丢弃外观即时预览，视觉回到已保存的 state.settings；
+    // 保存路径已先把新值写入 state.settings，所以这里清掉预览后仍显示刚保存的外观。
+    resetAppearancePreview();
     const back = setOpener || $("openSettings");
     setOpener = null;
     if (typeof restoreDialogFocus === "function") restoreDialogFocus(back);
@@ -26,7 +29,7 @@
   // Esc 关闭设置弹窗（与 dialog 行为一致）：输入法组合中不关，
   // 更上层还开着子对话框时也不关（交给子对话框自己的 Esc 处理）
   function otherDialogOpen() {
-    // 统一用 core.js 的「最上层」判定：叠层时 Esc 只关最上面那一层（审计 P1-6）。
+    // 统一用 core.js 的「最上层」判定：叠层时 Esc 只关最上面那一层。
     const top = topDialogMask();
     return !!top && top !== setMask;
   }
@@ -104,7 +107,7 @@
     hint.textContent = llamaHintText(llamaInfo);
     hint.style.color = (llamaInfo.error || llamaInfo.matches_running === false) ? "var(--amber)" : "";
   }
-  // 显式探测（S-03）：只有 POST /api/llama/probe 会执行 `llama-server --version`；
+  // 显式探测：只有 POST /api/llama/probe 会执行 `llama-server --version`；
   // GET /api/llama 只读配置/运行状态，不再有执行副作用。打开设置、保存后、重启后都走这里。
   async function probeLlamaInfo(setInput) {
     const info = await apiPost("/api/llama/probe", {});
@@ -324,23 +327,28 @@
     if (!file) return;
     try {
       const dataUrl = await resizeBackgroundToDataUrl(file);
-      const j = await saveDefaultBackground({ role: "__default__", background: dataUrl });
-      state.settings.background = (j.look && j.look.bg) || "";
-      syncSkinCfg();
+      // 只进预览层：页面上立刻可见，但 state.settings 与 sidecar 都不动；
+      // 点「保存」时才 POST 落盘，关闭/取消自动还原。
+      setAppearancePreview({ backgroundDataUrl: dataUrl, backgroundCleared: false });
       updateDefaultBackgroundUI();
-      toast(I18N.t("背景图已更新"));
+      toast(I18N.t("已选择背景图（保存后生效）"));
     } catch (e) {
       $("sBgHint").textContent = I18N.t("上传失败：{msg}", { msg: e && e.message ? e.message : String(e) });
     }
     $("bgImageFile").value = "";
   });
-  $("btnBgImageReset").onclick = async () => {
+  $("btnBgImageReset").onclick = () => {
     try {
-      await saveDefaultBackground({ role: "__default__", clear: true });
-      state.settings.background = "";
-      syncSkinCfg();
+      const pv = window.__appearancePreview || null;
+      // 有已保存背景或待保存的上传时，清除也要等「保存」才落 sidecar。
+      if (state.settings.background || (pv && pv.backgroundDataUrl)) {
+        setAppearancePreview({ backgroundDataUrl: "", backgroundCleared: true });
+        toast(I18N.t("已清除背景图（保存后生效）"));
+      } else if (pv) {
+        delete pv.backgroundDataUrl;
+        delete pv.backgroundCleared;
+      }
       updateDefaultBackgroundUI();
-      toast(I18N.t("已清除背景图"));
     } catch (e) {
       $("sBgHint").textContent = I18N.t("清除失败：{msg}", { msg: e && e.message ? e.message : String(e) });
     }
@@ -356,11 +364,12 @@
   }
   $("sOpenConsole").onclick = () => openConsole();
 
-  // 「设置」入口是 div（P2-13）：Tab 可聚焦 + Enter/Space 打开
+  // 「设置」入口是 div：Tab 可聚焦 + Enter/Space 打开
   bindActivate($("openSettings"), () => {
     setOpener = (document.activeElement && document.activeElement !== document.body)
       ? document.activeElement : $("openSettings");
     llamaDirty = false;
+    resetAppearancePreview();   // 每次打开都从已保存外观开始，不带上一次残留的预览
     fillSettings();
     updateConsoleEntry();
     setMask.style.display = "flex";
@@ -490,6 +499,26 @@
         }
       }
       const s = state.settings;
+      // 外观预览的背景只在「保存」这一刻落 sidecar：失败就整单不提交（state.settings 与
+      // 其它字段都不动），预览仍在，可再次点保存重试；成功后再把新 rev 写回 settings。
+      const pv = window.__appearancePreview || {};
+      let bgChanged = false, bgCleared = false;
+      if (pv.backgroundDataUrl || pv.backgroundCleared) {
+        const dataUrl = pv.backgroundDataUrl || "";
+        bgCleared = !dataUrl;
+        try {
+          const j = bgCleared
+            ? await saveDefaultBackground({ role: "__default__", clear: true })
+            : await saveDefaultBackground({ role: "__default__", background: dataUrl });
+          s.background = bgCleared ? "" : ((j.look && j.look.bg) || "");
+          bgChanged = true;
+        } catch (e) {
+          const msg = e && e.message ? e.message : String(e);
+          $("sBgHint").textContent = I18N.t("保存失败：{msg}", { msg });
+          toast(I18N.t("保存失败：{msg}", { msg }));
+          return;
+        }
+      }
       s.system = draft.system;
       s.sysOverride = draft.sysOverride;
       s.sysOverrideText = draft.sysOverrideText;
@@ -499,15 +528,18 @@
       s.textOutline = draft.textOutline;
       s.scrollAfterReply = draft.scrollAfterReply;
       s.stream = draft.stream;
-      s.skin = draft.skin;
       s.accent = draft.accent;
-    s.accentColor = draft.accentColor;
+      s.accentColor = draft.accentColor;
       s.language = draft.language;
       I18N.setLang(draft.language, { persist: true });
 
       save(); syncSkinCfg(); renderAll(); connect(); setClose();
       // 迁移失败/目录缺失的提示放在最后，不能被「设置已保存」覆盖
-      const savedText = I18N.t("设置已保存");
+      let savedText = I18N.t("设置已保存");
+      if (bgChanged) {
+        savedText = I18N.t("{done}；{msg}", { done: savedText,
+          msg: I18N.t(bgCleared ? "已清除背景图" : "背景图已更新") });
+      }
       toast(migrationSummary(migration, savedText) || savedText);
     } finally {
       sSaving = false;
@@ -522,6 +554,8 @@
     const llamaExe = $("sLlamaExe");
     if (llamaExe) llamaExe.value = "";
     loadLlamaInfo();
+    // 外观预览（含待保存的背景上传/清除）一并放弃，不能残留到默认设置之后。
+    resetAppearancePreview();
     // 全局默认背景也恢复默认（内存 settings 清空 + sidecar 清理；模型卡自己的背景不受影响）。
     if (hadBackground) {
       fetch("/api/model-background", {

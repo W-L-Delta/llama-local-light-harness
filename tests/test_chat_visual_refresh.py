@@ -197,7 +197,7 @@ class ThemeBootGateTest(unittest.TestCase):
 
 class VisualTokenTest(unittest.TestCase):
     def test_both_bubbles_use_transparent_accent_gradient(self):
-        # 用户与 AI 的框都回到最初用户框的高透明 accent 渐变，文字改由背景图亮点自适应。
+        # 提问与 AI 的框都回到最初提问框的高透明 accent 渐变，文字改由背景图亮点自适应。
         self.assertIn(".row.user .bub { border-color: var(--accent-border); border-radius: 17px 17px 6px 17px; background: linear-gradient(135deg, var(--accent-soft), var(--accent-faint)); }", CSS)
         self.assertIn(".row.assistant .bub { border-color: var(--line); border-radius: 6px 17px 17px 17px; background: linear-gradient(135deg, var(--accent-soft), var(--accent-faint)); }", CSS)
         self.assertNotIn("background-color: var(--user-bg); background-image:", CSS)
@@ -261,7 +261,7 @@ class VisualTokenTest(unittest.TestCase):
         self.assertIn("#app.has-model-bg.bg-ink-dark .chat .file-pill,", CSS)
         self.assertIn(".bub .stream-raw .stream-chunk {", CSS)
         # 流式代码仍不必修改（轮廓是继承的 text-shadow；agent-render 因 ask_user 接线、
-        # prompt.progress 映射与 FE-02/FE-21 启动锁/失败恢复，上限随 bundle budget 一起调到 24KB）
+        # prompt.progress 映射与启动锁/失败恢复，上限随 bundle budget 一起调到 24KB）
         renderer = read("agent-render.js")
         self.assertNotIn("decorateInkChips", renderer)
         self.assertLess(len(renderer.encode("utf-8")), 24_000)
