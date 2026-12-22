@@ -47,8 +47,8 @@
   并钉住已校验 IP（禁止 localhost、回环、私网、链路本地、云元数据）；Linux L1 下 `run_command` 可访问本机
   面板 API（默认无 token 时等于控制面），不要把 L1 当默认。
 - **Windows 命令 shell**（2026-12-22）：`run_command` 优先用已安装的 PowerShell 7（`pwsh`，支持 `&&`），
-  找不到 `pwsh` 时才回退 Windows PowerShell 5.1（不支持 `&&`，用 `;`）。本机已安装 PowerShell 7.7.1；
-  沙箱 worker 需要 ACL 授权便携 PowerShell 目录（AppContainer 读不到 WindowsApps/MSIX 包目录），
+  找不到 `pwsh` 时才回退 Windows PowerShell 5.1（不支持 `&&`，用 `;`）。
+  沙箱 worker 需要 ACL 授权 PowerShell 安装目录（AppContainer 读不到 WindowsApps/MSIX 包目录），
   由 `win_profiles._powershell_dirs()` 加入共享 ACL/profile 授权；`AC\Temp` 需预建以免 pwsh 启动告警。
 - **沙箱 cwd 是 junction 别名**：Windows `run_command` 里 `Get-Location` 显示 `C:\TLH-Sandbox\<id>`，
   它是指向 `write_file`/`read_file` 所用工作区的 junction，**同一目录**，不是工作目录不一致；
