@@ -163,9 +163,9 @@ aside { width: 280px; flex-basis: 280px; }
 .tok-at, .tok-sel { color: var(--tok-at); }
 .bub pre .ind { opacity: .32; }
 
-/* table: 圆角外框 + 轻线条 */
-.bub table { border-collapse: collapse; border: 1px solid var(--line); border-radius: 11px; background: transparent; overflow-x: auto; }
-.bub table th, .bub table td { padding: 8px 11px; border: 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+/* table: 圆角外框 + 与主题强调色一致的分界线 */
+.bub table { border-collapse: collapse; border: 1px solid var(--accent); border-radius: 11px; background: transparent; overflow-x: auto; }
+.bub table th, .bub table td { padding: 8px 11px; border: 0; border-bottom: 1px solid var(--accent); text-align: left; vertical-align: top; }
 .bub table th { background: var(--hover); font-weight: 620; }
 .bub table tr:nth-child(even) td { background: transparent; }
 .bub table tr:last-child td { border-bottom: 0; }
@@ -370,7 +370,7 @@ button:focus-visible, .chip:focus-visible, .ws:focus-visible, .conv:focus-visibl
 
 
 /* ---- table: scroll wrapper owns the rounded border; the grid fills it ---- */
-.bub .table-scroll { width: 100%; margin: 8px 0; border: 1px solid var(--line); border-radius: 11px; overflow-x: auto; overflow-y: hidden; background: transparent; }
+.bub .table-scroll { width: 100%; margin: 8px 0; border: 1px solid var(--accent); border-radius: 11px; overflow-x: auto; overflow-y: hidden; background: transparent; }
 .bub .table-scroll table { display: table; width: 100%; margin: 0; border: 0; border-radius: 0; overflow: visible; }
 .bub .table-scroll th, .bub .table-scroll td { box-sizing: border-box; }
 

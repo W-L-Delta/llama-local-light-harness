@@ -310,6 +310,15 @@ class VisualTokenTest(unittest.TestCase):
         self.assertIn(".bub .table-scroll { width: 100%;", CSS)
         self.assertIn(".bub .table-scroll table { display: table; width: 100%;", CSS)
 
+    def test_table_dividers_use_the_theme_accent_instead_of_faint_lines(self):
+        self.assertIn(".bub .table-scroll { width: 100%; margin: 8px 0; border: 1px solid var(--accent);", CSS)
+        self.assertIn(".bub table { border-collapse: collapse; border: 1px solid var(--accent);", CSS)
+        self.assertIn(".bub table th, .bub table td { padding: 8px 11px; border: 0; border-bottom: 1px solid var(--accent);",
+                      CSS)
+        self.assertNotIn(".bub table th, .bub table td { padding: 8px 11px; border: 0; border-bottom: 1px solid var(--line);",
+                         CSS)
+        self.assertNotIn(".bub .table-scroll { width: 100%; margin: 8px 0; border: 1px solid var(--line);", CSS)
+
     def test_message_and_composer_token_refresh_present(self):
         self.assertIn("border-radius: 17px 17px 6px 17px", CSS)
         self.assertIn(".composer .inner {", CSS)
