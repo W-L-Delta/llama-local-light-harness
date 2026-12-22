@@ -22,6 +22,7 @@ import tempfile
 import threading
 import uuid
 from ctypes import wintypes
+from pathlib import Path
 from typing import Any, Mapping
 
 from .contract import ProbeResult, RunSpec, SandboxError, SANDBOX_TMP_PREFIX
@@ -239,6 +240,15 @@ class WindowsBackend:
     def _launch(self, profile: _Profile, spec: RunSpec, caps: list[str],
                 tmp: str, result: dict[str, Any], *, lpac: bool = False,
                 shell_workspace: str = "") -> None:
+        # AppContainer 会把 TEMP/LOCALAPPDATA 重定向到 <tmp>\Packages\<profile>\AC；
+        # 这个目录由系统按需生成，但 `AC\Temp` 不会自动建。PowerShell 7 启动时
+        # 会检查 %TEMP% 是否存在，不存在就打印一条 "specified drive root ... does
+        # not exist" 警告，污染 run_command 输出；先建好（失败也无妨，回退会自己报错）。
+        try:
+            (Path(tmp) / "Packages" / profile.name / "AC" / "Temp").mkdir(
+                parents=True, exist_ok=True)
+        except OSError:
+            pass
         env = _worker_env(tmp)
         stdin_r = stdin_w = stdout_r = stdout_w = stderr_r = stderr_w = None
         app_psid = None

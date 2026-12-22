@@ -114,17 +114,56 @@ def _err(name: str, message: str, hint: str = "") -> dict:
 SHELL_TIMEOUT = 60
 
 
-def _shell_argv(cmd: str) -> list[str]:
-    """shell 工具的命令行（2026-12-14 审计收口）。
+def _powershell_candidates() -> list[str]:
+    """PowerShell 7 的常见安装位置（优先便携/本机安装，AppContainer 也能读到）。"""
+    out: list[str] = []
+    local_dirs: list[str] = []
+    for key in ("TLH_HOST_LOCALAPPDATA", "LOCALAPPDATA"):
+        value = os.environ.get(key) or ""
+        if value and value not in local_dirs:
+            local_dirs.append(value)
+    for local in local_dirs:
+        out.append(os.path.join(local, "Programs", "PowerShell", "7", "pwsh.exe"))
+    program_dirs: list[str] = []
+    for key in ("TLH_HOST_PROGRAMFILES", "ProgramFiles"):
+        value = os.environ.get(key) or ""
+        if value and value not in program_dirs:
+            program_dirs.append(value)
+    if not program_dirs:
+        program_dirs.append(r"C:\Program Files")
+    for program_files in program_dirs:
+        out.append(os.path.join(program_files, "PowerShell", "7", "pwsh.exe"))
+    return out
 
-    Windows：`powershell.exe -NoProfile -NonInteractive`（不加载 profile）。
+
+def _powershell_exe() -> str:
+    """Windows 命令 shell：优先 PowerShell 7（pwsh），没有才回退 Windows PowerShell 5.1。
+
+    `pwsh` 支持 `&&`、默认 UTF-8 输出等。MSIX/Store 安装的 pwsh 在沙箱 worker 的
+    AppContainer 里读不到（WindowsApps 包目录/用户 alias 受限），所以先看本机
+    便携版/Program Files 的固定路径；都不在再试 which；最后回退系统自带 powershell.exe。
+    """
+    if IS_WIN:
+        for candidate in _powershell_candidates():
+            if os.path.isfile(candidate):
+                return candidate
+        found = shutil.which("pwsh")
+        if found:
+            return found
+    return "powershell.exe"
+
+
+def _shell_argv(cmd: str) -> list[str]:
+    """shell 工具的命令行（2026-12-22：Windows 优先 pwsh 7，回退 powershell.exe）。
+
+    Windows：`<pwsh|powershell.exe> -NoProfile -NonInteractive -Command`（不加载 profile）。
     Linux：`bash --noprofile --norc -c`——不再用 `-lc` 登录 shell：避免每条命令都加载
     账户 profile（改 PATH/cwd、打印横幅、定义同名 shell 函数覆盖白名单里的程序）。
-    PATH 用面板进程自己的环境（与 Windows 侧一致）；桌面入口启动若缺个人 bin，
+    PATH 用面板进程自己的环境（Windows 侧）；桌面入口启动若缺个人 bin，
     把目录写进 PATH 或用绝对路径。
     """
     if IS_WIN:
-        return ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", cmd]
+        return [_powershell_exe(), "-NoProfile", "-NonInteractive", "-Command", cmd]
     return ["bash", "--noprofile", "--norc", "-c", cmd]
 
 
