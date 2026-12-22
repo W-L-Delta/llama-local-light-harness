@@ -166,6 +166,13 @@ class ConcurrencyContractCase(_ContractCase):
     scripts = [[answer_round(f"回答{i}")[0], answer_round(f"回答{i}")[1]] for i in range(6)]
     _prompts = {f"问题{i}" for i in range(6)}
 
+    def setUp(self):
+        super().setUp()
+        # 让首个被接受的 /run 在假上游上持续约 1 秒（每帧 0.5s）：同会话其余并发请求必须撞上
+        # TurnRegistry 互斥而被 409/503 拒绝。若假上游零延迟、请求又被串行调度，先到的回合可能
+        # 已经完成并释放槽位，后来的请求会合法地再次进入（CI Windows py3.13 曾因此偶发 2 个 200）。
+        self.upstream.delay = 0.5
+
     def test_parallel_runs_on_same_conv_only_one_enters(self):
         results = []
 
