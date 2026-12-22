@@ -343,6 +343,9 @@ def _progress_of(payload: Mapping[str, Any]) -> dict[str, Any] | None:
     if total is None or total <= 0:
         return None
     total_i = int(total)
+    if total_i < 1:
+        # total 落在 (0, 1) 的小数：整数化后是 0，不能生成非法 PromptProgress(total=0)。
+        return None
     cache = num("cache")
     processed = num("processed")
     time_ms = num("time_ms")

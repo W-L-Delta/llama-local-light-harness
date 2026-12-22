@@ -31,7 +31,7 @@
   }
 
   // 已被动态接管的节点不归 apply() 管：动态文案/标题由写入方按当前语言用 t() 生成，
-  // 语言切换时 renderAll()/connect() 会重写（F-01）。忙碌中的控件（disabled / .busy）
+  // 语言切换时 renderAll()/connect() 会重写。忙碌中的控件（disabled / .busy）
   // 同理：例如「保存中…」「摘要中…」不该被 apply 重置回静态词。
   function isDynamic(el) {
     if (el.hasAttribute("data-i18n-dynamic")) return true;
@@ -82,7 +82,7 @@
   }
 
   // 聊天页语言以服务端 settings.language 为准，并写回 localStorage —— 控制台只读
-  // localStorage，不写回的话换浏览器/清站点数据后会出现「聊天英文、控制台中文」（F-06）。
+  // localStorage，不写回的话换浏览器/清站点数据后会出现「聊天英文、控制台中文」。
   // 服务端没存过语言时保留本机已选语言（此时不覆盖 localStorage）。
   function adoptServerLang(serverLang) {
     if (serverLang) return setLang(serverLang, { persist: true });

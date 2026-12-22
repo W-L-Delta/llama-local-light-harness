@@ -255,6 +255,10 @@ class BrowserSseSmokeCase(BrowserSmokeBase):
         self.assertEqual(before["widthVar"], "860px")
         self.assertAlmostEqual(before["threadWidth"], 860, delta=1)
         self.assertAlmostEqual(before["composerWidth"], 860, delta=1)
+        # §6：拖柄的 aria-valuemin/max 与实际钳制一致（640..列宽-176），并随宽度/刷新更新
+        self.assertEqual(before["handleAria"]["min"], "640")
+        self.assertEqual(before["handleAria"]["max"], str(max(640, before["columnWidth"] - 176)))
+        self.assertEqual(before["handleAria"]["now"], "860")
         self.assertFalse(before["railHidden"], "1600px 宽屏应显示轮次选择条")
         self.assertEqual(before["marks"], 8)
         self.assertEqual(before["active"], "8", "渲染后滚到底，最后一轮应是活动刻度")
@@ -271,6 +275,9 @@ class BrowserSseSmokeCase(BrowserSmokeBase):
         self.assertEqual(right["widthVar"], "1060px")
         self.assertAlmostEqual(right["threadWidth"], 1060, delta=1)
         self.assertAlmostEqual(right["composerWidth"], 1060, delta=1)
+        self.assertEqual(right["handleAria"]["min"], "640")
+        self.assertEqual(right["handleAria"]["max"], str(max(640, right["columnWidth"] - 176)))
+        self.assertEqual(right["handleAria"]["now"], "1060")
         self.assertEqual(right["saved"], "1060", "鼠标松开后应写入 localStorage")
         self.assertFalse(right["railHidden"], "拖宽后仍留有足够左侧留白")
         left = payload["afterLeft"]
@@ -281,7 +288,23 @@ class BrowserSseSmokeCase(BrowserSmokeBase):
         self.assertEqual(reload["widthVar"], "1100px", "硬刷新后应从 localStorage 恢复宽度")
         self.assertAlmostEqual(reload["threadWidth"], 1100, delta=1)
         self.assertAlmostEqual(reload["composerWidth"], 1100, delta=1)
+        self.assertEqual(reload["handleAria"]["min"], "640")
+        self.assertEqual(reload["handleAria"]["max"], str(max(640, reload["columnWidth"] - 176)))
+        self.assertEqual(reload["handleAria"]["now"], "1100")
         self.assertEqual(reload["saved"], "1100")
+        # §6 移动抽屉：关闭（窄屏、屏外）时 inert + aria-hidden；打开移除；Esc 关闭恢复并还焦点
+        drawer = payload["drawer"]
+        self.assertTrue(drawer["closed"]["inert"], "窄屏关闭的屏外抽屉应 inert（Tab 不可达）")
+        self.assertEqual(drawer["closed"]["ariaHidden"], "true")
+        self.assertFalse(drawer["closed"]["open"])
+        self.assertTrue(drawer["opened"]["open"], "点移动菜单应打开抽屉")
+        self.assertFalse(drawer["opened"]["inert"], "抽屉打开时应可聚焦")
+        self.assertIsNone(drawer["opened"]["ariaHidden"])
+        self.assertTrue(drawer["focusInDrawer"], "测试应把焦点放进抽屉")
+        self.assertFalse(drawer["closedAgain"]["open"], "Esc 应关闭抽屉")
+        self.assertTrue(drawer["closedAgain"]["inert"], "关闭后的屏外抽屉应 inert（Tab 不可达）")
+        self.assertEqual(drawer["closedAgain"]["ariaHidden"], "true")
+        self.assertEqual(drawer["closedAgain"]["focus"], "mobileMenu", "关闭后焦点应还回唤出按钮")
 
     def test_16_ask_card_uses_bubble_surface_and_readable_controls_on_custom_background(self):
         # 真实渲染：历史/重载后与实时的 ask_user 卡片都在 .thread 顶层（2026-12-23 FE-17：实时卡片
@@ -406,7 +429,9 @@ class BrowserSseSmokeCase(BrowserSmokeBase):
 
     def test_19_settings_four_modules_and_global_background_in_real_browser(self):
         # 设置弹窗：四栏（个性化/文件选取/显示设置/harness设置）各自一张模块卡；
-        # 全局默认背景写入设置+sidecar rev，默认生效、模型卡背景覆盖、清除后回主题渐变。
+        # FE-15 外观即时预览：上传/选色/清除先只进预览层（页面立即可见，sidecar/settings/服务端都不写），
+        # 关闭（Esc/×）未保存要还原且不写；点「保存」才 POST sidecar + 写 settings 并落盘；
+        # 全局默认背景默认生效、模型卡背景覆盖、清除后回主题渐变。
         self._reset()
         payload = self._run_smoke("settings-layout", "/chat")
         self.assertEqual(payload["errors"], [], payload["errors"])
@@ -430,26 +455,116 @@ class BrowserSseSmokeCase(BrowserSmokeBase):
             "harness": ["setHarness"] * 5,
         })
         self.assertEqual(snap["initialBg"], "")
+        self.assertEqual(snap["initialAccent"], "")
         self.assertTrue(snap["previewHidden"])
-        up = payload["upload"]
-        self.assertTrue(up["rev"])
-        self.assertEqual(up["cfgBg"], up["rev"])
+        self.assertFalse(snap["bg"]["has"])
+        self.assertEqual(snap["bg"]["active"], "")
+
+        # ---- 预览：即时可见，但 state / sidecar / 服务端都还是旧值/空 ----
+        up = payload["uploadPreview"]
+        self.assertTrue(up["previewFlag"], "上传应进入预览层")
+        self.assertEqual(up["stateBg"], "", "未保存前 state.settings.background 不能变")
+        self.assertEqual(up["cfgBg"], "", "预览期间 __skinCfg 不暴露旧 rev")
+        self.assertEqual(up["sidecarStatus"], 404, "未保存不能写 sidecar")
+        self.assertEqual(up["serverSettingsBg"], "", "服务端 settings 不能带预览背景")
+        self.assertEqual(up["serverSettingsAccent"], "")
         self.assertTrue(up["previewShown"])
-        self.assertIn("role=__default__", up["previewSrc"])
-        self.assertIn(up["rev"], up["previewSrc"])
-        self.assertIn("自定义背景", up["hint"])
-        self.assertTrue(up["defaultSkinApplied"], up)
+        self.assertTrue(up["previewIsDataUrl"], up["previewSrc"][:40])
+        self.assertIn("已选择背景图", up["hint"])
+        self.assertIn("保存后生效", up["hint"])
+        self.assertTrue(up["previewApplied"], "预览 data URL 要立刻铺到页面背景层: " + up["layerUrl"][:120])
         self.assertTrue(up["overrideApplied"], up)
-        self.assertTrue(up["fallbackRestored"], up)
-        self.assertTrue(up["hasBackgroundClass"])
+        self.assertTrue(up["modelCardWins"], "模型卡背景仍优先于全局预览")
+        self.assertTrue(up["fallbackIsPreview"], "移除模型卡背景后回到预览 data URL")
+        self.assertTrue(up["hasBackgroundClass"], "预览背景也要启用自适应文字/欢迎空态标记")
         self.assertEqual(up["draftName"], "未保存草稿", "上传背景只能刷新背景预览，不能重置其它未保存的设置草稿")
+        self.assertEqual(up["accentPreviewSkin"], "#123456", "选色预览应立刻应用")
+        self.assertEqual(up["accentPreviewState"], "", "选色预览不能写 state.settings.accent")
+
+        # ---- Esc 关闭（未保存）：预览丢弃、视觉还原、不写 sidecar/state ----
+        ac = payload["afterCancel"]
+        self.assertFalse(ac["open"])
+        self.assertTrue(ac["previewNull"], "关闭后预览层应清空")
+        self.assertEqual(ac["stateBg"], "")
+        self.assertEqual(ac["cfgBg"], "")
+        self.assertTrue(ac["previewHidden"])
+        self.assertIn("主题渐变", ac["hint"])
+        self.assertNotIn("data:image", ac["layerUrl"], "关闭后页面不应再显示预览背景")
+        self.assertFalse(ac["hasBackgroundClass"])
+        self.assertEqual(ac["accentState"], "", "取消选色后 state 不变")
+        self.assertEqual(ac["accentSkin"], "", "取消选色后视觉回退已保存值")
+        self.assertEqual(ac["stateUserName"], "")
+        self.assertEqual(ac["sidecarStatus"], 404, "取消后仍不能写 sidecar")
+
+        # ---- 关闭后打字触发自动保存：服务端 settings 不得带预览值 ----
+        au = payload["autosave"]
+        self.assertEqual(au["inputValue"], "自动保存不带预览")
+        self.assertEqual(au["stateDraft"], "自动保存不带预览")
+        self.assertEqual(au["stateBg"], "")
+        self.assertEqual(au["stateAccent"], "")
+        self.assertEqual(au["serverSettingsBg"], "", "自动保存不能带上未保存的预览背景")
+        self.assertEqual(au["serverAccent"], "", "自动保存不能带上未保存的预览 accent")
+
+        # ---- 上传 + 选色 → 保存：此刻才 POST sidecar / 写 settings / 落盘 ----
+        sv = payload["saved"]
+        self.assertTrue(sv["rev"], sv)
+        self.assertFalse(sv["open"])
+        self.assertEqual(sv["stateBg"], sv["rev"])
+        self.assertEqual(sv["cfgBg"], sv["rev"])
+        self.assertEqual(sv["sidecarStatus"], 200, "保存后 sidecar 才有背景")
+        self.assertTrue(sv["previewShown"])
+        self.assertIn("role=__default__", sv["previewSrc"])
+        self.assertIn(sv["rev"], sv["previewSrc"])
+        self.assertIn("已设置自定义背景", sv["hint"])
+        self.assertIn("rev=" + sv["rev"], sv["layerUrl"])
+        self.assertTrue(sv["hasBackgroundClass"])
+        self.assertTrue(sv["previewNull"], "保存关闭后预览层应清空")
+        self.assertIn("设置已保存", sv["toast"])
+        self.assertIn("背景图已更新", sv["toast"])
+        self.assertEqual(sv["stateAccent"], "#123456", "保存后 accent 才写入 state.settings")
+        self.assertEqual(sv["accentSkin"], "#123456")
+        self.assertEqual(sv["serverSettingsBg"], sv["rev"])
+        self.assertEqual(sv["serverAccent"], "#123456")
+
+        # ---- 清除先预览：视觉立即去掉，但 sidecar/settings 仍保留已保存背景 ----
+        cp = payload["clearPreview"]
+        self.assertEqual(cp["stateBg"], sv["rev"], "清除预览不能立刻改 state.settings")
+        self.assertEqual(cp["sidecarStatus"], 200, "清除预览阶段 sidecar 仍保留")
+        self.assertTrue(cp["previewClear"])
+        self.assertEqual(cp["cfgBg"], "")
+        self.assertTrue(cp["previewHidden"])
+        self.assertIn("已清除背景图", cp["hint"])
+        self.assertIn("保存后生效", cp["hint"])
+        self.assertNotIn("rev=" + sv["rev"], cp["layerUrl"], "预览清除后页面立即不铺全局背景")
+        self.assertFalse(cp["hasBackgroundClass"])
+
+        # ---- × 关闭（未保存）：已保存背景恢复、sidecar 未变 ----
+        cc = payload["clearCancel"]
+        self.assertFalse(cc["open"])
+        self.assertTrue(cc["previewNull"])
+        self.assertEqual(cc["stateBg"], sv["rev"])
+        self.assertEqual(cc["cfgBg"], sv["rev"])
+        self.assertTrue(cc["previewShown"])
+        self.assertIn("rev=" + sv["rev"], cc["previewSrc"])
+        self.assertIn("已设置自定义背景", cc["hint"])
+        self.assertIn("rev=" + sv["rev"], cc["layerUrl"])
+        self.assertTrue(cc["hasBackgroundClass"])
+        self.assertEqual(cc["sidecarStatus"], 200)
+
+        # ---- 重开 → 清除 → 保存：sidecar 清空、settings 清空、提示回主题渐变 ----
         cleared = payload["cleared"]
+        self.assertFalse(cleared["open"])
         self.assertEqual(cleared["rev"], "")
+        self.assertEqual(cleared["stateBg"], "")
         self.assertEqual(cleared["cfgBg"], "")
+        self.assertEqual(cleared["sidecarStatus"], 404, "保存清除后 sidecar 应清空")
         self.assertTrue(cleared["previewHidden"])
         self.assertIn("主题渐变", cleared["hint"])
+        self.assertNotIn("rev=", cleared["layerUrl"])
         self.assertFalse(cleared["hasBackgroundClass"])
-        self.assertEqual(cleared["draftName"], "未保存草稿", "清除背景也不能重置其它未保存的设置草稿")
+        self.assertTrue(cleared["previewNull"])
+        self.assertIn("已清除背景图", cleared["toast"])
+        self.assertEqual(cleared["serverSettingsBg"], "")
 
     def test_20_prefill_progress_bar_shows_real_percentages_then_gives_way_to_answer(self):
         # 上游以 llama.cpp return_progress 的 prompt_progress 字段报进度（空 delta chunk）。

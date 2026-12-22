@@ -25,7 +25,7 @@
     // 行内：$ 后不能是空白、$ 前不能是空白；结尾后不跟数字（避开 $5 这种金额）。
     // 注意：不能要求开头不是数字，否则 "$1 + x + \frac{...}$" 这种公式会被漏掉，
     // 所以改成在回调里排除「纯金额」的情况。
-    // 旧 WebKit 兼容（P2-14）：这里原来用正则后顾断言（lookbehind），Safari 16.4 之前的
+    // 旧 WebKit 兼容：这里原来用正则后顾断言（lookbehind），Safari 16.4 之前的
     // WebKit / 老 WebKitGTK 在解析期就会抛 SyntaxError，整个脚本不执行。改成等价的
     // 「正文至少一个字符、且最后一个字符不是空白」的前瞻写法，不依赖后顾断言。
     h = h.replace(/(^|[^\\$])\$(?!\s)([^$\n]*?[^$\n\s])\$(?!\d)/g,
@@ -160,7 +160,7 @@
       }
       let body = esc(code.replace(/\n$/, "").split("\t").join("    "));
       // 只标行首缩进：逐空格包 sp span 会让长代码生成上千个定位元素，
-      // 点的位置互相重叠、字发虚（F-04）。点由 CSS 背景画，不参与布局。
+      // 点的位置互相重叠、字发虚。点由 CSS 背景画，不参与布局。
       if (showSp && body.length < 20000) body = codeIndent(body);
       return stash("<pre><code>" + body + "</code></pre>");
     });

@@ -302,7 +302,7 @@ def post_7_models_new(h, path, payload, A):
     trust_level = str(payload.get("trust") or "").strip().lower()
     if trust_level not in A.TRUST_LEVELS:
         trust_level = suggestion["level"]
-    # 工具等级：建卡时按模型能力给推荐默认，之后用户在控制台随时可改。
+    # 工具等级：建卡时按模型能力给推荐默认，之后操作者可在控制台随时修改。
     raw_tier = str(payload.get("tools_tier") or "").strip().lower()
     tools_tier = raw_tier if raw_tier in TOOL_TIERS else str(suggestion.get("tools_tier") or "tier2")
     if tools_tier not in TOOL_TIERS:

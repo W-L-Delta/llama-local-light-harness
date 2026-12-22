@@ -50,7 +50,7 @@ class ConsoleInputTest(unittest.TestCase):
         self.assertIn("think_max_tok", RF)
 
     def test_autosaves_without_separate_button_and_keeps_restart_hint(self):
-        # 2026-12-22：改为输入停手自动保存（和模型提示词一样），但仍是启动参数，待应用并重启才生效。
+        # 输入停手自动保存（和模型提示词一样），但仍是启动参数，待应用并重启才生效。
         self.assertNotIn('id="sThinkMaxSave"', UI)
         self.assertIn("async function saveThinkMax", RF)
         self.assertIn("setTimeout(() => saveThinkMax(role, value), 900)", RF)

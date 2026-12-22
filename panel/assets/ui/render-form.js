@@ -1,7 +1,7 @@
 // render-form.js —— 控制台模块
 // 说明：与同目录模块共享全局作用域（classic script），加载顺序见 HTML。
 
-  // 表单渲染拆两半（控制台 P2-5）：
+  // 表单渲染拆两半：
   //   fillFormValues  把服务端状态写进 input/select（会覆盖未保存的编辑，只该在
   //                   首次加载 / 切模型卡 / 显式刷新时调用）
   //   renderFormTexts 只重绘随语言或状态变化的文案 / 动态提示，不碰控件值
@@ -92,7 +92,7 @@ function fillForm() {
     if (ubEl && document.activeElement !== ubEl) ubEl.value = m.ubatch_size || "";
     const cbEl = $("#contBatching");
     if (cbEl && document.activeElement !== cbEl) cbEl.checked = m.cont_batching !== false;
-    // 卸载 / 内存（W7-07）：开关按卡回显；n_cpu_moe 空 = 不启用
+    // 卸载 / 内存：开关按卡回显；n_cpu_moe 空 = 不启用
     [["#noKvOffload", "no_kv_offload"], ["#noOpOffload", "no_op_offload"],
      ["#mlock", "mlock"], ["#noMmap", "no_mmap"], ["#cpuMoe", "cpu_moe"]].forEach(([sel, key]) => {
       const el = $(sel);
@@ -107,7 +107,7 @@ function fillForm() {
       const cpuMoeEl = $("#cpuMoe");
       if (cpuMoeEl && document.activeElement !== cpuMoeEl) cpuMoeEl.checked = false;
     }
-    // MoE GPU 缓存（CEN-01）：0/空 = 不启用
+    // MoE GPU 缓存：0/空 = 不启用
     const mcMibEl = $("#moeCacheMib");
     if (mcMibEl && document.activeElement !== mcMibEl) {
       mcMibEl.value = (m.moe_cache_mib || 0) > 0 ? String(m.moe_cache_mib) : "";
@@ -116,7 +116,7 @@ function fillForm() {
     if (mcShareEl && document.activeElement !== mcShareEl) {
       mcShareEl.value = m.moe_cache_cpu_share || "";
     }
-    // Engram（W3-07）：位置 + 外置表配置值（真正生效要「应用并重启」）
+    // Engram：位置 + 外置表配置值（真正生效要「应用并重启」）
     const emEl = $("#engramMode");
     if (emEl && document.activeElement !== emEl) emEl.value = m.engram_mode || "";
     const epEl = $("#engramPath");
@@ -244,11 +244,11 @@ function fillForm() {
         ? T("草稿文件额外占约 {gb} GB 显存/内存；MTP 开启时一键推荐计入", { gb: mtpGb.toFixed(2) })
         : T("MTP 会额外占显存/内存（草稿文件大小）；MTP 开启时一键推荐计入");
     }
-    // Engram（W3-07）：状态行 = 内置/外置 · 精度 · 体积；外置时给实际 --ple 路径
+    // Engram：状态行 = 内置/外置 · 精度 · 体积；外置时给实际 --ple 路径
     const esEl = $("#engramStatus");
     if (esEl) {
       const gb = (Number(m.engram_size) || 0) / 1024 ** 3;
-      // B-07：engram_mode 为空 = 禁用外置表（路径留着但不加载、不计预算）；旧代码当成「未检测到」
+      // engram_mode 为空 = 禁用外置表（路径留着但不加载、不计预算）；旧代码当成「未检测到」
       const disabledExternal = !m.engram_present && m.engram_path_cfg && !m.engram_mode && !m.engram_embedded;
       const bits = [];
       if (m.engram_present) {
@@ -477,7 +477,7 @@ function fillForm() {
     savePrompt(true);
   });
 
-  // 保存失败一律回填成服务端已知值（控制台 P2-6）：
+  // 保存失败一律回填成服务端已知值：
   // 以前 webRender / webSearxng / webCustomApi / 摘要开关等失败后只 alert，
   // 控件还停在没写进去的新值上，看起来像保存成功了。
   function revertChatCfgFromState() {

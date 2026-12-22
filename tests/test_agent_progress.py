@@ -42,6 +42,20 @@ class PromptProgressParsingTest(unittest.TestCase):
             self.assertIsNone(parsed["progress"], pp)
             self.assertEqual(list(transport._deltas(parsed)), [])
 
+    def test_fractional_total_below_one_is_ignored_not_zero_total(self):
+        # total 在 (0,1) 小数时 int(total)=0 会产生非法 PromptProgress(total=0)。
+        for total in (0.5, 0.999, 1e-9):
+            pp = {"total": total, "cache": 0, "processed": 0, "time_ms": 1}
+            self.assertIsNone(transport._progress_of({"prompt_progress": pp}), total)
+            parsed = transport.parse_line(_sse({"choices": [{"delta": {}}],
+                                                "prompt_progress": pp}))
+            self.assertIsNone(parsed["progress"], total)
+            self.assertEqual(list(transport._deltas(parsed)), [], total)
+        # 整数化后 >= 1 的 total 仍照旧（1.9 → 1），clamp/cache 语义不变。
+        self.assertEqual(transport._progress_of({"prompt_progress": {
+            "total": 1.9, "cache": 0.5, "processed": 1.9, "time_ms": 2}}),
+            {"total": 1, "cache": 0, "processed": 1, "time_ms": 2.0})
+
     def test_progress_values_are_clamped_and_processed_includes_cache_floor(self):
         parsed = transport.parse_line(_sse({"choices": [{"delta": {}}], "prompt_progress": {
             "total": 100, "cache": 80, "processed": 20, "time_ms": -3,

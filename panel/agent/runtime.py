@@ -11,6 +11,7 @@ CLI（阶段 1）和 HTTP API（阶段 2）需要的东西完全一样：会话�
 
 from __future__ import annotations
 
+import json
 import os
 from dataclasses import replace
 from typing import Any, Mapping, Sequence
@@ -49,6 +50,8 @@ def permission_note_for(view: SessionView, *, perm: str = "",
 
     第一次见到会话只记录签名、不提醒；只改信任/询问/限额或只改了一个不改变工具
     列表的权限档时没有文案。签名变化仍清「同类已问过」。
+    权限、可用工具或信任询问模式比上次更严（降权 / 移除工具 / 询问更频繁 / 限额
+    降低）时，同时撤销本会话的「始终允许」授权；升权或只是放宽时不撤销。
     `conv.toolsNotice` 只留作记录，**不再每轮重复注入**——每轮请求已经带当前
     tools schema，重复旧 delta 只会浪费上下文，语言切换后还会串语言。
     `persist=False` 只读不写（CLI 没加 `--save` 时保持「不碰会话文件」的承诺）。
@@ -60,6 +63,13 @@ def permission_note_for(view: SessionView, *, perm: str = "",
     notice = prompt_mod.permission_notice(previous, signature, lang=lang) if previous else ""
     if not persist:
         return notice
+    allowed = set(tools) if tools is not None else set(view.tool_names or ())
+    # 没有可比的旧签名时（首次记录 / 旧数据损坏），至少把当前已不存在的工具授权收掉，
+    # 不让旧「始终允许」在工具回来时复活；旧签名正常时只按「变严」判定。
+    baseline = _signature_parts(previous) is not None
+    stale = _has_unavailable_grant(view.conv, allowed)
+    if _tightened(previous, signature) or (not baseline and stale):
+        _revoke_grants(view.conv)
     if not previous:
         # 第一次见到会话：只记录签名，并清掉可能存在的陈旧说明。
         _store_tools_state(view.conv, signature, "")
@@ -76,13 +86,6 @@ def tools_notice_for(view: SessionView, change_note: str = "", lang: str = "zh")
     后续轮次由 tools schema 自身表达当前可用工具；不再沿用旧的 delta/旧语言说明。
     """
     return str(change_note or "")
-
-
-def remember_tools_notice(view: SessionView, notice: str) -> bool:
-    """把旧会话补发的当前状态说明落盘（不改变签名，已有说明时不覆盖）。"""
-    if not view.tools_sig or view.tools_notice or not notice:
-        return False
-    return _store_tools_state(view.conv, view.tools_sig, notice)
 
 
 def model_tools_notice(text: str, lang: str = "zh") -> str:
@@ -114,6 +117,88 @@ def _clear_asked(conv: str) -> None:
         approval.clear_asked(conv)
     except Exception as exc:  # noqa: BLE001
         _log_quiet(f"重置会话已问过失败：{exc}")
+
+
+# 询问模式的严格程度：never 最宽（不弹窗），always 最严（每次都问）。
+_ASK_STRICTNESS = {"never": 0, "risk": 1, "kind": 2, "always": 3}
+
+
+def _signature_parts(raw: Any) -> dict[str, Any] | None:
+    """签名 JSON → dict（兼容历史数组形状 `[perm, tools]`）；坏数据返回 None。"""
+    try:
+        value = json.loads(raw) if isinstance(raw, str) else raw
+    except (TypeError, ValueError):
+        return None
+    if isinstance(value, list):
+        value = {"perm": value[0] if value else "",
+                 "tools": value[1] if len(value) > 1 else []}
+    return value if isinstance(value, dict) else None
+
+
+def _limits_tightened(old: Any, new: Any) -> bool:
+    """每工具每轮上限是否被调低（0=每次问，-1=不限）；旧签名没记限额时不算。"""
+    if not isinstance(old, dict) or not isinstance(new, dict):
+        return False
+    for key, before in old.items():
+        if key not in new:
+            continue
+        try:
+            if int(new[key]) < int(before):
+                return True
+        except (TypeError, ValueError):
+            continue
+    return False
+
+
+def _tightened(previous: str, current: str) -> bool:
+    """本次签名变化是否让权限/工具/信任比上次更严。
+
+    只认「缩小/变更到更严」：有效权限降级、可用工具被移除、询问模式更频繁、
+    每工具限额降低。升权、工具增加、询问放宽、仅改无关字段都返回 False。
+    旧签名缺失或无法解析时无从比较，这里返回 False（调用方会按当前工具集合
+    清理已经不存在的旧授权）。
+    """
+    old = _signature_parts(previous)
+    new = _signature_parts(current)
+    if old is None or new is None:
+        return False
+    old_rank = int(view_mod.PERM_RANK.get(str(old.get("perm") or "").strip().lower(), 0))
+    new_rank = int(view_mod.PERM_RANK.get(str(new.get("perm") or "").strip().lower(), 0))
+    if new_rank < old_rank:
+        return True
+    old_tools = {str(name) for name in (old.get("tools") or [])}
+    new_tools = {str(name) for name in (new.get("tools") or [])}
+    if old_tools - new_tools:
+        return True
+    old_ask = str(old.get("ask") or "").strip().lower()
+    new_ask = str(new.get("ask") or "").strip().lower()
+    if old_ask in _ASK_STRICTNESS and new_ask in _ASK_STRICTNESS:
+        if _ASK_STRICTNESS[new_ask] > _ASK_STRICTNESS[old_ask]:
+            return True
+    return _limits_tightened(old.get("limits"), new.get("limits"))
+
+
+def _has_unavailable_grant(conv: str, allowed: set[str]) -> bool:
+    """本会话的「始终允许」里有没有当前工具集合之外的项。"""
+    try:
+        from core import approval
+
+        grants = approval.snapshot(conv).get("grants") or []
+    except Exception as exc:  # noqa: BLE001
+        _log_quiet(f"读取会话自动批准失败：{exc}")
+        return False
+    return any(str(name) not in allowed for name in grants)
+
+
+def _revoke_grants(conv: str) -> bool:
+    """撤销本会话的「始终允许」授权（权限/工具/信任变严时）；失败不挡本轮请求。"""
+    try:
+        from core import approval
+
+        return bool(approval.revoke(conv).get("ok"))
+    except Exception as exc:  # noqa: BLE001
+        _log_quiet(f"撤销会话自动批准失败：{exc}")
+        return False
 
 
 def _log_quiet(message: str) -> None:
@@ -279,7 +364,8 @@ def tools_schema(view: SessionView, lang: str = "zh", level: str = "", *,
 
     `lang` 只决定工具描述用中文还是英文——目录本身仍然只有服务端那一份。
     `level` 可传 executor.cap（无头时更低）；默认用会话的有效档位。
-    工具清单还要经过 `view.tool_names`：它包含“这张卡有没有开联网”等卡级限制，
+    工具清单还要经过 `view.tool_names`：它已按当前权限上限与卡级工具档位筛过
+    （`[web] enabled` 与卡段 web 字段仅为兼容保留，不再决定工具可见性）；
     `tools_for()` 自己并不知道这些。
     """
     level = str(level or view.effective_perm or "off").strip().lower()

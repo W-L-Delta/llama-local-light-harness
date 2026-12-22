@@ -10,8 +10,10 @@
 """
 from __future__ import annotations
 
+import os
 import re
 import shutil
+import stat as statmod
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
@@ -19,6 +21,112 @@ MAX_FINISHED_TOTAL = 32
 MAX_FINISHED_PER_CONV = 10
 _JOB_DIR_RE = re.compile(r"^\.tlh-sandbox-bg-bg_[0-9a-f]{8}$")
 _JOB_DIR_FILES = frozenset({"output.log", "cancel.flag"})
+
+
+def is_link_path(path: str | os.PathLike[str]) -> bool:
+    """路径本身是否是符号链接或 Windows 目录 junction（其它 reparse point 也算）。"""
+    p = Path(path)
+    try:
+        if p.is_symlink():
+            return True
+    except OSError:
+        return True
+    if os.name == "nt":
+        isjunction = getattr(os.path, "isjunction", None)
+        try:
+            if isjunction is not None and isjunction(str(p)):
+                return True
+        except OSError:
+            return True
+        try:
+            attrs = int(getattr(os.lstat(p), "st_file_attributes", 0) or 0)
+        except OSError:
+            attrs = 0
+        if attrs & int(getattr(statmod, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)):
+            return True
+    return False
+
+
+def log_path_has_link(root: Path, rel: str) -> bool:
+    """rel 的父目录链上任何已存在组件是 symlink/junction 就返回 True（resolve 前拒绝）。"""
+    cur = root
+    for part in Path(rel).parts[:-1]:
+        cur = cur / part
+        if os.path.lexists(cur) and is_link_path(cur):
+            return True
+    return False
+
+
+def _dir_identity(path: Path) -> tuple[int, int] | None:
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return None
+    return (int(st.st_dev), int(st.st_ino))
+
+
+def open_log_no_follow(target: Path, root: Path):
+    """安全打开后台任务日志（截断写）；目录/日志被换成链接或校验后被替换就拒绝。
+
+    先以 ``O_CREAT|O_EXCL`` 新建（已存在则不带 ``O_CREAT`` 重开，避免跟随悬空链接
+    在工作区外创建文件），打开后复核父目录与 fd 身份，最后才 ``ftruncate``。
+    """
+    parent = target.parent
+    try:
+        rel = parent.relative_to(root)
+    except ValueError as exc:
+        raise OSError("日志路径越界") from exc
+    chain = [root]
+    cur = root
+    for part in rel.parts:
+        cur = cur / part
+        chain.append(cur)
+    for item in chain[1:]:
+        if os.path.lexists(item) and is_link_path(item):
+            raise OSError(f"日志目录是符号链接/junction，拒绝写入：{item}")
+    if not parent.is_dir() or is_link_path(parent):
+        raise OSError(f"日志目录不是普通目录：{parent}")
+    before = _dir_identity(parent)
+    base = os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    fd = -1
+    try:
+        try:
+            fd = os.open(str(target), base | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            fd = os.open(str(target), base, 0o600)
+        after = _dir_identity(parent)
+        if before is None or after != before or any(is_link_path(x) for x in chain[1:]):
+            raise OSError("后台任务日志目录在校验后被替换，拒绝写入")
+        if is_link_path(target):
+            raise OSError("后台任务日志文件是符号链接，拒绝写入")
+        path_st = os.lstat(target)
+        fd_st = os.fstat(fd)
+        if ((int(path_st.st_dev), int(path_st.st_ino))
+                != (int(fd_st.st_dev), int(fd_st.st_ino))):
+            raise OSError("后台任务日志文件在校验后被替换，拒绝写入")
+        os.ftruncate(fd, 0)
+        os.lseek(fd, 0, os.SEEK_SET)
+        fh = os.fdopen(fd, "wb")
+        fd = -1
+        return fh
+    finally:
+        if fd >= 0:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+
+
+def remove_job_dir(path: str | os.PathLike[str]) -> bool:
+    """只删真实目录；symlink/junction 一律跳过（不跟随、不 rmtree）。"""
+    p = Path(path)
+    try:
+        if not os.path.lexists(p) or is_link_path(p) or not p.is_dir():
+            return False
+    except OSError:
+        return False
+    shutil.rmtree(p, ignore_errors=True)
+    return True
 
 
 def finished_to_drop(jobs: Mapping[str, Any], now: float, keep_seconds: float) -> set[str]:
@@ -50,18 +158,20 @@ def cleanup_old_dirs(workspace: str, now_wall: float, keep_seconds: float,
         return 0
     dropped = 0
     for item in items:
-        if not item.is_dir() or not _JOB_DIR_RE.match(item.name):
+        if not _JOB_DIR_RE.match(item.name):
             continue
         if str(item) in active_set:
             continue
         try:
-            if now_wall - item.stat().st_mtime <= keep_seconds:
+            if is_link_path(item) or not item.is_dir():
+                continue
+            if now_wall - os.lstat(item).st_mtime <= keep_seconds:
                 continue
             names = {child.name for child in item.iterdir()}
             if not names.issubset(_JOB_DIR_FILES):
                 continue
-            shutil.rmtree(item, ignore_errors=True)
-            dropped += 1
+            if remove_job_dir(item):
+                dropped += 1
         except OSError:
             continue
     return dropped

@@ -48,7 +48,11 @@
 - **审批种类**：`read` / `ask` 低风险不弹窗；`web` 中风险；`write` 中风险/越界为高；`delete`、`move`、
   `exec`、`background`、`http` 为高风险。`run_in_background` 是独立的 `background` 类（不与 `run_command`/
   `run_python` 共用 `exec` 的「同类已问过」），标准信任下同类首次仍需单独批准；`http_request` 无论 GET/POST
-  都 `approval=true`，不自动重定向、不自动重试。`stop_background` 也归 `background` 类但 **`approval=false`、level=read**：它只按本会话 job_id 收尾、不接受命令文本，所以不需要重新批准（控制台 KIND 显示为“后台任务”）。
+  都 `approval=true`，不自动重定向、不自动重试；直连有 60 秒总时限（响应头+响应体；慢速滴流也会中止，超时返回「读取超时」、不返回半截内容）。`stop_background` 也归 `background` 类但 **`approval=false`、level=read**：它只按本会话 job_id 收尾、不接受命令文本，所以不需要重新批准（控制台 KIND 显示为“后台任务”）。
+- **`grep` 正则硬超时**：`grep` 的正则匹配在独立子进程里执行（`panel/core/grep_scan.py`），
+  有 **5 秒硬超时**（防灾难性回溯，如 `(a+)+$` 卡死面板），超时会强制中止并返回超时错误；
+  复杂正则请先用普通关键字。命中上限 200 处、最多扫描 3000 个文件、单文件 400KB 的上限不变；
+  沙箱 worker 内仍进程内扫描（由 worker 的 120 秒总超时兜底）。
 - **复杂命令引号提示**（2026-12-22）：`run_command` / `run_in_background` 的中文与英文描述都明确提醒——复杂脚本、多行代码或嵌套引号先用 `write_file` 写临时 `.py/.ps1` 脚本再执行，别在 `python -c` 里叠多层引号（PowerShell 转义规则不同，容易把引号吃掉）。这是模型提示，不是执行器改写命令或更换 shell。
 - **`run_command` 白名单**：仍受可选 `[shell] allow_commands` / `allow_cwd` 约束（只限程序名/工作目录，
   **不是沙箱**，见 `docs/CONFIG.md`）。`run_python` 同属 exec 类：配置了 `allow_commands` 时直接拒绝

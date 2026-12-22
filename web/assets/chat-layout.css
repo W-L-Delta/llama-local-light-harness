@@ -7,7 +7,7 @@
 main { --tlh-chat-width: 860px; }
 .thread { width: var(--tlh-chat-width, 860px); max-width: 100%; box-sizing: border-box; }
 .composer .inner { max-width: var(--tlh-chat-width, 860px); }
-/* 回答占满当前回答列的可用宽度（头像仍占左侧 32px + gap）；用户气泡仍按原比例收窄。 */
+/* 回答占满当前回答列的可用宽度（头像仍占左侧 32px + gap）；提问气泡仍按原比例收窄。 */
 .row.assistant > .body { max-width: 100%; }
 
 /* ---- 两侧宽度拖柄：边框空白区里 10px 宽的可拖动条，内缘距回答列 24px ---- */
@@ -235,7 +235,7 @@ main { --tlh-chat-width: 860px; }
 .ask-card textarea:disabled { opacity: .58; cursor: default; }
 .ask-card textarea::placeholder { color: var(--theme-dim2); }
 
-/* ---- settings four-module layout (2026-12-23) ---- */
+/* ---- 设置弹窗四栏布局（个性化 / 文件选取 / 显示设置 / harness 设置）---- */
 #settingsMask .settings-dlg { width: min(1420px, 100%); max-width: 100%; max-height: 92vh; border-radius: 18px; }
 #settingsMask .settings-dlg .dlg-h { padding: 15px 20px; }
 #settingsMask .settings-dlg .dlg-b { padding: 16px 20px 18px; }

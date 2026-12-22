@@ -205,7 +205,7 @@ class ToolAsk(Event):
     """ask_user 的澄清问题：非终止事件，等前端 POST /api/tools/ask/answer。
 
     和 `tool.approval` 完全不同：这里没有 allow/deny 授权语义，只有问题/选项；
-    之后仍然会有同 call_id 的 `tool.result`（用户回答、取消、超时或停止）。
+    之后仍然会有同 call_id 的 `tool.result`（操作者回答、取消、超时或停止）。
     """
 
     TYPE: ClassVar[str] = "tool.ask"

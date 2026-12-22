@@ -144,10 +144,19 @@ function currentAccent() {
 // 把外观设置交给皮肤引擎（它在另一个 script 作用域里）
 function syncSkinCfg() {
   const st = state && state.settings ? state.settings : {};
+  // 设置弹窗的即时预览只存在于 window.__appearancePreview（见 settings.js）：
+  // 它覆盖渲染，不改 state.settings；保存时提交、关闭时丢弃，所以自动保存不会带上预览值。
+  const pv = window.__appearancePreview || null;
+  const hasPv = (k) => !!(pv && typeof pv[k] === "string");
+  const previewBg = !!(pv && (pv.backgroundDataUrl || pv.backgroundCleared));
   // skinCfg = 设置里的默认主题色；themeCfg = 每个模型卡自己的主题色/背景
-  // accent = 默认主题色；accentColor = 默认强调色
   // accent = 默认主题色；accentColor = 默认强调色；background = 全局默认聊天背景的 rev（空=无）
-  window.__skinCfg = { accent: st.accent || "", accentColor: st.accentColor || "", background: st.background || "" };
+  // 背景预览（data URL / 待清除）期间不暴露已保存的 rev，由 skins.js 直接铺预览 data URL。
+  window.__skinCfg = {
+    accent: hasPv("accent") ? pv.accent : (st.accent || ""),
+    accentColor: hasPv("accentColor") ? pv.accentColor : (st.accentColor || ""),
+    background: previewBg ? "" : (st.background || ""),
+  };
   // 聊天页的 state 是「会话文档」，不含模型外观；只有带 modelLook 时才覆盖
   if (state && state.modelLook) window.__themeCfg = state.modelLook;
   if (typeof window.__skinRefresh === "function") window.__skinRefresh();
@@ -182,7 +191,7 @@ async function loadModelLook() {
     return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
-  // ---- 键盘可访问性（P2-13）----
+  // ---- 键盘可访问性 ----
   // 会话/工作区/权限菜单这些「伪按钮」是 div/span：只有 click 的话键盘操作者根本到不了。
   // 统一用这个绑定：Tab 能聚焦（调用方加 tabindex/role），Enter/Space 等同点击。
   function isActivateKey(e) {

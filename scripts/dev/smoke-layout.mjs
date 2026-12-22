@@ -38,6 +38,13 @@ export async function runLayoutMode(session, args) {
       scrollHeight: document.getElementById("chatScroll").scrollHeight,
       clientHeight: document.getElementById("chatScroll").clientHeight,
       saved: localStorage.getItem(window.TLHWidthControls.WIDTH_KEY),
+      // 宽度拖柄的 aria 范围随钳制（640..列宽-176）刷新
+      columnWidth: Math.round((document.querySelector(".chat") || {}).clientWidth || 0),
+      handleAria: (() => {
+        const h = document.querySelector('.width-handle[data-side="right"]');
+        return h ? { min: h.getAttribute("aria-valuemin"), max: h.getAttribute("aria-valuemax"),
+          now: h.getAttribute("aria-valuenow") } : {};
+      })(),
     });
   })()`));
   const before = await snapshot();
@@ -76,9 +83,38 @@ export async function runLayoutMode(session, args) {
   const reloadedReady = await waitFor("!!(window.state && window.conv && window.TLHWidthControls)", 30000);
   await sleep(300);
   const afterReload = await snapshot();
+  // §6 移动抽屉 a11y：宽屏时侧栏常显不 inert；缩到窄屏且抽屉关闭（在屏外）应 inert+aria-hidden，
+  // 打开后移除；Esc 关闭后重新 inert，且焦点从抽屉还回唤出按钮。
+  await cdp.send("Emulation.setDeviceMetricsOverride", {
+    width: 800, height: 900, deviceScaleFactor: 1, mobile: false,
+  }, sessionId);
+  await sleep(250);
+  const drawer = JSON.parse(await evaluate(`(async () => {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const sidebar = document.getElementById("sidebar");
+    const snap = () => ({
+      inert: sidebar.hasAttribute("inert"),
+      ariaHidden: sidebar.getAttribute("aria-hidden"),
+      open: document.body.classList.contains("sidebar-open"),
+      focus: (document.activeElement && document.activeElement.id) || "",
+    });
+    window.dispatchEvent(new Event("resize"));
+    await sleep(250);
+    const closed = snap();
+    document.getElementById("mobileMenu").click();
+    await sleep(350);
+    const opened = snap();
+    const conv = document.querySelector("#convList .conv");
+    if (conv && conv.focus) conv.focus();
+    const focusInDrawer = !!(sidebar.contains && sidebar.contains(document.activeElement));
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    await sleep(350);
+    const closedAgain = snap();
+    return JSON.stringify({ closed, opened, focusInDrawer, closedAgain });
+  })()`));
   const out = {
     ok: true, mode: "layout", before, hovered, hoveredClass, jumped, afterJump,
-    afterRight, afterLeft, reloadedReady, afterReload, errors: clientErrors.slice(0, 8),
+    afterRight, afterLeft, reloadedReady, afterReload, drawer, errors: clientErrors.slice(0, 8),
   };
   console.log(JSON.stringify(out));
   return 0;

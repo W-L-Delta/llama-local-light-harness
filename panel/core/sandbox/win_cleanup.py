@@ -15,6 +15,7 @@ from .win_profiles import (
     _alias_path,
     _dedup_paths,
     _delete_profile,
+    _forget_created,
     _is_tlh_record,
     _mapping_monikers,
     _panel_acl_targets,
@@ -108,6 +109,8 @@ def _cleanup_record(rec: Mapping[str, Any], *, extra_targets: list[str] | None =
                 state_kept = True
                 errors.append(f"更新状态文件失败：{type(exc).__name__}: {exc}")
 
+    if not cleanup_failed:
+        _forget_created(name)
     return {
         "name": name, "sid": sid,
         "acl_targets": len(targets), "ace_ok": ace_ok, "ace_errors": ace_errors,

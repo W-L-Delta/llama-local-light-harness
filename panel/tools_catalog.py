@@ -78,7 +78,7 @@ TOOLS = [
         "name": "grep",
         "level": "read",
         "approval": False,
-        "desc": "在文件内容里做正则搜索，返回命中的行",
+        "desc": "在文件内容里做正则搜索，返回命中的行（正则匹配有 5 秒硬超时，防灾难性回溯；复杂正则先用普通关键字）",
         "params": {
             "type": "object",
             "properties": {
@@ -349,7 +349,7 @@ TOOLS = [
 BY_NAME = {t["name"]: t for t in TOOLS}
 
 # 工具档位是「按模型能力适配的工具面」，不是授权上限：
-# tier1 小模型、tier2 中等模型、tier3 完整、custom 用户手选。
+# tier1 小模型、tier2 中等模型、tier3 完整、custom 操作者手选。
 # 每个档位都跨 read/write/full（档 1 也含 write_file/edit_file/run_command）。
 TOOL_TIERS = ("tier1", "tier2", "tier3", "custom")
 TIER_LABELS = {"tier1": "档 1", "tier2": "档 2", "tier3": "档 3", "custom": "自定义"}
@@ -402,7 +402,7 @@ def tier_catalog() -> list[dict]:
 
 
 def suggest_tool_tier(params_b: float, experts: int = 0) -> str:
-    """按模型能力给默认档位的初始建议；用户可以随时改，不是硬规则。"""
+    """按模型能力给默认档位的初始建议；操作者可随时修改，不是硬规则。"""
     try:
         size = float(params_b or 0.0)
     except (TypeError, ValueError):
@@ -429,7 +429,7 @@ DESC_EN = {
     "list_dir": "List a directory",
     "read_file": "Read a text file with line numbers (offset/limit supported)",
     "glob": "Find files by glob pattern",
-    "grep": "Search file contents by regex",
+    "grep": "Search file contents by regex (5-second hard timeout against catastrophic backtracking; use plain keywords for complex patterns)",
     "todo_write": "Per-conversation checklist (set/list); not written to the workspace",
     "write_file": "Write a file (overwrite, or append with append=true); returns lines and bytes",
     "edit_file": "Replace a snippet in a file",

@@ -231,10 +231,6 @@ def stale_reasons(entry: dict, fp: dict) -> list[str]:
     return reasons
 
 
-def is_stale(entry: dict, fp: dict) -> bool:
-    return bool(stale_reasons(entry, fp))
-
-
 def tune_entry(entry: dict, fingerprint: dict, baseline: dict, winner: dict,
                delta_pct: float, probes: dict, accepted: bool) -> dict:
     """构造要合并进 bench 记录的精调字段（顶层带指纹）。"""

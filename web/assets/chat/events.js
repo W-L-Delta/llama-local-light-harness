@@ -57,7 +57,7 @@
       e.target.value = toolCfg.level || "off";
     }
   });
-  // 摘要按钮是 span（P2-13）：Tab 可聚焦 + Enter/Space 触发
+  // 摘要按钮是 span：Tab 可聚焦 + Enter/Space 触发
   bindActivate($("btnSum"), summarizeNow);
   // 上下文环：点一下弹明细，点别处/按 Esc 关闭
   $("mCtx").addEventListener("click", (ev) => { ev.stopPropagation(); toggleCtxPop(); });
@@ -152,7 +152,7 @@
   function newConversation() {
     saveDraft();
     // 流式期间也可以新建会话；旧会话的流继续在后台跑，切回去能看实时内容。
-    clearAttachments();   // 新会话是空上下文：旧会话的待发附件不能带过来（P2-17）
+    clearAttachments();   // 新会话是空上下文：旧会话的待发附件不能带过来
     const c = newConv();
     ws().convs.unshift(c);
     state.activeConv = c.id;
@@ -163,34 +163,31 @@
   if (convNewHead) convNewHead.addEventListener("click", newConversation);
 
   // 这批节点由 events-settings.js 在加载时注入（顺序见 test_frontend_modules 守卫）。
-  // 加空值保护：顺序被改坏时至少不要让后面的发送/停止绑定全部不执行（审计 P2-18）。
+  // 加空值保护：顺序被改坏时至少不要让后面的发送/停止绑定全部不执行。
   if ($("sAccent") && $("sAccentColor")) {
+  // 外观控件只写预览层（setAppearancePreview）：即时生效但不改 state.settings，
+  // 点「保存」才提交、关闭设置即还原，之后任意自动保存都不会带上未保存的外观。
   $("sAccent").addEventListener("input", () => {
     accentCustom = true;
     $("accentHint").textContent = I18N.t("自定义颜色");
-    const s = state.settings;
-    s.accent = $("sAccent").value;
-    syncSkinCfg();
+    setAppearancePreview({ accent: $("sAccent").value || "" });
   });
   $("sAccentAuto").onclick = () => {
     accentCustom = false;
     $("accentHint").textContent = I18N.t("未设置（白）");
-    state.settings.accent = "";
     $("sAccent").value = window.DEFAULT_THEME || "#ffffff";
-    syncSkinCfg();
+    setAppearancePreview({ accent: "" });
   };
   $("sAccentColor").addEventListener("input", () => {
     accentColorCustom = true;
     $("accentColorHint").textContent = I18N.t("自定义颜色");
-    state.settings.accentColor = $("sAccentColor").value;
-    syncSkinCfg();
+    setAppearancePreview({ accentColor: $("sAccentColor").value || "" });
   });
   $("sAccentColorAuto").onclick = () => {
     accentColorCustom = false;
     $("accentColorHint").textContent = I18N.t("默认蓝色");
-    state.settings.accentColor = "";
     $("sAccentColor").value = window.DEFAULT_ACCENT || "#4d6aff";
-    syncSkinCfg();
+    setAppearancePreview({ accentColor: "" });
   };
   }
   // ---- 发送 / 停止 / 输入框草稿 / 模型下拉 ----

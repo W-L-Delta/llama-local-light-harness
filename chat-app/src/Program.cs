@@ -329,8 +329,32 @@ namespace LlamaChat
             return script;
         }
 
+        // 外部链接只交给系统浏览器/邮件客户端打开 http(s)/mailto：NewWindowRequested 传来的 URI
+        // 不能原样进 Process.Start，否则 file:/data:/javascript:/自定义协议会命中本机协议处理器
+        // （纵深防御，对齐 Linux 外壳的 uri_action 白名单）。
+        private static string lastRejectedExternalScheme = "";
+        private static DateTime lastRejectedExternalAt = DateTime.MinValue;
+
         internal static void OpenExternal(string url)
         {
+            if (string.IsNullOrWhiteSpace(url)) return;
+            Uri uri;
+            if (!Uri.TryCreate(url, UriKind.Absolute, out uri)) return;
+            string scheme = uri.Scheme.ToLowerInvariant();
+            if (scheme != "http" && scheme != "https" && scheme != "mailto")
+            {
+                // 只记协议名（不写完整 URL，避免 query/token 进日志）；同一协议 60 秒内只记一条，避免被反复触发刷屏。
+                string shownScheme = scheme.Length > 24 ? scheme.Substring(0, 24) + "..." : scheme;
+                DateTime now = DateTime.UtcNow;
+                if (shownScheme != lastRejectedExternalScheme ||
+                    (now - lastRejectedExternalAt).TotalSeconds >= 60)
+                {
+                    lastRejectedExternalScheme = shownScheme;
+                    lastRejectedExternalAt = now;
+                    LogShell("已拒绝打开外部链接：不允许的协议 " + shownScheme);
+                }
+                return;
+            }
             try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
             catch { }
         }

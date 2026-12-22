@@ -227,13 +227,15 @@ class BackgroundToolsTest(unittest.TestCase):
                          "停止后孙进程仍在写心跳，说明只杀了 shell 父进程")
 
     def test_job_timeout_auto_kills_and_keeps_timeout_status(self):
-        with mock.patch.object(background_jobs, "JOB_TIMEOUT", 0.5):
+        # 1.5 秒给 Windows 冷启动 Python/子进程留余量：脚本必须先写出 timeout-started，
+        # 否则这里就变成在测启动速度而不是超时后的状态与输出保留。
+        with mock.patch.object(background_jobs, "JOB_TIMEOUT", 1.5):
             job_id, _ = self._start(
                 "import time\nprint('timeout-started', flush=True)\ntime.sleep(30)\n")
             status = self._wait_status(job_id, {"timeout", "failed", "exited", "cancelled"}, timeout=10)
         self.assertEqual(status, "timeout")
         job = background_jobs.JOBS._jobs[job_id]
-        self.assertIn("超过 0.5 秒", job.error)
+        self.assertIn("超过 1.5 秒", job.error)
         self.assertIsNotNone(job.exit_code)
         after = self._read(job_id, offset=0)
         out = after["output"]
@@ -271,7 +273,7 @@ class BackgroundToolsTest(unittest.TestCase):
 
 
 class BackgroundCleanupLimitsTest(unittest.TestCase):
-    """SEC-07（2026-12-23）：终态记录/日志数量上限、旧目录严格匹配、审计失败可见。"""
+    """后台任务：终态记录/日志数量上限、旧目录严格匹配、审计失败可见。"""
 
     def setUp(self):
         self.ws = Path(tempfile.mkdtemp(prefix="tlh-bg-clean-"))

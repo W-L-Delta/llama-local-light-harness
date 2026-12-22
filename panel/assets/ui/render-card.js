@@ -32,18 +32,21 @@
       const b = nrm(baseName(modelFile));
       const m = mmIdentity(mmFile);
       if (!b) return false;
-      if (!m) return true;                 // 通用投影：名字放行，交给 GGUF 维度校验（B-08）
+      if (!m) return true;                 // 通用投影：名字放行，交给 GGUF 维度校验
       return m.indexOf(b) >= 0 || b.indexOf(m) >= 0;
     };
 
     const mask = document.createElement("div");
     mask.className = "mcard-mask";
+    mask.setAttribute("role", "dialog");
+    mask.setAttribute("aria-modal", "true");
+    mask.setAttribute("aria-labelledby", "nmTitle");
     const modelOpts = models.map((f) => `<option value="${esc(f.rel)}">${esc(f.name)} · ${(f.size / 1024 ** 3).toFixed(2)} GB</option>`).join("");
     const mmOpts = ['<option value="">' + esc(T("不使用视觉投影")) + "</option>"]
       .concat(mmprojs.map((f) => `<option value="${esc(f.rel)}">${esc(f.name)}</option>`)).join("");
     mask.innerHTML = `
       <div class="mcard-dlg">
-        <div class="mcard-title">${esc(T("新建模型卡"))}</div>
+        <div class="mcard-title" id="nmTitle">${esc(T("新建模型卡"))}</div>
         <div class="mcard-grid">
           <label>${esc(T("槽位名（自动小写，空格/点/横线/中文会变成下划线）"))}
             <input id="nmKey" type="text" placeholder="${esc(T("例如 qwen3_8b"))}">
@@ -177,7 +180,7 @@
       const i = Math.max(s.lastIndexOf("\\"), s.lastIndexOf("/"));
       return i >= 0 ? s.slice(0, i) : "";
     };
-    // W3-13：主模型 / MTP / Engram 的自动配对（去掉量化、分片、UD 和附件前缀后比对）
+    // 主模型 / MTP / Engram 的自动配对（去掉量化、分片、UD 和附件前缀后比对）
     const fileBase = (p) => String(p || "").trim().replace(/^["']|["']$/g, "")
       .split(/[\\/]/).pop();
     const stripAttach = (name) => String(name || "").replace(/\.gguf$/i, "")
@@ -214,7 +217,7 @@
     const autoPickMm = () => {
       const mf = currentModel();
       if (!mf) return;
-      // W3-13：优先只配同目录的附件，别选到别的模型目录里的通用投影
+      // 优先只配同目录的附件，别选到别的模型目录里的通用投影
       const pool = mmprojs.filter((f) => inMainDir(f, mf));
       const generic = pool.filter((f) => !mmIdentity(f.name));
       const hit = pool.find((f) => mmIdentity(f.name) && mmMatches(mf, f.name))
@@ -265,7 +268,7 @@
       }
     };
 
-    // W3-13：Engram / MTP 候选与预填（同目录扫描结果；主模型变化时重新发现）
+    // Engram / MTP 候选与预填（同目录扫描结果；主模型变化时重新发现）
     let mtpTouched = false;
     const rebuildEngramOptions = () => {
       engSel.innerHTML = ['<option value="">' + esc(T("不使用外置 Engram")) + "</option>"]
@@ -376,7 +379,7 @@
       syncMtpHint();
     });
     mtpOn.addEventListener("change", () => { mtpTouched = true; });
-    // W9：原生文件选择（外壳里走 C# OpenFileDialog，浏览器里走 /api/pick-file）
+    // 原生文件选择（外壳里走 C# OpenFileDialog，浏览器里走 /api/pick-file）
     const nmBrowse = mask.querySelector("#nmBrowse");
     if (nmBrowse) {
       nmBrowse.onclick = async () => {
@@ -405,7 +408,7 @@
         syncMmHint();
       };
     }
-    // W3-13：新建卡也可以手动补 Engram / MTP（仍优先自动发现）
+    // 新建卡也可以手动补 Engram / MTP（仍优先自动发现）
     if (engBrowse) {
       engBrowse.onclick = async () => {
         if (typeof window.pickFile !== "function") return;
@@ -437,7 +440,19 @@
 
     const trustCtl = initNewCardTrust(mask, currentModel);
 
-    const close = () => mask.remove();
+    // Esc 关闭（document 冒泡阶段：自绘下拉的 Esc 已在 capture 阶段 stopPropagation，
+    // 不会误关整张弹窗）；关闭时同时撤掉监听。
+    const onMaskKey = (e) => {
+      if (e.key !== "Escape" || e.isComposing || e.keyCode === 229) return;
+      if (mask.parentNode === null) return;
+      e.preventDefault();
+      close();
+    };
+    const close = () => {
+      document.removeEventListener("keydown", onMaskKey);
+      mask.remove();
+    };
+    document.addEventListener("keydown", onMaskKey);
     mask.querySelector("#nmCancel").onclick = close;
     mask.addEventListener("mousedown", (e) => { if (e.target === mask) close(); });
     const okBtn = mask.querySelector("#nmOk");

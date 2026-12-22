@@ -467,14 +467,15 @@ class _ChunkedHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Transfer-Encoding", "chunked")
         self.end_headers()
-        for part in server.parts:
+        for index, part in enumerate(server.parts):
             data = part.encode("utf-8") if isinstance(part, str) else part
             try:
                 self.wfile.write(("%x\r\n" % len(data)).encode("ascii") + data + b"\r\n")
                 self.wfile.flush()
             except (BrokenPipeError, ConnectionResetError):
                 return
-            if server.delay:
+            # 只在块与块之间停：最后一块后不用再等，测试耗时只取决于真实间隔。
+            if server.delay and index < len(server.parts) - 1:
                 time.sleep(server.delay)
         try:
             self.wfile.write(b"0\r\n\r\n")
@@ -498,7 +499,9 @@ class ChunkedStreamingCase(unittest.TestCase):
         httpd = ThreadingHTTPServer(("127.0.0.1", 0), _ChunkedHandler)
         httpd.status = 200
         httpd.parts = [p.encode("utf-8") for p in parts]
-        httpd.delay = 1.2
+        # 第二块 2 秒后才到：首块若在 1.2 秒内出现，只可能是 read1 逐块产出；
+        # 若退回 read(4096) 攒块，首块要等第二块/EOF 才到（≥2 秒），仍能区分。
+        httpd.delay = 2.0
         thread = threading.Thread(target=httpd.serve_forever, daemon=True)
         thread.start()
         self.addCleanup(httpd.server_close)
@@ -510,7 +513,7 @@ class ChunkedStreamingCase(unittest.TestCase):
             if isinstance(event, MessageDelta):
                 seen.append((event.text, time.time() - start))
         self.assertEqual([x[0] for x in seen], ["甲", "乙"])
-        self.assertLess(seen[0][1], 0.8,
+        self.assertLess(seen[0][1], 1.2,
                         "chunked 流的第一块增量必须立即产出，不能等凑满 READ_SIZE")
 
 

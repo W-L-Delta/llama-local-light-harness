@@ -305,7 +305,7 @@ def check(conv: str, name: str, args: dict, level: str, role: str,
             str(args.get("code") or "") if name == "run_python"
             else str(args.get("command") or "")) if kind in ("exec", "background") else [],
         "reason": "",
-        "ask_key": _ask_key(kind, risk),
+        "ask_key": _ask_key(kind, risk), "was_granted": False,  # 本次判定是否靠「始终允许」放行
     }
     tool = _tool_info(name)
     if tool is None:
@@ -337,7 +337,7 @@ def check(conv: str, name: str, args: dict, level: str, role: str,
         return info
 
     if name in (rec.get("grants") or []):
-        info["reason"] = "本会话已选择始终允许这个工具"
+        info.update(was_granted=True, reason="本会话已选择始终允许这个工具")
         return info
 
     # C 方案（既定）：`never` 是真的不弹窗，连 shell / delete 也不例外。

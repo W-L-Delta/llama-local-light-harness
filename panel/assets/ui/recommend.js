@@ -502,7 +502,7 @@
       apply[k] = el.type === "checkbox" ? (el.checked ? "true" : "false") : el.value;
     });
     const proposed = (recData && recData.proposed) || {};
-    // max_tokens 的入口已移到聊天输入区；一键推荐不能悄悄覆盖用户在胶囊里改的上限。
+    // max_tokens 的入口已移到聊天输入区；一键推荐不能悄悄覆盖操作者在胶囊里改的上限。
     Object.keys(proposed).forEach((k) => { if (k !== "max_tokens" && apply[k] === undefined) apply[k] = proposed[k]; });
     // 兼容尚未重启的旧面板进程：旧 apply_recommend 在缺 max_tokens 时会回落到 16；
     // 先带上面板当前已知值，新后端的"缺省保留当前值"也会得到同一结果。

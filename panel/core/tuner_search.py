@@ -99,8 +99,9 @@ def share_candidates(base_share: str) -> list[str]:
 
 
 def _geomean(values) -> float:
-    vals = [v for v in values if v > 0]
-    if not vals or len(vals) != len(list(values)):
+    vals_all = list(values)
+    vals = [v for v in vals_all if v > 0]
+    if not vals or len(vals) != len(vals_all):
         return 0.0
     return math.exp(sum(math.log(v) for v in vals) / len(vals))
 

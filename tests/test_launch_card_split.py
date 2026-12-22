@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""启动参数分组（2026-12-22 控制台改版）：参数都在一个参数模块里，但按类型分三组；
+"""启动参数分组（控制台改版）：参数都在一个参数模块里，但按类型分三组；
 think_max_tok 在数值组内自动保存；文件/额外启动参数/harness 各有边界。"""
 import unittest
 from pathlib import Path

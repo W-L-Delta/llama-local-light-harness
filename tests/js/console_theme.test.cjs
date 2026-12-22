@@ -1,6 +1,6 @@
 // console_theme.test.cjs —— 控制台主题引擎（panel/assets/ui/theme.js）运行时测试。
 //
-// 背景（审计 2026-12-06 UI-02）：theme.js 的 FIELDS/vars 少了 --panel2 / --line2 /
+// 背景：theme.js 的 FIELDS/vars 少了 --panel2 / --line2 /
 // --dim2 三个别名，浅色主题靠 ui.css :root 的默认值还能看，深色主题下却继续用
 // 「深色半透明」的浅色默认值：深色底上写深灰字，权限说明（自动判定 / 工具权限上限 /
 // 只对这张卡生效）几乎不可见，边框也消失。

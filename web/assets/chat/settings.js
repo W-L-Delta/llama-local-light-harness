@@ -54,7 +54,7 @@
       // 信任等级变了（可能改了卡）→ 本会话「已问过」记录作废，免得上一条的批准沿用到新等级。
       // 签名要持久化：只在内存里比较的话，每次刷新首次拉状态都会误判成“变了”，
       // 把本会话已批准的记录清空（表现为“同类只问一次”刷新后就失效）。
-      // W8 后服务端用 conv.toolsSig（含信任/询问/限额）变化时清审批状态 asked；
+      // 服务端用 conv.toolsSig（含信任/询问/限额）变化时清审批状态 asked；
       // 这里只负责清历史遗留的 conv.trustAsked，兼容旧会话快照。
       const sig = cat.map((c) => c.id + ":" + c.trust + ":" + c.trust_ask + ":" +
         JSON.stringify(c.trust_limits || {})).join("|");
@@ -149,6 +149,23 @@
     }
   }
 
+  // ---------------- 外观即时预览层 ----------------
+  // 选色 / 背景上传 / 清除先写这里：core.syncSkinCfg 合并 accent/accentColor/background，
+  // skins.tick 用 backgroundDataUrl 直接铺图，设置弹窗用 updateDefaultBackgroundUI 显示预览。
+  // 预览不写 state.settings、不写 sidecar；关闭设置时丢弃，保存时由 events-settings 提交。
+  function setAppearancePreview(patch) {
+    const pv = window.__appearancePreview || (window.__appearancePreview = {});
+    Object.assign(pv, patch || {});
+    syncSkinCfg();
+  }
+  // 丢弃预览并回到已保存的 state.settings 外观（关闭 / 打开设置 / 恢复默认时用）。
+  function resetAppearancePreview() {
+    if (!window.__appearancePreview) return;
+    window.__appearancePreview = null;
+    syncSkinCfg();
+    updateDefaultBackgroundUI();
+  }
+
   function fillSettings() {
     const s = state.settings, w = ws();
     accentCustom = !!(s.accent && s.accent.length);
@@ -175,11 +192,15 @@
   }
 
   // 只重译设置弹窗里的动态提示：外部切语言 / 后台重绘时调用，不写任何输入值（保住未保存草稿）。
+  // 外观提示按「预览优先」判断是否自定义：选色还没保存时也不能被重译回未设置。
   function refreshSettingsTexts() {
     const s = (state && state.settings) || {};
+    const pv = window.__appearancePreview || null;
     const mp = (cfgPrompt[modelId] || "").trim();
-    $("accentColorHint").textContent = s.accentColor ? I18N.t("自定义颜色") : I18N.t("默认蓝色");
-    $("accentHint").textContent = s.accent ? I18N.t("自定义颜色") : I18N.t("未设置（白）");
+    const accentOn = (pv && typeof pv.accent === "string") ? !!pv.accent : !!s.accent;
+    const accentColorOn = (pv && typeof pv.accentColor === "string") ? !!pv.accentColor : !!s.accentColor;
+    $("accentColorHint").textContent = accentColorOn ? I18N.t("自定义颜色") : I18N.t("默认蓝色");
+    $("accentHint").textContent = accentOn ? I18N.t("自定义颜色") : I18N.t("未设置（白）");
     updateDefaultBackgroundUI();
     $("modelPromptHint").textContent = mp
       ? I18N.t("当前模型提示词：{text}（在控制台改）", { text: mp.length > 60 ? mp.slice(0, 60) + "…" : mp })
@@ -194,27 +215,38 @@
   }
 
   // 只刷新全局背景的预览/状态，不动设置弹窗里其它尚未保存的输入。
+  // 预览层优先：上传 data URL 显示预览图，清除则先隐藏；两者都只影响这次弹窗会话。
   function updateDefaultBackgroundUI() {
     const s = (state && state.settings) || {};
+    const pv = window.__appearancePreview || null;
+    const pvUpload = !!(pv && pv.backgroundDataUrl);
+    const pvClear = !!(pv && pv.backgroundCleared);
     const bgImg = $("sBgImage"), bgHint = $("sBgHint");
     if (bgImg) {
-      if (s.background) {
+      if (pvUpload) {
+        bgImg.src = pv.backgroundDataUrl;
+        bgImg.style.display = "";
+      } else if (pvClear || !s.background) {
+        bgImg.removeAttribute("src");
+        bgImg.style.display = "none";
+      } else {
         // 全局默认背景：面板 sidecar 的保留角色 __default__，只把 rev 存在 settings 里。
         bgImg.src = "/api/model-background?role=__default__&rev=" + encodeURIComponent(s.background);
         bgImg.style.display = "";
-      } else {
-        bgImg.removeAttribute("src");
-        bgImg.style.display = "none";
       }
     }
-    if (bgHint) bgHint.textContent = s.background ? I18N.t("已设置自定义背景") : I18N.t("未设置：使用主题渐变");
+    if (bgHint) {
+      if (pvUpload) bgHint.textContent = I18N.t("已选择背景图（保存后生效）");
+      else if (pvClear) bgHint.textContent = I18N.t("已清除背景图（保存后生效）");
+      else bgHint.textContent = s.background ? I18N.t("已设置自定义背景") : I18N.t("未设置：使用主题渐变");
+    }
   }
 
   // 旧路径工作区迁入入口：没有可迁移项时置灰，避免点了才发现没事可做
   function refreshMigrateLegacyBtn() {
     const migBtn = $("sMigrateLegacy");
     if (!migBtn) return;
-    // 文案带数量/动态标题，标记后 apply 不覆盖；语言切换由 fillSettings 重写（F-01）
+    // 文案带数量/动态标题，标记后 apply 不覆盖；语言切换由 fillSettings 重写
     migBtn.setAttribute("data-i18n-dynamic", "1");
     const legacy = legacyWorkspaces(rootWorkspace());
     migBtn.disabled = legacy.length === 0;
@@ -235,6 +267,8 @@
   window.closeMaxTokMenu = closeMaxTokMenu;
   window.saveMaxTokens = saveMaxTokens;
   window.fillSettings = fillSettings;
+  window.setAppearancePreview = setAppearancePreview;
+  window.resetAppearancePreview = resetAppearancePreview;
   window.refreshSettingsTexts = refreshSettingsTexts;
   window.updateDefaultBackgroundUI = updateDefaultBackgroundUI;
   window.refreshMigrateLegacyBtn = refreshMigrateLegacyBtn;

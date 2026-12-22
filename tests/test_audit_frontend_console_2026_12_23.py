@@ -213,6 +213,39 @@ class ConsoleI18nAriaTest(unittest.TestCase):
             self.assertFalse(CJK.search(value), "英文词条里出现中文：%r" % key)
 
 
+class ConsoleI18nDynamicRefreshTest(unittest.TestCase):
+    """§6：控制台切语言后 rerenderDynamic 补沙箱状态刷新与 trustAuto 的安全重绘。"""
+
+    def test_rerender_dynamic_refreshes_sandbox_and_trust_auto(self):
+        js = read(UI_DIR / "i18n.js")
+        fn = js[js.index("function rerenderDynamic()"):js.index('document.addEventListener("llama-langchange"')]
+        self.assertIn('typeof window.loadSandbox === "function"', fn)
+        self.assertIn('document.getElementById("sandboxStatus")', fn)
+        self.assertIn("window.loadSandbox();", fn)
+        self.assertIn('typeof window.renderTrustAuto === "function"', fn)
+        self.assertIn('document.getElementById("trustAuto")', fn)
+        self.assertIn('typeof state !== "undefined"', fn)
+        self.assertIn("window.renderTrustAuto(state.selected, trustModels[state.selected] || {});", fn)
+
+
+class ConsoleNewModelCardDialogTest(unittest.TestCase):
+    """§6：新建模型卡弹窗补 dialog 语义 + Esc 关闭（不抢打开的自绘下拉的 Esc）。"""
+
+    def test_new_model_card_has_dialog_semantics_and_esc_close(self):
+        js = ui_js_text()
+        self.assertIn('mask.setAttribute("role", "dialog");', js)
+        self.assertIn('mask.setAttribute("aria-modal", "true");', js)
+        self.assertIn('mask.setAttribute("aria-labelledby", "nmTitle");', js)
+        self.assertIn('<div class="mcard-title" id="nmTitle">', js)
+        self.assertIn("const onMaskKey = (e) => {", js)
+        self.assertIn('if (e.key !== "Escape" || e.isComposing || e.keyCode === 229) return;', js)
+        self.assertIn('document.addEventListener("keydown", onMaskKey);', js)
+        self.assertIn('document.removeEventListener("keydown", onMaskKey);', js)
+        self.assertIn("if (mask.parentNode === null) return;", js)
+        self.assertNotIn("capture: true", js[js.index("const onMaskKey"):js.index("document.removeEventListener", js.index("const onMaskKey"))],
+                         "Esc 走冒泡阶段，自绘下拉在 capture 阶段 stopPropagation 时不会误关整张弹窗")
+
+
 class ConsoleReducedMotionTest(unittest.TestCase):
     """FE-19：控制台 CSS 在 prefers-reduced-motion 下停掉 pulse 动画与过渡。"""
 

@@ -127,6 +127,9 @@ class RefreshResumeContractCase(_ContractCase):
         self.assertEqual(frames[-1][1]["finish_reason"], "stop")
 
     def test_cancel_is_explicit_and_keeps_partial_answer(self):
+        # 取消必须稳定落在完整回答之前：拉大帧间隔，首个增量之后还有 4.5 秒窗口，
+        # 慢机/负载高时取消请求也来得及在第四段产出前到达。
+        self.upstream.delay = 1.5
         conn, resp = self._open_stream("/api/agent/stream", {"conv": "c1", "prompt": "说长一点"})
         seen = b""
         try:

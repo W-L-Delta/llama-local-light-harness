@@ -121,12 +121,38 @@ namespace LlamaChat
                     }
                 };
 
+                // 端口被非 TLH 程序占用时不把外站页面载入控制台（它有原生消息桥与文件选择框）：
+                // 只有 /api/ping 认出 TLH 面板（Ok / 旧版 401）才导航；Foreign 或 Down（面板慢启动，
+                // 或占用者把 /api/ping 回成 404/5xx）都保持空白，等面板可用后再导航；窗口关闭即停止等待。
+                Program.PanelProbeResult probe = Program.ProbePanel(Program.PingUrl);
+                if (probe == Program.PanelProbeResult.Foreign)
+                {
+                    Program.LogShell("控制台：端口 8090 被其它程序占用，暂不加载页面，等待面板可用");
+                }
+                if (probe != Program.PanelProbeResult.Ok && probe != Program.PanelProbeResult.Unauthorized)
+                {
+                    await WaitForPanelAsync();
+                    return;
+                }
                 view.CoreWebView2.Navigate(Program.ConsoleUrl);
             }
             catch (Exception ex)
             {
                 MessageBox.Show(this, "控制台打开失败：" + ex.Message, "TL Harness 控制台",
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        // 每轮沿用 B-15 的 20×1.5s 探活（RetryConsoleNavigateAsync）；仍不可用就继续等，
+        // 面板恢复后由同一 helper 导航，之后成功/失败仍由 NavigationCompleted 的既有逻辑收尾。
+        private async System.Threading.Tasks.Task WaitForPanelAsync()
+        {
+            while (!IsDisposed)
+            {
+                bool navigated = await Program.RetryConsoleNavigateAsync(
+                    delegate { view.CoreWebView2.Navigate(Program.ConsoleUrl); },
+                    delegate { return !IsDisposed; });
+                if (navigated) return;
             }
         }
     }

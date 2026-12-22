@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""2026-12-22 控制台两栏改版的交互守卫：移除调参参考、think_max 自动保存、切卡保护。"""
+"""控制台两栏改版的交互守卫：移除调参参考、think_max 自动保存、切卡保护。"""
 import tempfile
 import shutil
 import sys

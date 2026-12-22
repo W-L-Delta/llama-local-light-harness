@@ -121,8 +121,7 @@ class _Turn:
         self.max_rounds = max(1, _int_or((limits or {}).get("max_rounds"), view.max_rounds))
         self.counts: dict[str, int] = {}       # 本轮每个工具各自的调用次数
         # 工具变更说明只进 system（assemble 的 perm_note）；**绝不能伪装成 user 消息**，
-        # 否则模型会把它当成用户刚说的新指令（2026-12-22 最新会话：反复回复“收到，以本轮
-        # 工具定义为准”、reasoning 说“The user is just confirming the toolset”）。
+        # 否则模型会把它当成操作者刚说的新指令，反复确认工具集或把说明当成新要求。
         self.msgs_history: list[dict[str, Any]] = list(history) + [dict(user_message)]
         self.usage: Mapping[str, Any] | None = None
         self.usage_sent = False
@@ -332,7 +331,7 @@ def _run_tool_round(t: _Turn, result: _Round):  # noqa: ANN201
         try:
             outcome = t.executor.run(name, args, signal=t.signal, force_confirm=force)
             if outcome.pending:
-                # 需要人工审批/用户回答：先把票据发给前端，再等它回决定（不阻塞事件流）
+                # 需要人工审批/操作者回答：先把票据发给前端，再等它回决定（不阻塞事件流）
                 pending = outcome.pending
                 if str(pending.get("kind") or "") == "ask":
                     yield t.builder.tool_ask(
@@ -401,7 +400,7 @@ def _run_final_round(t: _Turn):  # noqa: ANN201
     """轮数用尽：再发一轮**不带 tools** 的请求，保证这一回合一定有回答。
 
     上限提示并入 system 的 perm_note（assemble 会排在 system/摘要之后），同样不能
-    作为 user 消息注入——模型会误以为是用户说的“工具回合上限到了”。
+    作为 user 消息注入——模型会误以为是操作者说的“工具回合上限到了”。
     """
     warning = FINAL_WARNING_EN if is_en_lang(t.lang) else FINAL_WARNING
     t.perm_note = (str(t.perm_note) + SEP + warning) if t.perm_note else warning

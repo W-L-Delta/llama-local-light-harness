@@ -3,7 +3,7 @@
 // 运行时依赖 core.js 导出的 esc / apiGet 与全局 I18N。
 
   // 最上层弹窗：叠层时只有它该处理 Esc（每个 dialog 各挂 keydown，以前不判最上层，
-  // 设置弹窗里再开确认框按一次 Esc 会两层一起消失，审计 P1-6）。
+  // 设置弹窗里再开确认框按一次 Esc 会两层一起消失）。
   function topDialogMask() {
     const masks = Array.from(document.querySelectorAll(".dlg-mask"));
     for (let i = masks.length - 1; i >= 0; i--) {
@@ -55,7 +55,7 @@
       const mask = document.createElement("div");
       mask.className = "dlg-mask";
       const titleId = "dlg-h-" + Math.random().toString(36).slice(2, 8);
-      // 无障碍（审计 P3-18）：role/aria-modal/aria-labelledby + tabindex + Tab 焦点陷阱
+      // 无障碍：role/aria-modal/aria-labelledby + tabindex + Tab 焦点陷阱
       mask.innerHTML = `<div class="dlg${className ? " " + className : ""}" role="dialog" aria-modal="true" aria-labelledby="${titleId}" tabindex="-1">
         <div class="dlg-h" id="${titleId}">${esc(title)}</div>
         <div class="dlg-b">${body}</div>
@@ -76,7 +76,7 @@
       };
       const onKey = (e) => {
         if (e.key === "Tab") {
-          // 焦点在弹窗内循环，不要 Tab 到背后的页面（审计 P3-18）
+          // 焦点在弹窗内循环，不要 Tab 到背后的页面
           trapDialogTab(mask, e);
           return;
         }

@@ -63,7 +63,7 @@
 
   $("#vision").addEventListener("change", () => { $("#visionLbl").textContent = $("#vision").checked ? T("开启") : T("关闭"); });
 
-  // ---- W9：原生文件选择（只回填输入框；保存/生效仍走各自原有路径） ----
+  // ---- 原生文件选择（只回填输入框；保存/生效仍走各自原有路径） ----
   function pickPathDir(p) {
     const s = String(p || "").trim().replace(/^["']|["']$/g, "");
     const i = Math.max(s.lastIndexOf("\\"), s.lastIndexOf("/"));
@@ -97,7 +97,7 @@
     await pickIntoInput("engram", T("选择 Engram 外置表"), $("#engramPath"), currentCardDir());
   });
 
-  // W3-13：编辑卡时也可扫描模型所在目录，回填 Engram / MTP / mmproj（只填表单）
+  // 编辑卡时也可扫描模型所在目录，回填 Engram / MTP / mmproj（只填表单）
   const btnAutoDiscover = $("#btnAutoDiscover");
   if (btnAutoDiscover) btnAutoDiscover.addEventListener("click", async () => {
     if (!promptModel) return;
@@ -210,7 +210,7 @@
       btnSaveMmproj.disabled = false;
     }
   });
-  // Engram（W3-07）：保存位置/外置表；只写 conf，重启交给「应用并重启」
+  // Engram：保存位置/外置表；只写 conf，重启交给「应用并重启」
   async function saveEngram(path) {
     const btn = $("#engramSave");
     // 请求开始时锁定角色：切卡后回包只能回写原卡，不能串到新选中的卡

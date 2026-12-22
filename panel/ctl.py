@@ -485,7 +485,7 @@ def build_state() -> dict:
         # 控制台「工具等级」：完整目录（勾自定义）与三档预设工具清单
         "tools": local_tools.catalog("full"),
         "toolTiers": local_tools.tier_catalog(),
-        # 全局「总回合上限」：一条用户消息里最多运行多少轮工具调用（1..999）。
+        # 全局「总回合上限」：单条消息里最多运行多少轮工具调用（1..999）。
         "maxRounds": max(1, min(999, as_int(cfg_get(values, "tools", "max_rounds", "50"), 50))),
         "pool": {**pool_cfg(values), "instances": pool_instance_info(values)},
         "other_files": others,

@@ -444,8 +444,8 @@ def _worker_env(tmp: str) -> dict[str, str]:
         "APPDATA": tmp,
         "PYTHONUTF8": "1",
         "PYTHONDONTWRITEBYTECODE": "1",
-        # 沙箱里 LOCALAPPDATA 被改成私有 TEMP；把宿主用户目录传给 tools._powershell_candidates，
-        # 让它能找到用户安装的便携 PowerShell 7（WindowsApps/MSIX 包目录沙箱读不到）。
+        # 沙箱里 LOCALAPPDATA 被改成私有 TEMP；把宿主 LOCALAPPDATA 传给 tools._powershell_candidates，
+        # 让它能找到操作者安装的便携 PowerShell 7（WindowsApps/MSIX 包目录沙箱读不到）。
         "TLH_HOST_LOCALAPPDATA": os.environ.get("LOCALAPPDATA", ""),
         "TLH_HOST_PROGRAMFILES": os.environ.get("ProgramFiles", ""),
     }

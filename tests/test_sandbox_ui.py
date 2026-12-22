@@ -22,7 +22,7 @@ CHAT_I18N = (ROOT / "web" / "assets" / "chat" / "i18n.js").read_text(encoding="u
 
 class SandboxUiTest(unittest.TestCase):
     def test_card_is_inside_harness_group(self):
-        # 2026-12-22：沙箱是全局 harness 功能，随 harness 折叠区放在右栏底部。
+        # 沙箱是全局 harness 功能，随 harness 折叠区放在右栏底部。
         start = UI.index('id="harnessGroup"')
         end = UI.index('id="diagGroup"', start)
         block = UI[start:end]

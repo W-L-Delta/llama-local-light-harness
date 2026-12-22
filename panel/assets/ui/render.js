@@ -77,9 +77,9 @@
     if (!d) return;
     const box = $("#modelList");
     // 空卡槽（没有模型文件的卡，比如清空后的 base）不显示：没有模型卡时直接给空状态，
-    // 不再留一张「空卡槽」占位（2026-12-13 约定）
+    // 不再留一张「空卡槽」占位
     const list = Object.values(d.models).filter((m) => !m.empty);
-    // 卡片超过 6 张时默认折叠第 7 张起（2026-12-13 约定）；
+    // 卡片超过 6 张时默认折叠第 7 张起；
     // state.modelsExpanded 为 null 表示「按默认走」，点过按钮后按操作者的选择来
     const FOLD_AFTER = 6;
     const folded = list.length > FOLD_AFTER;
@@ -128,7 +128,7 @@
       const meta = missing
         ? T("原文件不在磁盘上：{file} · 请改配置里的路径或删除这张卡", { file: esc(String(m.file || "").split(/[\\/]/).pop()) })
         : fmtGB(totalBytes) + " · ctx " + fmtNum(m.ctx) + " · ngl " + m.ngl;
-      // W3-08/12：卡详情四分量（主干 / Engram / MTP / 投影）与合计；只对带附件的卡展开
+      // 卡详情四分量（主干 / Engram / MTP / 投影）与合计；只对带附件的卡展开
       const partLine = (!missing && (m.engram_present || (m.mtp_size || 0) > 0 || (m.mmproj_size || 0) > 0))
         ? `<div class="m-parts">${[
             esc(T("主干 {quant} {gb} GB", {
@@ -183,7 +183,7 @@
     syncModelsFoldButton();
   }
 
-  // 折叠按钮：模型卡超过 6 张才出现；文案跟展开状态走（2026-12-13 约定）
+  // 折叠按钮：模型卡超过 6 张才出现；文案跟展开状态走
   function syncModelsFoldButton() {
     const more = $("#btnMoreModels");
     const d = state.data;
@@ -209,7 +209,7 @@
     });
   }
 
-  // 审计 S6：没设 [panel] token 时提示一次（共享主机风险），不阻断使用。
+  // 没设 [panel] token 时提示一次（共享主机风险），不阻断使用。
   function tokenHintOnce(d) {
     if (!d || !d.auth || d.auth.enabled) return;
     try {

@@ -1,5 +1,5 @@
 // workspaces.js：没有「总工作区」时，从已存在的工作区目录推断根目录。
-// 背景（2026-12-13 实测反馈）：设置里的 rootWorkspace 被清空后，即使已经建过工作区，
+// 背景：设置里的 rootWorkspace 被清空后，即使已经建过工作区，
 // 每次进入聊天页都会弹「选择总工作区」；推断出根目录后就不会再弹。
 const assert = require("assert");
 const fs = require("fs");

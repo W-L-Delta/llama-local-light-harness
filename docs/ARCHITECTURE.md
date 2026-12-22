@@ -475,7 +475,8 @@ AI 还在回答时，用户继续输入并点发送（或 Ctrl+Enter）不会开
     （身份/视觉/MTP/Engram/采样/工具档位字段）；`agent/loop.py` → 编排 + `loop_messages.py`（消息形状/payload）
     + 新 `agent/http_support.py`（SSE/订阅/准入后截断/失败收尾）；`core/tuning.py` → `core/tuning_reference.py`
     （参考条目组装）+ `tuning_calc.card_parts_mb`；`core/panelsess.py` → `core/panelsess_io.py`（读重试/损坏备份/
-    冲突异常）；新增 `core/webproxy.py`（web_fetch 渲染校验代理）、`core/background_limits.py`（后台任务终态上限）。
+    冲突异常）；新增 `core/webproxy.py`（web_fetch 渲染校验代理）、`core/background_limits.py`（后台任务终态上限/日志打开加固）、
+    `core/grep_scan.py`（grep 子进程扫描+超时）；`tools_fs._tool_grep` 宿主路径改子进程（5s 硬超时）、worker 内进程内。
   - 浏览器冒烟脚手架：`scripts/dev/browser_sse_smoke.mjs` → 入口 + `smoke-lib/session/console/layout/settings/
     chat/chat-states/module.mjs`；`tests/test_browser_sse_smoke.py` 抽 `tests/_browser_smoke.py`。
   - 大测试拆分：`test_tuner` → +`test_tuner_search/conf/overview`；`test_agent_loop` → +`_timing/_abort/_limits`；
@@ -517,6 +518,41 @@ AI 还在回答时，用户继续输入并点发送（或 Ctrl+Enter）不会开
 - 守卫：`tests/test_module_sizes.py`（≤600 行）；审计回归测试 `tests/test_audit_*_2026_12_23*.py`、
   `tests/js/audit_*_2026_12_23.test.cjs`；CI Node 20→22（浏览器 smoke 真正执行）、static ruff 阻断集补 `B`、
   `node --check` 覆盖 `.mjs/.cjs`。
+
+#### 2026-12-23 第二轮：剩余审计项收口（行为不变的功能修复 + 安全加固）
+
+- **`grep` ReDoS 硬超时**：新增 `panel/core/grep_scan.py`，`_tool_grep` 在宿主进程路径（非 sandbox worker）把扫描/匹配放到
+  `python -I` 子进程并设 **5 秒硬超时**（`GREP_TIMEOUT`；超时 kill 并返回「正则匹配超时…灾难性回溯」`_err`）；
+  沙箱 worker 内仍在 worker 进程内（由 worker 120 秒超时兜底）。正常 grep 输出/400KB/3000 文件/200 命中/隐藏
+  `.tlh-sandbox-*`/符号链接防越界/GBK 全部不变。
+- **审批 grant 随权限收窄失效**：`runtime.permission_note_for` 对比新旧 `toolsSig`（权限降级、工具集合移除、ask 变严、
+  每工具限额调低）时 `approval.revoke(conv)`；升权/加工具/放宽不撤；`approval.check` 仅新增附加字段 `was_granted`。
+- **HTTP 总时限**：`core/net.py` 的 `_pinned_exchange` 给 `http_request` 与 `web_fetch` 直连设 **60 秒总上限**
+  （含响应头/响应体/重定向各跳；慢速滴流在时限内中止，超时抛 `HTTPTimeout(TimeoutError, ValueError)`「读取超时」，
+  不返回半截内容；逐次 `timeout` 与截断/大小限制保留；走系统代理/trusted_local 的 urllib 路径仍只有逐次 socket 超时）。
+- **请求守卫**：`httpbase._guard` 要求 `Host`（缺失/空 → 400；非本机 → 403）；带 `Sec-Fetch-Site: cross-site` 的跨站
+  请求 → 403（无该头的 curl/脚本、`same-origin`/`same-site`/`none` 放行）；`/api/ping` 同样受 Host/Sec-Fetch-Site 约束。
+- **后台日志目录加固**：`core/background_limits.py` 新增 `is_link_path`/`open_log_no_follow`/`remove_job_dir`：
+  拒绝 symlink/junction 目录与日志、`O_NOFOLLOW`+`O_CREAT|O_EXCL` 打开并核对 fd/path 身份、最后才截断；
+  `_cleanup_old_dirs`/`_prune_locked` 跳过链接目录；`cancel.flag` 写入同样加固。
+- **sandbox profile 并发保护**：状态记录新增 `pid`/`created` 与本进程 `_CREATED_NAMES`；`cleanup_stale` 跳过
+  本进程活跃 profile、其它存活 pid、600 秒内非本进程创建的 profile，以及注册表-only 且无时间信息的项（保守跳过，
+  `cleanup_all` 兜底）；旧孤儿照清；不改既有清理语义。
+- **小接口边界**：`transport._progress_of` 对 `total<1` 的小数不再产生 `total=0` 非法事件（忽略）；`/api/agent/attach`
+  的 `since` 只接受缺省/非负 int/纯数字字符串（bool、float、list、非整数字符串 → 400）；`tuner_search._geomean`
+  不再对生成器消费两次；删除零引用旧符号（`remember_tools_notice`、`emit_terminal`/`_emit_terminal`/`_sse_frame`、
+  `KEEPALIVE_SERVICE`、`is_stale`、`_dumps`、`_PROBE_PREFIX`；`_replace_with_retry` 兼容垫片保留）。
+- **C# 外壳**：`Program.OpenExternal` 增加 `Uri` 解析 + 协议白名单（http/https/mailto；其它拒绝并记日志、同协议 60s 节流）；
+  8090 非 TLH 面板（`Foreign`/`Down`/`!panelReady`）时聊天页与内嵌/浮出控制台**不再 Navigate 外站**：聊天页等看门狗
+  恢复后导航，控制台走既有 `RetryConsoleNavigateAsync` 探活后再导航；正常路径不变。
+- **前端收尾**：FE-15 外观「即时预览」改为预览层（`window.__appearancePreview`；只改渲染不改 `state.settings`/不写 sidecar，
+  关闭/Esc/遮罩还原，点保存才提交 accent/accentColor/背景 sidecar；上传/清除背景保持即时视觉预览、保存后生效）；
+  FE-20 后台回合在别的会话完成时把该会话队列持久化标为 `queuePaused`（切回显示「已暂停」，仍不自动发）；
+  width 拖柄 `aria-valuemin/max`；移动抽屉关闭 `inert`/`aria-hidden`；灯箱 `role=dialog`/Esc/焦点还原；`newModelCard`
+  `role=dialog`/Esc；控制台 i18n 动态刷新补 `loadSandbox`/`renderTrustAuto`；删无效 `s.skin = draft.skin`。
+- 注释/文档：按 DOC-24/25/26 清理近期注释里的「用户」字眼、日期/审计编号/流水账、过期事实；`tests/test_bundle_budget.py`
+  的逐日预算账本压缩为当前预算依据；USAGE/CONFIG/TOOLS 更新 grep 5 秒超时、60 秒总时限、Host/`Sec-Fetch-Site` 守卫、
+  「只读档也可联网外发」的明确说明（SEC-06 保留现有设计，仅文档警示）。
 
 ### 浏览器安全头
 

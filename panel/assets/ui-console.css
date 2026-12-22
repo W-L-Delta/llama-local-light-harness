@@ -1,7 +1,7 @@
 /* ui-console.css —— 控制台改版覆盖样式（两栏工作区 / 参数分组 / 问号圈 / 键盘焦点 / reduced-motion）
    在 ui.css 之后加载，靠级联覆盖基础规则；本块原样从 ui.css 末尾拆出，顺序不变。 */
 
-/* ===================== 2026-12-22 console workspace redesign =====================
+/* ===================== 控制台两栏工作区布局 =====================
    两栏语义：左 = 选择 / 状态 / 信任 / 个性化；右 = 当前模型的参数 → 文件 → harness。
    只覆盖布局和表面，不改变控件 id / 保存协议。 */
 header, main, footer, #confBanner { width: 100%; max-width: 1480px; margin-left: auto; margin-right: auto; }
@@ -152,7 +152,7 @@ details.advanced[open] { padding-bottom: 12px; }
 .model .m-top-actions { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; margin-left: 8px; }
 .model .m-rename { color: var(--dim); cursor: pointer; font-size: 10.5px; padding: 1px 3px; border-radius: 4px; }
 .model .m-rename:hover { color: var(--accent); background: var(--accent-faint); }
-/* 模型卡与改名/复制/删除都可键盘聚焦：给明确的焦点环（FE-12） */
+/* 模型卡与改名/复制/删除都可键盘聚焦：给明确的焦点环 */
 .model:focus-visible { outline: 2px solid var(--accent-border); outline-offset: 2px; }
 .model .m-rename:focus-visible,
 .model .m-copy:focus-visible,
@@ -160,7 +160,7 @@ details.advanced[open] { padding-bottom: 12px; }
   outline: 2px solid var(--accent-border); outline-offset: 2px; border-radius: 4px;
 }
 
-/* 减少动态效果：状态胶囊/运行点的 pulse 与各处过渡都降级为静态（FE-19） */
+/* 减少动态效果：状态胶囊/运行点的 pulse 与各处过渡都降级为静态 */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: .001ms !important;

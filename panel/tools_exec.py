@@ -142,7 +142,7 @@ def _powershell_exe() -> str:
 
 
 def _shell_argv(cmd: str) -> list[str]:
-    """shell 工具的命令行（2026-12-22：Windows 优先 pwsh 7，回退 powershell.exe）。
+    """shell 工具的命令行（Windows 优先 pwsh 7，回退 powershell.exe）。
 
     Windows：`<pwsh|powershell.exe> -NoProfile -NonInteractive -Command`（不加载 profile）。
     Linux：`bash --noprofile --norc -c`——不再用 `-lc` 登录 shell：避免每条命令都加载

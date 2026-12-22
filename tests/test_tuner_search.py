@@ -266,5 +266,19 @@ class GateTest(unittest.TestCase):
         self.assertTrue(g3["fits"](params)[0])
         self.assertFalse(g40["fits"](params)[0])
 
+
+class GeomeanTest(unittest.TestCase):
+    """搜索 duel 评分用的几何平均：生成器只消费一次，含 <=0 或空仍返回 0.0。"""
+
+    def test_generator_input_is_not_consumed_twice(self):
+        self.assertAlmostEqual(tuner._geomean(v for v in (4.0, 9.0)), 6.0)
+        self.assertAlmostEqual(tuner._geomean(iter([1.0, 1.0, 8.0])), 2.0)
+
+    def test_non_positive_or_empty_still_returns_zero(self):
+        self.assertEqual(tuner._geomean(v for v in (4.0, 0.0, 9.0)), 0.0)
+        self.assertEqual(tuner._geomean(iter([4.0, -1.0])), 0.0)
+        self.assertEqual(tuner._geomean(iter(())), 0.0)
+
+
 if __name__ == "__main__":
     unittest.main()

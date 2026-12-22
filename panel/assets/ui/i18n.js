@@ -40,7 +40,7 @@
       var box = document.getElementById("modelList");
       if (box) box.dataset.sig = "";        // 模型卡按文案缓存了签名，语言变了要强制重建
       if (typeof window.renderModels === "function") window.renderModels();
-      // 只重绘文案（控制台 P2-5）：绝不能调 fillForm()——它会按服务端状态重写
+      // 只重绘文案：绝不能调 fillForm()——它会按服务端状态重写
       // 全部输入框，把操作者还没保存的参数（ngl / 采样 / 提示词…）整份冲掉。
       // renderFormTextsFromState 只更新 label / hint / 动态提示，不碰控件值。
       if (typeof window.renderFormTextsFromState === "function") window.renderFormTextsFromState();
@@ -49,6 +49,17 @@
       if (window.TLSelect && typeof window.TLSelect.refreshAll === "function") window.TLSelect.refreshAll();
       if (typeof window.renderStatus === "function") window.renderStatus();
       if (typeof window.renderTrust === "function") window.renderTrust();
+      // 信任自动判定（#trustAuto）的文案来自服务端并在 renderTrustAuto 里按当前语言重绘；
+      // 只在元素存在且 state 就绪时补一次安全调用（renderTrust 内部的调用保留，序号校验防旧回包）。
+      if (typeof window.renderTrustAuto === "function" && document.getElementById("trustAuto")
+          && typeof state !== "undefined" && state && state.selected) {
+        var trustModels = (state.data && state.data.models) || {};
+        window.renderTrustAuto(state.selected, trustModels[state.selected] || {});
+      }
+      // 沙箱卡动态文案（等级/降级说明）由沙箱模块的 T() 渲染；语言切换后重新拉一次状态并重绘。
+      if (typeof window.loadSandbox === "function" && document.getElementById("sandboxStatus")) {
+        window.loadSandbox();
+      }
       if (typeof window.refreshTips === "function") window.refreshTips();
       if (typeof window.rerenderRecommendIfOpen === "function") window.rerenderRecommendIfOpen();
       if (typeof window.renderLogs === "function") window.renderLogs();

@@ -1,4 +1,4 @@
-// audit_chat_ui_2026_12_23.test.cjs —— 2026-12-23 聊天前端审计（UI 行为）测试（node + vm + 最小 DOM）
+// audit_chat_ui_2026_12_23.test.cjs —— 聊天前端审计（UI 行为）测试（node + vm + 最小 DOM）
 //
 // FE-14 拖柄/轮次条 aria-label 随语言切换、设置打开时动态提示重译（不写输入值）；
 // FE-16 设置同款弹窗组件的焦点管理：无输入框 dialog 入内聚焦、Tab 陷阱、Esc/遮罩关闭还原焦点、

@@ -263,6 +263,13 @@ class AgentRouteBoundaryCase(unittest.TestCase):
         self.assertEqual(job.count(), 1)
         for since, want in (("abc", "since 必须是非负整数"),
                             ("1.5", "since 必须是非负整数"),
+                            ("-1", "since 必须是非负整数"),
+                            (True, "since 必须是非负整数"),
+                            (False, "since 必须是非负整数"),
+                            (1.9, "since 必须是非负整数"),
+                            (1.0, "since 必须是非负整数"),
+                            (0.5, "since 必须是非负整数"),
+                            ([0], "since 必须是非负整数"),
                             (-1, "since 超出范围"),
                             (2, "since 超出范围"),
                             ("2", "since 超出范围")):
@@ -275,7 +282,7 @@ class AgentRouteBoundaryCase(unittest.TestCase):
         job, _sig = self._job("c1")
         job.publish({"type": "ping"})
         self.assertEqual(job.count(), 1)
-        for since, want in ((None, 0), (0, 0), ("1", 1)):
+        for since, want in ((None, 0), (0, 0), ("1", 1), ("", 0), (" 1 ", 1)):
             with self.subTest(since=since):
                 payload = {"conv": "c1"}
                 if since is not None:

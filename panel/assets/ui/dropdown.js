@@ -8,7 +8,7 @@
 // select 包一层自绘菜单，颜色全部走主题变量；原生 select 仍保留（值/change 都照旧）。
 // 动态插入的弹窗（一键推荐、新建模型卡、设置、移动会话）由 MutationObserver 自动接管。
 //
-// 键盘（审计 2026-12-06 控制台 P2-1）：
+// 键盘：
 //   Enter / Space / ArrowDown 打开（ArrowUp 从末项打开）；
 //   ArrowUp / ArrowDown / Home / End 移动高亮（跳过 disabled）；
 //   Enter 选择、Esc 关闭并把焦点还给按钮、Tab 关闭后继续正常切焦点；
@@ -19,12 +19,12 @@
 // 语言切换：共享 i18n 改完 <option> 文案后派发 llama-langchange；本模块自己刷新
 //   按钮文案（控制台 i18n.js 也会调 refreshAll，重复一次无副作用）。
 //
-// 泄漏（P2-2）：document 级 click / keydown / scroll / resize 监听只注册一份，
+// 泄漏：document 级 click / keydown / scroll / resize 监听只注册一份，
 //   不再每个 select 挂两个 document 监听；容器被 innerHTML 换掉或弹窗 remove()
 //   时，从 MutationObserver 的 removedNodes 里 teardown：删掉挂 body 的菜单、
 //   disconnect 选项观察器、撤销 value 拦截。反复扫描/开关弹窗不再累积 DOM/监听。
 //
-// 滚动（P2-3）：菜单打开时记下按钮的视口矩形，只在按钮真实位置变了才重定位；
+// 滚动：菜单打开时记下按钮的视口矩形，只在按钮真实位置变了才重定位；
 //   #logPre / #jobLog 自己的 scrollTop 变化不改变按钮位置，不会再关掉菜单。
 (function () {
   const enhanced = new Set();   // 已接管的自绘 select（teardown / 语言切换重建用）

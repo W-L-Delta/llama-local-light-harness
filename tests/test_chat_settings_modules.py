@@ -53,28 +53,51 @@ class SettingsFourModulesTest(unittest.TestCase):
 class GlobalBackgroundTest(unittest.TestCase):
     def test_default_settings_and_skin_config_carry_background_rev(self):
         self.assertIn('accentColor: "", background: "",', CORE)
-        self.assertIn('background: st.background || ""', CORE)
+        # 外观预览层：accent/accentColor 有预览值就覆盖已保存值；背景预览期间不暴露已保存 rev。
+        self.assertIn('const pv = window.__appearancePreview || null;', CORE)
+        self.assertIn('accent: hasPv("accent") ? pv.accent : (st.accent || "")', CORE)
+        self.assertIn('accentColor: hasPv("accentColor") ? pv.accentColor : (st.accentColor || "")', CORE)
+        self.assertIn('background: previewBg ? "" : (st.background || "")', CORE)
 
     def test_skin_precedence_model_override_over_global_default_over_none(self):
-        a = SKINS.index("const imageUrl = custom.bg")
+        a = SKINS.index("const appearancePreview = window.__appearancePreview")
         b = SKINS.index("// 原生控件", a)
         block = SKINS[a:b]
+        self.assertIn("appearancePreview.backgroundDataUrl", block)
         self.assertIn('role=__default__&rev=" + encodeURIComponent(cfg.background)', block)
-        self.assertLess(block.index("custom.bg"), block.index("cfg.background"))
         self.assertIn("/api/model-background?role=", block)
+        # 模型卡背景 > 设置弹窗预览的 data URL > 已保存的全局默认背景
+        self.assertLess(block.index("custom.bg"), block.index("previewBg || (cfg.background"))
 
     def test_settings_upload_preview_and_clear_use_reserved_global_role(self):
+        # 上传/清除只写预览层（不写 state.settings / 不立刻 POST）；保存时才按保留角色 __default__ 提交。
+        self.assertIn('setAppearancePreview({ backgroundDataUrl: dataUrl, backgroundCleared: false });', EV)
+        self.assertIn('setAppearancePreview({ backgroundDataUrl: "", backgroundCleared: true });', EV)
+        self.assertIn('if (pv.backgroundDataUrl || pv.backgroundCleared) {', EV)
         self.assertIn('role: "__default__", background: dataUrl', EV)
         self.assertIn('role: "__default__", clear: true', EV)
+        self.assertIn('s.background = bgCleared ? "" : ((j.look && j.look.bg) || "");', EV)
+        self.assertNotIn('state.settings.background = (j.look && j.look.bg) || ""', EV,
+                         "上传不能立刻改 state.settings.background")
+        # 关闭/打开设置都重置预览；保存失败提示且保留预览可重试
+        self.assertIn('resetAppearancePreview();', EV)
+        self.assertIn('$("sBgHint").textContent = I18N.t("保存失败：{msg}", { msg });', EV)
+        self.assertIn('toast(I18N.t("保存失败：{msg}", { msg }));', EV)
+        # 设置弹窗的背景预览图/提示优先显示预览层，否则显示已保存 rev。
         self.assertIn('bgImg.src = "/api/model-background?role=__default__&rev=" + encodeURIComponent(s.background)', SET)
-        self.assertIn('s.background ? I18N.t("已设置自定义背景") : I18N.t("未设置：使用主题渐变")', SET)
-        self.assertIn('state.settings.background = (j.look && j.look.bg) || ""', EV)
-        self.assertIn('state.settings.background = ""', EV)
+        self.assertIn('bgImg.src = pv.backgroundDataUrl;', SET)
+        self.assertIn('else if (pvClear || !s.background)', SET)
+        self.assertIn('if (pvUpload) bgHint.textContent = I18N.t("已选择背景图（保存后生效）");', SET)
+        self.assertIn('else if (pvClear) bgHint.textContent = I18N.t("已清除背景图（保存后生效）");', SET)
+        self.assertIn('else bgHint.textContent = s.background ? I18N.t("已设置自定义背景") : I18N.t("未设置：使用主题渐变");', SET)
+        self.assertIn('window.__appearancePreview = null;', SET)
         self.assertIn('syncSkinCfg();', EV)
         self.assertIn('updateDefaultBackgroundUI();', EV)
         self.assertNotIn('syncSkinCfg();\n      fillSettings();', EV, "上传/清除背景不能整表 fillSettings 覆盖未保存草稿")
         self.assertIn('function updateDefaultBackgroundUI()', SET)
-        for key in ("背景图", "未设置：使用主题渐变", "已设置自定义背景", "背景图已更新", "已清除背景图",
+        for key in ("背景图", "未设置：使用主题渐变", "已设置自定义背景",
+                    "已选择背景图（保存后生效）", "已清除背景图（保存后生效）",
+                    "背景图已更新", "已清除背景图",
                     "全局默认聊天背景；模型卡单独设置的背景优先，未设置时用这里的兜底图。"):
             self.assertIn(f'"{key}":', I18N, key)
 

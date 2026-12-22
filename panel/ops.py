@@ -264,7 +264,7 @@ class OpsMixin:
         if "draft_n_min" in payload:
             updates[section]["draft_n_min"] = draft_n_min
 
-        # ---- Engram（W3-04）：位置 + 外置表；启用外置表时替代内置表 ----
+        # ---- Engram：位置 + 外置表；启用外置表时替代内置表 ----
         # 只在 payload 带了这两个键时才写：老控制台没有它们，不能把手工配的值抹掉。
         engram_mode_eff = str(_info.get("engram_mode") or "")
         engram_path_eff = str(_info.get("engram_path_cfg") or "")

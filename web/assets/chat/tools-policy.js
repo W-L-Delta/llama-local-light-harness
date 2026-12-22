@@ -76,7 +76,7 @@
 
   // ---------------- 信任等级：问不问 / 每个工具每轮能用几次 ----------------
   // 工具分类只有一份：/api/tools 的 catalog 带 kind，这里不再自己维护映射
-  // （审计 S1：两份映射漂移过，前端与后端对同一个工具判成不同类别）。
+  // （两份映射漂移过，前端与后端对同一个工具判成不同类别）。
   const KIND_LABEL = { read: "读取", write: "写入", delete: "删除", move: "移动", exec: "执行命令", background: "后台任务", web: "联网", http: "HTTP 请求", ask: "向用户提问", other: "其它" };
   const KIND_RISK = { read: "low", write: "mid", delete: "high", move: "high", exec: "high", background: "high", web: "mid", http: "high", ask: "low", other: "mid" };
   const RISK_LABEL = { high: "高危", mid: "中等风险", low: "低风险" };
@@ -230,7 +230,7 @@
     if (!state || !ws()) return;   // 会话还没加载完时别让这里把整页渲染打断
     const perm = effectivePerm();
     const raw = convPerm();
-    // 按钮文案/标题都是动态的（权限 + 信任 + 自动批准）：apply 不覆盖，语言切换由 renderAll 重写（F-01）
+    // 按钮文案/标题都是动态的（权限 + 信任 + 自动批准）：apply 不覆盖，语言切换由 renderAll 重写
     btn.setAttribute("data-i18n-dynamic", "1");
     btn.textContent = "🔒 " + permText(perm);
     btn.classList.toggle("on", perm !== "off");
@@ -254,7 +254,7 @@
     if (hadFocus) { const btn = $("btnPerm"); if (btn) btn.focus(); }   // 焦点还给触发按钮
   }
 
-  // 菜单项是 div：键盘需要 Tab 到、Enter/Space 触发（P2-13）。
+  // 菜单项是 div：键盘需要 Tab 到、Enter/Space 触发。
   // bindActivate 在 core.js 里；单测沙箱只加载本文件时回退成纯点击绑定。
   function itemActivate(el, fn) {
     if (typeof bindActivate === "function") bindActivate(el, fn);
@@ -267,7 +267,7 @@
     menu.innerHTML = "";
     menu.setAttribute("role", "menu");
     menu.setAttribute("aria-label", I18N.t("本会话的工具权限"));
-    // 旧 WebKit 兼容：不用空值合并运算符（P2-14），显式判 undefined
+    // 旧 WebKit 兼容：不用空值合并运算符，显式判 undefined
     const effRank = PERM_RANK[effectivePermCeiling()];
     const ceilingRank = effRank === undefined ? 3 : effRank;
     let blockedAny = false;

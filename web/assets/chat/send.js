@@ -77,7 +77,7 @@
     const sendBtn = $("btnSend");
     if (sendBtn) {
       sendBtn.disabled = false;
-      // 保留 data-i18n 键：切换语言时 I18N.apply() 会按它重译按钮（W4-11 的惯用法）
+      // 保留 data-i18n 键：切换语言时 I18N.apply() 会按它重译按钮
       sendBtn.dataset.i18n = active ? "排队" : "发送";
       sendBtn.textContent = I18N.t(sendBtn.dataset.i18n);
     }
@@ -111,17 +111,43 @@
   // ---------------- 图片附件 ----------------
   let pendingAtts = [];
 
+  // 灯箱容器的 dialog 语义：#lightbox 在 chat.html 里只有容器/标题，role/aria-modal/tabindex
+  // 由模块加载时补上（可访问名在打开时按当前语言写），Esc/点击关闭与焦点还原见 showImage。
+  (function initLightboxSemantics() {
+    const lb = $("lightbox");
+    if (!lb) return;
+    lb.setAttribute("role", "dialog");
+    lb.setAttribute("aria-modal", "true");
+    lb.setAttribute("tabindex", "-1");
+  })();
+
   let lightboxBound = false;
+  let lightboxOpener = null;
+  function closeLightbox() {
+    const lb = $("lightbox");
+    if (!lb) return;
+    lb.classList.remove("show");
+    const back = lightboxOpener;
+    lightboxOpener = null;
+    if (back && typeof back.focus === "function") { try { back.focus(); } catch (e) {} }
+  }
   function showImage(url) {
     const lb = $("lightbox");
     if (!lb) return;
+    lightboxOpener = document.activeElement || null;
     lb.querySelector("img").src = url;
+    // dialog 语义的容器在 chat.html 里；可访问名随当前语言设置（中文源文在词表里）。
+    lb.setAttribute("aria-label", I18N.t("图片预览"));
     lb.classList.add("show");
     if (!lightboxBound) {
       lightboxBound = true;
-      lb.addEventListener("click", () => lb.classList.remove("show"));
-      document.addEventListener("keydown", (e) => { if (e.key === "Escape") lb.classList.remove("show"); });
+      lb.addEventListener("click", closeLightbox);
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && lb.classList.contains("show")) { e.preventDefault(); closeLightbox(); }
+      });
     }
+    // 焦点移到灯箱容器：Esc 立即作用；关闭时还回打开前的元素。
+    if (typeof lb.focus === "function") { try { lb.focus(); } catch (e) {} }
   }
 
   // ---------------- 附件（图片 + 文本） ----------------
@@ -143,8 +169,18 @@
       if (att.kind === "image") {
         d.className = "thumb";
         d.innerHTML = '<img><span class="x" title="' + I18N.t("移除") + '">×</span>';
-        d.querySelector("img").src = att.url;
-        d.querySelector("img").addEventListener("click", () => showImage(att.url));
+        const attImg = d.querySelector("img");
+        attImg.src = att.url;
+        // 缩略图也能用键盘打开灯箱（Enter/Space），读屏有可译名字。
+        attImg.setAttribute("tabindex", "0");
+        attImg.setAttribute("role", "button");
+        attImg.setAttribute("aria-label", I18N.t("查看图片"));
+        attImg.addEventListener("click", () => showImage(att.url));
+        attImg.addEventListener("keydown", (e) => {
+          if (!isActivateKey(e)) return;
+          e.preventDefault();
+          showImage(att.url);
+        });
       } else {
         d.className = "chip";
         d.innerHTML = '<span class="n"></span><span class="x" title="' + I18N.t("移除") + '">×</span>';
@@ -155,7 +191,7 @@
     });
   }
 
-  // 切换会话/工作区时清空待发附件（P2-17）：pendingAtts 是全局的，
+  // 切换会话/工作区时清空待发附件：pendingAtts 是全局的，
   // 不清的话在 A 会话挂的图会跟着发到 B 会话去。
   function clearAttachments() {
     if (!pendingAtts.length) return;
@@ -318,7 +354,7 @@
     renderAttach();
   }
 
-  // 旧视觉预检 visionOk() 已被服务端能力判定取代，前端不再预判（DC-06）。
+  // 旧视觉预检 visionOk() 已被服务端能力判定取代，前端不再预判。
 
   // ---- 显式导出：classic script 之间只通过这份清单通信 ----
   window.localPathSep = localPathSep;

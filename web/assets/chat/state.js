@@ -3,7 +3,7 @@
 // 说明：与同目录模块共享全局作用域（classic script），加载顺序见 main.js 的 import 图。
 
   // 历史默认值：服务端 merge_ui_state / 旧会话文件也按这几个中文哨兵识别，不能直接随
-  // 界面语言改写；显示层用下面的 helper 翻译（W4-22）。
+  // 界面语言改写；显示层用下面的 helper 翻译。
   const LEGACY_DEFAULTS = { convTitle: "新会话", wsName: "工作区", wsDefault: "默认工作区", copySuffix: "（副本）" };
   function isDefaultConvTitle(title) {
     const t = String(title || "").trim();
@@ -369,7 +369,7 @@
 
   // 中断回合落库有延迟：浏览器 abort() 立即断流，服务端要等探活/下一次写帧才发现断线，
   // 才写 interrupted 占位并给提问打标记。紧接着的 loadState 常只看到提问（旧状态重绘后
-  // 连中断气泡和「删除本轮」都没了，2026-12-14 实测反馈）。这里等一拍后轮询到
+  // 连中断气泡和「删除本轮」都没了）。这里等一拍后轮询到
   // 服务端会话末尾不再是 user（assistant 的中断/失败占位已落库，或提问已被回滚）。
   async function reloadAfterAbort(convId) {
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
