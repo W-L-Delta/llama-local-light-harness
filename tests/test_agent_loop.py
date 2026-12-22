@@ -213,10 +213,10 @@ class TimingCase(unittest.TestCase):
 
 
 class PermissionTailReminderCase(unittest.TestCase):
-    """权限提醒不只放 system 顶部；每条上游请求的最后还要有一份本轮临时提醒。"""
+    """工具变更说明只在 system；绝不伪装成 user 消息，也不每轮重复成用户指令。"""
 
-    def test_reminder_is_at_tail_on_each_round_and_not_persisted(self):
-        note = "【系统提醒】工具设置通知：\n（系统提示：本会话工具权限已降低为「可写」。）"
+    def test_reminder_lives_in_system_and_never_as_user_on_each_round(self):
+        note = "【系统提醒】工具设置通知：\n（系统提示：本轮可用工具已变更。已移除工具：write_file。请以本轮 tools 定义为准。）"
         session = FakeSession()
         t = FakeTransport([
             [StreamEnd(finish_reason="tool_calls", tool_calls=[call()])],
@@ -228,14 +228,14 @@ class PermissionTailReminderCase(unittest.TestCase):
         for payload in t.payloads:
             msgs = payload["messages"]
             self.assertEqual(msgs[0]["role"], "system")
-            self.assertIn("已降低", msgs[0]["content"])
-            self.assertEqual(msgs[-1]["role"], "user")
-            self.assertIn("本轮工具提醒", msgs[-1]["content"])
-            self.assertIn("已降低", msgs[-1]["content"])
-            self.assertIn("不要沿用历史消息里旧的权限", msgs[-1]["content"])
-        self.assertEqual(t.payloads[1]["messages"][-2]["role"], "tool")
-        saved = json.dumps(session.messages, ensure_ascii=False)
-        self.assertNotIn("本轮工具提醒", saved, "turn_msgs 是临时提醒，不能写进会话历史")
+            self.assertIn("已移除工具", msgs[0]["content"])
+            # 唯一一条 user 是真实提问：没有尾部伪 user 提醒，也没有“收到确认”。
+            users = [m for m in msgs if m["role"] == "user"]
+            self.assertEqual(len(users), 1)
+            self.assertEqual(users[0]["content"], "问题")
+            self.assertNotIn("本轮工具提醒", json.dumps(msgs, ensure_ascii=False))
+            self.assertNotIn("本轮可用工具已变更", json.dumps(msgs[1:], ensure_ascii=False))
+        self.assertEqual(t.payloads[1]["messages"][-1]["role"], "tool")
 
     def test_no_permission_note_adds_no_trailing_reminder(self):
         t = FakeTransport([[delta("好"), StreamEnd(finish_reason="stop")]])
@@ -494,7 +494,13 @@ class ToolLimitCase(unittest.TestCase):
                            limits={"max_rounds": 2})
         self.assertEqual(len(t.payloads), 3)
         self.assertNotIn("tools", t.payloads[2])
-        self.assertIn("【系统提醒】本轮工具回合已达上限", t.payloads[2]["messages"][-1]["content"])
+        final_msgs = t.payloads[2]["messages"]
+        self.assertEqual(final_msgs[0]["role"], "system")
+        self.assertIn("【系统提醒】本轮工具回合已达上限", final_msgs[0]["content"])
+        self.assertNotIn("本轮工具回合已达上限",
+                         json.dumps(final_msgs[1:], ensure_ascii=False),
+                         "上限提示不能伪装成 user 消息")
+        self.assertEqual([m["role"] for m in final_msgs if m["role"] == "user"], ["user"])
         self.assertEqual(events[-1].message["content"], "最后答案")
 
 

@@ -153,9 +153,11 @@ tools 定义为准。」。内部权限标签（只读/可写/可完全）不再
 
 - 提醒只在**变化当轮**注入一次（`permission_note_for()` + `tools_notice_for()`）；后续轮次不再
   重复旧 delta/旧语言，因为每轮请求的 `tools` schema 已是最新工具集；`conv.toolsNotice` 只留记录。
-- system prompt、工具描述、工具变更提醒与临时提醒都跟随请求的 `lang`（中文界面全中文 /
-  英文界面全英文）；用户自己写的模型提示词不翻译。`PromptInput.lang` 由 API `_prepare` 传入，
-  CLI 默认中文。
+- system prompt、工具描述、工具变更提醒（以及收尾轮的回合上限提示）都跟随请求的 `lang`
+  （中文界面全中文 / 英文界面全英文）；用户自己写的模型提示词不翻译。`PromptInput.lang` 由 API
+  `_prepare` 传入，CLI 默认中文。
+- 这些 harness 说明**只放 system**，不插入为 `role=user`；loop 的 `turn_msgs` 不用于权限/工具提醒
+  （否则模型会以为用户在反复确认工具集或用户说回合上限到了）。
 - 签名 `toolsSig` 记在会话元数据上（`conv.toolsSig`，含权限、排序后的工具名、信任等级、
   询问模式与每工具限额）；第一次只记录不提醒；旧版本仅有 `toolsSig` 的会话也**不会**补发/重复
   一份当前工具列表（插件/模型直接看本轮 tools schema）。
