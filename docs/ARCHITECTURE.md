@@ -263,7 +263,7 @@ extra_args = --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU
   能力或请求级别变化自动失效。无原生能力时只有显式确认后才按原路径回落；沙箱启动/执行失败绝不静默回落。
 - **L1 不隔离网络（重要）**：L1 只做文件隔离，不隔离网络。Linux 下 L1 的 `shell` / 子进程可访问
   本机回环，包括面板 API（`127.0.0.1:8090`）；`[panel] token` 默认留空时，这等于能访问控制面。
-  v0.4 起 `run_command` 是原 `shell` 的新名字；`http_request` 不允许 localhost/私网（即使 L1/关闭沙箱也一样）。
+  本次工具改版起 `run_command` 是原 `shell` 的新名字；`http_request` 不允许 localhost/私网（即使 L1/关闭沙箱也一样）。
   需要网络隔离请用 `L2` / `L3`。Windows 下 L1 也保留网络能力（AppContainer 的 loopback 是否放行
   取决于系统 loopback exemption，不要假设 L1 会断网）。默认值：配置缺 `[sandbox]`/空/未知 = `off`，
   示例配置（新装复制）为 `L2`；详见 `docs/CONFIG.md`。

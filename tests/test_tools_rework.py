@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""v0.4 工具扩展：工具等级、新 handler、http_request 安全边界与 ask_user 协议。"""
+"""工具改版扩展：工具等级、新 handler、http_request 安全边界与 ask_user 协议。"""
 import sys
 import tempfile
 import unittest
