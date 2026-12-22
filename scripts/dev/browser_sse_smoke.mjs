@@ -272,6 +272,39 @@ async function main() {
       return 0;
     }
 
+    if (String(args.mode || "") === "language-autonyms") {
+      // 语言下拉：切到 English 后菜单项仍应是“简体中文 / English”两个自称，不能变成
+      // “Simplified Chinese / English”。通过真实设置弹窗 + 自绘 TLSelect 菜单验证。
+      if (!(await waitFor("!!(window.I18N && window.I18N.setLang && document.getElementById('openSettings'))", 30000))) {
+        throw new Error("语言场景：聊天页没有就绪");
+      }
+      const snap = async () => JSON.parse(await evaluate(`(() => {
+        const sel = document.getElementById("sLang");
+        const st = sel && sel._tlsel;
+        return JSON.stringify({
+          lang: document.documentElement.lang,
+          options: sel ? Array.from(sel.options).map((o) => o.textContent) : [],
+          button: st ? st.btn.textContent : "",
+          items: st ? Array.from(st.menu.querySelectorAll(".tlsel-item")).map((x) => x.textContent) : [],
+          menuOpen: !!(st && st.menu.classList.contains("show")),
+        });
+      })()`));
+      await evaluate('(() => { window.I18N.setLang("en", { persist: false }); return true; })()');
+      await sleep(150);
+      await evaluate('(() => { document.getElementById("openSettings").click(); return true; })()');
+      await sleep(150);
+      const en = await snap();
+      await evaluate("(() => { const s = document.getElementById('sLang'); if (s && s._tlsel) s._tlsel.btn.click(); return true; })()");
+      await sleep(120);
+      const enOpen = await snap();
+      await evaluate('(() => { window.I18N.setLang("zh", { persist: false }); return true; })()');
+      await sleep(150);
+      const zh = await snap();
+      const out = { ok: true, mode: "language-autonyms", en, enOpen, zh, errors: clientErrors.slice(0, 8) };
+      console.log(JSON.stringify(out));
+      return 0;
+    }
+
     if (String(args.mode || "") === "ask-surface") {
       // ask_user 卡片：模拟自定义背景图的「按背景亮度切字色」状态，检查历史/实时两种
       // 挂载方式与普通回答气泡同一背景，且卡内实色按钮/输入框恢复主题原字色（不白字白底）。

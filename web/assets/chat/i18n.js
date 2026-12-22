@@ -163,7 +163,9 @@ I18N.register({
   "完全访问（+ 执行命令）": "Full access (+ run commands)",
   "恢复默认": "Reset defaults",
   "语言": "Language",
-  "简体中文": "Simplified Chinese",
+  // 语言名称是自称（autonym）：中文选项永远写“简体中文”，英文选项永远写“English”，
+  // 不随当前界面语言翻译；聊天的语言下拉/自绘菜单直接读这两个 option 的 textContent。
+  "简体中文": "简体中文",
   "English": "English",
   "界面语言。技术日志、模型输出和部分动态技术文案仍保留原文。":
     "UI language. Raw logs, model output and some dynamic technical text remain in their source language.",
