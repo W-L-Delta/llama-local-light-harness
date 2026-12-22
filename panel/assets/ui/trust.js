@@ -217,7 +217,7 @@
     if (toolsSel) toolsSel.value = m.tools_level || "off";
     const toolsHint = $("#trustToolsHint");
     if (toolsHint) {
-      toolsHint.textContent = T("只对这张卡生效；权限上限是硬闸门，工具档位只决定给模型看哪些工具。");
+      toolsHint.title = T("只对这张卡生效；权限上限是硬闸门，工具档位只决定给模型看哪些工具。");
     }
     renderTierSection(m);
     const roundsEl = $("#maxRounds");

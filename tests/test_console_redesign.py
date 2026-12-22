@@ -14,6 +14,9 @@ ACTIONS = (ROOT / "panel" / "assets" / "ui" / "actions.js").read_text(encoding="
 STATUS = (ROOT / "panel" / "assets" / "ui" / "render-status.js").read_text(encoding="utf-8")
 SANDBOX = (ROOT / "panel" / "assets" / "ui" / "sandbox.js").read_text(encoding="utf-8")
 EN = (ROOT / "panel" / "assets" / "ui" / "i18n-en.js").read_text(encoding="utf-8")
+RENDER = (ROOT / "panel" / "assets" / "ui" / "render.js").read_text(encoding="utf-8")
+TOOLTIP = (ROOT / "panel" / "assets" / "ui" / "tooltip.js").read_text(encoding="utf-8")
+CSS = (ROOT / "panel" / "assets" / "ui.css").read_text(encoding="utf-8")
 
 
 class ConsoleRedesignBehaviorTest(unittest.TestCase):
@@ -65,6 +68,40 @@ class ConsoleRedesignBehaviorTest(unittest.TestCase):
         self.assertIn("refreshHarnessSummary();", (ROOT / "panel" / "assets" / "ui" / "render.js").read_text(encoding="utf-8"))
         self.assertIn("function sandboxSummary(st)", SANDBOX)
         self.assertIn("sandboxSummary(st);", SANDBOX)
+
+    def test_model_card_drops_duplicate_alias_row_and_adds_inline_rename(self):
+        self.assertNotIn('<div class="m-alias">', RENDER, "模型卡下方重复别名行应删除")
+        self.assertIn("m.display_name || m.label", RENDER, "卡顶部显示名优先用可修改的显示名")
+        self.assertIn('data-rename=', RENDER)
+        self.assertIn("data-copy=", RENDER, "复制模型 ID 能力保留在顶部操作区")
+        self.assertIn("m.display_name,", RENDER, "显示名变化要进入 renderModels 的重绘签名")
+        self.assertIn("const rename = ev.target.closest(\"[data-rename]\")", AP)
+        self.assertIn('fetch("/api/model-name"', AP)
+        self.assertIn("window.prompt(T(\"给「{label}」改名（留空恢复默认显示名）\"", AP)
+        self.assertIn('box.dataset.sig = ""', AP)
+        for key in ("改名", "修改这张卡的显示名", "复制模型 ID",
+                    "给「{label}」改名（留空恢复默认显示名）", "已改名：{name}"):
+            self.assertIn(f'"{key}":', EN, key)
+
+    def test_excess_static_annotations_are_question_mark_help_dots(self):
+        self.assertGreaterEqual(UI.count('class="help-dot"'), 30)
+        self.assertIn('title="3 次采样取中位，短文本解码抽检；不代表长上下文速度"', UI)
+        self.assertNotIn('<span class="hint" data-i18n="3 次采样取中位，短文本解码抽检；不代表长上下文速度">', UI)
+        # 动态状态仍直接显示（保存结果、型号状态、错误），不藏进问号圈。
+        for ident in ("applyNote", "thinkMaxHint", "visionHint", "mtpHint", "engramStatus", "promptHint"):
+            self.assertIn(f'id="{ident}"', UI)
+        self.assertIn('class="help-dot" id="trustToolsHint"', UI)
+        self.assertIn('class="help-dot" id="samplingHint"', UI)
+        self.assertNotIn('$("#trustToolsHint").textContent', (ROOT / "panel" / "assets" / "ui" / "trust.js").read_text(encoding="utf-8"))
+        # 点击固定/再点或 Esc/点外面收起，Enter/Space 可键盘打开；capture 防止 summary 被顺带展开。
+        self.assertIn('closest(".help-dot")', TOOLTIP)
+        self.assertIn("function togglePinned(el)", TOOLTIP)
+        self.assertIn("function clearPinned()", TOOLTIP)
+        self.assertIn('e.key === "Escape"', TOOLTIP)
+        self.assertIn('e.key !== "Enter" && e.key !== " "', TOOLTIP)
+        self.assertIn('document.addEventListener("click", (e) => {', TOOLTIP)
+        self.assertIn(".help-dot {", CSS)
+        self.assertIn('white-space:normal', CSS.replace(" ", ""), "长说明应换行而不是被省略成一行")
 
     def test_state_exposes_experts_count_for_conditional_moe_fields(self):
         # 控制台条件展示读的是 /api/state 的 m.experts；此前 build_models 忘了下发，导致 MoE 参数永远被收进高级。

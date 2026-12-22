@@ -664,4 +664,11 @@ window.UI_I18N_EN = {
   "仅作用于当前模型的信任等级、工具权限与工具等级": "Trust level, tool permissions and tool tier for the selected model only",
   "运行状态与测试": "Status & tests",
   "服务、显存内存与对话测速": "Service, GPU/RAM usage, and chat benchmark",
+
+  // ---------------- 2026-12-22 模型卡：去掉重复别名行，加入就地改名 ----------------
+  "改名": "Rename",
+  "修改这张卡的显示名": "Rename this model card",
+  "复制模型 ID": "Copy model ID",
+  "给「{label}」改名（留空恢复默认显示名）": "Rename “{label}” (leave blank to restore the default display name)",
+  "已改名：{name}": "Renamed to {name}",
 };

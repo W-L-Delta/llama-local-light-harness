@@ -113,6 +113,37 @@
       refresh();
       return;
     }
+    const rename = ev.target.closest("[data-rename]");
+    if (rename) {
+      ev.stopPropagation();
+      const role = rename.dataset.rename;
+      const m = state.data && state.data.models && state.data.models[role];
+      if (!m) return;
+      const next = window.prompt(T("给「{label}」改名（留空恢复默认显示名）", { label: m.display_name || m.label || m.alias || role }),
+        m.display_name || "");
+      if (next === null) return;
+      const name = String(next).trim();
+      try {
+        const r = await fetch("/api/model-name", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ role, name }),
+        });
+        const j = await r.json();
+        if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
+        toast(T("已改名：{name}", { name: name || m.label || m.alias || role }));
+        const box = $("#modelList");
+        if (box) box.dataset.sig = "";
+        await refresh();
+        if (state.selected === role) {
+          const nameInput = $("#sModelName");
+          if (nameInput && document.activeElement !== nameInput) nameInput.value = name;
+          if (typeof renderFormTextsFromState === "function") renderFormTextsFromState();
+        }
+      } catch (err) {
+        toast(T("保存失败：{msg}", { msg: err.message }), true);
+      }
+      return;
+    }
     const copy = ev.target.closest(".m-copy");
     if (copy) {
       ev.stopPropagation();

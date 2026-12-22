@@ -114,7 +114,7 @@ class DisplayCopyTest(unittest.TestCase):
         ui = (ROOT / "panel" / "ui.html").read_text(encoding="utf-8")
         self.assertIn('data-i18n="解码 ms"', ui)
         self.assertIn('data-i18n="最近日志速度"', ui)
-        self.assertIn('data-i18n="3 次采样取中位，短文本解码抽检；不代表长上下文速度"', ui)
+        self.assertIn('data-i18n-title="3 次采样取中位，短文本解码抽检；不代表长上下文速度"', ui)
         self.assertNotIn("上次生成速度", ui)
         self.assertNotIn("总耗时 ms", ui)
 

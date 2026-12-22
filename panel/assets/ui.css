@@ -401,10 +401,10 @@
   .tips li::marker { color: var(--accent); }
   .tips b { color: var(--text); font-weight: 600; }
   /* 主题化提示：代替原生黑色 title 框（渐变强调色胶囊 + 深色/浅色自适应文字） */
-  .tip{position:fixed;z-index:9999;max-width:min(460px,calc(100vw - 24px));padding:5px 12px;
-    border-radius:999px;background:linear-gradient(180deg,var(--accent-soft),var(--accent-faint)),var(--bg);
-    border:1px solid var(--accent);color:var(--accent-text,var(--text));font-size:11.5px;line-height:1.55;
-    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;
+  .tip{position:fixed;z-index:9999;max-width:min(380px,calc(100vw - 24px));padding:8px 12px;
+    border-radius:12px;background:linear-gradient(180deg,var(--accent-soft),var(--accent-faint)),var(--bg);
+    border:1px solid var(--accent);color:var(--accent-text,var(--text));font-size:12px;line-height:1.65;
+    white-space:normal;overflow-wrap:anywhere;pointer-events:none;
     box-shadow:0 6px 18px rgba(0,0,0,.16),0 0 0 1px var(--accent-faint)}
   .tip[hidden]{display:none}
   .tips .tip-row { display: flex; gap: 7px; margin-bottom: 5px; }
@@ -605,3 +605,20 @@ details.advanced[open] { padding-bottom: 12px; }
   .switch-cell .k { display: none; }
   .sampler { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* 问号圈：密集说明默认收成一个可点击的小图标；tooltip.js 展开完整文字 */
+.help-dot {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 16px; height: 16px; margin-left: 4px; vertical-align: middle;
+  flex: 0 0 auto; border: 1px solid var(--line); border-radius: 50%;
+  background: var(--field); color: var(--dim); cursor: pointer;
+  font: 650 10px/1 "Segoe UI", system-ui, sans-serif; user-select: none;
+}
+.help-dot:hover, .help-dot[aria-expanded="true"] {
+  color: var(--accent); border-color: var(--accent-border); background: var(--accent-soft);
+}
+.help-dot:focus-visible { outline: 2px solid var(--accent-border); outline-offset: 2px; }
+.model .m-name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.model .m-top-actions { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; margin-left: 8px; }
+.model .m-rename { color: var(--dim); cursor: pointer; font-size: 10.5px; padding: 1px 3px; border-radius: 4px; }
+.model .m-rename:hover { color: var(--accent); background: var(--accent-faint); }

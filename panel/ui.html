@@ -51,7 +51,7 @@
   </section>
 
   <div class="group" id="statusGroup">
-    <div class="group-head"><h3 data-i18n="运行状态与测试">运行状态与测试</h3><span class="hint" data-i18n="服务、显存内存与对话测速">服务、显存内存与对话测速</span></div>
+    <div class="group-head"><h3 data-i18n="运行状态与测试">运行状态与测试</h3><span class="help-dot" role="button" tabindex="0" aria-label="说明" aria-expanded="false" title="服务、显存内存与对话测速" data-i18n-title="服务、显存内存与对话测速">?</span></div>
 <section class="card" id="statusCard">
     <div class="card-head">
       <h2 data-i18n="服务状态">服务状态</h2>
@@ -97,7 +97,7 @@
 <section class="card" id="testCard">
     <div class="card-head">
       <h2 data-i18n="对话测速">对话测速</h2>
-      <span class="hint" data-i18n="3 次采样取中位，短文本解码抽检；不代表长上下文速度">3 次采样取中位，短文本解码抽检；不代表长上下文速度</span>
+      <span class="help-dot" role="button" tabindex="0" aria-label="说明" aria-expanded="false" title="3 次采样取中位，短文本解码抽检；不代表长上下文速度" data-i18n-title="3 次采样取中位，短文本解码抽检；不代表长上下文速度">?</span>
     </div>
     <div class="test-row">
       <input type="text" id="testPrompt" value="用一句话介绍你自己。" maxlength="500">
@@ -114,7 +114,7 @@
   </div>
 
   <div class="group" id="permsGroup">
-    <div class="group-head"><h3 data-i18n="信任与权限">信任与权限</h3><span class="hint" data-i18n="仅作用于当前模型的信任等级、工具权限与工具等级">仅作用于当前模型的信任等级、工具权限与工具等级</span></div>
+    <div class="group-head"><h3 data-i18n="信任与权限">信任与权限</h3><span class="help-dot" role="button" tabindex="0" aria-label="说明" aria-expanded="false" title="仅作用于当前模型的信任等级、工具权限与工具等级" data-i18n-title="仅作用于当前模型的信任等级、工具权限与工具等级">?</span></div>
 <section class="card" id="trustCard">
     <div class="card-head">
       <h2 data-i18n="模型权限">模型权限</h2>
@@ -148,7 +148,7 @@
           <option value="full" data-i18n="可执行">可执行</option>
         </select>
       </label>
-      <span class="hint" id="trustToolsHint"></span>
+      <span class="help-dot" id="trustToolsHint" role="button" tabindex="0" aria-label="说明" aria-expanded="false" title="只对这张卡生效；权限上限是硬闸门，工具档位只决定给模型看哪些工具。" data-i18n-title="只对这张卡生效；权限上限是硬闸门，工具档位只决定给模型看哪些工具。">?</span>
     </div>
     <div class="trust-tools" style="flex-direction:column;align-items:stretch;gap:6px">
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
@@ -168,14 +168,14 @@
       </div>
     </div>
     <div class="trust-auto" id="trustAuto"></div>
-    <div class="trust-note" data-i18n="信任等级决定问不问、每个工具每轮最多自动调几次；工具权限上限决定这张卡最多能用哪些工具；工具等级按模型能力适配给模型看的工具集，不改变权限上限。">信任等级决定问不问、每个工具每轮最多自动调几次；工具权限上限决定这张卡最多能用哪些工具；工具等级按模型能力适配给模型看的工具集，不改变权限上限。</div>
+    <span class="help-dot" role="button" tabindex="0" aria-label="说明" aria-expanded="false" title="信任等级决定问不问、每个工具每轮最多自动调几次；工具权限上限决定这张卡最多能用哪些工具；工具等级按模型能力适配给模型看的工具集，不改变权限上限。" data-i18n-title="信任等级决定问不问、每个工具每轮最多自动调几次；工具权限上限决定这张卡最多能用哪些工具；工具等级按模型能力适配给模型看的工具集，不改变权限上限。">?</span>
   </section>
   </div>
 
   <section class="card" id="lookCard">
     <div class="card-head">
       <h2 data-i18n="个性化设置">个性化设置</h2>
-      <span class="hint" data-i18n="只影响这一个模型卡在对话页的显示">只影响这一个模型卡在对话页的显示</span>
+      <span class="help-dot" role="button" tabindex="0" aria-label="说明" aria-expanded="false" title="只影响这一个模型卡在对话页的显示" data-i18n-title="只影响这一个模型卡在对话页的显示">?</span>
     </div>
     <div class="field">
       <label><b data-i18n="显示名">显示名</b><span class="k" data-i18n="对话里显示的名字">对话里显示的名字</span></label>
@@ -257,11 +257,11 @@
   <section class="card" id="paramsCard">
     <div class="card-head">
       <h2 data-i18n="参数">参数</h2>
-      <span class="hint" data-i18n="按类型分组；启动参数改动后点「应用并重启」">按类型分组；启动参数改动后点「应用并重启」</span>
+      <span class="help-dot" role="button" tabindex="0" aria-label="说明" aria-expanded="false" title="按类型分组；启动参数改动后点「应用并重启」" data-i18n-title="按类型分组；启动参数改动后点「应用并重启」">?</span>
     </div>
     <div class="params">
       <div class="param-section" id="paramSwitches">
-        <div class="param-title"><b data-i18n="开关类参数">开关类参数</b><span class="hint" data-i18n="只直接展示当前模型适用的项，其余收进高级启动参数">只直接展示当前模型适用的项，其余收进高级启动参数</span></div>
+        <div class="param-title"><b data-i18n="开关类参数">开关类参数</b><span class="help-dot" role="button" tabindex="0" aria-label="说明" aria-expanded="false" title="只直接展示当前模型适用的项，其余收进高级启动参数" data-i18n-title="只直接展示当前模型适用的项，其余收进高级启动参数">?</span></div>
         <div class="switch-grid" id="switchFields">
           <label class="switch switch-cell"><input type="checkbox" id="fa"><span class="track"></span><span class="lbl">Flash Attn</span><span class="k">-fa</span><span class="switch-state" id="faLbl" data-i18n="开启">开启</span></label>
           <label class="switch switch-cell"><input type="checkbox" id="contBatching"><span class="track"></span><span class="lbl" data-i18n="连续批处理">连续批处理</span><span class="k">--cont-batching</span></label>
@@ -333,19 +333,19 @@
       </div>
 
       <details class="advanced" id="advancedStartup">
-        <summary><b data-i18n="高级启动参数">高级启动参数</b><span class="hint" data-i18n="当前模型不适用的启动项">当前模型不适用的启动项</span></summary>
+        <summary><b data-i18n="高级启动参数">高级启动参数</b><span class="help-dot" role="button" tabindex="0" aria-label="说明" aria-expanded="false" title="当前模型不适用的启动项" data-i18n-title="当前模型不适用的启动项">?</span></summary>
         <div class="advanced-fields" id="advancedStartupFields">
           <label class="switch switch-cell" id="moeSwitchField"><input type="checkbox" id="cpuMoe"><span class="track"></span><span class="lbl" data-i18n="专家全放内存">专家全放内存</span><span class="k">--cpu-moe</span></label>
           <div class="field param-cell" id="moeNumericField">
             <label><b data-i18n="MoE 专家与缓存">MoE 专家与缓存</b><span class="k">--n-cpu-moe / moe_cache_*</span></label>
             <div class="ctl">
-              <input type="number" id="nCpuMoe" min="0" max="256" placeholder="0"><span class="hint" data-i18n="专家放内存的层数（0=不启用）">专家放内存的层数（0=不启用）</span>
+              <input type="number" id="nCpuMoe" min="0" max="256" placeholder="0"><span class="help-dot" role="button" tabindex="0" aria-label="说明" aria-expanded="false" title="专家放内存的层数（0=不启用）" data-i18n-title="专家放内存的层数（0=不启用）">?</span>
             </div>
             <div class="ctl">
               <input type="number" id="moeCacheMib" min="0" max="1048576" step="64" placeholder="MoE 缓存 MiB（0=不启用）" data-i18n-placeholder="MoE 缓存 MiB（0=不启用）">
               <input type="number" id="moeCacheCpuShare" min="0" max="1" step="0.05" placeholder="CPU 份额（留空=默认）" data-i18n-placeholder="CPU 份额（留空=默认）">
             </div>
-            <div class="hint" data-i18n="MoE 缓存会占用显存；改完需要应用并重启">MoE 缓存会占用显存；改完需要应用并重启</div>
+            <span class="help-dot" role="button" tabindex="0" aria-label="说明" aria-expanded="false" title="MoE 缓存会占用显存；改完需要应用并重启" data-i18n-title="MoE 缓存会占用显存；改完需要应用并重启">?</span>
           </div>
         </div>
       </details>
@@ -353,8 +353,8 @@
       <div class="param-divider"></div>
 
       <div class="param-section" id="paramSampling">
-        <div class="param-title"><b data-i18n="采样参数">采样参数</b><span class="hint" id="samplingHint" data-i18n="该模型自己的段">该模型自己的段</span></div>
-        <div class="hint" data-i18n="也是启动参数（--temp / --top-p …），改完要重启">也是启动参数（--temp / --top-p …），改完要重启</div>
+        <div class="param-title"><b data-i18n="采样参数">采样参数</b><span class="help-dot" id="samplingHint" role="button" tabindex="0" aria-label="说明" aria-expanded="false" title="该模型自己的段" data-i18n-title="该模型自己的段">?</span></div>
+        <span class="help-dot" role="button" tabindex="0" aria-label="说明" aria-expanded="false" title="也是启动参数（--temp / --top-p …），改完要重启" data-i18n-title="也是启动参数（--temp / --top-p …），改完要重启">?</span>
         <div class="sampler sampling-main">
           <div><label for="sTemp">temperature</label><input type="number" id="sTemp" step="0.05" min="0" max="2"></div>
           <div><label for="sTopP">top_p</label><input type="number" id="sTopP" step="0.05" min="0" max="1"></div>
@@ -364,7 +364,7 @@
           <div><label for="sRep">repeat_penalty</label><input type="number" id="sRep" step="0.05" min="0" max="2"></div>
         </div>
         <details class="advanced">
-          <summary><b data-i18n="高级采样">高级采样</b><span class="hint" data-i18n="其余采样参数全部折叠在这里">其余采样参数全部折叠在这里</span></summary>
+          <summary><b data-i18n="高级采样">高级采样</b><span class="help-dot" role="button" tabindex="0" aria-label="说明" aria-expanded="false" title="其余采样参数全部折叠在这里" data-i18n-title="其余采样参数全部折叠在这里">?</span></summary>
           <div class="sampler" style="margin-top:8px">
             <div><label for="sFreq">frequency_penalty</label><input type="number" id="sFreq" step="0.1" min="-2" max="2"></div>
             <div><label for="sRepN">repeat_last_n</label><input type="number" id="sRepN" step="1" min="0" max="8192"></div>
@@ -384,7 +384,7 @@
             <div><label for="sMirostatTau">mirostat_tau</label><input type="number" class="ph-num" id="sMirostatTau" step="0.1" min="0" max="20" placeholder="5"></div>
             <div><label for="sMirostatEta">mirostat_eta</label><input type="number" class="ph-num" id="sMirostatEta" step="0.01" min="0" max="1" placeholder="0.1"></div>
           </div>
-          <div class="hint" data-i18n="留空 = 用 llama.cpp 默认值；mirostat ≠ 0 时 top_k / top_p 不生效。全部是启动参数，改完要点「应用并重启模型」。">留空 = 用 llama.cpp 默认值；mirostat ≠ 0 时 top_k / top_p 不生效。全部是启动参数，改完要点「应用并重启模型」。</div>
+          <span class="help-dot" role="button" tabindex="0" aria-label="说明" aria-expanded="false" title="留空 = 用 llama.cpp 默认值；mirostat ≠ 0 时 top_k / top_p 不生效。全部是启动参数，改完要点「应用并重启模型」。" data-i18n-title="留空 = 用 llama.cpp 默认值；mirostat ≠ 0 时 top_k / top_p 不生效。全部是启动参数，改完要点「应用并重启模型」。">?</span>
         </details>
       </div>
 
@@ -395,7 +395,7 @@
         <div class="ctl">
           <input id="extraArgs" placeholder="--load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU" style="flex:1">
         </div>
-        <div class="hint" data-i18n="只影响这一张模型卡；原样拼到 llama-server 命令行末尾；与卡上参数同名时以这里为准（额外启动参数优先）">只影响这一张模型卡；原样拼到 llama-server 命令行末尾；与卡上参数同名时以这里为准（额外启动参数优先）</div>
+        <span class="help-dot" role="button" tabindex="0" aria-label="说明" aria-expanded="false" title="只影响这一张模型卡；原样拼到 llama-server 命令行末尾；与卡上参数同名时以这里为准（额外启动参数优先）" data-i18n-title="只影响这一张模型卡；原样拼到 llama-server 命令行末尾；与卡上参数同名时以这里为准（额外启动参数优先）">?</span>
       </div>
     </div>
   </section>
@@ -404,7 +404,7 @@
   <section class="card" id="filesCard">
     <div class="card-head">
       <h2 data-i18n="文件">文件</h2>
-      <span class="hint" data-i18n="模型、视觉投影与附件（仅当前模型）">模型、视觉投影与附件（仅当前模型）</span>
+      <span class="help-dot" role="button" tabindex="0" aria-label="说明" aria-expanded="false" title="模型、视觉投影与附件（仅当前模型）" data-i18n-title="模型、视觉投影与附件（仅当前模型）">?</span>
     </div>
     <div class="params file-list">
       <div class="file-item" id="modelFileItem">
@@ -414,10 +414,10 @@
           <button class="btn ghost" id="btnPickModelFile" type="button" data-i18n="浏览…">浏览…</button>
           <button class="btn ghost" id="btnSaveModelFile" type="button" data-i18n="保存模型文件">保存模型文件</button>
         </div>
-        <div class="hint" data-i18n="更换后点「应用并重启」生效；保存只写配置">更换后点「应用并重启」生效；保存只写配置</div>
+        <span class="help-dot" role="button" tabindex="0" aria-label="说明" aria-expanded="false" title="更换后点「应用并重启」生效；保存只写配置" data-i18n-title="更换后点「应用并重启」生效；保存只写配置">?</span>
         <div class="ctl file-tools">
           <button class="btn ghost" id="btnAutoDiscover" type="button" data-i18n="自动发现附件">自动发现附件</button>
-          <span class="hint" data-i18n="扫描模型所在目录，回填 Engram / MTP / mmproj（只填表单，不自动保存）">扫描模型所在目录，回填 Engram / MTP / mmproj（只填表单，不自动保存）</span>
+          <span class="help-dot" role="button" tabindex="0" aria-label="说明" aria-expanded="false" title="扫描模型所在目录，回填 Engram / MTP / mmproj（只填表单，不自动保存）" data-i18n-title="扫描模型所在目录，回填 Engram / MTP / mmproj（只填表单，不自动保存）">?</span>
         </div>
       </div>
 
@@ -435,7 +435,7 @@
           <button class="btn ghost" id="btnAutoMmproj" type="button" data-i18n="自动配对投影">自动配对投影</button>
           <button class="btn ghost" id="btnSaveMmproj" type="button" data-i18n="保存投影">保存投影</button>
         </div>
-        <div class="hint" data-i18n="改完保存投影，再点「应用并重启」生效">改完保存投影，再点「应用并重启」生效</div>
+        <span class="help-dot" role="button" tabindex="0" aria-label="说明" aria-expanded="false" title="改完保存投影，再点「应用并重启」生效" data-i18n-title="改完保存投影，再点「应用并重启」生效">?</span>
       </div>
 
       <div class="file-item" id="mtpItem">
@@ -487,7 +487,7 @@
           <button class="btn" id="engramSave" type="button" data-i18n="保存 Engram">保存 Engram</button>
         </div>
         <div class="hint" id="engramStatus"></div>
-        <div class="hint" data-i18n="外置表留空 = 用模型 split 里的内置表；填了外置表就替代内置表，改完点「应用并重启」生效">外置表留空 = 用模型 split 里的内置表；填了外置表就替代内置表，改完点「应用并重启」生效</div>
+        <span class="help-dot" role="button" tabindex="0" aria-label="说明" aria-expanded="false" title="外置表留空 = 用模型 split 里的内置表；填了外置表就替代内置表，改完点「应用并重启」生效" data-i18n-title="外置表留空 = 用模型 split 里的内置表；填了外置表就替代内置表，改完点「应用并重启」生效">?</span>
       </div>
     </div>
   </section>
@@ -504,7 +504,7 @@
       <section class="card" id="requestCard">
         <div class="card-head">
           <h2 data-i18n="联网与摘要">联网与摘要</h2>
-          <span class="hint" data-i18n="不改命令行，下一条消息生效">不改命令行，下一条消息生效</span>
+          <span class="help-dot" role="button" tabindex="0" aria-label="说明" aria-expanded="false" title="不改命令行，下一条消息生效" data-i18n-title="不改命令行，下一条消息生效">?</span>
         </div>
         <div class="params">
       <div class="field">
@@ -520,33 +520,33 @@
               <option value="auto" data-i18n="自动（抓不到才渲染）">自动（抓不到才渲染）</option>
               <option value="always" data-i18n="总是渲染（最慢）">总是渲染（最慢）</option>
             </select>
-            <span class="hint" data-i18n="直连 403 或正文太短时用 Edge 无头渲染">直连 403 或正文太短时用 Edge 无头渲染</span>
+            <span class="help-dot" role="button" tabindex="0" aria-label="说明" aria-expanded="false" title="直连 403 或正文太短时用 Edge 无头渲染" data-i18n-title="直连 403 或正文太短时用 Edge 无头渲染">?</span>
           </div>
           <div class="ctl">
             <label class="switch"><input type="checkbox" id="webSiteApi"><span class="track"></span><span class="lbl" id="webSiteApiLbl" data-i18n="站点接口">站点接口</span></label>
-            <span class="hint" data-i18n="B 站 / GitHub / 知乎走官方接口，比抓页面稳">B 站 / GitHub / 知乎走官方接口，比抓页面稳</span>
+            <span class="help-dot" role="button" tabindex="0" aria-label="说明" aria-expanded="false" title="B 站 / GitHub / 知乎走官方接口，比抓页面稳" data-i18n-title="B 站 / GitHub / 知乎走官方接口，比抓页面稳">?</span>
           </div>
           <div class="ctl">
             <label class="switch"><input type="checkbox" id="webFallbackSearch"><span class="track"></span><span class="lbl" id="webFallbackSearchLbl" data-i18n="搜索兜底">搜索兜底</span></label>
-            <span class="hint" data-i18n="前面都失败时用搜索摘要顶上（会标注不完整）">前面都失败时用搜索摘要顶上（会标注不完整）</span>
+            <span class="help-dot" role="button" tabindex="0" aria-label="说明" aria-expanded="false" title="前面都失败时用搜索摘要顶上（会标注不完整）" data-i18n-title="前面都失败时用搜索摘要顶上（会标注不完整）">?</span>
           </div>
           <div class="ctl">
             <label class="switch"><input type="checkbox" id="webJina"><span class="track"></span><span class="lbl" id="webJinaLbl" data-i18n="Jina 兜底">Jina 兜底</span></label>
-            <span class="hint" data-i18n="直连失败时用 r.jina.ai 转正文（JS 重页面 / PDF）">直连失败时用 r.jina.ai 转正文（JS 重页面 / PDF）</span>
+            <span class="help-dot" role="button" tabindex="0" aria-label="说明" aria-expanded="false" title="直连失败时用 r.jina.ai 转正文（JS 重页面 / PDF）" data-i18n-title="直连失败时用 r.jina.ai 转正文（JS 重页面 / PDF）">?</span>
           </div>
           <div class="ctl">
             <label class="switch"><input type="checkbox" id="webProxy"><span class="track"></span><span class="lbl" id="webProxyLbl" data-i18n="系统代理">系统代理</span></label>
-            <span class="hint" data-i18n="走 Clash / 加速器；关掉则强制直连">走 Clash / 加速器；关掉则强制直连</span>
+            <span class="help-dot" role="button" tabindex="0" aria-label="说明" aria-expanded="false" title="走 Clash / 加速器；关掉则强制直连" data-i18n-title="走 Clash / 加速器；关掉则强制直连">?</span>
           </div>
           <div class="ctl">
             <span class="hint" style="min-width:72px" data-i18n="SearXNG">SearXNG</span>
             <input type="text" id="webSearxng" style="width:260px" placeholder="http://127.0.0.1:8888">
-            <span class="hint" data-i18n="自建 SearXNG（零 key，最稳）；留空则不用">自建 SearXNG（零 key，最稳）；留空则不用</span>
+            <span class="help-dot" role="button" tabindex="0" aria-label="说明" aria-expanded="false" title="自建 SearXNG（零 key，最稳）；留空则不用" data-i18n-title="自建 SearXNG（零 key，最稳）；留空则不用">?</span>
           </div>
           <div class="ctl">
             <span class="hint" style="min-width:72px" data-i18n="自定义 API">自定义 API</span>
             <input type="text" id="webCustomApi" style="width:260px" placeholder="https://api.example.com/search?q={q}">
-            <span class="hint" data-i18n="返回 JSON 的搜索接口，{q} 替换成查询词">返回 JSON 的搜索接口，{q} 替换成查询词</span>
+            <span class="help-dot" role="button" tabindex="0" aria-label="说明" aria-expanded="false" title="返回 JSON 的搜索接口，{q} 替换成查询词" data-i18n-title="返回 JSON 的搜索接口，{q} 替换成查询词">?</span>
           </div>
           <div class="ctl">
             <span class="hint" id="webEngines" style="min-width:0" data-i18n="引擎：—">引擎：—</span>
@@ -571,7 +571,7 @@
         <div class="ctl">
           <input type="number" id="maxRounds" min="1" max="999" step="1" style="width:90px">
           <button class="btn" id="maxRoundsSave" type="button" data-i18n="保存">保存</button>
-          <span class="hint" data-i18n="一条用户消息里最多跑多少轮工具调用（1–999）；用尽后进入不带 tools 的收尾轮。全局设置，所有模型卡/会话共用。">一条用户消息里最多跑多少轮工具调用（1–999）；用尽后进入不带 tools 的收尾轮。全局设置，所有模型卡/会话共用。</span>
+          <span class="help-dot" role="button" tabindex="0" aria-label="说明" aria-expanded="false" title="一条用户消息里最多跑多少轮工具调用（1–999）；用尽后进入不带 tools 的收尾轮。全局设置，所有模型卡/会话共用。" data-i18n-title="一条用户消息里最多跑多少轮工具调用（1–999）；用尽后进入不带 tools 的收尾轮。全局设置，所有模型卡/会话共用。">?</span>
         </div>
       </div>
 
@@ -595,27 +595,27 @@
       </div>
     </div>
     <!-- S-04：L1 只做文件隔离、不隔离网络；Linux L1 的 shell 能访问本机面板 API -->
-    <div class="trust-note" data-i18n="文件隔离仅限制文件访问、不隔离网络；Linux 下 shell 可访问本机面板 API（默认无 token 时等于控制面）。">文件隔离仅限制文件访问、不隔离网络；Linux 下 shell 可访问本机面板 API（默认无 token 时等于控制面）。</div>
+    <span class="help-dot" role="button" tabindex="0" aria-label="说明" aria-expanded="false" title="文件隔离仅限制文件访问、不隔离网络；Linux 下 shell 可访问本机面板 API（默认无 token 时等于控制面）。" data-i18n-title="文件隔离仅限制文件访问、不隔离网络；Linux 下 shell 可访问本机面板 API（默认无 token 时等于控制面）。">?</span>
     <div class="trust-line" id="sandboxStatus">—</div>
     <div class="trust-line" id="sandboxReasons" style="display:none"></div>
     <div class="trust-tools" id="sandboxAcceptRow" style="display:none">
       <button class="btn" id="sandboxAccept" type="button" data-i18n="允许按实际级别继续（承担风险）">允许按实际级别继续（承担风险）</button>
-      <span class="hint" data-i18n="确认后才放行当前降级；平台能力或请求级别变化后会重新拦住">确认后才放行当前降级；平台能力或请求级别变化后会重新拦住</span>
+      <span class="help-dot" role="button" tabindex="0" aria-label="说明" aria-expanded="false" title="确认后才放行当前降级；平台能力或请求级别变化后会重新拦住" data-i18n-title="确认后才放行当前降级；平台能力或请求级别变化后会重新拦住">?</span>
     </div>
-    <div class="trust-note" data-i18n="沙箱只隔离文件、网络与系统调用；不改变工具权限与审批。请求级别高于本机能力时会拦住，必须由你在这里明确确认才按实际级别运行。">沙箱只隔离文件、网络与系统调用；不改变工具权限与审批。请求级别高于本机能力时会拦住，必须由你在这里明确确认才按实际级别运行。</div>
+    <span class="help-dot" role="button" tabindex="0" aria-label="说明" aria-expanded="false" title="沙箱只隔离文件、网络与系统调用；不改变工具权限与审批。请求级别高于本机能力时会拦住，必须由你在这里明确确认才按实际级别运行。" data-i18n-title="沙箱只隔离文件、网络与系统调用；不改变工具权限与审批。请求级别高于本机能力时会拦住，必须由你在这里明确确认才按实际级别运行。">?</span>
   </section>
     </details>
   </div>
 
   <div class="group diag" id="diagGroup">
-    <div class="group-head"><h3 data-i18n="诊断">诊断</h3><span class="hint" data-i18n="命令审计与运行日志">命令审计与运行日志</span></div>
+    <div class="group-head"><h3 data-i18n="诊断">诊断</h3><span class="help-dot" role="button" tabindex="0" aria-label="说明" aria-expanded="false" title="命令审计与运行日志" data-i18n-title="命令审计与运行日志">?</span></div>
     <div class="diag-body">
   <!-- 命令审计 -->
   <section class="card" id="auditCard">
     <div class="card-head logs-head">
       <h2 data-i18n="命令审计">命令审计</h2>
       <span class="spacer"></span>
-      <span class="hint" data-i18n="shell 每次执行或被拒都记一条；最多 4MB，超出轮转成 .log.1">shell 每次执行或被拒都记一条；最多 4MB，超出轮转成 .log.1</span>
+      <span class="help-dot" role="button" tabindex="0" aria-label="说明" aria-expanded="false" title="shell 每次执行或被拒都记一条；最多 4MB，超出轮转成 .log.1" data-i18n-title="shell 每次执行或被拒都记一条；最多 4MB，超出轮转成 .log.1">?</span>
       <button class="ghost" id="btnAuditRefresh" data-i18n="刷新">刷新</button>
     </div>
     <pre id="auditPre" class="empty" data-i18n="点「刷新」加载最近 50 条">点「刷新」加载最近 50 条</pre>
