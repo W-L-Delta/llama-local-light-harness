@@ -16,7 +16,7 @@
 | `[vision]` | `enabled` 是视觉投影的全局默认；卡段 `vision = true/false` 可覆盖。投影文件按卡配，只有 base 卡回落 `[model] mmproj` |
 | `[extra]` | `args`：追加到命令行的通用参数；卡段 `extra_args` 追加在其后，同名参数以最后一次出现为准 |
 | `[sampling]` | 采样参数兜底值（卡段没写时用） |
-| `[tools]` | 工具权限：`level` 默认级别、`workspace` 默认工作区（工具路径边界，不是沙箱）、`max_rounds` 全局总回合上限（1–999，默认 50；控制台「权限与外观 → 模型权限」底部可改，所有卡共用）；单卡上限在卡段 `tools_level`（未写回落 `level`） |
+| `[tools]` | 工具权限：`level` 默认级别、`workspace` 默认工作区（工具路径边界，不是沙箱）、`max_rounds` 全局总回合上限（1–999，默认 50；控制台右下「harness 功能（全局）」里可改，所有卡共用）；单卡上限在卡段 `tools_level`（未写回落 `level`） |
 | `[sandbox]` | 触宿主机工具的平台原生隔离：`level`（`off` / `L1` / `L2` / `L3`）；`ack` 是控制台风险确认写入的内部签名。**默认**：配置文件里没写/留空/未知值 = `off`；示例配置（新装复制）是 `L2` |
 | `[web]` | 联网：`enabled`（**默认 `false`**）、搜索链（`searxng` / `custom_api` / `custom_api_headers` / `engine` / `fallback`）、`max_results` / `scan_pages` / `fetch_pages` / `fetch_chars` / `max_chars`、`search_budget`、`timeout` 与按引擎的 `timeout_<引擎>`、`engine_fail_limit` / `engine_cooldown`、渲染（`render` / `render_timeout` / `render_max_kb`）、`site_api` / `jina` / `jina_base` / `search_fallback` / `use_system_proxy`、`block_private` |
 | `[chat]` | 对话程序：`summarize`、`sum_threshold`、`sum_keep` |
@@ -80,7 +80,7 @@
   本机回环地址，包括面板 API（`127.0.0.1:8090`）；`[panel] token` 默认留空时，这等于能访问控制面。
   需要网络隔离请用 `L2`/`L3`。Windows 下 L1 保留网络能力（AppContainer 是否放行 loopback 取决于系统
   loopback exemption，不要假设 L1 会断网）。
-- **请求高于可用**：触宿主机工具默认被拦住。必须在控制台「权限与外观 → 沙箱」里显式确认风险，
+- **请求高于可用**：触宿主机工具默认被拦住。必须在控制台右下「harness 功能（全局）→ 沙箱」里显式确认风险，
   才按**实际可用级别**运行；`ack` 存的就是这个确认的签名。平台能力或请求级别一变，签名失效、重新拦住。
   `off` 不启用沙箱；无原生能力又已确认时按显式回落到原执行路径。
 - **Windows**：AppContainer + 工作区 ACL。L1 保留网络能力，L2/L3 去掉网络能力；L3 需要 LPAC，

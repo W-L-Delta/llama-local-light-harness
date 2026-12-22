@@ -532,6 +532,59 @@ class BrowserSseSmokeCase(unittest.TestCase):
         self.assertEqual(zh["options"], expected)
         self.assertEqual(zh["items"], expected)
 
+    def test_18_console_two_column_layout_groups_and_conditional_fields_in_real_browser(self):
+        # 真 / 控制台的几何 + 真实脚本运行：左栏四块、右栏 操作条→参数→文件→harness，
+        # harness 默认折叠且有状态摘要，MoE 参数仅在 MoE 模型直接展示，否则收进高级折叠。
+        self._reset()
+        payload = self._run_smoke("console-redesign", "/")
+        self.assertEqual(payload["errors"], [], payload["errors"])
+        snap = payload["snapshot"]
+        self.assertFalse(snap["overflowX"], "控制台桌面宽度不应出现横向溢出")
+        self.assertEqual(snap["actionPosition"], "sticky")
+        self.assertEqual(snap["harnessOpen"], False, "harness 功能（全局）默认折叠")
+        for part in ("harnessNet", "harnessRounds"):
+            self.assertTrue(snap[part], snap)
+            self.assertNotIn("—", snap[part], snap)
+        self.assertIn("联网：", snap["harnessNet"])
+        self.assertIn("摘要：", snap["harnessSummary"])
+        self.assertIn("回合：", snap["harnessRounds"])
+        self.assertNotEqual(snap["harnessSandbox"], "沙箱：—", "沙箱摘要应由 sandbox.js 更新")
+        self.assertIn("沙箱：", snap["harnessSandbox"])
+        by_id = {x["id"]: x for x in snap["order"]}
+        self.assertEqual(snap["fileRows"], ["modelFileItem", "mmprojItem", "mtpItem", "engramItem"])
+        self.assertEqual(snap["visibleSamplerMain"], 6, "采样参数应直接露出六项")
+        self.assertGreaterEqual(snap["visibleSwitches"], 6)
+        self.assertEqual(snap["primary"], "应用并重启")
+        self.assertEqual(snap["reg"], "一键调参")
+        self.assertFalse(snap["thinkSaveBtn"], "思考上限不再有独立保存按钮")
+        self.assertIn("自动保存", snap["thinkHint"])
+        # 左栏四块从上到下；右栏操作条→参数→文件→harness；都在底栏诊断之前。
+        left_ids = ["modelsCard", "statusGroup", "permsGroup", "lookCard"]
+        self.assertEqual([by_id[x]["top"] for x in left_ids], sorted(by_id[x]["top"] for x in left_ids))
+        right_ids = ["applyBar", "paramsCard", "filesCard", "harnessGroup"]
+        self.assertEqual([by_id[x]["top"] for x in right_ids], sorted(by_id[x]["top"] for x in right_ids))
+        self.assertLess(by_id["lookCard"]["top"], by_id["diagGroup"]["top"])
+        self.assertLess(by_id["harnessGroup"]["top"], by_id["diagGroup"]["top"])
+        self.assertLess(snap["leftcol"]["left"] + snap["leftcol"]["width"], snap["rightcol"]["left"] + 1,
+                        "左栏和右栏应在同一行并排")
+        # 非 MoE：MoE 开关+数值都收进高级启动参数（折叠可见）；MoE：按类型搬回对应组。
+        self.assertEqual(snap["dense"], {"switchParent": "advancedStartupFields",
+                                          "numericParent": "advancedStartupFields",
+                                          "advancedHidden": False})
+        self.assertEqual(snap["moe"], {"switchParent": "switchFields",
+                                        "numericParent": "numericFields",
+                                        "advancedHidden": True})
+        # 自动保存（真实输入事件 → 900ms 防抖 → POST）与 dirty 保护的真实 JS 行为。
+        beh = payload["behavior"]
+        self.assertEqual(len(beh["calls"]), 1, beh)
+        self.assertTrue(beh["calls"][0]["model"])
+        self.assertEqual(beh["calls"][0]["think_max_tok"], 321)
+        self.assertFalse(beh["dirtyWhileThinkAuto"], "自动保存项不应触发切卡未保存保护")
+        self.assertIn("已自动保存", beh["autoHint"])
+        self.assertIn("应用并重启模型后生效", beh["autoHint"])
+        self.assertTrue(beh["dirtyAfterCtx"], "普通启动参数改动应被识别为未保存")
+        self.assertTrue(beh["baselineReset"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -77,7 +77,7 @@
 | `custom` | 用户手选 | 任意子集（保存 `tools_custom`；空清单就是无工具；`view_image` 也可勾选，实际仍看运行时视觉） |
 
 - 新建卡按模型能力推荐默认（≤4B→档1；MoE 总参数 ≥20B 或总参数 ≥30B→档3；其余档2），建卡时和之后
-  在「权限与外观 → 工具等级」都能改；缺 `tools_tier` 的旧卡读侧给可改的推荐默认。
+  在左栏「信任与权限 → 工具等级」都能改；缺 `tools_tier` 的旧卡读侧给可改的推荐默认。
 - 档位不是权限：最终可用工具还要经过权限上限/会话权限。`ask_user`、`http_request`、`run_python`、
   `apply_patch`、`todo_write`、`run_in_background`、`read_output`、`stop_background`、`list_jobs` 都在档 3；`run_command` 在所有档
   （权限 full 才可调用）。`view_image` 静态上在档 1/2/3（含 custom 目录）都有选项，但**运行时门控**：

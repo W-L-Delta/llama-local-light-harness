@@ -25,7 +25,7 @@
           missing: (sb.missing || []).join("/") || "—",
         });
         if (sb.consent_required) {
-          hint += I18N.t("；在控制台「权限与外观」确认风险前，触宿主机工具会被拦住");
+          hint += I18N.t("；在控制台「harness 功能（全局）」的沙箱里确认风险前，触宿主机工具会被拦住");
         } else {
           hint += I18N.t("；已确认当前降级风险");
         }

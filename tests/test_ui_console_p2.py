@@ -317,10 +317,10 @@ class I18nPlaceholderTest(unittest.TestCase):
         self.assertIn('data-i18n="写入 [gpu] 段"', tag)
         self.assertIn('"写入 [gpu] 段":', self.en)
 
-    def test_tips_meta_has_i18n(self):
-        tag = self._tag("tipsMeta")
-        self.assertIn('data-i18n="检测中…"', tag)
-        self.assertIn('"检测中…":', self.en)
+    def test_tips_card_removed_and_new_status_heading_i18n(self):
+        self.assertNotIn('id="tipsCard"', self.html)
+        self.assertIn('data-i18n="运行状态与测试"', self.html)
+        self.assertIn('"运行状态与测试":', self.en)
 
 
 class DropdownRuntimeTest(unittest.TestCase):

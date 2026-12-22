@@ -16,7 +16,7 @@
 // 成功输出一行 JSON 并以 0 退出；失败打印原因并以 1 退出。
 
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -152,10 +152,6 @@ async function main() {
     const source = readFileSync(CLIENT, "utf8");
     await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source }, sessionId);
 
-    const loaded = cdp.once("Page.loadEventFired");
-    await cdp.send("Page.navigate", { url }, sessionId);
-    await Promise.race([loaded, sleep(15000)]);
-
     const clientErrors = [];
     cdp.listeners.push((msg) => {
       if (msg.method === "Runtime.exceptionThrown") {
@@ -165,6 +161,11 @@ async function main() {
         clientErrors.push(msg.params.args.map((a) => a.value || a.description || "").join(" "));
       }
     });
+
+    const loaded = cdp.once("Page.loadEventFired");
+    await cdp.send("Page.navigate", { url }, sessionId);
+    await Promise.race([loaded, sleep(15000)]);
+
     const evaluate = async (expression) => {
       const result = await cdp.send("Runtime.evaluate", {
         expression, awaitPromise: true, returnByValue: true,
@@ -189,6 +190,114 @@ async function main() {
 
     const waitForSelector = (selector, ms = 45000) =>
       waitFor(`!!document.querySelector(${JSON.stringify(selector)})`, ms);
+
+    if (String(args.mode || "") === "console-redesign") {
+      // 真 / 控制台：两栏顺序、模块边界、折叠默认值、MoE 字段搬移、自动保存提示。
+      await cdp.send("Emulation.setDeviceMetricsOverride", {
+        width: 1500, height: 1000, deviceScaleFactor: 1, mobile: false,
+      }, sessionId);
+      if (!(await waitFor("typeof state !== 'undefined' && !!(state.data && state.data.models) && typeof fillForm === 'function' && !!document.getElementById('harnessGroup')", 30000))) {
+        const diag = await evaluate(`JSON.stringify({ href: location.href, title: document.title, state: typeof state, data: !!(state.data), models: !!(state.data && state.data.models), fillForm: typeof fillForm, harness: !!document.getElementById("harnessGroup"), toast: (document.getElementById("toast") || {}).textContent || "" })`);
+        throw new Error("控制台场景：页面没有就绪 " + diag + " errors=" + JSON.stringify(clientErrors.slice(0, 8)));
+      }
+      const snap = await evaluate(`(() => {
+        const box = (id) => {
+          const el = document.getElementById(id);
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          return { top: Math.round(r.top), left: Math.round(r.left), width: Math.round(r.width) };
+        };
+        const ids = ["modelsCard","statusGroup","permsGroup","lookCard","applyBar","paramsCard","filesCard","harnessGroup","diagGroup"];
+        const order = ids.map((id) => ({ id, ...(box(id) || {}) }));
+        const leftcol = box("modelsCard"), rightcol = box("paramsCard");
+        const action = document.getElementById("applyBar");
+        const harness = document.getElementById("harnessGroup");
+        const summary = (id) => (document.getElementById(id) || {}).textContent || "";
+        // 模拟非 MoE / MoE 两种能力，验证同一批节点被搬到正确位置，不复制 id。
+        arrangeModelSpecificFields({ experts: 0 });
+        const dense = {
+          switchParent: document.getElementById("moeSwitchField").parentElement.id,
+          numericParent: document.getElementById("moeNumericField").parentElement.id,
+          advancedHidden: document.getElementById("advancedStartup").classList.contains("hidden"),
+        };
+        arrangeModelSpecificFields({ experts: 128 });
+        const moe = {
+          switchParent: document.getElementById("moeSwitchField").parentElement.id,
+          numericParent: document.getElementById("moeNumericField").parentElement.id,
+          advancedHidden: document.getElementById("advancedStartup").classList.contains("hidden"),
+        };
+        const cur = state.data.models[state.selected] || {};
+        arrangeModelSpecificFields(cur);
+        const sw = document.querySelector("#paramSwitches .switch-grid");
+        const fileRows = Array.from(document.querySelectorAll("#filesCard .file-item")).map((el) => el.id);
+        const params = document.getElementById("paramsCard");
+        const visibleInside = (sel, root) => Array.from(root.querySelectorAll(sel)).filter((el) => {
+          const d = el.closest("details");
+          return !d || d.open;
+        }).length;
+        return JSON.stringify({
+          order, leftcol, rightcol,
+          overflowX: document.documentElement.scrollWidth > window.innerWidth + 1,
+          actionPosition: getComputedStyle(action).position,
+          harnessOpen: harness.open,
+          harnessSummary: summary("harnessSummary"),
+          harnessNet: summary("harnessNet"), harnessRounds: summary("harnessRounds"),
+          harnessSandbox: summary("harnessSandbox"),
+          fileRows,
+          visibleSwitches: visibleInside(".switch-cell", sw || params),
+          visibleSamplerMain: visibleInside(".sampling-main input", params),
+          dense, moe,
+          selectedLabel: (document.getElementById("editModelName") || {}).textContent || "",
+          primary: document.getElementById("btnApply").textContent.trim(),
+          reg: document.getElementById("btnRecommend").textContent.trim(),
+          thinkSaveBtn: !!document.getElementById("sThinkMaxSave"),
+          thinkHint: (document.getElementById("thinkMaxHint") || {}).textContent || "",
+        });
+      })()`);
+      const behavior = JSON.parse(await evaluate(`(async () => {
+        const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+        // think_max_tok：拦截请求证明输入后自动 POST；不碰临时面板的配置。
+        const realFetch = window.fetch;
+        const calls = [];
+        window.fetch = async (url, opts) => {
+          if (String(url).includes("/api/model/request-params")) {
+            calls.push(JSON.parse((opts && opts.body) || "{}"));
+            return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "Content-Type": "application/json" } });
+          }
+          return realFetch(url, opts);
+        };
+        try {
+          fillForm();
+          const max = document.getElementById("sThinkMax");
+          max.value = "321";
+          max.dispatchEvent(new Event("input", { bubbles: true }));
+          const dirtyWhileThinkAuto = isFormDirty();
+          await sleep(1150);
+          const autoHint = document.getElementById("thinkMaxHint").textContent;
+          // 普通启动参数改动 → dirty；重新 fillForm 后恢复干净。
+          fillForm();
+          const ctx = document.getElementById("ctx");
+          ctx.value = String((Number(ctx.value) || 0) + 1024);
+          const dirtyAfterCtx = isFormDirty();
+          const baselineReset = fillForm() === undefined && !isFormDirty();
+          return JSON.stringify({ calls, dirtyWhileThinkAuto, autoHint, dirtyAfterCtx, baselineReset });
+        } finally {
+          window.fetch = realFetch;
+        }
+      })()`));
+      if (args.screenshot) {
+        const metrics = await cdp.send("Page.getLayoutMetrics", {}, sessionId);
+        const cs = metrics.cssContentSize || metrics.contentSize || {};
+        const shot = await cdp.send("Page.captureScreenshot", {
+          format: "png", captureBeyondViewport: true,
+          clip: { x: 0, y: 0, width: Math.max(1, Math.ceil(cs.width || 1500)), height: Math.min(3200, Math.max(1, Math.ceil(cs.height || 1000))), scale: 1 },
+        }, sessionId);
+        writeFileSync(args.screenshot, Buffer.from(shot.data, "base64"));
+      }
+      const out = { ok: true, mode: "console-redesign", snapshot: JSON.parse(snap), behavior, errors: clientErrors.slice(0, 12) };
+      console.log(JSON.stringify(out));
+      return 0;
+    }
 
     if (String(args.mode || "") === "layout") {
       // 纯前端布局场景：不请求模型，直接往当前会话注入 8 轮消息来驱动真实 DOM。

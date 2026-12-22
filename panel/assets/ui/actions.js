@@ -235,25 +235,7 @@
 
   $("#mtp").addEventListener("change", () => { $("#mtpLbl").textContent = $("#mtp").checked ? T("开启") : T("关闭"); });
 
-  // 思考长度上限（W2-11）：这是 **启动参数**（--reasoning-budget），
-  // 和 max_tokens 的「下一条生效」不同，必须应用并重启模型才生效。
-  const thinkMaxSaveBtn = $("#sThinkMaxSave");
-  if (thinkMaxSaveBtn) {
-    thinkMaxSaveBtn.addEventListener("click", async () => {
-      try {
-        const t = Number($("#sThinkMax").value || 0);
-        await api("/api/model/request-params", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ model: state.selected, think_max_tok: t }),
-        });
-        toast(T("已保存：应用并重启模型后生效（思考上限是启动参数）"));
-        await refresh();
-      } catch (e) {
-        toast(T("保存失败：{msg}", { msg: e.message }));
-      }
-    });
-  }
+  // 思考长度上限改为输入停手自动保存（render-form.js），不再有单独保存按钮。
   // 「对话」：外壳里切回聊天面板；普通浏览器里开新标签（不动当前页）
   $("#btnApp").addEventListener("click", () => {
     try {

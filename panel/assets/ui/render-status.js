@@ -372,57 +372,9 @@
   };
   const TIP_META = "本机 {gpu} · 显存已用 {used}/{total} MiB · {model} · ngl {ngl}/{layers} · ctx {ctx}";
 
-  function renderTips(data) {
-    tipsLast = data;
-    const meta = $("#tipsMeta");
-    const list = $("#tipsList");
-    if (!meta || !list) return;
-    const f = (data && data.facts) || {};
-    meta.textContent = T(TIP_META, {
-      gpu: f.gpu || T("未检测到"),
-      used: f.vram_used || 0,
-      total: f.vram_total || 0,
-      model: f.model || f.label || "—",
-      ngl: f.ngl ?? "—",
-      layers: f.layers || "—",
-      ctx: f.ctx || "—",
-    });
-    list.replaceChildren();
-    const items = (data && data.items) || [];
-    if (!items.length) {
-      const row = document.createElement("div");
-      row.className = "tip-row tip-info";
-      row.textContent = T("暂无额外建议；先选一个模型。");
-      list.appendChild(row);
-      return;
-    }
-    items.forEach((it) => {
-      const text = TIP_TEXT[it.code] || it.code;
-      const row = document.createElement("div");
-      row.className = "tip-row tip-" + (it.level || "info");
-      const dot = document.createElement("span");
-      dot.className = "tip-dot";
-      dot.textContent = it.level === "warn" ? "▲" : (it.level === "ok" ? "●" : "•");
-      const body = document.createElement("span");
-      body.textContent = T(text, it.values || {});
-      row.appendChild(dot); row.appendChild(body);
-      list.appendChild(row);
-    });
-  }
+  // 2026-12-22 控制台改版后左侧「调参参考」卡已删除；保留 TIP_TEXT/TIP_META 数据兼容旧测试，
+  // 渲染入口清空且不再查询已删除的 DOM id / 请求接口。
+  function renderTips() {}
+  async function refreshTips() {}
 
-  async function refreshTips() {
-    if (!state || !state.selected) return;
-    const seq = ++tipsSeq;
-    try {
-      const data = await api("/api/tuning-reference?role=" + encodeURIComponent(state.selected), { cache: "no-store" });
-      if (seq !== tipsSeq) return;
-      renderTips(data);
-    } catch (e) {
-      if (seq !== tipsSeq) return;
-      const meta = $("#tipsMeta");
-      if (meta) meta.textContent = T("读取本机参考失败：{msg}", { msg: e.message });
-    }
-  }
-
-  window.renderTips = renderTips;
   window.refreshTips = refreshTips;

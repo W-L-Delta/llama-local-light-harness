@@ -329,13 +329,13 @@ class PoolForcesDefaultThemeTest(unittest.TestCase):
 class ConsoleSectionOrderTest(unittest.TestCase):
     """控制台卡片顺序：命令审计跟在调参参考下面（右栏），运行日志仍是全宽在最后。"""
 
-    def test_audit_follows_tips(self):
+    def test_diag_remains_last_after_tips_removed(self):
         ui = (ROOT / "panel/ui.html").read_text(encoding="utf-8")
-        tips = ui.index('id="tipsCard"')
+        self.assertNotIn('id="tipsCard"', ui, "调参参考卡按改版要求删除")
         audit = ui.index('id="auditCard"')
         logs = ui.index('id="logsCard"')
-        self.assertLess(tips, audit, "命令审计应在调参参考之后")
         self.assertLess(audit, logs, "命令审计应在运行日志之前")
+        self.assertLess(ui.index('id="harnessGroup"'), audit, "诊断全宽底栏应在左右两栏之后")
 
 
 class NewCardManualPathTest(unittest.TestCase):

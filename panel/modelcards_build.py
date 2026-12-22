@@ -582,6 +582,9 @@ def build_models(values: dict) -> dict:
             "bundle_size": bundle_size,
             # 模型实际层数：控制台用它提示「最大有效 ngl」；读不到 GGUF 头时为 0
             "layers": int((meta or {}).get("layers") or 0),
+            # MoE 专家数：控制台按模型能力决定 MoE 参数是直接展示还是收进「高级启动参数」。
+            # 读不到 GGUF 头 / 稠密模型为 0（只做界面分组，不参与启动参数推导，原逻辑仍读 gguf_meta）。
+            "experts": int((meta or {}).get("experts") or 0),
             **_param_fields(values, role, section, rel, info, gpu_defaults),
             **facade.thinking_fields(values, section, path),
             **vision,

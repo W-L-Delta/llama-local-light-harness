@@ -230,6 +230,7 @@
       }
       renderModels();
       renderStatus();
+      if (typeof refreshHarnessSummary === "function") refreshHarnessSummary();
       tokenHintOnce(d);
       renderTrust();
       refreshTips();

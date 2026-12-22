@@ -153,7 +153,7 @@ class Executor:
             return self._render(
                 tool, ok=False,
                 error=f"工具 {tool} 不在当前模型工具档位中",
-                hint="到控制台「权限与外观」→「工具等级」调整档位或自定义工具清单",
+                hint="到控制台左栏「信任与权限」→「工具等级」调整档位或自定义工具清单",
             )
 
         if tool == "ask_user":
