@@ -151,8 +151,13 @@ class BackgroundLogPathHardeningTest(_LinkTempCase):
 
         def fake(path):
             p = Path(path)
-            if p == target:
-                return True
+            # CI Windows 的 TEMP 可能是 8.3 短路径，而调用方传进来的是 resolve() 后的长路径；
+            # 两边都 resolve 再比较，避免仅因路径拼写不同而让 mock 失效。
+            try:
+                if p.resolve() == target.resolve():
+                    return True
+            except OSError:
+                pass
             return real(p)
 
         with mock.patch.object(background_limits, "is_link_path", side_effect=fake):

@@ -230,7 +230,12 @@ def _cut_connection(conn) -> None:
 
 
 def _arm_deadline(conn, deadline: float):
-    timer = threading.Timer(max(0.0, deadline - time.monotonic()), _cut_connection, args=(conn,))
+    # 给定时器留约 50ms 宽限：Windows 的定时器线程可能略早于 deadline 被唤醒，shutdown 后
+    # 读取会抛 ConnectionAbortedError；若 monotonic 还差一点点没到 deadline，异常分支就会
+    # 把它当普通网络错误而不是总时限超时（CI Windows py3.10 曾偶发）。稍晚掐断可保证
+    # 中止一定发生在 deadline 之后，仍远小于逐次/socket 超时与测试余量。
+    delay = max(0.0, deadline - time.monotonic()) + 0.05
+    timer = threading.Timer(delay, _cut_connection, args=(conn,))
     timer.daemon = True
     timer.start()
     return timer
