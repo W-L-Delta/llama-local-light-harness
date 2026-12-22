@@ -13,7 +13,7 @@
 #                               旧默认 ~/llama-local 会自动迁到新目录）
 #     TLH_REPO / LLAMA_REPO     仓库地址
 #     TLH_BRANCH / LLAMA_BRANCH 分支（默认 linux）
-#     TLH_REF / LLAMA_REF       固定到本仓库的某个 tag/commit（例如 v0.2.3，或分支名），
+#     TLH_REF / LLAMA_REF       固定到本仓库的某个 tag/commit（例如 v0.3.0，或分支名），
 #                               默认等于分支名。注意：b12681 之类是 llama.cpp 的
 #                               构建号，不是本仓库的 git ref，不要填在这里
 #                               （llama.cpp 版本由 setup-linux.sh 按显卡自动选择）。
@@ -47,7 +47,7 @@ fi
 # 免得 git fetch 报一个看不懂的 "couldn't find remote ref"。
 if printf '%s' "$REF" | grep -Eq '^b[0-9]+$'; then
   printf '  !! TLH_REF=%s 看起来是 llama.cpp 的构建号，不是本仓库的 git ref\n' "$REF" >&2
-  printf '     本仓库请用 v0.2.x tag 或分支名（默认 %s）；llama.cpp 版本由 setup-linux.sh 自动选\n' "$BRANCH" >&2
+  printf '     本仓库请用 v0.3.x tag 或分支名（默认 %s）；llama.cpp 版本由 setup-linux.sh 自动选\n' "$BRANCH" >&2
   exit 2
 fi
 if [ -d "$DIR/.git" ]; then
