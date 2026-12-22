@@ -33,7 +33,7 @@ def make_view(**over):
     base = dict(
         conv="c1", perm="read", effective_perm="read", workspace="D:/ws", workspace_note="",
         role="base", alias="qwen", max_tokens=1024,
-        tool_names=("read",), all_tools=("read", "write"), trust_level="standard",
+        tool_names=("read_file",), all_tools=("read_file", "write_file"), trust_level="standard",
     )
     base.update(over)
     return SessionView(**base)

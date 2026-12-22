@@ -42,17 +42,18 @@ TOOLS = {
     "workspace_note": "",
     "max_rounds": 8,
     "tools": [
-        {"name": "list", "level": "read", "kind": "read"},
-        {"name": "read", "level": "read", "kind": "read"},
+        {"name": "list_dir", "level": "read", "kind": "read"},
+        {"name": "read_file", "level": "read", "kind": "read"},
         {"name": "web_search", "level": "read", "kind": "web"},
-        {"name": "write", "level": "write", "kind": "write"},
-        {"name": "shell", "level": "full", "kind": "exec"},
+        {"name": "write_file", "level": "write", "kind": "write"},
+        {"name": "run_command", "level": "full", "kind": "exec"},
     ],
 }
 
 MODELS = {
     "base": {"alias": "qwen", "tools_level": "read", "web": False,
-             "trust_limits": {"read": 15, "write": 4}, "max_tokens": 4096},
+             "tools_allowed": ["list_dir", "read_file", "web_search", "write_file", "run_command"],
+             "trust_limits": {"read_file": 15, "write_file": 4}, "max_tokens": 4096},
 }
 
 
@@ -60,9 +61,10 @@ def make_view(**over):
     base = dict(
         conv="c1", perm="read", effective_perm="read", workspace="D:/ws", workspace_note="",
         role="base", alias="qwen", max_tokens=4096,
-        tool_names=("list", "read"), all_tools=("list", "read", "web_search", "write", "shell"),
-        tool_levels={"list": "read", "read": "read", "web_search": "read",
-                     "write": "write", "shell": "full"},
+        tool_names=("list_dir", "read_file", "web_search", "write_file", "run_command"),
+        all_tools=("list_dir", "read_file", "web_search", "write_file", "run_command"),
+        tool_levels={"list_dir": "read", "read_file": "read", "web_search": "read",
+                     "write_file": "write", "run_command": "full"},
     )
     base.update(over)
     return vw.SessionView(**base)
@@ -105,30 +107,32 @@ class ResolveCase(unittest.TestCase):
         v = self._resolve("c2", tools=tools, models=models)
         self.assertEqual(v.effective_perm, "read")
 
-    def test_web_tools_follow_card(self):
+    def test_tool_names_follow_card_tools_allowed(self):
+        # 联网开关已移除；卡级 web=False 不再隐藏 web_search。
         v = self._resolve("c1")
-        self.assertNotIn("web_search", v.tool_names)   # 卡上 web=False
-        models = {"base": {"alias": "qwen", "tools_level": "read", "web": True}}
+        self.assertIn("web_search", v.tool_names)
+        # 空的自定义工具清单必须得到空工具集，不能因为空集合就跳过过滤。
+        models = {"base": {"alias": "qwen", "tools_level": "read", "tools_allowed": []}}
         v2 = self._resolve("c1", models=models)
-        self.assertIn("web_search", v2.tool_names)
+        self.assertEqual(v2.tool_names, ())
 
     def test_tool_names_respect_level(self):
         v = self._resolve("c1")
-        self.assertEqual(v.tool_names, ("list", "read"))
-        self.assertIn("shell", v.all_tools)
+        self.assertEqual(v.tool_names, ("list_dir", "read_file", "web_search"))
+        self.assertIn("run_command", v.all_tools)
 
     def test_tool_levels_are_exposed(self):
         v = self._resolve("c1")
-        self.assertEqual(v.tool_levels["write"], "write")
-        self.assertEqual(v.tool_levels["shell"], "full")
+        self.assertEqual(v.tool_levels["write_file"], "write")
+        self.assertEqual(v.tool_levels["run_command"], "full")
 
     def test_tool_limits_come_from_the_card(self):
         """每工具上限原样带进 view；0 与 -1 都是合法值，不能被夹掉。"""
         models = {"base": {"alias": "qwen", "tools_level": "read",
-                           "trust_limits": {"read": 15, "shell": 0, "web_search": -1}}}
+                           "trust_limits": {"read_file": 15, "run_command": 0, "web_search": -1}}}
         v = self._resolve("c1", models=models)
-        self.assertEqual(v.tool_limits["read"], 15)
-        self.assertEqual(v.tool_limits["shell"], 0, '0 = 每次都问，不是"没配"')
+        self.assertEqual(v.tool_limits["read_file"], 15)
+        self.assertEqual(v.tool_limits["run_command"], 0, '0 = 每次都问，不是"没配"')
         self.assertEqual(v.tool_limits["web_search"], -1, "-1 = 不限")
 
     def test_max_rounds_is_clamped_and_never_negative(self):
@@ -193,15 +197,15 @@ class ResolveCase(unittest.TestCase):
 class ToolsSchemaCase(unittest.TestCase):
     def test_filters_by_card_allowed_names(self):
         entries = [
-            {"type": "function", "function": {"name": "list"}},
-            {"type": "function", "function": {"name": "read"}},
+            {"type": "function", "function": {"name": "list_dir"}},
+            {"type": "function", "function": {"name": "read_file"}},
             {"type": "function", "function": {"name": "web_search"}},
         ]
         with mock.patch("tools.tools_for", return_value=entries):
             schema = runtime.tools_schema(
-                make_view(tool_names=("list", "read"), effective_perm="read"))
+                make_view(tool_names=("list_dir", "read_file"), effective_perm="read"))
         names = [t["function"]["name"] for t in schema or []]
-        self.assertEqual(names, ["list", "read"], "卡级 web=false 的工具不能出现在 schema 里")
+        self.assertEqual(names, ["list_dir", "read_file"], "只把 view 允许的工具交给模型")
 
     def test_off_returns_none(self):
         self.assertIsNone(runtime.tools_schema(make_view(effective_perm="off", tool_names=())))
@@ -222,7 +226,7 @@ class SignatureCase(unittest.TestCase):
             return {"ok": True, "output": "ok"}
 
         e = ex.Executor(make_view(), headless=False, runner=runner)
-        e.run("read", {"path": "a.md", "level": "full", "workspace": "/etc", "role": "root"})
+        e.run("read_file", {"path": "a.md", "level": "full", "workspace": "/etc", "role": "root"})
         self.assertEqual(seen["level"], "read")
         self.assertEqual(seen["workspace"], "D:/ws")
         self.assertEqual(seen["role"], "base")
@@ -260,15 +264,15 @@ class ApprovalCase(unittest.TestCase):
 
         e = ex.Executor(make_view(effective_perm="read"), precheck=precheck,
                         runner=lambda p: called.append(p) or {"ok": True, "output": "x"})
-        out = e.run("write", {"path": "a.md", "content": "x"})
+        out = e.run("write_file", {"path": "a.md", "content": "x"})
         self.assertFalse(out.ok)
-        self.assertIn("权限不足：write 需要 write 级别，当前 read", out.output)
+        self.assertIn("权限不足：write_file 需要 write 级别，当前 read", out.output)
         self.assertEqual(consulted, [])
         self.assertEqual(called, [])
 
     def test_level_gate_does_not_affect_allowed_tools(self):
         e = ex.Executor(make_view(effective_perm="read"), runner=lambda p: {"ok": True, "output": "x"})
-        self.assertTrue(e.run("read", {}).ok)
+        self.assertTrue(e.run("read_file", {}).ok)
 
     def _executor(self, needs_confirm, reason="写文件"):
         self.refused = []
@@ -285,16 +289,16 @@ class ApprovalCase(unittest.TestCase):
 
     def test_needs_confirm_is_refused_and_audited(self):
         e = self._executor(True)
-        out = e.run("write", {"path": "a.md", "content": "x"})
+        out = e.run("write_file", {"path": "a.md", "content": "x"})
         self.assertFalse(out.ok)
         self.assertIn("需要人工审批", out.output)
-        self.assertIn("❌ write 失败：", out.output)
-        self.assertEqual(self.refused, [("c1", "write", "写文件")])
+        self.assertIn("❌ write_file 失败：", out.output)
+        self.assertEqual(self.refused, [("c1", "write_file", "写文件")])
         self.assertEqual(e.calls, 0)
 
     def test_no_confirm_runs(self):
         e = self._executor(False)
-        out = e.run("read", {"path": "a.md"})
+        out = e.run("read_file", {"path": "a.md"})
         self.assertTrue(out.ok)
         self.assertEqual(out.output, "写了")
         self.assertEqual(e.calls, 1)
@@ -304,13 +308,13 @@ class ApprovalCase(unittest.TestCase):
             raise RuntimeError("conf 坏了")
 
         e = ex.Executor(make_view(), precheck=boom, runner=lambda p: {"ok": True, "output": "x"})
-        out = e.run("read", {})
+        out = e.run("read_file", {})
         self.assertFalse(out.ok)
         self.assertIn("需要人工审批", out.output)
 
 
 class RenderCase(unittest.TestCase):
-    def _run(self, result, name="read", view=None):
+    def _run(self, result, name="read_file", view=None):
         e = ex.Executor(view or make_view(), runner=lambda p: result)
         return e.run(name, {})
 
@@ -323,15 +327,15 @@ class RenderCase(unittest.TestCase):
     def test_failure_with_hint(self):
         out = self._run({"ok": False, "error": "路径越界", "hint": "用相对路径"})
         self.assertFalse(out.ok)
-        self.assertEqual(out.output, "❌ read 失败：路径越界\n提示：用相对路径")
+        self.assertEqual(out.output, "❌ read_file 失败：路径越界\n提示：用相对路径")
 
     def test_failure_without_hint(self):
         out = self._run({"ok": False, "error": "权限不足"})
-        self.assertEqual(out.output, "❌ read 失败：权限不足")
+        self.assertEqual(out.output, "❌ read_file 失败：权限不足")
 
     def test_failure_without_error_field(self):
         out = self._run({"ok": False})
-        self.assertEqual(out.output, "❌ read 失败：未知错误")
+        self.assertEqual(out.output, "❌ read_file 失败：未知错误")
 
     def test_unknown_tool_is_local(self):
         called = []
@@ -346,24 +350,24 @@ class RenderCase(unittest.TestCase):
         def boom(_p):
             raise RuntimeError("HTTP 400")
 
-        out = ex.Executor(make_view(), runner=boom).run("read", {})
-        self.assertEqual(out.output, "❌ read 失败：HTTP 400")
+        out = ex.Executor(make_view(), runner=boom).run("read_file", {})
+        self.assertEqual(out.output, "❌ read_file 失败：HTTP 400")
 
 
 class BudgetCase(unittest.TestCase):
     def test_single_output_capped_at_8000(self):
         e = ex.Executor(make_view(), runner=lambda p: {"ok": True, "output": "x" * 9000})
-        out = e.run("read", {})
+        out = e.run("read_file", {})
         self.assertTrue(out.truncated)
         self.assertEqual(out.output, "x" * 8000 + ex.TRUNCATE_NOTE)
         self.assertEqual(e._budget, ex.TOOL_BUDGET - 8000)
 
     def test_budget_shrinks_and_then_caps_at_zero(self):
         e = ex.Executor(make_view(), runner=lambda p: {"ok": True, "output": "y" * 8000})
-        first = e.run("read", {})
-        second = e.run("read", {})
-        third = e.run("read", {})
-        fourth = e.run("read", {})
+        first = e.run("read_file", {})
+        second = e.run("read_file", {})
+        third = e.run("read_file", {})
+        fourth = e.run("read_file", {})
         self.assertFalse(first.truncated)
         self.assertFalse(second.truncated)
         self.assertTrue(third.truncated)              # 只剩 4000
@@ -374,7 +378,7 @@ class BudgetCase(unittest.TestCase):
 
     def test_short_output_does_not_truncate(self):
         e = ex.Executor(make_view(), runner=lambda p: {"ok": True, "output": "短"})
-        out = e.run("read", {})
+        out = e.run("read_file", {})
         self.assertFalse(out.truncated)
         self.assertEqual(e._budget, ex.TOOL_BUDGET - 1)
 
@@ -386,7 +390,7 @@ class CancelCase(unittest.TestCase):
         called = []
         e = ex.Executor(make_view(), runner=lambda p: called.append(p) or {"ok": True, "output": "x"})
         with self.assertRaises(ex.ExecutionCancelled):
-            e.run("read", {}, signal=signal)
+            e.run("read_file", {}, signal=signal)
         self.assertEqual(called, [])
 
 

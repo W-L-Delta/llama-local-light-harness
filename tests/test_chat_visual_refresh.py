@@ -255,10 +255,10 @@ class VisualTokenTest(unittest.TestCase):
         self.assertIn("#app.has-model-bg.bg-ink-light .chat .file-pill,", CSS)
         self.assertIn("#app.has-model-bg.bg-ink-dark .chat .file-pill,", CSS)
         self.assertIn(".bub .stream-raw .stream-chunk {", CSS)
-        # 流式代码仍不必修改（轮廓是继承的 text-shadow；agent-render <20KB）
+        # 流式代码仍不必修改（轮廓是继承的 text-shadow；agent-render 因 ask_user 接线上限调到 22KB）
         renderer = read("agent-render.js")
         self.assertNotIn("decorateInkChips", renderer)
-        self.assertLess(len(renderer.encode("utf-8")), 20_000)
+        self.assertLess(len(renderer.encode("utf-8")), 22_000)
 
     def test_text_outline_setting_toggle_default_off(self):
         core = read("core.js")

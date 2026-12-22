@@ -233,7 +233,7 @@ class BrowserSseSmokeCase(unittest.TestCase):
 
     def test_3_approval_allow_writes_the_file(self):
         self._reset(perm="full", conv="c3", scripts=[
-            tool_round("write", {"path": "out.txt", "content": "写进来了"}),
+            tool_round("write_file", {"path": "out.txt", "content": "写进来了"}),
             answer_round("写好了"),
         ])
         payload = self._run_smoke("approval-allow", "/chat", conv="c3")
@@ -245,7 +245,7 @@ class BrowserSseSmokeCase(unittest.TestCase):
 
     def test_4_approval_deny_does_not_write(self):
         self._reset(perm="full", conv="c4", scripts=[
-            tool_round("write", {"path": "denied.txt", "content": "不该写"}),
+            tool_round("write_file", {"path": "denied.txt", "content": "不该写"}),
             answer_round("没写"),
         ])
         payload = self._run_smoke("approval-deny", "/chat", conv="c4")

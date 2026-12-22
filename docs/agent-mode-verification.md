@@ -29,15 +29,15 @@ CDP 起不来时自动 skip，耗时与机器有关），第五条由 `tests/tes
 
 信任等级只回答"问不问、每轮能自动调几次"，权限档位回答"能不能用"，两者正交。
 
-- **每工具每轮上限**（`panel/trust.py:TOOL_LIMITS`）：12 个工具各有一份，保守 / 标准 / 宽松
+- **每工具每轮上限**（`panel/trust.py:TOOL_LIMITS`）：18 个工具各有一份，保守 / 标准 / 宽松
   三套预设；自定义档读卡段 `limit_<工具>`。
 - **`0` = 每一次调用都要问**，**`-1` = 不限**（保存时控制台会二次确认；设成不限等于取消超限这道提示）。
 - **超限不熔断**：某个工具本轮超过上限后，**每一次**调用都走审批（`executor.force_confirm`，
   与 `ask` 策略无关）；批准不写 `asked`，否则批准一次就绕过了限额。
 - **回合上限**只有 `max_rounds`（默认 50，1..999，**不接受 -1**）。
 
-`ask` 四档的实际行为（"越界路径"指 `write` / `edit` / `apply_patch` / `delete` 的目标路径经
-`resolve()` 后在工作区外，且访问工作区外需要 `full` 权限；`shell` 由命令与工作区 cwd 决定，
+`ask` 四档的实际行为（"越界路径"指 `write_file` / `edit_file` / `apply_patch` 的目标路径经
+`resolve()` 后在工作区外，且访问工作区外需要 `full` 权限；`run_command` / `run_python` 由命令与工作区 cwd 决定，
 不走这条判定）：
 
 | 模式 | 工作区内写 / 改 / 打补丁 | 删除 / 执行命令 | 越界路径 |
@@ -62,10 +62,11 @@ CDP 起不来时自动 skip，耗时与机器有关），第五条由 `tests/tes
   `confirm/decide`、`confirm/grant`、`confirm/revoke` 与 `GET /api/tools/approval?conv=`。
 - **审计**：`panel/data/approval.log`（审批事件）与 `panel/data/shell-audit.log`（shell 记录）；
   shell / 删除 / 工作区外写执行前必须先落审计，写不进去就拒绝执行。
-- **权限/工具提醒**：签名 `conv.toolsSig` 含权限、排序后的工具名、信任等级、询问模式与每工具限额；
-  首次只记录，之后变化才提醒并重置本会话「同类已问过」；提醒文案只比较权限与工具名单
-  （只改信任/限额不会生成新提醒文案）。生成的说明同时持久化在 `conv.toolsNotice`，之后每轮请求
-  都并入唯一的 system 消息，直到下一次权限/工具变化替换；`perm_changed` 展示分隔见聊天页。
+- **工具变更提醒**：签名 `conv.toolsSig` 含权限、排序后的工具名、信任等级、询问模式与每工具限额；
+  首次只记录；之后只有工具集合增删/变化（含权限或工具等级导致）才在变化当轮提醒并重置本会话
+  「同类已问过」。提醒只列新增/移除工具，不再写内部权限标签；只改信任/限额不会生成文案；
+  旧 delta 不再每轮重复（当前 tools schema 才是权威），`conv.toolsNotice` 只留记录；`perm_changed`
+  展示分隔见聊天页。提示/提醒语言跟随请求 `lang`。
 
 ## golden 基线
 

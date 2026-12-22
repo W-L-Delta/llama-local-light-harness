@@ -163,8 +163,25 @@
       </label>
       <span class="hint" id="trustToolsHint"></span>
     </div>
+    <div class="trust-tools" style="flex-direction:column;align-items:stretch;gap:6px">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <span data-i18n="工具等级">工具等级</span>
+        <div class="trust-pills" id="tierPills">
+          <button type="button" data-tier="tier1" data-i18n="档 1">档 1</button>
+          <button type="button" data-tier="tier2" data-i18n="档 2">档 2</button>
+          <button type="button" data-tier="tier3" data-i18n="档 3">档 3</button>
+          <button type="button" data-tier="custom" data-i18n="自定义">自定义</button>
+        </div>
+      </div>
+      <div class="hint" id="tierLine"></div>
+      <div id="tierCustom" style="display:none">
+        <div class="hint" data-i18n="自定义工具清单">自定义工具清单</div>
+        <div id="tierTools" style="display:grid;grid-template-columns:repeat(4,minmax(110px,1fr));gap:4px 10px;margin:6px 0"></div>
+        <button class="btn" id="tierSave" type="button" data-i18n="保存工具等级">保存工具等级</button>
+      </div>
+    </div>
     <div class="trust-auto" id="trustAuto"></div>
-    <div class="trust-note" data-i18n="信任等级决定问不问、每个工具每轮最多自动调几次；工具权限上限决定这张卡最多能用哪些工具。">信任等级决定问不问、每个工具每轮最多自动调几次；工具权限上限决定这张卡最多能用哪些工具。</div>
+    <div class="trust-note" data-i18n="信任等级决定问不问、每个工具每轮最多自动调几次；工具权限上限决定这张卡最多能用哪些工具；工具等级按模型能力适配给模型看的工具集，不改变权限上限。">信任等级决定问不问、每个工具每轮最多自动调几次；工具权限上限决定这张卡最多能用哪些工具；工具等级按模型能力适配给模型看的工具集，不改变权限上限。</div>
   </section>
 
   <!-- 沙箱 -->
@@ -526,7 +543,6 @@
       <div class="field">
         <label><b data-i18n="联网">联网</b><span class="k">web_search / web_fetch</span></label>
         <div class="ctl">
-          <label class="switch"><input type="checkbox" id="webEnabled"><span class="track"></span><span class="lbl" id="webLbl" data-i18n="关闭">关闭</span></label>
           <span class="hint" id="webHint">—</span>
         </div>
         <div style="grid-column:2/-1;display:grid;gap:8px;margin-top:2px">

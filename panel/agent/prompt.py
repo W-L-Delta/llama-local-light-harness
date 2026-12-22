@@ -35,22 +35,41 @@ from typing import Any, Mapping, Sequence
 
 SEP = "\n\n"
 SUMMARY_PREFIX = "【较早对话的摘要】\n"
+SUMMARY_PREFIX_EN = "[Summary of earlier conversation]\n"
 DIRECTORY_HEADER = "目录内容（顶层，最多 80 项；仅供定位文件，不要主动罗列）：\n"
+DIRECTORY_HEADER_EN = ("Directory contents (top level, up to 80 entries; for locating files only, "
+                       "do not list them proactively):\n")
 WORKSPACE_NOTE_PREFIX = "注意："
+WORKSPACE_NOTE_PREFIX_EN = "Note: "
 CHAPTER_HINT = (
-    "写长文（小说、报告等）请分章：先用 write 写第一章，"
-    "之后用 write 的 append=true 追加后续章节，不要一次写完整篇。\n"
-    "已写入文件的内容不会保留在对话上下文里；需要引用前面章节时，用 read 读回相关部分。"
+    "写长文（小说、报告等）请分章：先用 write_file 写第一章，"
+    "之后用 write_file 的 append=true 追加后续章节，不要一次写完整篇。\n"
+    "已写入文件的内容不会保留在对话上下文里；需要引用前面章节时，用 read_file 读回相关部分。"
+)
+CHAPTER_HINT_EN = (
+    "For long-form writing (novels, reports, etc.), write chapter by chapter: use write_file for the first chapter, "
+    "then append subsequent chapters with write_file's append=true; do not write the entire piece at once.\n"
+    "Content already written to files is not kept in the conversation context; to quote earlier chapters, "
+    "use read_file to read them back."
 )
 INTERRUPTED_NOTE = "（用户中断了这一轮，上面的回答没有写完）"
+INTERRUPTED_NOTE_EN = "(The user interrupted this turn; the answer above was not finished)"
 FAILED_NOTE_PREFIX = "（上一次生成请求失败："
+FAILED_NOTE_PREFIX_EN = "(The previous generation request failed: "
 FAILED_NOTE_SUFFIX = "）"
+FAILED_NOTE_SUFFIX_EN = ")"
 FAILURE_KEEP = 200  # 失败原因只留前 200 字（toApiMessage）
 
 PERM_RANK = {"off": 0, "read": 1, "write": 2, "full": 3}
 PERM_LABEL = {"off": "关闭", "read": "只读", "write": "可写", "full": "完全"}
 
-NOTICE_SUFFIX = "请只使用当前可用的工具；此前不可用的工具现在可能可用，反之亦然。）"
+NOTICE_SUFFIX = "请以本轮 tools 定义为准。）"
+NOTICE_SUFFIX_EN = "Use the tools defined for this turn as the source of truth.)"
+
+
+def is_en_lang(lang: Any) -> bool:
+    """与 tools_for() 同口径：en / en-US 用英文，其余用中文。"""
+    return str(lang or "").strip().lower().startswith("en")
 
 MAX_REASONING = 20000                                  # 旧 pure.js MAX_REASONING 的服务端值
 REASONING_TRUNCATE_NOTE = "\n…（思考过长，已截断）"      # 旧 pure.js capReasoning 的服务端截断尾注
@@ -119,6 +138,7 @@ class PromptInput:
     workspace_note: str = ""      # toolCfg.workspace_note（仅在没有 folder 时生效）
     sys_override: bool = False    # settings.sysOverride
     sys_override_text: str = ""   # settings.sysOverrideText
+    lang: str = "zh"              # 与工具描述同一语言：zh / en
 
 
 def build_system(inp: PromptInput, *, ignore_override: bool = False) -> str:
@@ -137,16 +157,17 @@ def build_system(inp: PromptInput, *, ignore_override: bool = False) -> str:
     if inp.user_system:
         parts.append(inp.user_system)
 
+    en = is_en_lang(getattr(inp, "lang", "zh"))
     perm = str(inp.perm or "off")
     if perm != "off":
         if inp.workspace_folder:
             if inp.include_listing and inp.dir_listing:
-                parts.append(DIRECTORY_HEADER + inp.dir_listing)
+                parts.append((DIRECTORY_HEADER_EN if en else DIRECTORY_HEADER) + inp.dir_listing)
         elif inp.workspace_note:
-            parts.append(WORKSPACE_NOTE_PREFIX + inp.workspace_note)
+            parts.append((WORKSPACE_NOTE_PREFIX_EN if en else WORKSPACE_NOTE_PREFIX) + inp.workspace_note)
 
     if perm in ("write", "full"):
-        parts.append(CHAPTER_HINT)
+        parts.append(CHAPTER_HINT_EN if en else CHAPTER_HINT)
 
     return SEP.join(parts)
 
@@ -155,7 +176,7 @@ def build_system(inp: PromptInput, *, ignore_override: bool = False) -> str:
 
 
 def to_api_message(message: Mapping[str, Any],
-                   image_resolver: Any = None) -> dict[str, Any]:
+                   image_resolver: Any = None, lang: str = "zh") -> dict[str, Any]:
     """会话里的一条消息 → 聊天 API 的形状。
 
     与 `render-msg.js:324` 等价，包含两种历史占位（中断 / 失败）的改写：
@@ -179,14 +200,17 @@ def to_api_message(message: Mapping[str, Any],
             "content": content,
         }
 
+    en = is_en_lang(lang)
     if role == "assistant" and message.get("interrupted"):
         base = content.strip()
-        return {"role": "assistant", "content": base + SEP + INTERRUPTED_NOTE if base else INTERRUPTED_NOTE}
+        note = INTERRUPTED_NOTE_EN if en else INTERRUPTED_NOTE
+        return {"role": "assistant", "content": base + SEP + note if base else note}
 
     if role == "assistant" and message.get("failed"):
         failure = str(message.get("failure") or "")[:FAILURE_KEEP]
         base = content.strip()
-        note = FAILED_NOTE_PREFIX + failure + FAILED_NOTE_SUFFIX
+        note = (FAILED_NOTE_PREFIX_EN + failure + FAILED_NOTE_SUFFIX_EN) if en else (
+            FAILED_NOTE_PREFIX + failure + FAILED_NOTE_SUFFIX)
         return {"role": "assistant", "content": base + SEP + note if base else note}
 
     if role == "assistant" and message.get("tool_calls"):
@@ -240,6 +264,7 @@ def assemble(
     summary_up_to: int = 0,
     turn_msgs: Sequence[Mapping[str, Any]] = (),
     image_resolver: Any = None,
+    lang: str = "zh",
 ) -> list[dict[str, Any]]:
     """拼出最终请求的 `messages`。
 
@@ -249,7 +274,8 @@ def assemble(
     注意 system 只能在第 0 条（Qwen 模板会直接报 `System message must be at the beginning`），
     所以摘要与权限提醒都并进这唯一一条，绝不新增第二条 system。
     """
-    summary_part = (SUMMARY_PREFIX + summary) if summary else ""
+    summary_prefix = SUMMARY_PREFIX_EN if is_en_lang(lang) else SUMMARY_PREFIX
+    summary_part = (summary_prefix + summary) if summary else ""
     sys_text = SEP.join(x for x in (system, summary_part) if x)
     sys_content = SEP.join(x for x in (sys_text, perm_note) if x)
 
@@ -257,7 +283,7 @@ def assemble(
     if sys_content:
         out.append({"role": "system", "content": sys_content})
     cut = ctx_cut(history, summary_up_to)
-    out.extend(to_api_message(m, image_resolver) for m in history[cut:])
+    out.extend(to_api_message(m, image_resolver, lang=lang) for m in history[cut:])
     out.extend(dict(m) for m in turn_msgs)
     return out
 
@@ -277,6 +303,7 @@ CODE_LANG = {
 }
 FENCE_REPLACEMENT = "ʼʼʼ"      # U+02BC × 3：正文里的 ``` 换成它，避免提前闭合围栏
 ATTACH_TEMPLATE = "\n\n【附件：{name}】\n{fenced}"
+ATTACH_TEMPLATE_EN = "\n\n[Attachment: {name}]\n{fenced}"
 MAX_FILE_BYTES = 400 * 1024     # 与前端 `f.size > 400 * 1024` 同口径（UTF-8 字节）
 MAX_FILES = 8
 
@@ -292,24 +319,28 @@ def fence(text: str, lang: str = "") -> str:
     return "```" + str(lang or "") + "\n" + body + "\n```"
 
 
-def attach_files(content: str, files: Sequence[Mapping[str, Any]]) -> str:
+def attach_files(content: str, files: Sequence[Mapping[str, Any]], lang: str = "zh") -> str:
     """把文本附件拼进提问消息，格式与旧路径逐字一致：
 
         {内容}\\n\\n【附件：名字】\\n```lang\\n正文\\n```
 
     超过 `MAX_FILES` 的忽略，单文件超限抛 ValueError（由调用方转 400）。
     """
+    en = is_en_lang(lang)
     out = str(content or "")
     for item in list(files or ())[:MAX_FILES]:
         if not isinstance(item, Mapping):
             continue
-        name = str(item.get("name") or "").strip() or "附件"
+        name = str(item.get("name") or "").strip() or ("Attachment" if en else "附件")
         body = item.get("text")
         body = body if isinstance(body, str) else ""
         if len(body.encode("utf-8")) > MAX_FILE_BYTES:
+            if en:
+                raise ValueError(f"Attachment {name} is too large (limit {MAX_FILE_BYTES // 1024} KB)")
             raise ValueError(f"附件 {name} 太大（上限 {MAX_FILE_BYTES // 1024} KB）")
         ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
-        out += ATTACH_TEMPLATE.format(name=name, fenced=fence(body, CODE_LANG.get(ext, "")))
+        template = ATTACH_TEMPLATE_EN if en else ATTACH_TEMPLATE
+        out += template.format(name=name, fenced=fence(body, CODE_LANG.get(ext, "")))
     return out
 
 
@@ -338,11 +369,13 @@ def permission_signature(perm: str, tool_names: Sequence[str], *,
     return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
 
 
-def permission_notice(prev_sig: str, next_sig: str) -> str:
-    """两个签名 → 一句给模型看的权限变更提醒；没有变化或签名坏了返回空串。
+def permission_notice(prev_sig: str, next_sig: str, lang: str = "zh") -> str:
+    """两个签名 → 一句给模型看的**工具差异**提醒；没有变化或签名坏了返回空串。
 
-    与旧 `pure.js` `permissionNoticeFromSignatures()` 等价（前端旧函数已随 DC 删除），兼容历史上的数组形状
-    `[perm, tools]`（老版本把数组直接塞进来，导致 `prev.perm` 全是 undefined，模型永远收不到提醒）。
+    权限/工具档位都是 harness 内部概念，模型不需要知道标签；只有真正新增/移除了
+    工具（包括 tier/权限变化导致的可调用工具变化）才提示。权限相同、工具不变
+    （例如只改了信任/限额，或只改了一个不影响当前工具列表的权限档）返回空串。
+    兼容历史上的数组形状 `[perm, tools]`。
     """
     prev = _parse_signature(prev_sig)
     nxt = _parse_signature(next_sig)
@@ -353,6 +386,7 @@ def permission_notice(prev_sig: str, next_sig: str) -> str:
         prev_tools=_names(prev.get("tools")),
         next_perm=str(nxt.get("perm") or ""),
         next_tools=_names(nxt.get("tools")),
+        lang=lang,
     )
 
 
@@ -378,40 +412,43 @@ def _names(raw: Any) -> list[str]:
     return [str(x) for x in raw]
 
 
-def tools_state_notice(perm: str, tool_names: Sequence[str]) -> str:
-    """旧会话补发用的「当前生效工具状态」说明（没有上一轮签名可比时仍让模型知道现状）。"""
-    label = PERM_LABEL.get(str(perm or ""), str(perm or "未知"))
+def tools_state_notice(perm: str, tool_names: Sequence[str], lang: str = "zh") -> str:
+    """旧会话补发用的「当前生效工具状态」说明（不带权限标签，只列工具）。"""
     names = [str(name) for name in (tool_names or ()) if str(name or "")]
-    text = "本会话当前工具权限为「" + label + "」。"
+    if is_en_lang(lang):
+        text = ("Currently available tools: " + ", ".join(names) + ". "
+                if names else "No tools are currently available. ")
+        return "(System notice: " + text + NOTICE_SUFFIX_EN
     if names:
-        text += "当前可用工具：" + "、".join(names) + "。"
+        text = "当前可用工具：" + "、".join(names) + "。"
     else:
-        text += "当前没有可用工具。"
+        text = "当前没有可用工具。"
     return "（系统提示：" + text + NOTICE_SUFFIX
 
 
-def _notice(*, perm: str, prev_tools: list[str], next_perm: str, next_tools: list[str]) -> str:
-    perm_changed = perm != next_perm
-    tools_changed = prev_tools != next_tools
-    if not perm_changed and not tools_changed:
+def _notice(*, perm: str, prev_tools: list[str], next_perm: str, next_tools: list[str],
+            lang: str = "zh") -> str:
+    # perm/next_perm 保留参数兼容旧调用；模型只看工具集合变化，不提示内部权限标签。
+    if prev_tools == next_tools:
         return ""
-
-    up = PERM_RANK.get(next_perm, 0) > PERM_RANK.get(perm, 0)
-    if tools_changed and not perm_changed:
-        direction = "已更新"
-    else:
-        direction = "已提升" if up else "已降低"
-    label = PERM_LABEL.get(next_perm) or (next_perm or "未知")
-
-    text = "（系统提示：本会话工具权限" + direction + "为「" + label + "」。"
-    if next_tools:
-        text += "当前可用工具：" + "、".join(next_tools) + "。"
-    else:
-        text += "当前没有可用工具。"
     removed = [t for t in prev_tools if t not in next_tools]
     added = [t for t in next_tools if t not in prev_tools]
-    if removed:
-        text += "以下工具已不可用：" + "、".join(removed) + "。"
+    if not removed and not added:
+        return ""
+    if is_en_lang(lang):
+        text = "(System notice: the tools available this turn have changed."
+        if added:
+            text += " Added tools: " + ", ".join(added) + "."
+        if removed:
+            text += " Removed tools: " + ", ".join(removed) + "."
+        if not next_tools:
+            text += " No tools are available."
+        return text + " " + NOTICE_SUFFIX_EN
+    text = "（系统提示：本轮可用工具已变更。"
     if added:
         text += "新增可用工具：" + "、".join(added) + "。"
+    if removed:
+        text += "已移除工具：" + "、".join(removed) + "。"
+    if not next_tools:
+        text += "当前没有可用工具。"
     return text + NOTICE_SUFFIX

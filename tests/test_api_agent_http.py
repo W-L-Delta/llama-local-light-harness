@@ -256,8 +256,8 @@ class AgentApiContractCase(unittest.TestCase):
 
 
 class RunContractCase(AgentApiContractCase):
-    scripts = [[tool_round("read", {"path": "README.md"})[0],
-                tool_round("read", {"path": "README.md"})[1]],
+    scripts = [[tool_round("read_file", {"path": "README.md"})[0],
+                tool_round("read_file", {"path": "README.md"})[1]],
                answer_round("README 讲的是用法。")]
 
     def test_run_returns_final_message(self):
@@ -266,7 +266,7 @@ class RunContractCase(AgentApiContractCase):
         self.assertTrue(body["ok"])
         self.assertEqual(body["finish_reason"], "stop")
         self.assertIn("README 讲的是用法", body["message"]["content"])
-        self.assertEqual(body["tool_calls"][0]["name"], "read")
+        self.assertEqual(body["tool_calls"][0]["name"], "read_file")
         self.assertIn("这是说明文件", body["tool_calls"][0]["output"])
         self.assertEqual(len(self.upstream.requests), 2)
         # 第二轮请求里带上了工具回执
@@ -298,8 +298,8 @@ class StreamContractCase(AgentApiContractCase):
 class AuthorityContractCase(AgentApiContractCase):
     """会话是 full、但客户端没资格决定档位：写工具仍然被服务端拒绝。"""
 
-    scripts = [[tool_round("write", {"path": "out.txt", "content": "x"})[0],
-                tool_round("write", {"path": "out.txt", "content": "x"})[1]],
+    scripts = [[tool_round("write_file", {"path": "out.txt", "content": "x"})[0],
+                tool_round("write_file", {"path": "out.txt", "content": "x"})[1]],
                answer_round("没写成。")]
 
     def setUp(self):
@@ -317,7 +317,7 @@ class AuthorityContractCase(AgentApiContractCase):
         self.assertEqual(self.upstream.requests[0].get("model"), "qwen")
         # 工具 schema 仍按会话档位（full）下发，但执行被服务端拦住
         names = [t["function"]["name"] for t in self.upstream.requests[0].get("tools") or []]
-        self.assertIn("write", names)
+        self.assertIn("write_file", names)
 
 
 class UploadContractCase(AgentApiContractCase):

@@ -47,8 +47,11 @@ WEB = ROOT / "web"
 # 实测 web 468,875 B / chat 377,192 B，agent-render.js 19,980 B，仍在 474,000 / 384,000 / 20,000 内。
 # 再加「背景图文字加淡轮廓」设置开关（#sTextOutline / state.settings.textOutline）后实测
 # web 471,506 B / chat 378,172 B（含设置路径行距、拨动开关样式；chat.css 39,490 B），仍在预算内。
-TOTAL_BUDGET = 474_000
-CHAT_BUDGET = 384_000
+# 2026-12-22：工具改名/新增、工具等级四档（控制台 pill + 自定义勾选）与 ask_user
+# 内嵌提问卡片后实测 web 480,436 B / chat 387,102 B；agent-render.js 20,913 B（新增 tool.ask
+# 接线与卡片收尾，仍只是事件渲染），按约 1–2% 余量显式上调：
+TOTAL_BUDGET = 486_000
+CHAT_BUDGET = 390_000
 MAX_SINGLE_FILE = 40_000        # 单个文件上限（现在最大是 assets/chat.css 约 39.4KB）
 
 SOURCE_SUFFIXES = {".js", ".css", ".html"}
@@ -101,7 +104,9 @@ class BundleBudgetCase(unittest.TestCase):
         files = sources()
         for name in ("assets/chat/agent-client.js", "assets/chat/agent-render.js"):
             self.assertIn(name, files, f"{name} 不见了")
-            self.assertLess(files[name], 20_000, f"{name} 变胖了，检查是不是又长出了控制面逻辑")
+            # 2026-12-22：tool.ask（ask_user 内嵌提问）需要额外的非终止事件接线与卡片收尾；
+            # agent-render 实测约 20.9KB，显式上调到 22KB（仍然只消费事件、不组装 prompt/循环）。
+            self.assertLess(files[name], 22_000, f"{name} 变胖了，检查是不是又长出了控制面逻辑")
 
     def test_no_build_step_added(self):
         """零构建步骤是硬约束：web/ 下不允许出现打包产物或 package.json。"""

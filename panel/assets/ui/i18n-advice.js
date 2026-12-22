@@ -35,7 +35,6 @@ window.UI_I18N_ADVICE = {
   "关闭失败：{msg}": "Failed to disable: {msg}",
   "已复制模型 ID：{id}": "Copied model ID: {id}",
   "切换失败": "Toggle failed",
-  "切换失败：{msg}": "Toggle failed: {msg}",
   "保活已开启：服务挂掉会自动拉起": "Keep-alive enabled: the service restarts automatically if it dies",
   "保活已关闭：服务停止后不再自动拉起": "Keep-alive disabled: a stopped service won't be restarted automatically",
   "（隐私模式已隐藏）": "(hidden in privacy mode)",

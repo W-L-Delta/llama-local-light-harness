@@ -259,11 +259,6 @@ def _prepare(payload, *, interactive: bool = True, persist_user: bool = True) ->
 
     from agent import sessions
     history = sessions.load_messages(view.conv)
-    # 旧版本只持久化了 perm_changed 展示标记、没有 toolsNotice。只有这种「曾经真正
-    # 提醒过但说明没落盘」的会话才需要补发；新会话首轮只记录 toolsSig，第二轮没有
-    # 工具变化时不该凭空多出一条状态说明。
-    had_perm_marker = any(bool(m.get("perm_changed")) for m in history if isinstance(m, dict))
-
     if regen:
         # 重新生成：把最后一条 user 之后的回答（含工具往返）丢掉，复用那条提问。
         # 服务端做这件事，浏览器不需要再整包改写会话。
@@ -283,7 +278,7 @@ def _prepare(payload, *, interactive: bool = True, persist_user: bool = True) ->
 
     # 文本附件在服务端拼进正文（与旧路径逐字一致），图片走 image_url 分段
     try:
-        content = attach_files(prompt, payload.get("files") or [])
+        content = attach_files(prompt, payload.get("files") or [], lang=lang)
     except ValueError as exc:
         raise runtime.RuntimeError_(str(exc)) from exc
 
@@ -316,23 +311,20 @@ def _prepare(payload, *, interactive: bool = True, persist_user: bool = True) ->
     executor = runtime.make_executor(view, headless=False, interactive=interactive)
     tools_schema = runtime.tools_schema(
         view, lang, level=getattr(executor, "cap", view.effective_perm))
+    if not interactive and tools_schema:
+        # 非流式/无头没有回传 tool.ask 的通道：不把 ask_user 预注册给模型。
+        tools_schema = [t for t in tools_schema
+                        if str(((t.get("function") or {}).get("name")) or "") != "ask_user"] or None
     # W8：签名按**模型真正收到的工具**算（CLI 无头上限可能更低）；首次只记录，
     # 之后变化才提醒；同时重置本会话「已问过」。放在附件/参数校验之后、写提问之前——
     # 校验失败（如附件过大）不能把这次权限变化「吃掉」。
     change_note = runtime.permission_note_for(
         view, perm=getattr(executor, "cap", view.effective_perm),
-        tools=runtime.schema_tool_names(tools_schema))
+        tools=runtime.schema_tool_names(tools_schema), lang=lang)
     # 展示标记只在本轮发生变化时打；给模型的说明则每轮都带：本轮变化用新文案，
     # 其余轮次沿用已持久化的上一条（模型下一轮再被问起时仍能看到）。
-    tools_notice = runtime.tools_notice_for(view, change_note)
-    if change_note == "" and view.tools_sig and not view.tools_notice and tools_notice:
-        if had_perm_marker:
-            # 旧版本只存了展示标记、没存 toolsNotice：把当前有效工具状态补成持久说明。
-            runtime.remember_tools_notice(view, tools_notice)
-        else:
-            # 新会话没有发生过工具变化：不凭空注入一条状态说明。
-            tools_notice = ""
-    tools_notice = runtime.model_tools_notice(tools_notice)
+    tools_notice = runtime.tools_notice_for(view, change_note, lang=lang)
+    tools_notice = runtime.model_tools_notice(tools_notice, lang=lang)
 
     if change_note:
         if regen:
@@ -354,12 +346,17 @@ def _prepare(payload, *, interactive: bool = True, persist_user: bool = True) ->
 
     from agent import attachments
 
+    prompt_input = runtime.prompt_input_for(view)
+    if lang and getattr(prompt_input, "lang", "zh") != lang:
+        import dataclasses
+        prompt_input = dataclasses.replace(prompt_input, lang=lang)
+
     return {
         "view": view,
         "user_message": user_message,
         "history": history,
         "summary": summary,
-        "prompt_input": runtime.prompt_input_for(view),
+        "prompt_input": prompt_input,
         "tools": tools_schema,
         "chat_template_kwargs": runtime.thinking_kwargs(view),
         "transport": runtime.make_transport(base=runtime.server_base_for(view)),

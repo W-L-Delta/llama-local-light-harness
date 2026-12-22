@@ -219,7 +219,7 @@ class PanelApiSmokeTest(unittest.TestCase):
         # 工具执行只允许 agent 执行面调用 ctl.exec_tool；HTTP 不再接受可伪造的
         # level/workspace/role 入口（设计 §5.4）。
         status, j = self._json("/api/tools/exec", "POST",
-                               {"name": "list", "args": {"path": "."},
+                               {"name": "list_dir", "args": {"path": "."},
                                 "level": "read", "role": "base"})
         self.assertEqual(status, 404)
         self.assertIn("error", j)
@@ -250,15 +250,15 @@ class PanelApiSmokeTest(unittest.TestCase):
 
         # grant / revoke 仍在用（聊天页「始终允许」/权限变化清理）。
         status, granted = self._json("/api/tools/confirm/grant", "POST",
-                                     {"conv": conv, "name": "write"})
+                                     {"conv": conv, "name": "write_file"})
         self.assertEqual(status, 200)
         self.assertTrue(granted.get("ok"), granted)
-        self.assertIn("write", granted.get("grants", []))
+        self.assertIn("write_file", granted.get("grants", []))
         status, revoked = self._json("/api/tools/confirm/revoke", "POST",
-                                     {"conv": conv, "name": "write"})
+                                     {"conv": conv, "name": "write_file"})
         self.assertEqual(status, 200)
         self.assertTrue(revoked.get("ok"), revoked)
-        self.assertNotIn("write", revoked.get("grants", []))
+        self.assertNotIn("write_file", revoked.get("grants", []))
 
     def test_dead_routes_are_gone(self):
         """B-22/DC-05/DC-15：三个死端点应 404，handler 不再存在、路由表不得挂回。"""

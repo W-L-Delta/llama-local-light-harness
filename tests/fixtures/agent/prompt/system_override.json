@@ -52,7 +52,7 @@
         "dir_listing": "docs\\\nsrc\\\nREADME.md\nnotes.txt"
       },
       "expect": {
-        "system": "你是助手。\n\n回答尽量简短。\n\n目录内容（顶层，最多 80 项；仅供定位文件，不要主动罗列）：\ndocs\\\nsrc\\\nREADME.md\nnotes.txt\n\n写长文（小说、报告等）请分章：先用 write 写第一章，之后用 write 的 append=true 追加后续章节，不要一次写完整篇。\n已写入文件的内容不会保留在对话上下文里；需要引用前面章节时，用 read 读回相关部分。"
+        "system": "你是助手。\n\n回答尽量简短。\n\n目录内容（顶层，最多 80 项；仅供定位文件，不要主动罗列）：\ndocs\\\nsrc\\\nREADME.md\nnotes.txt\n\n写长文（小说、报告等）请分章：先用 write_file 写第一章，之后用 write_file 的 append=true 追加后续章节，不要一次写完整篇。\n已写入文件的内容不会保留在对话上下文里；需要引用前面章节时，用 read_file 读回相关部分。"
       }
     },
     {
@@ -69,7 +69,7 @@
         "dir_listing": "docs\\\nsrc\\\nREADME.md\nnotes.txt"
       },
       "expect": {
-        "system": "你是助手。\n\n回答尽量简短。\n\n目录内容（顶层，最多 80 项；仅供定位文件，不要主动罗列）：\ndocs\\\nsrc\\\nREADME.md\nnotes.txt\n\n写长文（小说、报告等）请分章：先用 write 写第一章，之后用 write 的 append=true 追加后续章节，不要一次写完整篇。\n已写入文件的内容不会保留在对话上下文里；需要引用前面章节时，用 read 读回相关部分。"
+        "system": "你是助手。\n\n回答尽量简短。\n\n目录内容（顶层，最多 80 项；仅供定位文件，不要主动罗列）：\ndocs\\\nsrc\\\nREADME.md\nnotes.txt\n\n写长文（小说、报告等）请分章：先用 write_file 写第一章，之后用 write_file 的 append=true 追加后续章节，不要一次写完整篇。\n已写入文件的内容不会保留在对话上下文里；需要引用前面章节时，用 read_file 读回相关部分。"
       }
     },
     {

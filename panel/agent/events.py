@@ -175,6 +175,33 @@ class ToolApproval(Event):
 
 
 @dataclass(frozen=True)
+class ToolAsk(Event):
+    """ask_user 的澄清问题：非终止事件，等前端 POST /api/tools/ask/answer。
+
+    和 `tool.approval` 完全不同：这里没有 allow/deny 授权语义，只有问题/选项；
+    之后仍然会有同 call_id 的 `tool.result`（用户回答、取消、超时或停止）。
+    """
+
+    TYPE: ClassVar[str] = "tool.ask"
+
+    call_id: str
+    question: str
+    options: tuple[str, ...] = ()
+    ticket: str = ""
+    expires_in: int = 0
+
+    def encode(self) -> dict[str, Any]:
+        return {
+            "type": self.TYPE,
+            "call_id": self.call_id,
+            "question": self.question,
+            "options": list(self.options),
+            "ticket": self.ticket,
+            "expires_in": int(self.expires_in),
+        }
+
+
+@dataclass(frozen=True)
 class Usage(Event):
     """token 用量：至多一次；上游没给就不发。"""
 
@@ -273,6 +300,7 @@ def validate(events: Sequence[Event]) -> None:
     usage_seen = False
     errored = False
     calls: dict[str, bool] = {}  # call_id -> 是否已出 result
+    asked: set[str] = set()      # 已经发过 tool.ask 的 call_id（每个调用至多一次）
 
     for idx, ev in enumerate(seq):
         if not isinstance(ev, Event):
@@ -307,6 +335,14 @@ def validate(events: Sequence[Event]) -> None:
                 raise ProtocolError(f"tool.approval 没有对应的 tool.call：{ev.call_id!r}")
             if calls[ev.call_id]:
                 raise ProtocolError(f"tool.call {ev.call_id!r} 已经出过 tool.result，不能再要审批")
+        elif kind == "tool.ask":
+            if ev.call_id not in calls:
+                raise ProtocolError(f"tool.ask 没有对应的 tool.call：{ev.call_id!r}")
+            if calls[ev.call_id]:
+                raise ProtocolError(f"tool.call {ev.call_id!r} 已经出过 tool.result，不能再提问")
+            if ev.call_id in asked:
+                raise ProtocolError(f"tool.call {ev.call_id!r} 已经发过 tool.ask")
+            asked.add(ev.call_id)
         elif kind == "tool.result":
             if ev.call_id not in calls:
                 raise ProtocolError(f"tool.result 没有对应的 tool.call：{ev.call_id!r}")
@@ -355,6 +391,7 @@ class Builder:
         self._errored = False
         self._usage = False
         self._calls: dict[str, bool] = {}
+        self._asked: set[str] = set()
 
     # -- 内部 ----------------------------------------------------------
 
@@ -407,6 +444,20 @@ class Builder:
         return ToolApproval(call_id=call_id, name=name, arguments=dict(arguments or {}),
                             ticket=ticket, reason=reason, risks=tuple(risks),
                             expires_in=expires_in)
+
+    def tool_ask(self, call_id: str, question: str, options: Sequence[str] = (),
+                 *, ticket: str = "", expires_in: int = 0) -> ToolAsk:
+        self._guard("tool.ask")
+        if call_id not in self._calls:
+            raise ProtocolError(f"tool.ask 没有对应的 tool.call：{call_id!r}")
+        if self._calls[call_id]:
+            raise ProtocolError(f"tool.call {call_id!r} 已经出过 tool.result，不能再提问")
+        if call_id in self._asked:
+            raise ProtocolError(f"tool.call {call_id!r} 已经发过 tool.ask")
+        self._asked.add(call_id)
+        return ToolAsk(call_id=call_id, question=str(question or ""),
+                       options=tuple(str(x) for x in (options or ())),
+                       ticket=ticket, expires_in=expires_in)
 
     def usage(self, prompt_tokens: int, completion_tokens: int, reasoning_tokens: int = 0) -> Usage:
         self._guard("usage")

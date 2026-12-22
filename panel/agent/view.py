@@ -12,8 +12,8 @@ agent 层**不接受**调用方传入的权威字段。
 - `card_ceiling`  = `card.tools_level || [tools] level || "off"`          （`cardCeiling()` :165）
 - `effective_perm`= `min(perm_raw, card_ceiling)`                           （`effectivePerm()` :176）
 - `workspace`     = `workspaces[].folder || [tools] workspace`            （`sandboxRoot()` :60）
-- 工具清单         = catalog 里 `level <= effective_perm`，联网工具还要 `card.web` 不为假
-                     （`permTools()` :182）
+- 工具清单         = catalog 里 `level <= effective_perm`，再与卡片模型适配档位
+                     `card.tools_allowed` 取交集（联网开关已移除；`permTools()` :182）
 - `tool_limits`   = 卡上的每工具每轮上限（0=每次都问，-1=不限）
 - `max_rounds`    = `[tools] max_rounds`（默认 50，夹到 1..999；不接受 -1）
 
@@ -251,10 +251,11 @@ def _role_for_alias(models: Mapping[str, Any], alias: str) -> tuple[str, dict[st
 
 
 def _allowed_tools(catalog: Any, effective_perm: str, card: Mapping[str, Any]) -> list[str]:
-    """该档位下真正能用的工具名（联网工具还要看这张卡开没开联网）。"""
+    """该档位/权限下真正能用的工具名：工具档位 ∩ 权限上限（联网开关已移除）。"""
     out: list[str] = []
     limit = _rank(effective_perm)
-    web_ok = card.get("web")
+    tier_filter = "tools_allowed" in card
+    allowed = set(card.get("tools_allowed") or [])
     for tool in catalog:
         if not isinstance(tool, dict):
             continue
@@ -263,7 +264,7 @@ def _allowed_tools(catalog: Any, effective_perm: str, card: Mapping[str, Any]) -
             continue
         if _rank(str(tool.get("level") or "off")) > limit:
             continue
-        if name in ("web_search", "web_fetch") and web_ok is False:
+        if tier_filter and name not in allowed:
             continue
         out.append(name)
     return out

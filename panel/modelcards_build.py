@@ -22,6 +22,8 @@ from config import (CONF, CONF_LOCK, HEADER_RE, KV_RE, cfg_get,
 from trust import trust_policy
 
 from core.engram import engram_info, external_table_info, validate_external
+from tools_catalog import (TOOL_TIERS, normalize_custom_tools, suggest_tool_tier,
+                           tier_tool_names)
 from modelnames import (base_family_of, family_of, image_size, mmproj_dim_ok, mmproj_matches,
                         quant_of, strip_quant, split_files, split_of)
 from modelsidecar import load_avatars, load_names, load_prompts, load_vision
@@ -309,9 +311,6 @@ def _policy_fields(values: dict, role: str, section: str, vision_ok: bool) -> di
     vflag = cfg_get(values, section, "vision", "").strip().lower()
     vision_on = (vflag in ("true", "1", "yes", "on") if vflag
                  else cfg_get(values, "vision", "enabled", "false").strip().lower() == "true")
-    wflag = cfg_get(values, section, "web", "").strip().lower()
-    web_on = (wflag in ("true", "1", "yes", "on") if wflag
-              else cfg_get(values, "web", "enabled", "false").strip().lower() == "true")
     tlevel = cfg_get(values, section, "tools_level", "").strip().lower()
     if tlevel not in TOOL_LEVELS:
         # 卡上没写上限时，用「默认工具权限」兜底（本机上限 [tools] ceiling 已删除）。
@@ -356,9 +355,10 @@ def _policy_fields(values: dict, role: str, section: str, vision_ok: bool) -> di
                       cfg_get(values, "gpu", "flash_attn", "on")).strip().lower()
     tp = trust_policy(values, role)
     return {
-        # 按卡策略：视觉/联网/工具上限/并发/FA（回落全局）
+        # 按卡策略：视觉/工具上限/并发/FA（回落全局）
+        # 联网开关已移除：web 字段保留 True 仅兼容旧前端/旧配置读取，不再参与任何过滤。
         "vision": bool(vision_on and vision_ok),
-        "web": bool(web_on),
+        "web": True,
         "tools_level": tlevel,
         "threads": thr_card,
         "parallel": par_card,
@@ -511,6 +511,31 @@ def _param_fields(values: dict, role: str, section: str, rel: str, info: dict,
     }
 
 
+def _tools_tier_fields(values: dict, section: str, meta: dict, weights_size: int, rel: str) -> dict:
+    """模型能力适配档位（读侧）。显式配置优先；缺失/非法按参数推荐一个可调默认档。
+
+    只在读侧计算默认值，不写配置（/api/state 是轮询接口）。一旦用户改档，set_trust 会
+    把 `tools_tier` 持久化，之后不再随文件变化重算。
+    """
+    quant = quant_of(Path(str(rel).replace("\\", "/")).name) if rel else ""
+    from core.recommend import params_b as estimate_params_b
+    params = estimate_params_b(weights_size / (1024 * 1024), quant) if weights_size else 0.0
+    experts = int((meta or {}).get("experts") or 0)
+    suggested = suggest_tool_tier(params, experts)
+    raw_tier = str(cfg_get(values, section, "tools_tier", "") or "").strip().lower()
+    explicit = raw_tier in TOOL_TIERS
+    tier = raw_tier if explicit else suggested
+    custom = normalize_custom_tools(cfg_get(values, section, "tools_custom", ""))
+    allowed = tier_tool_names(tier, custom)
+    return {
+        "tools_tier": tier,
+        "tools_tier_explicit": explicit,
+        "tools_tier_suggested": suggested,
+        "tools_custom": list(custom),
+        "tools_allowed": list(allowed),
+    }
+
+
 def build_models(values: dict) -> dict:
     """把配置 + sidecar + GGUF 元数据装配成每张卡的完整字段（/api/state 的 models.*）。"""
     facade = _facade()
@@ -530,6 +555,7 @@ def build_models(values: dict) -> dict:
         size = _card_size(path, rel)
         meta = facade.gguf_meta(str(path)) if (path and path.exists()) else {}
         weights_size, engram = _engram_fields(values, section, path, size)
+        policy.update(_tools_tier_fields(values, section, meta, weights_size, rel))
         # W3-08：卡详情四分量（主干 / Engram / MTP / 投影）与合计。
         # `size` 仍是主模型文件组总量（含内置表），`bundle_size` 才把附件算进来。
         bundle_size = (weights_size + int(engram.get("engram_size") or 0)
@@ -579,8 +605,11 @@ def card_settings(values: dict, role: str) -> dict:
         "vision": bool(info.get("vision")),
         "vision_ok": bool(info.get("vision_ok")),
         "vision_reason": info.get("vision_reason") or "",
-        "web": bool(info.get("web")),
+        "web": True,
         "tools_level": info.get("tools_level") or "off",
+        "tools_tier": info.get("tools_tier") or "tier2",
+        "tools_allowed": list(info.get("tools_allowed") or []),
+        "tools_custom": list(info.get("tools_custom") or []),
         "parallel": int(info.get("parallel") or 1),
         "flash_attn": bool(info.get("flash_attn")),
         "extra_args": info.get("extra_args") or "",

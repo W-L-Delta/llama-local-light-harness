@@ -42,6 +42,7 @@ from models import (
 )
 from trust import (DEFAULT_LIMITS, TRUST_ASK_MODES, TRUST_LEVELS,
                    trust_judge, trust_policy)
+from tools_catalog import TOOL_TIERS, normalize_custom_tools
 
 
 def apply_tool_config(payload: dict) -> dict:
@@ -101,12 +102,14 @@ def exec_tool(payload: dict) -> dict:
         # 按卡上限：会话里选得再高，也不能越过这张卡自己的上限
         card = card_settings(values, role)
         card_ceiling = card.get("tools_level") or "off"
-        web_ok = bool(card.get("web"))
         if local_tools.LEVELS[level] > local_tools.LEVELS.get(card_ceiling, 0):
             raise ValueError(f"「{role}」这张卡的工具上限是 {card_ceiling}，不能按 {level} 执行")
-        if name in ("web_search", "web_fetch") and not card.get("web"):
-            return {"ok": False, "tool": name, "error": f"「{role}」这张卡没有开联网",
-                    "hint": "在这张卡的一键配置里打开联网，或换一张允许联网的卡"}
+        # 模型适配档位：即使执行面被直接调用，也要再挡一次档位外的工具。
+        # 兼容测试/旧状态没有 tools_allowed 字段：缺字段不启用这层额外检查。
+        if "tools_allowed" in card and name not in set(card.get("tools_allowed") or []):
+            return {"ok": False, "tool": name,
+                    "error": f"「{role}」这张卡的工具等级没有提供 {name}",
+                    "hint": "到控制台「权限与外观」→「工具等级」调整这张卡的档位或自定义工具清单"}
     # 本机上限（[tools] ceiling）已删除：这里不再做第二道全局上限检查。
     # 会话按自己的工作区文件夹指定沙箱根；没传才用 [tools] workspace 的默认值。
     # 只接受绝对、存在、是目录的路径，避免相对路径在面板进程 cwd 下解析出歧义。
@@ -137,7 +140,7 @@ def exec_tool(payload: dict) -> dict:
     ticket = str(payload.get("ticket") or "").strip()
     shell_command = ""
     shell_risks: list[str] = []
-    if name == "shell":
+    if name == "run_command":
         shell_command = str(args.get("command") or "") if isinstance(args, dict) else ""
         shell_risks = shellguard.risk_reasons(shell_command)
     verdict = approval.check(conv, name, args, level, role, workspace)
@@ -153,7 +156,7 @@ def exec_tool(payload: dict) -> dict:
         return {"ok": False, "tool": name, "needs_confirm": True, "risks": shell_risks,
                 "error": rejected,
                 "hint": "在聊天弹窗里点「允许」后重试；参数被改过要重新批准"}
-    if name == "shell":
+    if name == "run_command":
         # 可选白名单：留空不限制；配了就必须全部命中（逐段检查命令，见 shellguard）。
         # allow_cwd 是现行键名；旧配置里的 allow_dirs 仍兼容（仅当 allow_cwd 未设置时读取）。
         allow_programs = shellguard.parse_allow(cfg_get(values, "shell", "allow_commands", ""))
@@ -170,7 +173,7 @@ def exec_tool(payload: dict) -> dict:
     # 审计 fail-closed（v0.3 / 审计 S4）：shell / 删除 / 工作区外写在执行前必须先落下
     # 「这次要做什么」。写不进去就不执行——「做了但留不下记录」比「不做」更危险。
     # 只读与联网不阻断（它们不改本机状态，审计缺失的后果也不同）。
-    if name == "shell" or verdict.get("kind") == "delete" or verdict.get("outside"):
+    if name == "run_command" or verdict.get("kind") in ("delete", "move") or verdict.get("outside"):
         started = shellguard.audit({
             "event": "tool-start", "tool": name, "kind": verdict.get("kind"),
             "risk": verdict.get("risk"), "level": level, "role": role, "conv": conv,
@@ -182,7 +185,7 @@ def exec_tool(payload: dict) -> dict:
                     "hint": "检查 panel/data 目录的写权限与磁盘空间；审计恢复后重试",
                     "audit_error": started.get("error")}
 
-    if name == "todo":
+    if name == "todo_write":
         # 会话 id 由面板注入，模型不能自己指定，避免串会话
         args = dict(args, _conv=str(payload.get("conv") or ""))
     try:
@@ -208,7 +211,7 @@ def exec_tool(payload: dict) -> dict:
                   "hint": "路径必须在工作区内；需要越界请用 full 权限并按提示确认"}
     result = local_i18n.localize_tool_result(
         name, result, local_i18n.normalize_lang(payload.get("lang")))
-    if name == "shell":
+    if name == "run_command":
         m = re.search(r"exit=(-?\d+)", str(result.get("output") or ""))
         shellguard.audit({"event": "shell-run", "command": shell_command[:2000],
                           "exit": int(m.group(1)) if m else None,
@@ -250,7 +253,7 @@ def trust_from_file(rel: str) -> dict:
 
 
 def set_trust(payload: dict) -> dict:
-    """改这张卡的信任等级，或工具权限上限（两者可以一起改）。"""
+    """改这张卡的信任等级、工具权限上限、模型适配工具档位（可一起改）。"""
     values = parse_conf()
     role = str(payload.get("model") or "").strip().lower()
     roles = all_roles(values)
@@ -259,8 +262,11 @@ def set_trust(payload: dict) -> dict:
     level = str(payload.get("trust") or "").strip().lower()
     raw_tools = payload.get("tools_level")
     has_tools = raw_tools not in (None, "")
-    if not level and not has_tools:
-        raise ValueError("缺少要修改的项：trust 或 tools_level")
+    raw_tier = payload.get("tools_tier")
+    has_tier = raw_tier not in (None, "")
+    has_custom = "tools_custom" in payload
+    if not level and not has_tools and not has_tier and not has_custom:
+        raise ValueError("缺少要修改的项：trust / tools_level / tools_tier / tools_custom")
     if level and level not in TRUST_LEVELS:
         raise ValueError("信任等级只能是 conservative / standard / lenient / custom")
     section = "gpu" if role == "base" else role
@@ -286,6 +292,13 @@ def set_trust(payload: dict) -> dict:
         if tools_level not in local_tools.LEVELS:
             raise ValueError("工具权限只能是 off / read / write / full")
         update["tools_level"] = tools_level
+    if has_tier:
+        tier = str(raw_tier).strip().lower()
+        if tier not in TOOL_TIERS:
+            raise ValueError("工具等级只能是 tier1 / tier2 / tier3 / custom")
+        update["tools_tier"] = tier
+    if has_custom:
+        update["tools_custom"] = ",".join(normalize_custom_tools(payload.get("tools_custom")))
     backup_conf()
     update_conf({section: update})
     log(f"trust set: {role} -> {update}")
@@ -404,6 +417,9 @@ def build_state() -> dict:
         "models": models,
         # 生效方式元数据：前端据此把参数分成「启动 / 请求 / 外观」三栏
         "param_applies": PARAM_APPLIES,
+        # 控制台「工具等级」：完整目录（勾自定义）与三档预设工具清单
+        "tools": local_tools.catalog("full"),
+        "toolTiers": local_tools.tier_catalog(),
         "pool": {**pool_cfg(values), "instances": pool_instance_info(values)},
         "other_files": others,
         "platform": "win" if IS_WIN else "linux",

@@ -26,7 +26,7 @@ from agent.transport import StreamAborted, StreamEnd, StreamInterrupted, Transpo
 from agent.view import SessionView  # noqa: E402
 
 TOOLS = [
-    {"type": "function", "function": {"name": "read", "description": "读", "parameters": {}}},
+    {"type": "function", "function": {"name": "read_file", "description": "读", "parameters": {}}},
     {"type": "function", "function": {"name": "web_search", "description": "搜", "parameters": {}}},
 ]
 
@@ -35,7 +35,7 @@ def make_view(**over):
     base = dict(
         conv="c1", perm="read", effective_perm="read", workspace="D:/ws", workspace_note="",
         role="base", alias="qwen", max_tokens=2048,
-        tool_names=("read", "web_search"), all_tools=("read", "web_search"),
+        tool_names=("read_file", "web_search"), all_tools=("read_file", "web_search"),
         trust_level="standard",
     )
     base.update(over)
@@ -46,7 +46,7 @@ def delta(text, channel="content"):
     return E.MessageDelta(channel=channel, text=text)
 
 
-def call(call_id="c1", name="read", args='{"path":"a.md"}'):
+def call(call_id="c1", name="read_file", args='{"path":"a.md"}'):
     return {"id": call_id, "type": "function", "function": {"name": name, "arguments": args}}
 
 
@@ -230,19 +230,19 @@ class PermissionTailReminderCase(unittest.TestCase):
             self.assertEqual(msgs[0]["role"], "system")
             self.assertIn("已降低", msgs[0]["content"])
             self.assertEqual(msgs[-1]["role"], "user")
-            self.assertIn("本轮工具权限提醒", msgs[-1]["content"])
+            self.assertIn("本轮工具提醒", msgs[-1]["content"])
             self.assertIn("已降低", msgs[-1]["content"])
             self.assertIn("不要沿用历史消息里旧的权限", msgs[-1]["content"])
         self.assertEqual(t.payloads[1]["messages"][-2]["role"], "tool")
         saved = json.dumps(session.messages, ensure_ascii=False)
-        self.assertNotIn("本轮工具权限提醒", saved, "turn_msgs 是临时提醒，不能写进会话历史")
+        self.assertNotIn("本轮工具提醒", saved, "turn_msgs 是临时提醒，不能写进会话历史")
 
     def test_no_permission_note_adds_no_trailing_reminder(self):
         t = FakeTransport([[delta("好"), StreamEnd(finish_reason="stop")]])
         run(t)
         msgs = t.payloads[0]["messages"]
         self.assertEqual([m["role"] for m in msgs], ["user"])
-        self.assertNotIn("本轮工具权限提醒", msgs[-1]["content"])
+        self.assertNotIn("本轮工具提醒", msgs[-1]["content"])
 
 
 class SingleRoundCase(unittest.TestCase):
@@ -303,7 +303,7 @@ class ToolRoundCase(unittest.TestCase):
 
         self.assertEqual(kinds(events), ["turn.started", "message.delta", "tool.call",
                                          "tool.result", "message.delta", "turn.finished"])
-        self.assertEqual(ex.calls, [("read", {"path": "a.md"})])
+        self.assertEqual(ex.calls, [("read_file", {"path": "a.md"})])
 
         # 第二轮请求里必须带上 assistant.tool_calls 与 tool 回执
         second = t.payloads[1]["messages"]
@@ -316,14 +316,14 @@ class ToolRoundCase(unittest.TestCase):
 
     def test_tool_failure_is_recorded(self):
         t = FakeTransport([
-            [StreamEnd(finish_reason="tool_calls", tool_calls=[call(name="write")])],
+            [StreamEnd(finish_reason="tool_calls", tool_calls=[call(name="write_file")])],
             [delta("没写成"), StreamEnd(finish_reason="stop")],
         ])
-        ex = FakeExecutor([ToolOutcome(ok=False, output="❌ write 失败：用户拒绝执行")])
+        ex = FakeExecutor([ToolOutcome(ok=False, output="❌ write_file 失败：用户拒绝执行")])
         events, _, _ = run(t, executor=ex, tools=TOOLS)
         result = [e for e in events if e.type == "tool.result"][0]
         self.assertFalse(result.ok)
-        self.assertEqual(result.output, "❌ write 失败：用户拒绝执行")
+        self.assertEqual(result.output, "❌ write_file 失败：用户拒绝执行")
 
     def test_bad_arguments_become_empty_dict(self):
         t = FakeTransport([
@@ -332,12 +332,12 @@ class ToolRoundCase(unittest.TestCase):
         ])
         ex = FakeExecutor([ToolOutcome(ok=True, output="ok")])
         run(t, executor=ex, tools=TOOLS)
-        self.assertEqual(ex.calls, [("read", {})])
+        self.assertEqual(ex.calls, [("read_file", {})])
 
     def test_missing_call_id_is_synthesized(self):
         t = FakeTransport([
             [StreamEnd(finish_reason="tool_calls",
-                       tool_calls=[{"type": "function", "function": {"name": "read",
+                       tool_calls=[{"type": "function", "function": {"name": "read_file",
                                                                     "arguments": "{}"}}])],
             [StreamEnd(finish_reason="stop")],
         ])
@@ -365,7 +365,7 @@ class WrittenFilesCase(unittest.TestCase):
 
     def test_big_write_arguments_are_trimmed(self):
         body = "x" * 800
-        session = self._run("write", "已写入 D:/ws/a.txt（800 字节）",
+        session = self._run("write_file", "已写入 D:/ws/a.txt（800 字节）",
                             {"path": "D:/ws/a.txt", "content": body})
         slim = json.loads(session.messages[0]["tool_calls"][0]["function"]["arguments"])
         self.assertTrue(slim["trimmed"])
@@ -374,13 +374,13 @@ class WrittenFilesCase(unittest.TestCase):
         self.assertNotIn(body, json.dumps(session.messages, ensure_ascii=False))
 
     def test_small_write_is_kept(self):
-        session = self._run("write", "已写入 D:/ws/a.txt（5 字节）",
+        session = self._run("write_file", "已写入 D:/ws/a.txt（5 字节）",
                             {"path": "D:/ws/a.txt", "content": "hello"})
         args = json.loads(session.messages[0]["tool_calls"][0]["function"]["arguments"])
         self.assertEqual(args["content"], "hello")
 
     def test_created_file_is_recorded_on_the_final_message(self):
-        session = self._run("write", "已写入 D:/ws/sub/a.txt（5 字节）",
+        session = self._run("write_file", "已写入 D:/ws/sub/a.txt（5 字节）",
                             {"path": "D:/ws/sub/a.txt", "content": "hello"})
         self.assertEqual(session.messages[-1]["created"],
                          [{"path": "D:/ws/sub/a.txt", "name": "a.txt"}])
@@ -388,10 +388,10 @@ class WrittenFilesCase(unittest.TestCase):
     def test_failed_write_is_not_created(self):
         t = FakeTransport([
             [StreamEnd(finish_reason="tool_calls",
-                       tool_calls=[call(name="write", args='{"path":"a","content":"x"}')])],
+                       tool_calls=[call(name="write_file", args='{"path":"a","content":"x"}')])],
             [delta("没写成"), StreamEnd(finish_reason="stop")],
         ])
-        ex = FakeExecutor([ToolOutcome(ok=False, output="❌ write 失败：越界")])
+        ex = FakeExecutor([ToolOutcome(ok=False, output="❌ write_file 失败：越界")])
         _, _, session = run(t, executor=ex, session=FakeSession(), tools=TOOLS)
         self.assertNotIn("created", session.messages[-1])
 
@@ -444,7 +444,7 @@ class ToolLimitCase(unittest.TestCase):
                        tool_calls=[call("c1"), call("c2", args='{"path":"b.md"}')])],
             [delta("好的"), StreamEnd(finish_reason="stop")],
         ])
-        view = self._limited_view(read=1)
+        view = self._limited_view(read_file=1)
         ex = FakeExecutor([ToolOutcome(ok=True, output="第一个"),
                            ToolOutcome(ok=False, output="需要人工审批，但无头模式不会自动同意")])
         _, ex, _ = run(t, executor=ex, session=FakeSession(), view=view, tools=TOOLS)
@@ -457,7 +457,7 @@ class ToolLimitCase(unittest.TestCase):
                            [StreamEnd(finish_reason="stop")]])
         ex = FakeExecutor([ToolOutcome(ok=False, output="需要人工审批")])
         _, ex, _ = run(t, executor=ex, session=FakeSession(),
-                       view=self._limited_view(read=0), tools=TOOLS)
+                       view=self._limited_view(read_file=0), tools=TOOLS)
         self.assertIn("上限 0", ex.forced[0], "0 = 每次调用都要问")
 
     def test_unlimited_never_asks(self):
@@ -466,7 +466,7 @@ class ToolLimitCase(unittest.TestCase):
                            [StreamEnd(finish_reason="stop")]])
         ex = FakeExecutor([ToolOutcome(ok=True, output="ok")] * 4)
         _, ex, _ = run(t, executor=ex, session=FakeSession(),
-                       view=self._limited_view(read=-1), tools=TOOLS)
+                       view=self._limited_view(read_file=-1), tools=TOOLS)
         self.assertEqual(len(ex.calls), 4)
         self.assertEqual(ex.forced, ["", "", "", ""], "-1 = 不限，永远不强制审批")
 
@@ -474,12 +474,12 @@ class ToolLimitCase(unittest.TestCase):
         """read 用满不影响 write：两个工具各自计数。"""
         t = FakeTransport([
             [StreamEnd(finish_reason="tool_calls",
-                       tool_calls=[call("c1", "read"), call("c2", "write", '{"path":"a"}')])],
+                       tool_calls=[call("c1", "read_file"), call("c2", "write_file", '{"path":"a"}')])],
             [StreamEnd(finish_reason="stop")],
         ])
         ex = FakeExecutor([ToolOutcome(ok=True, output="r"), ToolOutcome(ok=True, output="w")])
         _, ex, _ = run(t, executor=ex, session=FakeSession(),
-                       view=self._limited_view(read=1, write=1), tools=TOOLS)
+                       view=self._limited_view(read_file=1, write_file=1), tools=TOOLS)
         self.assertEqual(ex.forced, ["", ""], "两个工具各自计数，各用一次都没超限")
 
     def test_forced_final_round_has_no_tools(self):

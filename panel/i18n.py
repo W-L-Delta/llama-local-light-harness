@@ -169,7 +169,7 @@ def localize_tool_result(name: str, result, lang: str = "zh"):
     """只翻译写/改/删的成功回执；文件正文、shell 输出、搜索结果不动。"""
     if lang != "en" or not isinstance(result, dict):
         return result
-    if name not in ("write", "edit", "delete"):
+    if name not in ("write_file", "edit_file", "delete_file", "move_file"):
         return result
     key = "output" if isinstance(result.get("output"), str) else "result"
     value = result.get(key)
@@ -179,12 +179,15 @@ def localize_tool_result(name: str, result, lang: str = "zh"):
         ("已写入 ", "Wrote "),
         ("已追加 ", "Appended to "),
         ("已修改 ", "Edited "),
+        ("已删除空目录 ", "Deleted empty directory "),
         ("已删除 ", "Deleted "),
+        ("已移动 ", "Moved "),
     ):
         if value.startswith(prefix):
             value = repl + value[len(prefix):]
             break
     value = re.sub(r"（(\d+) 字符）", r"(\1 chars)", value)
+    value = re.sub(r"（(\d+) 行，(\d+) 字节）", r"(\1 lines, \2 bytes)", value)
     result[key] = value
     return result
 

@@ -155,13 +155,16 @@ class I18nTests(unittest.TestCase):
 
     def test_tool_result(self):
         result = {"ok": True, "result": "已写入 C:\\a.txt（3 字符）"}
-        out = i18n.localize_tool_result("write", result, "en")
+        out = i18n.localize_tool_result("write_file", result, "en")
         self.assertTrue(out["result"].startswith("Wrote "))
         self.assertIn("C:\\a.txt", out["result"])
         # 读文件内容不翻译
         content = {"ok": True, "result": "已写入 只是文件内容"}
-        self.assertEqual(i18n.localize_tool_result("read", content, "en")["result"],
+        self.assertEqual(i18n.localize_tool_result("read_file", content, "en")["result"],
                          "已写入 只是文件内容")
+        moved = {"ok": True, "output": "已写入 C:\\a.txt（2 行，10 字节）"}
+        self.assertEqual(i18n.localize_tool_result("write_file", moved, "en")["output"],
+                         "Wrote C:\\a.txt(2 lines, 10 bytes)")
 
 
 if __name__ == "__main__":

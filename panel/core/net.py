@@ -93,11 +93,13 @@ def _resolve_checked(host: str, port: int) -> list[str]:
     return addrs
 
 
-def _split_checked_url(url: str, *, trusted_local: bool = False):
+def _split_checked_url(url: str, *, trusted_local: bool = False,
+                       force_block_private: bool = False):
     """校验 URL，返回 (clean_url, host, port, addrs)。
 
     addrs 只在「需要拦截内网」时有值：即接下来直连时要钉住的已校验 IP 列表
     （trusted_local / block_private=False 时为空，走普通 urllib 路径）。
+    force_block_private=True 给 http_request 用：无论 [web] 配置如何都必须挡内网。
     """
     url = (url or "").strip()
     if not url:
@@ -115,7 +117,7 @@ def _split_checked_url(url: str, *, trusted_local: bool = False):
         raise SSRFBlocked(f"禁止访问本机/内网主机：{host}")
     port = parsed.port or (443 if parsed.scheme == "https" else 80)
     addrs: list[str] = []
-    if not trusted_local and WEB.get("block_private", True):
+    if not trusted_local and (force_block_private or WEB.get("block_private", True)):
         addrs = _resolve_checked(host, port)
     return parsed.geturl(), host, port, addrs
 
@@ -231,6 +233,125 @@ def _pinned_get(url: str, host: str, port: int, addrs: list[str],
     if last_exc is not None:
         raise last_exc
     raise OSError(f"连接失败：{url}")
+
+
+# --------------------------------------------------------------------------
+# http_request：任意方法、不跟随重定向、永远只允许公网且钉住解析 IP
+# --------------------------------------------------------------------------
+HTTP_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
+HTTP_TIMEOUT = 20.0
+HTTP_MAX_RESPONSE = 256 * 1024
+HTTP_MAX_REQUEST_BYTES = 256 * 1024
+
+
+def _pinned_request(method: str, url: str, host: str, port: int, addrs: list[str],
+                    timeout: float, headers: dict, body: bytes | None,
+                    max_bytes: int):
+    """单次请求（不跟随重定向）；返回 (status, reason, headers, raw, truncated)。"""
+    parsed = urllib.parse.urlsplit(url)
+    target = parsed.path or "/"
+    if parsed.query:
+        target += "?" + parsed.query
+    connect_host = _host_ascii(host)
+    last_exc: Exception | None = None
+    for ip in addrs:
+        conn = None
+        try:
+            if parsed.scheme == "https":
+                conn = _PinnedHTTPSConnection(
+                    connect_host, port, ip, timeout=timeout,
+                    context=ssl.create_default_context())
+            else:
+                conn = _PinnedHTTPConnection(connect_host, port, ip, timeout=timeout)
+            conn.request(method, target, body=body, headers=headers)
+            resp = conn.getresponse()
+            raw = resp.read(max_bytes + 1)
+            truncated = len(raw) > max_bytes
+            if truncated:
+                raw = raw[:max_bytes]
+            return resp.status, str(resp.reason or ""), dict(resp.getheaders()), raw, truncated
+        except (OSError, http.client.HTTPException, ssl.SSLError) as exc:
+            last_exc = exc
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:  # noqa: BLE001
+                    pass
+            continue
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:  # noqa: BLE001
+                    pass
+    if last_exc is not None:
+        raise last_exc
+    raise OSError(f"连接失败：{url}")
+
+
+def _http_charset(ctype: str) -> str | None:
+    m = re.search(r"charset\s*=\s*[\"']?([^;\"'\s]+)", str(ctype or ""), re.I)
+    return m.group(1) if m else None
+
+
+def _http_body_text(raw: bytes, ctype: str) -> str:
+    """文本响应解码；明显二进制只给占位，不把乱码塞给模型。"""
+    low = str(ctype or "").lower()
+    textual = (not low or low.startswith("text/")
+               or any(x in low for x in ("json", "xml", "javascript",
+                                         "x-www-form-urlencoded", "yaml")))
+    if raw and not textual:
+        return f"[二进制响应，已省略 {len(raw)} 字节]"
+    if raw and b"\x00" in raw[:2048]:
+        return f"[二进制响应，已省略 {len(raw)} 字节]"
+    return _decode(raw, _http_charset(ctype))
+
+
+def http_request(url: str, *, method: str = "GET", headers: dict | None = None,
+                 body: bytes | None = None, timeout: float = HTTP_TIMEOUT,
+                 max_bytes: int = HTTP_MAX_RESPONSE) -> dict:
+    """发送单次原始 HTTP 请求。禁止 localhost/内网，不使用系统代理、不自动重定向。"""
+    method = str(method or "GET").strip().upper()
+    if method not in HTTP_METHODS:
+        raise ValueError(f"method 只能是 {'/'.join(HTTP_METHODS)}")
+    base_headers = {
+        "User-Agent": UA,
+        "Accept": "*/*",
+        "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+        "Accept-Encoding": "identity",
+        "Connection": "close",
+    }
+    if headers:
+        base_headers.update({str(k): str(v) for k, v in headers.items()})
+    # 强制挡内网，且永远走钉 IP 路径（即使系统配置了代理/关闭了 block_private）。
+    cur, host, port, addrs = _split_checked_url(url, force_block_private=True)
+    status, reason, resp_headers, raw, truncated = _pinned_request(
+        method, cur, host, port, addrs, float(timeout), base_headers, body, int(max_bytes))
+    ctype = resp_headers.get("Content-Type") or resp_headers.get("content-type") or ""
+    return {
+        "status": int(status), "reason": reason, "headers": resp_headers,
+        "raw_bytes": len(raw), "truncated": bool(truncated), "content_type": ctype,
+        "text": _http_body_text(raw, ctype), "url": cur,
+    }
+
+
+def format_http_response(result: dict) -> str:
+    """把 http_request 的结果格式化成模型友好的纯文本。"""
+    headers = result.get("headers") or {}
+    lower = {str(k).lower(): str(v) for k, v in headers.items()}
+    lines = [
+        f"HTTP {int(result.get('status') or 0)} {str(result.get('reason') or '').strip()}".rstrip(),
+        f"Content-Type: {result.get('content_type') or '(none)'}",
+        f"Bytes: {int(result.get('raw_bytes') or 0)}（truncated: "
+        f"{'true' if result.get('truncated') else 'false'}）",
+    ]
+    for key, label in (("location", "Location"), ("retry-after", "Retry-After")):
+        value = lower.get(key)
+        if value:
+            lines.append(f"{label}: {value}")
+    lines.append("")
+    lines.append(str(result.get("text") or ""))
+    return "\n".join(lines).rstrip()
 
 
 # --------------------------------------------------------------------------

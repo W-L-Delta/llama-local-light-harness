@@ -1,14 +1,18 @@
 # -*- coding: utf-8 -*-
-"""本地工具的静态目录：schema、权限分级、中英文描述与 level/catalog 查询。
+"""本地工具的静态目录：schema、权限分级、工具档位、中英文描述与查询。
 
 是工具名称/分类/参数的唯一来源；``tools.py`` 只保留执行器与分发。本模块不执行工具。
+
+两层概念分开：
+- level（off/read/write/full）是**授权闸门**，决定当前会话有没有资格调用；
+- tools_tier（tier1/tier2/tier3/custom）是**模型适配面**，按模型能力选择给它看的
+  工具集合。档位不是权限：每个档位都跨 read/write/full 有工具（档 1 也有 run_command）。
 """
 from __future__ import annotations
 
 import os
 
 from core.platform import IS_WIN
-from core.webconf import WEB
 
 LEVELS = {"off": 0, "read": 1, "write": 2, "full": 3}
 CREATE_NO_WINDOW = 0x08000000 if os.name == "nt" else 0   # POSIX 下传非 0 会 ValueError
@@ -21,18 +25,19 @@ SHELL_HEAD, SHELL_TAIL = 80, 40     # shell 输出只留头 80 行 + 尾 40 行�
 # 工具分类的唯一来源（审计 S1/Q3）：`/api/tools` 的 catalog 直接下发 kind，
 # 前端不再自己维护一份映射（两份映射漂移过：approval 与 tools-policy 各改一半）。
 TOOL_KIND = {
-    "list": "read", "read": "read", "glob": "read", "grep": "read",
-    "write": "write", "edit": "write", "delete": "delete",
-    "web_search": "web", "web_fetch": "web",
-    "shell": "exec",
-    "apply_patch": "write",
-    "todo": "read",
+    "list_dir": "read", "read_file": "read", "glob": "read", "grep": "read",
+    "write_file": "write", "edit_file": "write", "delete_file": "delete",
+    "move_file": "move", "apply_patch": "write",
+    "web_search": "web", "web_fetch": "web", "http_request": "http",
+    "run_command": "exec", "run_python": "exec",
+    "system_info": "read", "get_time": "read", "todo_write": "read",
+    "ask_user": "ask",
 }
 
 # name, required level, approval, description, JSON schema
 TOOLS = [
     {
-        "name": "list",
+        "name": "list_dir",
         "level": "read",
         "approval": False,
         "desc": "列出目录里的文件和子目录（相对工作区）",
@@ -42,10 +47,10 @@ TOOLS = [
         },
     },
     {
-        "name": "read",
+        "name": "read_file",
         "level": "read",
         "approval": False,
-        "desc": "读取文本文件内容，可按行范围截取",
+        "desc": "读取文本文件内容，可按行范围截取（输出带行号）",
         "params": {
             "type": "object",
             "properties": {
@@ -83,10 +88,10 @@ TOOLS = [
         },
     },
     {
-        "name": "write",
+        "name": "write_file",
         "level": "write",
         "approval": True,
-        "desc": "写入文件：默认覆盖；append=true 时追加到末尾（长文分章写用这个，需要批准）",
+        "desc": "写入文件：默认覆盖；append=true 时追加到末尾（长文分章写用这个，需要批准；写后返回行数与字节数）",
         "params": {
             "type": "object",
             "properties": {
@@ -112,7 +117,7 @@ TOOLS = [
         },
     },
     {
-        "name": "todo",
+        "name": "todo_write",
         "level": "read",
         "approval": False,
         "desc": "会话待办清单：set 覆盖整表、list 查看（长任务用，不写工作区）",
@@ -134,7 +139,7 @@ TOOLS = [
         },
     },
     {
-        "name": "edit",
+        "name": "edit_file",
         "level": "write",
         "approval": True,
         "desc": "把文件里的一段文本替换成新文本（需要批准）",
@@ -149,10 +154,10 @@ TOOLS = [
         },
     },
     {
-        "name": "delete",
+        "name": "delete_file",
         "level": "write",
         "approval": True,
-        "desc": "删除一个文件（需要批准）",
+        "desc": "删除一个文件或空目录（需要批准；只允许工作区内）",
         "params": {
             "type": "object",
             "properties": {"path": {"type": "string"}},
@@ -163,7 +168,6 @@ TOOLS = [
         "name": "web_search",
         "level": "read",
         "approval": False,
-        "web": True,
         "desc": "联网搜索（Bing），返回若干条标题+链接+摘要。中文查询请用空格分隔关键词、去掉年份和口语词，例如「黄仁勋 辞职」；长句或不加空格容易搜不到",
         "params": {
             "type": "object",
@@ -178,7 +182,6 @@ TOOLS = [
         "name": "web_fetch",
         "level": "read",
         "approval": False,
-        "web": True,
         "desc": "抓取一个网页并提取正文（纯文本）",
         "params": {
             "type": "object",
@@ -187,7 +190,7 @@ TOOLS = [
         },
     },
     {
-        "name": "shell",
+        "name": "run_command",
         "level": "full",
         "approval": True,
         "desc": ("在本机执行一条 PowerShell 命令（需要批准）。环境提示："
@@ -202,31 +205,183 @@ TOOLS = [
             "required": ["command"],
         },
     },
+    {
+        "name": "move_file",
+        "level": "write",
+        "approval": True,
+        "desc": "移动或重命名文件/空目录（需要批准；只允许工作区内，目标已存在则报错）",
+        "params": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "源文件或目录（相对工作区）"},
+                "destination": {"type": "string", "description": "目标路径（相对工作区）"},
+            },
+            "required": ["path", "destination"],
+        },
+    },
+    {
+        "name": "run_python",
+        "level": "full",
+        "approval": True,
+        "desc": "执行一段 Python 代码（需要批准；通过 stdin 传入，不经 shell 拼引号；与 run_command 同一沙箱，cwd 为工作区）",
+        "params": {
+            "type": "object",
+            "properties": {"code": {"type": "string", "description": "完整 Python 源码；结果用 print 输出"}},
+            "required": ["code"],
+        },
+    },
+    {
+        "name": "system_info",
+        "level": "read",
+        "approval": False,
+        "desc": "查询本机系统信息：OS/架构、CPU、内存、GPU 名称与显存、磁盘剩余空间（只读）",
+        "params": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "get_time",
+        "level": "read",
+        "approval": False,
+        "desc": "获取当前本地时间和 UTC 时间（带时区）",
+        "params": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "ask_user",
+        "level": "read",
+        "approval": False,
+        "desc": "只在关键信息缺失且无法从上下文/文件/工具结果中得到时，向用户提出一个简短、具体的问题并等待回答。一次只问一个问题；优先给 2–6 个简短选项。能从文件读到的不要问；不要用它征求执行许可或闲聊。",
+        "params": {
+            "type": "object",
+            "properties": {
+                "question": {"type": "string", "description": "要问用户的一个问题，尽量短、具体"},
+                "options": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "可选：2–6 个简短答案，用户仍可自由回答",
+                },
+            },
+            "required": ["question"],
+        },
+    },
+    {
+        "name": "http_request",
+        "level": "full",
+        "approval": True,
+        "desc": "向公网 http/https 服务发送原始 HTTP 请求（需要批准；只允许公网地址，禁止 localhost/内网；不自动跟随重定向、不自动重试）。返回状态码、关键响应头和响应体；GET/POST/PUT/PATCH/DELETE。",
+        "params": {
+            "type": "object",
+            "properties": {
+                "method": {"type": "string", "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"]},
+                "url": {"type": "string", "description": "http/https 公网 URL"},
+                "headers": {
+                    "type": "object",
+                    "additionalProperties": {"type": "string"},
+                    "description": "可选请求头（如 Authorization、Content-Type）",
+                },
+                "body": {"type": "string", "description": "可选原始请求体；与 json 二选一"},
+                "json": {"description": "可选 JSON 值（对象或数组），自动序列化并默认补 Content-Type: application/json；与 body 二选一"},
+            },
+            "required": ["method", "url"],
+        },
+    },
 ]
 
 BY_NAME = {t["name"]: t for t in TOOLS}
 
+# 工具档位是「按模型能力适配的工具面」，不是授权上限：
+# tier1 小模型、tier2 中等模型、tier3 完整、custom 用户手选。
+# 每个档位都跨 read/write/full（档 1 也含 write_file/edit_file/run_command）。
+TOOL_TIERS = ("tier1", "tier2", "tier3", "custom")
+TIER_LABELS = {"tier1": "档 1", "tier2": "档 2", "tier3": "档 3", "custom": "自定义"}
+
+_TIER1 = (
+    "get_time", "read_file", "list_dir", "write_file", "edit_file",
+    "run_command", "web_search", "web_fetch",
+)
+_TIER2_EXTRA = (
+    "glob", "grep", "move_file", "delete_file", "system_info",
+)
+TIER_TOOLS = {
+    "tier1": frozenset(_TIER1),
+    "tier2": frozenset(_TIER1 + _TIER2_EXTRA),
+    # 完整档就是全部已注册工具（以后新增的工具也自动在档 3）
+    "tier3": frozenset(BY_NAME),
+}
+
+
+def normalize_custom_tools(raw) -> tuple[str, ...]:
+    """把配置/请求里的自定义工具名单归一成目录顺序、去重、只保留已知工具。"""
+    if isinstance(raw, str):
+        parts = raw.split(",")
+    elif isinstance(raw, (list, tuple)):
+        parts = list(raw)
+    else:
+        parts = []
+    wanted = {str(x or "").strip() for x in parts if str(x or "").strip()}
+    return tuple(t["name"] for t in TOOLS if t["name"] in wanted)
+
+
+def tier_tool_names(tier: str, custom=()) -> tuple[str, ...]:
+    """档位/自定义名单 → 该卡的候选工具名（顺序跟随目录）。"""
+    key = str(tier or "").strip().lower()
+    if key == "custom":
+        return normalize_custom_tools(custom)
+    names = TIER_TOOLS.get(key)
+    if names is None:
+        return ()
+    return tuple(t["name"] for t in TOOLS if t["name"] in names)
+
+
+def tier_catalog() -> list[dict]:
+    """给控制台/API 的档位清单（custom 单独由完整目录勾选）。"""
+    return [
+        {"id": key, "label": TIER_LABELS[key],
+         "tools": list(tier_tool_names(key))}
+        for key in ("tier1", "tier2", "tier3")
+    ]
+
+
+def suggest_tool_tier(params_b: float, experts: int = 0) -> str:
+    """按模型能力给默认档位的初始建议；用户可以随时改，不是硬规则。"""
+    try:
+        size = float(params_b or 0.0)
+    except (TypeError, ValueError):
+        size = 0.0
+    try:
+        n_experts = int(experts or 0)
+    except (TypeError, ValueError):
+        n_experts = 0
+    if size > 0 and size <= 4.0:
+        return "tier1"
+    if size >= 30.0 or (n_experts > 1 and size >= 20.0):
+        return "tier3"
+    return "tier2"
+
 
 def _tool_available(t: dict) -> bool:
-    if t.get("web") and not WEB.get("enabled"):
-        return False
+    # 联网开关已移除：所有已注册工具是否可见只由档位/权限决定。
     return True
 
 
 
 # 英文一句话描述（控制台英文界面用；模型看到的仍是上面的 desc）
 DESC_EN = {
-    "list": "List a directory",
-    "read": "Read a text file (offset/limit supported)",
+    "list_dir": "List a directory",
+    "read_file": "Read a text file with line numbers (offset/limit supported)",
     "glob": "Find files by glob pattern",
     "grep": "Search file contents by regex",
-    "todo": "Per-conversation checklist (set/list); not written to the workspace",
-    "write": "Write a file (overwrite, or append with append=true)",
-    "edit": "Replace a snippet in a file",
+    "todo_write": "Per-conversation checklist (set/list); not written to the workspace",
+    "write_file": "Write a file (overwrite, or append with append=true); returns lines and bytes",
+    "edit_file": "Replace a snippet in a file",
     "apply_patch": "Apply a unified diff atomically to an existing file",
-    "delete": "Delete a file or directory",
-    "shell": ("Run a PowerShell command (approval required). Environment: sandbox may have no network (L2/L3); node/git may be absent from PATH; in Windows PowerShell 5.1 curl aliases Invoke-WebRequest (use curl.exe); exit is the process exit code only and may stay 0 after multi-statement/try-catch commands swallow errors—check the output." if IS_WIN
+    "delete_file": "Delete a file or empty directory (approval required; workspace only)",
+    "move_file": "Move or rename a file or empty directory (approval required; workspace only; target must not exist)",
+    "run_command": ("Run a PowerShell command (approval required). Environment: sandbox may have no network (L2/L3); node/git may be absent from PATH; in Windows PowerShell 5.1 curl aliases Invoke-WebRequest (use curl.exe); exit is the process exit code only and may stay 0 after multi-statement/try-catch commands swallow errors—check the output." if IS_WIN
               else "Run a shell command (approval required). Environment: sandbox may have no network (L2/L3); exit is the process exit code only and may stay 0 after multi-statement/try-catch commands swallow errors—check the output."),
+    "run_python": "Run a Python snippet (approval required; fed via stdin inside the same sandbox; cwd is the workspace)",
+    "system_info": "Read host system info: OS/arch, CPU, memory, GPU name/VRAM, free disk",
+    "get_time": "Get the current local time and UTC, with timezone",
+    "ask_user": "Ask the user one short clarifying question when key information is missing and cannot be obtained from context, files or tools. One question at a time; prefer 2–6 short options. Do not use it for permission approval or small talk.",
+    "http_request": "Send a raw HTTP request to a public http/https endpoint (approval required; public addresses only, localhost/private networks blocked; no automatic redirects or retries). Returns status, selected headers and body; supports GET/POST/PUT/PATCH/DELETE.",
     "web_search": "Search the web",
     "web_fetch": "Fetch a web page or PDF text",
 }

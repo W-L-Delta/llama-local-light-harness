@@ -20,20 +20,20 @@ class OutsidePathsTest(unittest.TestCase):
         self.ws.mkdir()
 
     def test_relative_escape_is_resolved(self):
-        paths = approval._outside_paths("write", {"path": "../secret.txt"}, str(self.ws))
+        paths = approval._outside_paths("write_file", {"path": "../secret.txt"}, str(self.ws))
         self.assertEqual(len(paths), 1)
         self.assertTrue(paths[0].endswith("secret.txt"))
         self.assertNotIn("..", paths[0])
 
     def test_inside_path_has_no_outside_paths(self):
-        self.assertEqual(approval._outside_paths("write", {"path": "a.txt"}, str(self.ws)), [])
+        self.assertEqual(approval._outside_paths("write_file", {"path": "a.txt"}, str(self.ws)), [])
 
     def test_non_write_tools_are_ignored(self):
-        self.assertEqual(approval._outside_paths("read", {"path": "../x"}, str(self.ws)), [])
+        self.assertEqual(approval._outside_paths("read_file", {"path": "../x"}, str(self.ws)), [])
 
     def test_check_reason_contains_real_path(self):
         with mock.patch.object(approval, "_ask_mode", lambda role: "never"):
-            info = approval.check("c", "write", {"path": "../secret.txt"},
+            info = approval.check("c", "write_file", {"path": "../secret.txt"},
                                   "full", "", str(self.ws))
         self.assertTrue(info.get("outside"))
         self.assertIn("secret.txt", info.get("reason", ""))

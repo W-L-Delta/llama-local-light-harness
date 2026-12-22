@@ -1,10 +1,11 @@
 """本地模型的工具执行器（照 DSH 的权限分级做的简化版）。
 
-分级：
+权限分级（与模型适配档位无关）：
     off   关闭
-    read  只读：list / read / glob / grep
-    write 工作区写入：+ write / edit / delete（路径必须在工作区内）
-    full  完全访问：+ shell 命令，且允许访问工作区外的路径
+    read  只读：list_dir / read_file / glob / grep / system_info / get_time / web_* / todo_write
+    write 工作区写入：+ write_file / edit_file / apply_patch / delete_file / move_file
+    full  完全访问：+ run_command / run_python / http_request，且允许文件工具访问工作区外的路径
+          （delete_file / move_file 例外：永远只允许工作区内）
 
 所有写操作与命令执行在对话程序里都会先弹审批框，点了才真正执行。
 
@@ -24,10 +25,14 @@ from __future__ import annotations
 
 import fnmatch
 import os
+import platform
 import re
+import shutil
+import sys
 import tempfile
 import subprocess
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 from core.fetch import web_fetch
@@ -55,11 +60,18 @@ from tools_catalog import (
     _tool_available,
     catalog,
     level_of,
+    tier_catalog,
+    tier_tool_names,
     tools_for,
 )
 
 def _resolve(workspace: str, rel: str, level: str) -> Path:
     return resolve_path(workspace, rel, allow_outside=level_of(level) >= LEVELS["full"])
+
+
+def _resolve_inside(workspace: str, rel: str) -> Path:
+    """永远只允许工作区内：move_file / delete_file 连 full 也不越界。"""
+    return resolve_path(workspace, rel, allow_outside=False)
 
 
 def _is_sandbox_tmp(path: Path, root: Path) -> bool:
@@ -164,10 +176,10 @@ def _run_shell(cmd: str, workspace: str) -> tuple[int, str, bool]:
 # 每个工具一个 handler：返回 str（成功输出，由 run() 统一 _clip）或 dict
 # （_err(...) 错误；todo 返回 apply_action 的原始结构）。run() 只做鉴权与分发。
 # --------------------------------------------------------------------------
-def _tool_list(args: dict, workspace: str, level: str, web_ok: bool | None = None):
+def _tool_list_dir(args: dict, workspace: str, level: str, web_ok: bool | None = None):
     target = _resolve(workspace, args.get("path") or ".", level)
     if not target.is_dir():
-        return _err("list", f"不是目录：{target}", "先 list 它的上一级，或去掉路径里最后的文件名再试")
+        return _err("list_dir", f"不是目录：{target}", "先用 list_dir 看上一级，或去掉路径里最后的文件名再试")
     entries = sorted((e for e in target.iterdir() if not e.name.startswith(SANDBOX_TMP_PREFIX)),
                      key=lambda x: (x.is_file(), x.name.lower()))
     lines = []
@@ -185,13 +197,13 @@ def _tool_list(args: dict, workspace: str, level: str, web_ok: bool | None = Non
     return "\n".join(lines) or "（空目录）"
 
 
-def _tool_read(args: dict, workspace: str, level: str, web_ok: bool | None = None):
+def _tool_read_file(args: dict, workspace: str, level: str, web_ok: bool | None = None):
     target = _resolve(workspace, args.get("path") or "", level)
     if not target.is_file():
-        return _err("read", f"文件不存在：{target}", "先用 glob 找文件名，或 list 看看目录里有什么")
+        return _err("read_file", f"文件不存在：{target}", "先用 glob 找文件名，或 list_dir 看看目录里有什么")
     if target.stat().st_size > MAX_READ_BYTES:
-        return _err("read", f"文件太大（{target.stat().st_size} B），请用 grep 或分段读",
-                    "用 grep 定位行号，再用 read 的 offset/limit 分段读")
+        return _err("read_file", f"文件太大（{target.stat().st_size} B），请用 grep 或分段读",
+                    "用 grep 定位行号，再用 read_file 的 offset/limit 分段读")
     # 文件内容同样可能是中文 Windows 的 GBK/ANSI：统一 decode_bytes，
     # 避免读出来的汉字全变 U+FFFD（edit 仍然严格拒绝非 UTF-8，不会把文件写坏）。
     text = decode_bytes(target.read_bytes())
@@ -263,11 +275,11 @@ def _tool_grep(args: dict, workspace: str, level: str, web_ok: bool | None = Non
     return f"命中 {len(hits)} 处，扫描 {scanned} 个文件{extra}\n" + "\n".join(hits)
 
 
-def _tool_write(args: dict, workspace: str, level: str, web_ok: bool | None = None):
+def _tool_write_file(args: dict, workspace: str, level: str, web_ok: bool | None = None):
     target = _resolve(workspace, args.get("path") or "", level)
     if target.is_dir():
-        return _err("write", f"这是一个目录，需要给出带文件名的路径：{target}",
-                    "整篇覆盖用 write，追加用 append=true")
+        return _err("write_file", f"这是一个目录，需要给出带文件名的路径：{target}",
+                    "整篇覆盖用 write_file，追加用 append=true")
     target.parent.mkdir(parents=True, exist_ok=True)
     content = args.get("content") or ""
     append = bool(args.get("append"))
@@ -281,9 +293,11 @@ def _tool_write(args: dict, workspace: str, level: str, web_ok: bool | None = No
             if last and last not in ("\n", "\r") and not content.startswith("\n"):
                 fh.write("\n")
             fh.write(content)
-        return f"已追加 {target}（{len(content)} 字符）"
+        data = content.encode("utf-8")
+        return f"已追加 {target}（{len(content.splitlines())} 行，{len(data)} 字节）"
     target.write_text(content, encoding="utf-8")
-    return f"已写入 {target}（{len(content)} 字符）"
+    data = content.encode("utf-8")
+    return f"已写入 {target}（{len(content.splitlines())} 行，{len(data)} 字节）"
 
 
 def _tool_apply_patch(args: dict, workspace: str, level: str, web_ok: bool | None = None):
@@ -292,16 +306,16 @@ def _tool_apply_patch(args: dict, workspace: str, level: str, web_ok: bool | Non
     creating = not target.is_file()
     if creating and not is_create_patch(args.get("patch") or ""):
         return _err("apply_patch", f"文件不存在：{target}",
-                    "新建空文件用 write；apply_patch 只在纯新增补丁（@@ -0,0 且只有 + 行）时建文件")
+                    "新建空文件用 write_file；apply_patch 只在纯新增补丁（@@ -0,0 且只有 + 行）时建文件")
     if not creating and target.stat().st_size > MAX_READ_BYTES:
-        return _err("apply_patch", "文件太大，apply_patch 只适合改文本", "用 write 或分段 edit")
+        return _err("apply_patch", "文件太大，apply_patch 只适合改文本", "用 write_file 或分段 edit_file")
     raw = target.read_bytes() if not creating else b""
     bom = (not creating) and raw.startswith(b"\xef\xbb\xbf")
     try:
         old = raw.decode("utf-8-sig")
     except UnicodeDecodeError:
         return _err("apply_patch", "文件不是 UTF-8，apply_patch 不转码以免写坏",
-                    "这类文件请先转成 UTF-8，或用 shell 处理")
+                    "这类文件请先转成 UTF-8，或用 run_command 处理")
     try:
         new = apply_unified(old, args.get("patch") or "")
     except PatchError as exc:
@@ -320,7 +334,7 @@ def _tool_apply_patch(args: dict, workspace: str, level: str, web_ok: bool | Non
     return f"已应用补丁：{target}（{len(new.splitlines())} 行）"
 
 
-def _tool_todo(args: dict, workspace: str, level: str, web_ok: bool | None = None):
+def _tool_todo_write(args: dict, workspace: str, level: str, web_ok: bool | None = None):
     from core.todo import TodoError, apply_action
     try:
         # 返回 apply_action 的原始结构（含 items/version），不经 _clip 包装
@@ -328,13 +342,13 @@ def _tool_todo(args: dict, workspace: str, level: str, web_ok: bool | None = Non
                             args.get("action") or "list", args.get("items"),
                             args.get("base_version"))
     except TodoError as exc:
-        return _err("todo", str(exc), "items 形如 [{text, done}]；action=set 覆盖、list 查看")
+        return _err("todo_write", str(exc), "items 形如 [{text, done}]；action=set 覆盖、list 查看")
 
 
-def _tool_edit(args: dict, workspace: str, level: str, web_ok: bool | None = None):
+def _tool_edit_file(args: dict, workspace: str, level: str, web_ok: bool | None = None):
     target = _resolve(workspace, args.get("path") or "", level)
     if not target.is_file():
-        return _err("edit", f"文件不存在：{target}", "先用 glob 找文件名，或 list 看看目录")
+        return _err("edit_file", f"文件不存在：{target}", "先用 glob 找文件名，或 list_dir 看看目录")
     old = args.get("old") or ""
     new = args.get("new") or ""
     # DATA-01：按字节编辑，绝不用 UTF-8 + errors="replace" 把整份文件重编码。
@@ -348,11 +362,11 @@ def _tool_edit(args: dict, workspace: str, level: str, web_ok: bool | None = Non
         text = raw.decode("utf-8")
     except UnicodeDecodeError as exc:
         return _err(
-            "edit",
+            "edit_file",
             f"文件不是 UTF-8 编码（第 {exc.start} 字节：{exc.reason}），"
-            "edit 已拒绝修改：整份按 UTF-8 重写会把内容变成乱码",
+            "edit_file 已拒绝修改：整份按 UTF-8 重写会把内容变成乱码",
             "先让用户把文件转成 UTF-8（如 iconv / 编辑器另存为 UTF-8），"
-            "确认编码后再改；不要用 write 整篇覆盖非 UTF-8 文件",
+            "确认编码后再改；不要用 write_file 整篇覆盖非 UTF-8 文件",
         )
     # read 工具会把 CRLF 显示成 LF；模型复制的 old 通常是 LF。匹配时统一成 LF，
     # 写回时再恢复 CRLF——既让多行 old 能命中，又不把文件行尾改成 LF。
@@ -362,8 +376,8 @@ def _tool_edit(args: dict, workspace: str, level: str, web_ok: bool | None = Non
     match_new = new.replace("\r\n", "\n")
     hits = match_text.count(match_old) if match_old else 0
     if not match_old or hits != 1:
-        return _err("edit", f"原文本需要唯一匹配，实际命中 {hits} 次",
-                    "先 read 出来精确复制原文（含缩进和标点）；命中多次就多带几行上下文")
+        return _err("edit_file", f"原文本需要唯一匹配，实际命中 {hits} 次",
+                    "先用 read_file 读出精确原文（含缩进和标点）；命中多次就多带几行上下文")
     out_text = match_text.replace(match_old, match_new, 1)
     if crlf:
         out_text = out_text.replace("\n", "\r\n")
@@ -371,33 +385,58 @@ def _tool_edit(args: dict, workspace: str, level: str, web_ok: bool | None = Non
     return f"已修改 {target}"
 
 
-def _tool_delete(args: dict, workspace: str, level: str, web_ok: bool | None = None):
-    target = _resolve(workspace, args.get("path") or "", level)
+def _tool_delete_file(args: dict, workspace: str, level: str, web_ok: bool | None = None):
+    target = _resolve_inside(workspace, args.get("path") or "")
+    if target.resolve() == Path(workspace).resolve():
+        return _err("delete_file", "不能删除工作区根目录", "请给出工作区内要删除的文件或空目录")
+    if target.is_dir():
+        try:
+            next(target.iterdir())
+        except StopIteration:
+            pass
+        else:
+            return _err("delete_file", f"目录不是空的，拒绝递归删除：{target}",
+                        "先逐个删除里面的文件，或请用户手动处理")
+        target.rmdir()
+        return f"已删除空目录 {target}"
     if not target.is_file():
-        return _err("delete", f"只删文件，且必须存在：{target}", "删目录请让用户手动处理")
+        return _err("delete_file", f"文件不存在：{target}", "先用 list_dir 看看目录里有什么")
     target.unlink()
     return f"已删除 {target}"
 
 
+def _tool_move_file(args: dict, workspace: str, level: str, web_ok: bool | None = None):
+    src = _resolve_inside(workspace, args.get("path") or "")
+    dst = _resolve_inside(workspace, args.get("destination") or "")
+    if not src.exists():
+        return _err("move_file", f"源路径不存在：{src}", "先用 list_dir 看看目录里有什么")
+    if src.resolve() == Path(workspace).resolve():
+        return _err("move_file", "不能移动工作区根目录", "请给出工作区内的源文件或子目录")
+    if dst.exists():
+        return _err("move_file", f"目标已存在：{dst}", "换一个不存在的目标路径，move_file 不覆盖已有内容")
+    try:
+        if src.is_dir() and dst.resolve().is_relative_to(src.resolve()):
+            return _err("move_file", "不能把目录移动到它自己的子目录里", "换一个目标路径")
+    except ValueError:
+        pass
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(src), str(dst))
+    return f"已移动 {src} → {dst}"
+
+
 def _tool_web_search(args: dict, workspace: str, level: str, web_ok: bool | None = None):
-    if not (web_ok if web_ok is not None else WEB.get("enabled")):
-        return _err("web_search", "联网未开启（这张卡没开联网，[web] enabled 也是 false）",
-                    "请用户在控制台这张卡里打开联网，或把全局联网开关打开")
     return web_search(args.get("query") or "", args.get("count") or 5)
 
 
 def _tool_web_fetch(args: dict, workspace: str, level: str, web_ok: bool | None = None):
-    if not (web_ok if web_ok is not None else WEB.get("enabled")):
-        return _err("web_fetch", "联网未开启（这张卡没开联网，[web] enabled 也是 false）",
-                    "请用户在控制台这张卡里打开联网，或把全局联网开关打开")
     return web_fetch(args.get("url") or "")
 
 
-def _tool_shell(args: dict, workspace: str, level: str, web_ok: bool | None = None):
+def _tool_run_command(args: dict, workspace: str, level: str, web_ok: bool | None = None):
     cmd = args.get("command") or ""
     code, body, timed_out = _run_shell(cmd, workspace)
     if timed_out:
-        return _err("shell", f"命令超时（{SHELL_TIMEOUT} 秒）",
+        return _err("run_command", f"命令超时（{SHELL_TIMEOUT} 秒）",
                     "把命令拆小；递归/管道类命令容易超时")
     out = f"exit={code}\n" + _tidy_shell(body)
     if code != 0:
@@ -405,27 +444,177 @@ def _tool_shell(args: dict, workspace: str, level: str, web_ok: bool | None = No
     return out
 
 
+def _run_python(code: str, workspace: str) -> tuple[int, str, bool]:
+    """执行 Python 片段：代码写临时 .py 文件，python -I 直接读文件，不经 shell 拼引号。"""
+    fd, script_path = tempfile.mkstemp(prefix="llama-python-", suffix=".py")
+    os.close(fd)
+    fd2, log_path = tempfile.mkstemp(prefix="llama-python-", suffix=".log")
+    os.close(fd2)
+    timed_out = False
+    code_rc = -1
+    try:
+        Path(script_path).write_text(str(code or ""), encoding="utf-8")
+        argv = [sys.executable or "python", "-I", script_path]
+        with open(log_path, "wb") as fh:
+            proc = subprocess.Popen(
+                argv, stdout=fh, stderr=subprocess.STDOUT,
+                creationflags=CREATE_NO_WINDOW, cwd=workspace or None,
+            )
+        try:
+            code_rc = proc.wait(timeout=SHELL_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            try:
+                code_rc = proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                code_rc = -9
+            timed_out = True
+        try:
+            body = decode_bytes(Path(log_path).read_bytes())
+        except OSError:
+            body = ""
+        return code_rc, body, timed_out
+    finally:
+        for path in (script_path, log_path):
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+
+
+def _tool_run_python(args: dict, workspace: str, level: str, web_ok: bool | None = None):
+    code = args.get("code")
+    if not isinstance(code, str) or not code.strip():
+        return _err("run_python", "code 不能为空", "给一段完整的 Python 源码；用 print 输出结果")
+    rc, body, timed_out = _run_python(code, workspace)
+    if timed_out:
+        return _err("run_python", f"代码超时（{SHELL_TIMEOUT} 秒）",
+                    "把代码拆小；避免无限循环或长任务")
+    out = f"exit={rc}\n" + _tidy_shell(body)
+    if rc != 0:
+        out += "\n提示：exit≠0 表示代码运行失败，先看上面的报错"
+    return out
+
+
+def _tool_system_info(args: dict, workspace: str, level: str, web_ok: bool | None = None):
+    lines = [
+        f"OS: {platform.system()} {platform.release()} ({platform.machine()})",
+        f"Python: {platform.python_version()}",
+        f"CPU 逻辑核心: {os.cpu_count() or 0}",
+    ]
+    try:
+        from core.tuning import hardware_snapshot
+        hw = hardware_snapshot() or {}
+    except Exception as exc:  # noqa: BLE001 - 探测不到硬件也要给 OS/CPU
+        hw = {}
+        lines.append(f"硬件探测: 不可用（{type(exc).__name__}）")
+    if hw:
+        lines.extend([
+            f"GPU: {hw.get('gpu_name') or '未检测到'}",
+            f"VRAM: total={int(hw.get('vram_total_mb') or 0)} MiB, "
+            f"free~={int(hw.get('vram_free_mb') or 0)} MiB",
+            f"RAM: total={float(hw.get('ram_total_gb') or 0):.1f} GB, "
+            f"used={float(hw.get('ram_used_gb') or 0):.1f} GB",
+            f"磁盘剩余: {float(hw.get('disk_free_gb') or 0):.1f} GB",
+        ])
+    return "\n".join(lines)
+
+
+def _tool_get_time(args: dict, workspace: str, level: str, web_ok: bool | None = None):
+    now = datetime.now().astimezone()
+    utc = now.astimezone(timezone.utc)
+    return "\n".join([
+        "本地时间: " + now.strftime("%Y-%m-%d %H:%M:%S %Z (UTC%z)"),
+        "UTC: " + utc.strftime("%Y-%m-%d %H:%M:%S UTC"),
+    ])
+
+
+def _tool_ask_user(args: dict, workspace: str, level: str, web_ok: bool | None = None):
+    return _err("ask_user", "当前环境没有交互界面，不能向用户提问",
+                "请直接以文字回复用户，把问题写进最终回答并结束本轮")
+
+
+def _tool_http_request(args: dict, workspace: str, level: str, web_ok: bool | None = None):
+    from core import net
+
+    method = str(args.get("method") or "GET").strip().upper()
+    if method not in net.HTTP_METHODS:
+        return _err("http_request", f"method 只能是 {'/'.join(net.HTTP_METHODS)}：{method}",
+                    "只开放 GET/POST/PUT/PATCH/DELETE")
+    url = str(args.get("url") or "").strip()
+    if not url:
+        return _err("http_request", "url 不能为空", "给出一个 http/https 公网 URL")
+    headers = args.get("headers")
+    if headers is None:
+        headers = {}
+    if not isinstance(headers, dict):
+        return _err("http_request", "headers 必须是字符串对象", '形如 {"Content-Type":"application/json"}')
+    clean_headers = {}
+    for key, value in headers.items():
+        k = str(key or "").strip()
+        v = str(value or "")
+        if not k or not re.match(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$", k):
+            return _err("http_request", f"header 名称不合法：{k!r}", "用标准 HTTP header 名称")
+        if k.lower() in ("host", "content-length", "transfer-encoding", "connection"):
+            return _err("http_request", f"不允许自定义 {k} header", "由 http_request 自己设置这些头")
+        if any(ch in v for ch in "\r\n"):
+            return _err("http_request", f"header {k} 的值包含换行", "header 值必须是单行字符串")
+        if len(v) > 8192:
+            return _err("http_request", f"header {k} 太长", "减少 header 长度")
+        clean_headers[k] = v
+    if len(clean_headers) > 32:
+        return _err("http_request", "headers 太多（上限 32 个）", "只保留必要的请求头")
+    has_body = "body" in args and args.get("body") is not None
+    has_json = "json" in args and args.get("json") is not None
+    if has_body and has_json:
+        return _err("http_request", "body 和 json 只能给一个", "原始字符串用 body；JSON 用 json")
+    body: bytes | None = None
+    if has_json:
+        try:
+            import json as _json
+            body = _json.dumps(args.get("json"), ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        except (TypeError, ValueError) as exc:
+            return _err("http_request", f"json 无法序列化：{exc}", "给合法的 JSON 对象或数组")
+        clean_headers.setdefault("Content-Type", "application/json")
+    elif has_body:
+        raw_body = args.get("body")
+        if not isinstance(raw_body, str):
+            return _err("http_request", "body 必须是字符串", "JSON 请改用 json 参数")
+        body = raw_body.encode("utf-8")
+    if body is not None and len(body) > net.HTTP_MAX_REQUEST_BYTES:
+        return _err("http_request", f"请求体太大（上限 {net.HTTP_MAX_REQUEST_BYTES} 字节）", "减少 body/json 体积")
+    try:
+        result = net.http_request(url, method=method, headers=clean_headers, body=body)
+    except net.SSRFBlocked as exc:
+        return _err("http_request", str(exc), "只允许访问公网 http/https 地址；localhost、内网和链路本地地址被禁止")
+    except ValueError as exc:
+        return _err("http_request", str(exc), "检查 URL 与方法；只支持 http/https 公网地址")
+    return net.format_http_response(result)
+
+
 HANDLERS = {
-    "list": _tool_list, "read": _tool_read, "glob": _tool_glob, "grep": _tool_grep,
-    "write": _tool_write, "apply_patch": _tool_apply_patch, "todo": _tool_todo,
-    "edit": _tool_edit, "delete": _tool_delete,
-    "web_search": _tool_web_search, "web_fetch": _tool_web_fetch, "shell": _tool_shell,
+    "list_dir": _tool_list_dir, "read_file": _tool_read_file, "glob": _tool_glob, "grep": _tool_grep,
+    "write_file": _tool_write_file, "apply_patch": _tool_apply_patch, "todo_write": _tool_todo_write,
+    "edit_file": _tool_edit_file, "delete_file": _tool_delete_file, "move_file": _tool_move_file,
+    "web_search": _tool_web_search, "web_fetch": _tool_web_fetch,
+    "run_command": _tool_run_command, "run_python": _tool_run_python,
+    "system_info": _tool_system_info, "get_time": _tool_get_time,
+    "ask_user": _tool_ask_user, "http_request": _tool_http_request,
 }
 
 
 def run(name: str, args: dict, level: str, workspace: str, web_ok: bool | None = None) -> dict:
     """执行一个工具。
 
-    ``web_ok``：这次调用所在模型卡是否允许联网。None = 用全局 [web] enabled。
-    卡上显式开了联网时，即使全局总开关是关的也放行（全局只是默认值）。
     分发：HANDLERS[name] 负责具体工具，本函数只做未知工具/权限检查、异常兜底与结果包装。
+    ``web_ok`` 仅为旧调用签名保留，联网开关已移除（是否可用只看档位/权限）。
     """
     meta = BY_NAME.get(name)
     if not meta:
         return _err(name, f"未知工具：{name}", "可用工具见系统提示词里的 tools 列表")
     if level_of(meta["level"]) > level_of(level):
         return _err(name, f"权限不足：{name} 需要 {meta['level']} 级别，当前 {level}",
-                    f"请用户把控制台的工具权限调到「{meta['level']}」或更高；只读需求用 list/read/grep 就够")
+                    f"请用户把控制台的工具权限调到「{meta['level']}」或更高；只读需求用 list_dir/read_file/grep 就够")
 
     args = args or {}
     t0 = time.time()
@@ -444,4 +633,4 @@ def run(name: str, args: dict, level: str, workspace: str, web_ok: bool | None =
     except subprocess.TimeoutExpired:
         return _err(name, f"命令超时（{SHELL_TIMEOUT} 秒）", "把命令拆小；递归/管道类命令容易超时")
     except Exception as exc:  # noqa: BLE001
-        return _err(name, f"{type(exc).__name__}: {exc}", "看看参数类型对不对；不确定就先 list/read 探一下")
+        return _err(name, f"{type(exc).__name__}: {exc}", "看看参数类型对不对；不确定就先 list_dir/read_file 探一下")

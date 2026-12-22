@@ -41,8 +41,10 @@
         if (m.empty || !m.exists) return;
         cat.push({ id: m.alias, label: m.display_name || m.label || m.alias, role: k, exists: !!m.exists,
                    family: m.family || "", avatar: m.avatar || "",
-                   vision: !!m.vision, web: m.web !== false,
+                   vision: !!m.vision,
                    tools_level: m.tools_level || "off", parallel: m.parallel || 1,
+                   tools_tier: m.tools_tier || "", tools_custom: m.tools_custom || [],
+                   tools_allowed: Array.isArray(m.tools_allowed) ? m.tools_allowed.slice() : null,
                    trust: m.trust || "standard", trust_ask: m.trust_ask || "kind",
                    trust_limits: m.trust_limits || {},
                    thinking: m.thinking || "auto",

@@ -54,7 +54,7 @@
               askHint +
               '<div class="hintx">' + I18N.t("信任等级：{trust} · {ask}<br>不是权限——权限决定能不能用，信任等级只决定问不问、每个工具每轮能用几次",
                 { trust: I18N.t(TRUST_LABEL[pol.level] || pol.level), ask: I18N.t(ASK_LABEL[pol.ask] || pol.ask) }) + '</div>' +
-              (name === "shell"
+              (name === "run_command"
                 ? '<div class="hintx" style="margin-top:10px;color:var(--danger-fg,#ffb4a8)">' + shellHint + '</div>'
                 : ""),
         ok: I18N.t("允许"), cancel: I18N.t("拒绝"), danger: risk === "high",
@@ -98,7 +98,7 @@
 
   function createdPath(tc, result) {
     const name = tc.function.name;
-    if (name !== "write" && name !== "edit") return null;
+    if (name !== "write_file" && name !== "edit_file") return null;
     const m = /已(?:写入|追加|修改)\s+([^（\n]+)/.exec(result || "");
     if (!m) return null;
     return m[1].trim();
@@ -123,17 +123,148 @@
       const h = hostOf(args.url || "");
       return { icon: "🌐", name: I18N.t("打开网页"), text: h || (args.url || ""), meta: I18N.t("已提取正文") };
     }
-    if (name === "list" || name === "glob" || name === "grep" || name === "read") {
+    if (name === "list_dir" || name === "glob" || name === "grep" || name === "read_file") {
       const what = args.path || args.pattern || "";
       return { icon: "📁", name: name, text: what, meta: I18N.t("{n} 行返回", { n: (result || "").split("\n").length }) };
     }
-    if (name === "write" || name === "edit" || name === "delete") {
-      return { icon: "✏️", name: name, text: args.path || "", meta: I18N.t("已执行") };
+    if (name === "write_file" || name === "edit_file" || name === "delete_file" || name === "move_file") {
+      return { icon: "✏️", name: name, text: args.path || args.destination || "", meta: I18N.t("已执行") };
     }
-    if (name === "shell") {
-      return { icon: "⌘", name: "shell", text: (args.command || "").slice(0, 40), meta: I18N.t("已执行") };
+    if (name === "run_command") {
+      return { icon: "⌘", name: "run_command", text: (args.command || "").slice(0, 40), meta: I18N.t("已执行") };
+    }
+    if (name === "run_python") {
+      return { icon: "🐍", name: "run_python", text: (args.code || "").slice(0, 40), meta: I18N.t("已执行") };
+    }
+    if (name === "system_info" || name === "get_time") {
+      return { icon: "🖥", name: name, text: "", meta: I18N.t("已执行") };
+    }
+    if (name === "http_request") {
+      return { icon: "🌐", name: "http_request", text: ((args.method || "GET") + " " + (args.url || "")).slice(0, 70), meta: I18N.t("已执行") };
     }
     return { icon: "🔧", name: name, text: "", meta: "" };
+  }
+
+  function askUserArgs(tc) {
+    let args = {};
+    try { args = JSON.parse((tc && tc.function && tc.function.arguments) || "{}"); } catch (e) {}
+    return {
+      question: String((args && args.question) || ""),
+      options: Array.isArray(args && args.options) ? args.options.map((x) => String(x)) : [],
+    };
+  }
+
+  function makeAskCard(action, interactive) {
+    const wrap = document.createElement("div");
+    wrap.className = "trace-row ask-row";
+    const card = document.createElement("div");
+    card.className = "ask-card";
+    card.dataset.callId = String((action && action.callId) || "");
+    card.style.cssText = "flex:1;border:1px solid var(--border,#444);border-radius:10px;padding:10px 12px;background:var(--panel2,transparent)";
+    const title = document.createElement("div");
+    title.style.cssText = "font-size:11px;color:var(--dim2);margin-bottom:5px";
+    title.textContent = I18N.t("模型想问你：");
+    const q = document.createElement("div");
+    q.className = "ask-question";
+    q.style.cssText = "font-size:13px;line-height:1.65;white-space:pre-wrap";
+    q.textContent = action && action.question ? String(action.question) : "";
+    card.appendChild(title); card.appendChild(q);
+    const options = (action && Array.isArray(action.options)) ? action.options : [];
+    if (options.length) {
+      const opts = document.createElement("div");
+      opts.className = "ask-options";
+      opts.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;margin-top:8px";
+      options.forEach((opt) => {
+        const b = document.createElement("button");
+        b.type = "button"; b.className = "btn ask-option"; b.textContent = String(opt);
+        if (!interactive) b.disabled = true;
+        opts.appendChild(b);
+      });
+      card.appendChild(opts);
+    }
+    const status = document.createElement("div");
+    status.className = "ask-status";
+    status.style.cssText = "font-size:12px;color:var(--dim);margin-top:7px;white-space:pre-wrap";
+    card.appendChild(status);
+    let input = null, send = null, cancel = null;
+    if (interactive) {
+      const row = document.createElement("div");
+      row.style.cssText = "display:flex;gap:6px;margin-top:8px;align-items:flex-end";
+      input = document.createElement("textarea");
+      input.className = "ask-answer"; input.rows = 1;
+      input.placeholder = I18N.t("输入你的回答…");
+      input.style.cssText = "flex:1;min-height:32px;max-height:120px;resize:vertical;box-sizing:border-box";
+      send = document.createElement("button"); send.type = "button"; send.className = "btn ask-send"; send.textContent = I18N.t("回答");
+      cancel = document.createElement("button"); cancel.type = "button"; cancel.className = "btn ask-cancel"; cancel.textContent = I18N.t("取消");
+      row.appendChild(input); row.appendChild(send); row.appendChild(cancel);
+      card.appendChild(row);
+    }
+    wrap.appendChild(card);
+    return { wrap, card, status, input, send, cancel };
+  }
+
+  function finishAskCard(card, status, output) {
+    if (!card) return;
+    card.querySelectorAll("button,textarea").forEach((el) => { el.disabled = true; });
+    const st = card.querySelector(".ask-status");
+    if (!st) return;
+    const text = String(output || "");
+    // 后端 tool.result 的中文协议前缀；用 Unicode 转义避免把协议哨兵当成界面文案。
+    const ansPrefix = "\u7528\u6237\u56de\u7b54\uff1a";
+    const m = text.indexOf(ansPrefix) === 0 ? [text, text.slice(ansPrefix.length)] : null;
+    st.textContent = m ? I18N.t("你的回答：") + m[1] : text;
+    st.style.color = m ? "var(--dim)" : "var(--amber)";
+  }
+
+  // 实时提问：卡片内嵌在当前回答气泡；提交后不等在这里，服务端会继续发 tool.result。
+  function showAskQuestion(bubble, action) {
+    if (!bubble || !action) return null;
+    const built = makeAskCard(action, true);
+    built.card.dataset.ticket = String(action.ticket || "");
+    const submit = async (cancel, value) => {
+      if (!action.ticket) return;
+      built.card.querySelectorAll("button,textarea").forEach((el) => { el.disabled = true; });
+      built.status.textContent = cancel ? I18N.t("正在取消…") : I18N.t("正在发送回答…");
+      try {
+        const r = await window.apiPost("/api/tools/ask/answer", cancel
+          ? { ticket: action.ticket, cancel: true }
+          : { ticket: action.ticket, answer: String(value || "").trim() });
+        if (!r || !r.ok) throw new Error((r && r.error) || I18N.t("提交回答失败"));
+        built.status.textContent = cancel ? I18N.t("已取消") : I18N.t("已提交，等待模型继续…");
+      } catch (e) {
+        built.status.textContent = (e && e.message) || I18N.t("提交回答失败");
+        built.status.style.color = "var(--amber)";
+        // 普通网络失败允许重试；过期/重复提交由服务端拒绝，重试也只会拿到明确错误。
+        built.card.querySelectorAll("button,textarea").forEach((el) => { el.disabled = false; });
+      }
+    };
+    if (built.input) built.input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(false, built.input.value); }
+    });
+    if (built.send) built.send.onclick = () => {
+      const value = (built.input && built.input.value || "").trim();
+      if (!value) { built.status.textContent = I18N.t("请输入回答"); return; }
+      submit(false, value);
+    };
+    if (built.cancel) built.cancel.onclick = () => submit(true, "");
+    built.card.querySelectorAll(".ask-option").forEach((b) => {
+      b.onclick = () => submit(false, b.textContent || "");
+    });
+    bubble.appendChild(built.wrap);
+    if (built.input && typeof built.input.focus === "function") built.input.focus();
+    return built;
+  }
+
+  function settleAskUser(bubble, action) {
+    if (!bubble || !action) return false;
+    const cards = bubble.querySelectorAll ? bubble.querySelectorAll(".ask-card") : [];
+    let card = null;
+    for (const c of cards) {
+      if (c.dataset.callId === String(action.callId || "")) { card = c; break; }
+    }
+    if (!card) return false;
+    finishAskCard(card, action.ok, action.output);
+    return true;
   }
 
   function revealFile(path) {
@@ -160,6 +291,18 @@
   // container：批量重绘时传 DocumentFragment（renderChat 末尾一次插入 + 一次滚动），
   // 不再每加一条轨迹就强制 scrollBottom。
   function renderTrace(bub, tc, result, container) {
+    if (tc && tc.function && tc.function.name === "ask_user") {
+      const args = askUserArgs(tc);
+      const built = makeAskCard({
+        callId: (tc && tc.id) || "",
+        question: args.question,
+        options: args.options,
+        ticket: "",
+      }, false);
+      finishAskCard(built.card, true, result);
+      (container || $("thread")).appendChild(built.wrap);
+      return;
+    }
     const info = traceLabel(tc, result);
     const row = document.createElement("div");
     row.className = "trace-row";
@@ -225,4 +368,6 @@
   window.revealFile = revealFile;
   window.renderFilePill = renderFilePill;
   window.renderTrace = renderTrace;
+  window.showAskQuestion = showAskQuestion;
+  window.settleAskUser = settleAskUser;
 })();

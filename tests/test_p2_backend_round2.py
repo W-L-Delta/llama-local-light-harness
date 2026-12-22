@@ -58,7 +58,7 @@ class RelativeWriteRiskTest(_TmpDirCase):
         self.addCleanup(approval._TICKETS.clear)
 
     def check(self, path):
-        return approval.check("c1", "write", {"path": path, "content": "x"},
+        return approval.check("c1", "write_file", {"path": path, "content": "x"},
                               "write", "", str(self.workspace))
 
     def test_relative_inside_stays_low_risk(self):
@@ -229,7 +229,7 @@ class ToolEncodingTest(_TmpDirCase):
 
     def test_read_gbk_file_is_not_mojibake(self):
         self._write_gbk("gbk.txt", "中文标题\r\n第二行：GBK 内容\r\n")
-        out = tools.run("read", {"path": "gbk.txt"}, "read", str(self.workspace))
+        out = tools.run("read_file", {"path": "gbk.txt"}, "read", str(self.workspace))
         self.assertTrue(out["ok"], out)
         self.assertIn("中文标题", out["output"])
         self.assertIn("第二行：GBK 内容", out["output"])
@@ -237,7 +237,7 @@ class ToolEncodingTest(_TmpDirCase):
 
     def test_utf8_file_still_reads_normally(self):
         (self.workspace / "utf8.txt").write_bytes("UTF-8 内容\n".encode("utf-8"))
-        out = tools.run("read", {"path": "utf8.txt"}, "read", str(self.workspace))
+        out = tools.run("read_file", {"path": "utf8.txt"}, "read", str(self.workspace))
         self.assertTrue(out["ok"], out)
         self.assertIn("UTF-8 内容", out["output"])
 
@@ -275,7 +275,7 @@ class ToolEncodingTest(_TmpDirCase):
     def test_edit_still_rejects_non_utf8(self):
         raw = "旧内容：中文\r\n".encode("gbk")
         path = self._write_gbk("gbk.txt", "旧内容：中文\r\n")
-        out = tools.run("edit", {"path": "gbk.txt", "old": "旧内容：中文",
+        out = tools.run("edit_file", {"path": "gbk.txt", "old": "旧内容：中文",
                                  "new": "新内容"}, "write", str(self.workspace))
         self.assertFalse(out["ok"], out)
         self.assertIn("UTF-8", out["error"])

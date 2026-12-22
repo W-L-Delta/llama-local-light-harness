@@ -7,6 +7,7 @@ from pathlib import Path
 from core.engram import validate_external
 from core.paths import normalize_raw
 from trust import DEFAULT_LIMITS
+from tools_catalog import TOOL_TIERS, normalize_custom_tools
 
 def _mmproj_warnings(model_path: Path, mm_path: Path, A, label: str) -> list[str]:
     """读模型/投影的 GGUF 元数据并比对维度；名字/维度问题只作为警告返回。"""
@@ -301,6 +302,11 @@ def post_7_models_new(h, path, payload, A):
     trust_level = str(payload.get("trust") or "").strip().lower()
     if trust_level not in A.TRUST_LEVELS:
         trust_level = suggestion["level"]
+    # 工具等级：建卡时按模型能力给推荐默认，之后用户在控制台随时可改。
+    raw_tier = str(payload.get("tools_tier") or "").strip().lower()
+    tools_tier = raw_tier if raw_tier in TOOL_TIERS else str(suggestion.get("tools_tier") or "tier2")
+    if tools_tier not in TOOL_TIERS:
+        tools_tier = "tier2"
     updates = {
         "model": {key: norm},
         "server": {"alias_" + key: label or key},
@@ -311,8 +317,12 @@ def post_7_models_new(h, path, payload, A):
             "cache_type_v": "q4_0",
             "flash_attn": "on",
             "trust": trust_level,
+            "tools_tier": tools_tier,
         },
     }
+    if tools_tier == "custom" or "tools_custom" in payload:
+        updates[key]["tools_custom"] = ",".join(
+            normalize_custom_tools(payload.get("tools_custom")))
     # MoE 新卡默认把专家放内存：否则 8G 级显卡全层上卡会在 Linux 直接启动失败，
     # Windows 也会因显存溢出占用大量共享内存。稠密模型忽略这两个字段。
     try:
@@ -402,5 +412,6 @@ def post_7_models_new(h, path, payload, A):
         return h._error(str(exc), 400)
     A.log(f"model card created: {key} <- {norm}")
     return h._json({"ok": True, "key": key, "trust": trust_level,
+                       "tools_tier": tools_tier,
                        "suggestion": suggestion, "warnings": warnings,
                        "roles": list(A.all_roles(A.parse_conf()).keys())})

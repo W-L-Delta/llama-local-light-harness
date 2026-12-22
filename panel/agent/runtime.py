@@ -42,19 +42,21 @@ def tools_signature(view: SessionView, *, perm: str = "",
 
 
 def permission_note_for(view: SessionView, *, perm: str = "",
-                        tools: Sequence[str] | None = None, persist: bool = True) -> str:
-    """权限/工具变化时返回「本轮变化提醒」；同时把提醒持久化到 `conv.toolsNotice`。
+                        tools: Sequence[str] | None = None, persist: bool = True,
+                        lang: str = "zh") -> str:
+    """权限/工具变化时返回本轮的**工具差异**提醒（语言跟随 lang）。
 
-    返回值仍只表示**本轮发生了需要展示标记的变化**（第一次见到会话只记录签名、
-    不提醒；只改信任/询问/限额时也没有文案）。模型实际每轮要带的说明请用
-    `tools_notice_for()`：本轮变化用本次文案，其余轮次沿用持久化的上一条。
+    第一次见到会话只记录签名、不提醒；只改信任/询问/限额或只改了一个不改变工具
+    列表的权限档时没有文案。签名变化仍清「同类已问过」。
+    `conv.toolsNotice` 只留作记录，**不再每轮重复注入**——每轮请求已经带当前
+    tools schema，重复旧 delta 只会浪费上下文，语言切换后还会串语言。
     `persist=False` 只读不写（CLI 没加 `--save` 时保持「不碰会话文件」的承诺）。
     """
     signature = tools_signature(view, perm=perm, tools=tools)
     previous = str(view.tools_sig or "")
     if previous == signature:
         return ""
-    notice = prompt_mod.permission_notice(previous, signature) if previous else ""
+    notice = prompt_mod.permission_notice(previous, signature, lang=lang) if previous else ""
     if not persist:
         return notice
     if not previous:
@@ -67,20 +69,12 @@ def permission_note_for(view: SessionView, *, perm: str = "",
     return notice
 
 
-def tools_notice_for(view: SessionView, change_note: str = "") -> str:
-    """本轮请求要拼进 system 的权限说明：本次变化优先，否则沿用持久化的上一条。
+def tools_notice_for(view: SessionView, change_note: str = "", lang: str = "zh") -> str:
+    """本轮 system 的工具说明：只有工具集合真正变化的这一轮返回 delta。
 
-    兼容旧会话：首次见到（还没有 toolsSig）时没有可沿用的说明；已有 toolsSig
-    但还没有 toolsNotice（旧版本升级上来）时，用当前有效工具状态补一条。
+    后续轮次由 tools schema 自身表达当前可用工具；不再沿用旧的 delta/旧语言说明。
     """
-    if change_note:
-        return str(change_note)
-    if not str(view.tools_sig or ""):
-        return ""
-    notice = str(getattr(view, "tools_notice", "") or "")
-    if notice:
-        return notice
-    return prompt_mod.tools_state_notice(view.effective_perm, view.tool_names)
+    return str(change_note or "")
 
 
 def remember_tools_notice(view: SessionView, notice: str) -> bool:
@@ -90,12 +84,13 @@ def remember_tools_notice(view: SessionView, notice: str) -> bool:
     return _store_tools_state(view.conv, view.tools_sig, notice)
 
 
-def model_tools_notice(text: str) -> str:
-    """给模型的说明加一个显式「系统提醒」抬头，避免淹没在长 system 提示里。"""
+def model_tools_notice(text: str, lang: str = "zh") -> str:
+    """给模型的说明加一个显式系统提醒抬头（语言跟随 lang）。"""
     value = str(text or "").strip()
     if not value:
         return ""
-    heading = "【系统提醒】工具设置通知：\n"
+    heading = ("[System reminder] Tool settings notice:\n" if prompt_mod.is_en_lang(lang)
+               else "【系统提醒】工具设置通知：\n")
     return heading + value if not value.startswith(heading) else value
 
 
@@ -170,10 +165,11 @@ def resolve_view(conv: str = "") -> SessionView:
 # ---------------------------------------------------------------- prompt
 
 
-def prompt_input_for(view: SessionView) -> PromptInput:
+def prompt_input_for(view: SessionView, lang: str = "zh") -> PromptInput:
     """会话设置 + 模型卡提示词 → `PromptInput`（目录清单功能已删除，不再自动注入）。"""
     settings, model_prompt = _settings_and_prompt(view)
     return PromptInput(
+        lang=str(lang or "zh"),
         model_prompt=model_prompt,
         user_system=str(settings.get("system") or ""),
         perm=view.perm,
@@ -230,7 +226,8 @@ def path_sep(path: str) -> str:
 # ---------------------------------------------------------------- 请求
 
 
-def tools_schema(view: SessionView, lang: str = "zh", level: str = ""):
+def tools_schema(view: SessionView, lang: str = "zh", level: str = "", *,
+                 interactive: bool = True):
     """按**有效档位**取工具 schema（不是 CLI/API 的上限）。
 
     `lang` 只决定工具描述用中文还是英文——目录本身仍然只有服务端那一份。
@@ -246,9 +243,12 @@ def tools_schema(view: SessionView, lang: str = "zh", level: str = ""):
 
         schema = local_tools.tools_for(level, lang) or []
         allowed = set(view.tool_names or ())
-        if allowed:
+        # 始终应用交集：空的自定义工具清单必须得到「没有工具」，不能 fail-open。
+        schema = [t for t in schema
+                  if str(((t.get("function") or {}).get("name")) or "") in allowed]
+        if not interactive:
             schema = [t for t in schema
-                      if str(((t.get("function") or {}).get("name")) or "") in allowed]
+                      if str(((t.get("function") or {}).get("name")) or "") != "ask_user"]
         return schema or None
     except Exception:  # noqa: BLE001 - 取不到就不带工具，而不是崩
         return None

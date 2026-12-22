@@ -112,12 +112,14 @@ class LevelTest(unittest.TestCase):
         self.assertFalse(st["enabled"])
 
     def test_host_tools_set(self):
-        self.assertTrue({"read", "list", "glob", "grep", "write", "edit",
-                         "apply_patch", "delete", "shell"} <= HOST_TOOLS)
+        self.assertTrue({"read_file", "list_dir", "glob", "grep", "write_file", "edit_file",
+                         "apply_patch", "delete_file", "move_file", "run_command",
+                         "run_python"} <= HOST_TOOLS)
         self.assertNotIn("web_search", HOST_TOOLS)
         self.assertNotIn("web_fetch", HOST_TOOLS)
-        self.assertNotIn("todo", HOST_TOOLS)
-        self.assertTrue(sandbox.is_host_tool("read"))
+        self.assertNotIn("todo_write", HOST_TOOLS)
+        self.assertNotIn("ask_user", HOST_TOOLS)
+        self.assertTrue(sandbox.is_host_tool("read_file"))
         self.assertFalse(sandbox.is_host_tool("web_search"))
 
 
@@ -138,7 +140,7 @@ class RunToolTest(unittest.TestCase):
         b = FakeBackend(ALL)
         b.probe = mock.Mock(side_effect=AssertionError("off 不应探测"))
         calls = []
-        out = sandbox.run_tool("read", {}, "/tmp/ws", "read", fallback=lambda: calls.append(1) or {"ok": True},
+        out = sandbox.run_tool("read_file", {}, "/tmp/ws", "read", fallback=lambda: calls.append(1) or {"ok": True},
                                backend=b, values=cfg("off"))
         self.assertTrue(out["ok"])
         self.assertEqual(calls, [1])
@@ -147,7 +149,7 @@ class RunToolTest(unittest.TestCase):
         b = FakeBackend(FS_ONLY)
         fallback = []
         with self.assertRaises(SandboxConsentRequired) as cm:
-            sandbox.run_tool("read", {}, "/tmp/ws", "read", fallback=lambda: fallback.append(1),
+            sandbox.run_tool("read_file", {}, "/tmp/ws", "read", fallback=lambda: fallback.append(1),
                              backend=b, values=cfg("L3"))
         self.assertIn("L1", cm.exception.status["effective"] if "effective" in cm.exception.status else
                       str(cm.exception.status.get("effective")))
@@ -158,7 +160,7 @@ class RunToolTest(unittest.TestCase):
         b = FakeBackend(FS_ONLY)
         st = sandbox.status(backend=b, values=cfg("L3"))
         out = sandbox.run_tool(
-            "write", {"path": "a.txt"}, "/tmp/ws", "write",
+            "write_file", {"path": "a.txt"}, "/tmp/ws", "write",
             fallback=lambda: {"ok": False, "wrong": True},
             backend=b, values=cfg("L3", st["consent_signature"]))
         self.assertTrue(out["ok"])
@@ -166,14 +168,14 @@ class RunToolTest(unittest.TestCase):
         spec = b.runs[0]
         self.assertEqual(spec.sandbox_level, "L1")
         self.assertEqual(spec.permission, "write")
-        self.assertEqual(spec.tool, "write")
+        self.assertEqual(spec.tool, "write_file")
 
     def test_accepted_effective_l0_uses_fallback_not_backend(self):
         b = FakeBackend(NONE)
         st = sandbox.status(backend=b, values=cfg("L1"))
         calls = []
         out = sandbox.run_tool(
-            "read", {}, "/tmp/ws", "read",
+            "read_file", {}, "/tmp/ws", "read",
             fallback=lambda: calls.append(1) or {"ok": True, "fallback": True},
             backend=b, values=cfg("L1", st["consent_signature"]))
         self.assertTrue(out.get("fallback"))
@@ -195,7 +197,7 @@ class RunToolTest(unittest.TestCase):
         b = FakeBackend(ALL, error=RuntimeError("boom"))
         fallback = []
         with self.assertRaises(SandboxError):
-            sandbox.run_tool("read", {}, "/tmp/ws", "read",
+            sandbox.run_tool("read_file", {}, "/tmp/ws", "read",
                              fallback=lambda: fallback.append(1) or {"ok": True},
                              backend=b, values=cfg("L2"))
         self.assertEqual(fallback, [])
@@ -203,21 +205,21 @@ class RunToolTest(unittest.TestCase):
     def test_blocked_and_run_are_audited(self):
         b = FakeBackend(FS_ONLY)
         with self.assertRaises(SandboxConsentRequired):
-            sandbox.run_tool("read", {}, "/tmp/ws", "read", backend=b, values=cfg("L3"))
+            sandbox.run_tool("read_file", {}, "/tmp/ws", "read", backend=b, values=cfg("L3"))
         st = sandbox.status(backend=b, values=cfg("L3"))
-        sandbox.run_tool("read", {}, "/tmp/ws", "read", backend=b,
+        sandbox.run_tool("read_file", {}, "/tmp/ws", "read", backend=b,
                          values=cfg("L3", st["consent_signature"]))
         events = [json.loads(x) for x in
                   self.audit_file.read_text(encoding="utf-8").splitlines()]
         self.assertEqual([e["event"] for e in events], ["blocked", "run"])
         self.assertEqual(events[0]["effective"], "L1")
         self.assertEqual(events[0]["requested"], "L3")
-        self.assertEqual(events[1]["tool"], "read")
+        self.assertEqual(events[1]["tool"], "read_file")
 
     def test_fallback_is_audited(self):
         b = FakeBackend(NONE)
         st = sandbox.status(backend=b, values=cfg("L1"))
-        sandbox.run_tool("read", {}, "/tmp/ws", "read", fallback=lambda: {"ok": True},
+        sandbox.run_tool("read_file", {}, "/tmp/ws", "read", fallback=lambda: {"ok": True},
                          backend=b, values=cfg("L1", st["consent_signature"]))
         events = [json.loads(x) for x in
                   self.audit_file.read_text(encoding="utf-8").splitlines()]

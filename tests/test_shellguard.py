@@ -152,7 +152,7 @@ class ExecToolGateTest(unittest.TestCase):
             return []
         return [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines()]
 
-    def _ticket(self, name="shell", args=None, level="full", conv="c1"):
+    def _ticket(self, name="run_command", args=None, level="full", conv="c1"):
         args = args if args is not None else {"command": "echo hi"}
         req = approval.request(conv, name, args, level, "", str(self.tmp))
         self.assertTrue(req.get("ticket"), req)
@@ -160,7 +160,7 @@ class ExecToolGateTest(unittest.TestCase):
         return req["ticket"]
 
     def test_shell_without_ticket_is_refused_and_not_run(self):
-        r = app.exec_tool({"name": "shell", "args": {"command": "echo hi"},
+        r = app.exec_tool({"name": "run_command", "args": {"command": "echo hi"},
                            "level": "full", "conv": "c1", "workspace": str(self.tmp)})
         self.assertFalse(r["ok"])
         self.assertTrue(r.get("needs_confirm"))
@@ -171,21 +171,21 @@ class ExecToolGateTest(unittest.TestCase):
 
     def test_shell_with_ticket_runs_and_is_audited(self):
         ticket = self._ticket()
-        r = app.exec_tool({"name": "shell", "args": {"command": "echo hi"}, "level": "full",
+        r = app.exec_tool({"name": "run_command", "args": {"command": "echo hi"}, "level": "full",
                            "conv": "c1", "workspace": str(self.tmp), "ticket": ticket})
         self.assertTrue(r["ok"])
         self.assertEqual(len(self.calls), 1)
         events = self._events()
         # 执行前先落一条 tool-start（审计 fail-closed 的依据），执行后再落 shell-run
         self.assertEqual([e["event"] for e in events], ["tool-start", "shell-run"])
-        self.assertEqual(events[0]["tool"], "shell")
+        self.assertEqual(events[0]["tool"], "run_command")
         self.assertEqual(events[-1]["exit"], 0)
 
     def test_used_ticket_cannot_be_reused(self):
         # 用「每次都问」强制第二轮仍然要票据，才能验证核销过的票不能再用
         with mock.patch.object(approval, "_ask_mode", lambda role: "always"):
             ticket = self._ticket()
-            payload = {"name": "shell", "args": {"command": "echo hi"}, "level": "full",
+            payload = {"name": "run_command", "args": {"command": "echo hi"}, "level": "full",
                        "conv": "c1", "workspace": str(self.tmp), "ticket": ticket}
             self.assertTrue(app.exec_tool(payload)["ok"])
             r = app.exec_tool(payload)
@@ -194,14 +194,14 @@ class ExecToolGateTest(unittest.TestCase):
 
     def test_high_risk_command_is_tagged_in_audit(self):
         ticket = self._ticket(args={"command": "shutdown -h now"})
-        app.exec_tool({"name": "shell", "args": {"command": "shutdown -h now"}, "level": "full",
+        app.exec_tool({"name": "run_command", "args": {"command": "shutdown -h now"}, "level": "full",
                        "conv": "c1", "workspace": str(self.tmp), "ticket": ticket})
         events = self._events()
         self.assertIn("关机 / 重启", events[-1]["risks"])
         self.assertIn("关机 / 重启", events[0]["risks"])
 
     def test_other_tools_do_not_need_ticket(self):
-        r = app.exec_tool({"name": "read", "args": {"path": "x.txt"}, "level": "full",
+        r = app.exec_tool({"name": "read_file", "args": {"path": "x.txt"}, "level": "full",
                            "conv": "c1", "workspace": str(self.tmp)})
         self.assertTrue(r["ok"])
         self.assertEqual(len(self.calls), 1)
@@ -211,7 +211,7 @@ class ExecToolGateTest(unittest.TestCase):
     def _shell_with_conf(self, conf, command="echo hi"):
         with mock.patch.object(ctl, "parse_conf", return_value=conf):
             ticket = self._ticket(args={"command": command})
-            return app.exec_tool({"name": "shell", "args": {"command": command},
+            return app.exec_tool({"name": "run_command", "args": {"command": command},
                                   "level": "full", "conv": "c1", "workspace": str(self.tmp),
                                   "ticket": ticket})
 
@@ -244,26 +244,26 @@ class ExecToolGateTest(unittest.TestCase):
     def test_shell_refused_when_audit_unwritable(self):
         self._unwritable_audit()
         ticket = self._ticket()
-        r = app.exec_tool({"name": "shell", "args": {"command": "echo hi"}, "level": "full",
+        r = app.exec_tool({"name": "run_command", "args": {"command": "echo hi"}, "level": "full",
                            "conv": "c1", "workspace": str(self.tmp), "ticket": ticket})
         self.assertFalse(r["ok"])
         self.assertIn("审计", r["error"])
         self.assertEqual(self.calls, [], "审计写不进去时 shell 绝不能执行")
 
     def test_delete_writes_tool_start(self):
-        ticket = self._ticket(name="delete", args={"path": "x.txt"}, level="write")
-        r = app.exec_tool({"name": "delete", "args": {"path": "x.txt"}, "level": "write",
+        ticket = self._ticket(name="delete_file", args={"path": "x.txt"}, level="write")
+        r = app.exec_tool({"name": "delete_file", "args": {"path": "x.txt"}, "level": "write",
                            "conv": "c1", "workspace": str(self.tmp), "ticket": ticket})
         self.assertTrue(r["ok"])
         events = self._events()
         self.assertEqual(events[0]["event"], "tool-start")
-        self.assertEqual(events[0]["tool"], "delete")
+        self.assertEqual(events[0]["tool"], "delete_file")
         self.assertEqual(events[0]["kind"], "delete")
 
     def test_delete_refused_when_audit_unwritable(self):
         self._unwritable_audit()
-        ticket = self._ticket(name="delete", args={"path": "x.txt"}, level="write")
-        r = app.exec_tool({"name": "delete", "args": {"path": "x.txt"}, "level": "write",
+        ticket = self._ticket(name="delete_file", args={"path": "x.txt"}, level="write")
+        r = app.exec_tool({"name": "delete_file", "args": {"path": "x.txt"}, "level": "write",
                            "conv": "c1", "workspace": str(self.tmp), "ticket": ticket})
         self.assertFalse(r["ok"])
         self.assertIn("审计", r["error"])
@@ -273,8 +273,8 @@ class ExecToolGateTest(unittest.TestCase):
         outside = str(self.tmp.parent / "outside-audit.txt")
         args = {"path": outside, "content": "x"}
         self._unwritable_audit()
-        ticket = self._ticket(name="write", args=args, level="full")
-        r = app.exec_tool({"name": "write", "args": args, "level": "full",
+        ticket = self._ticket(name="write_file", args=args, level="full")
+        r = app.exec_tool({"name": "write_file", "args": args, "level": "full",
                            "conv": "c1", "workspace": str(self.tmp), "ticket": ticket})
         self.assertFalse(r["ok"])
         self.assertIn("审计", r["error"])
@@ -282,7 +282,7 @@ class ExecToolGateTest(unittest.TestCase):
 
     def test_read_still_works_when_audit_unwritable(self):
         self._unwritable_audit()
-        r = app.exec_tool({"name": "read", "args": {"path": "x.txt"}, "level": "read",
+        r = app.exec_tool({"name": "read_file", "args": {"path": "x.txt"}, "level": "read",
                            "conv": "c1", "workspace": str(self.tmp)})
         self.assertTrue(r["ok"], "只读不该被审计失败拖住")
         self.assertEqual(len(self.calls), 1)

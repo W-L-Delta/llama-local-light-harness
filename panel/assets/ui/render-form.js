@@ -137,7 +137,6 @@ function fillForm() {
     $("#sumKeep").value = chat.sum_keep || 4;
 
     const web = d.web || {};
-    $("#webEnabled").checked = !!web.enabled;
     $("#webRender").value = web.render || "auto";
     $("#webSiteApi").checked = !!web.site_api;
     $("#webFallbackSearch").checked = !!web.search_fallback;
@@ -250,10 +249,8 @@ function fillForm() {
       });
       we.textContent = T("引擎：{list}", { list: parts.length ? parts.join(" · ") : "—" });
     }
-    $("#webLbl").textContent = web.enabled ? T("开启") : T("关闭");
-    $("#webHint").textContent = web.enabled
-      ? T("搜索 {engine} · 单页 {chars} 字符 · 内网访问已拦截", { engine: web.engine || "bing", chars: web.max_chars || 8000 })
-      : T("关闭后模型工具列表里不会出现联网工具");
+    const wh = $("#webHint");
+    if (wh) wh.textContent = T("搜索 {engine} · 单页 {chars} 字符 · 内网访问已拦截；联网工具由工具等级与权限控制", { engine: web.engine || "bing", chars: web.max_chars || 8000 });
     const ah = $("#avatarHint"); if (ah) ah.textContent = m.avatar ? T("自定义头像") : T("默认图标");
     // refreshLook 只按 state 里的外观 sidecar 写提示/拾色器（改色即时保存，不存在未保存值）
     refreshLook(m);
@@ -375,7 +372,6 @@ function fillForm() {
 
   function revertWebFromState() {
     const web = (state.data && state.data.web) || {};
-    $("#webEnabled").checked = !!web.enabled;
     $("#webRender").value = web.render || "auto";
     $("#webSiteApi").checked = !!web.site_api;
     $("#webFallbackSearch").checked = !!web.search_fallback;
@@ -414,24 +410,6 @@ function fillForm() {
   if (wsxEl) wsxEl.addEventListener("change", (e) => saveWeb({ searxng: e.target.value.trim() }));
   const wcaEl = $("#webCustomApi");
   if (wcaEl) wcaEl.addEventListener("change", (e) => saveWeb({ custom_api: e.target.value.trim() }));
-
-  $("#webEnabled").addEventListener("change", async (e) => {
-    const on = e.target.checked;
-    try {
-      const r = await fetch("/api/web/config", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ enabled: on }),
-      });
-      const j = await r.json();
-      if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
-      state.data.web = j;
-      renderFormTextsFromState();
-    } catch (err) {
-      e.target.checked = !on;
-      renderFormTextsFromState();
-      alert(T("切换失败：{msg}", { msg: err.message }));
-    }
-  });
 
   $("#btnSavePrompt").addEventListener("click", () => {
     clearTimeout(promptTimer);

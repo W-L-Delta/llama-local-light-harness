@@ -152,7 +152,6 @@ def _rec_no_gpu_result(role: str, info: dict, cur: dict, purposes: list, quality
         "max_tokens": str(info.get("max_tokens", "")),
         "extra_args": cur.get("extra_args") or "",
         "vision": "true" if cur["vision"] else "false",
-        "web": "true" if cur["web"] else "false",
         "moe_cache_mib": str(as_int(info.get("moe_cache_mib"), 0)),
         "moe_cache_cpu_share": str(info.get("moe_cache_cpu_share") or ""),
     }
@@ -217,7 +216,6 @@ def _rec_proposed(profile: dict, ngl: int, ctx: int, sessions: int, ctk: str, ct
         "moe_cache_cpu_share": str(moe_cache_cpu_share or ""),
         "extra_args": extra,
         "vision": "true" if vision else "false",
-        "web": "true" if want_web else "false",
     }
     # 只有 CPU 专家 MoE 需要自动调 ub（dense 全 GPU / MoE 全上卡不写这个键）。
     if ubatch_size:

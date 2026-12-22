@@ -38,7 +38,8 @@ LEVEL_LABELS: dict[str, str] = {
 }
 
 HOST_TOOLS: frozenset[str] = frozenset({
-    "list", "read", "glob", "grep", "write", "edit", "apply_patch", "delete", "shell",
+    "list_dir", "read_file", "glob", "grep", "write_file", "edit_file",
+    "apply_patch", "delete_file", "move_file", "run_command", "run_python",
 })
 
 

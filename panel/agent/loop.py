@@ -43,7 +43,8 @@ from typing import Any, Iterator, Mapping, Sequence
 
 from agent.events import Builder, Event, MessageDelta
 from agent.executor import ExecutionCancelled, ToolOutcome
-from agent.prompt import PromptInput, assemble, build_system, cap_reasoning, sanitize_answer
+from agent.prompt import (PromptInput, assemble, build_system, cap_reasoning, is_en_lang,
+                          sanitize_answer)
 from agent.transport import StreamAborted, StreamEnd, StreamInterrupted, TransportError
 from agent.view import SessionView
 
@@ -71,6 +72,8 @@ TRIM_KEEP = 400
 
 FINAL_WARNING = ("【系统提醒】本轮工具回合已达上限，这一轮不允许再调用工具。"
                  "请直接用已经拿到的信息回答用户；信息不足就明说。")
+FINAL_WARNING_EN = ("[System reminder] This turn's tool-round limit has been reached; no more tools may be called. "
+                    "Answer the user using the information already available; say so if it is insufficient.")
 
 _TURN_IDS = count(1)
 
@@ -98,6 +101,7 @@ class _Turn:
         self.perm_note = perm_note
         self.summary_up_to = summary_up_to
         self.tools = tools
+        self.lang = str(getattr(prompt_input, "lang", "zh") or "zh")
         self.chat_template_kwargs = chat_template_kwargs
         self.turn = turn_id or f"t_{next(_TURN_IDS):04d}"
         self.max_rounds = max(1, _int_or((limits or {}).get("max_rounds"), view.max_rounds))
@@ -107,10 +111,17 @@ class _Turn:
         # 临时 user 提醒（turn_msgs 不落库），让模型以当前权限/当前 tools 为准。
         self.turn_msgs: list[dict[str, Any]] = []
         if perm_note:
-            self.turn_msgs.append({"role": "user", "content":
-                "【本轮工具权限提醒｜请以此为准】\n" + str(perm_note)
-                + "\n\n（本轮临时提醒，不写入会话记录。不要沿用历史消息里旧的权限或工具声明；"
-                "只调用本轮 tools 定义中当前可用的工具。）"})
+            if is_en_lang(self.lang):
+                wrapped = ("[Tool availability notice for this turn — source of truth]\n"
+                           + str(perm_note)
+                           + "\n\n(Temporary reminder for this turn only; not saved to the conversation. "
+                             "Do not rely on old tool claims in earlier messages; only call tools "
+                             "defined for this turn.)")
+            else:
+                wrapped = ("【本轮工具提醒｜请以此为准】\n" + str(perm_note)
+                           + "\n\n（本轮临时提醒，不写入会话记录。不要沿用历史消息里旧的权限或工具声明；"
+                             "只调用本轮 tools 定义中当前可用的工具。）")
+            self.turn_msgs.append({"role": "user", "content": wrapped})
         self.msgs_history: list[dict[str, Any]] = list(history) + [dict(user_message)]
         self.usage: Mapping[str, Any] | None = None
         self.usage_sent = False
@@ -125,6 +136,7 @@ class _Turn:
             system=self.system, summary=self.summary, perm_note=self.perm_note,
             history=self.msgs_history, summary_up_to=self.summary_up_to,
             turn_msgs=self.turn_msgs, image_resolver=self.image_resolver,
+            lang=self.lang,
         )
 
 
@@ -302,16 +314,25 @@ def _run_tool_round(t: _Turn, result: _Round):  # noqa: ANN201
         try:
             outcome = t.executor.run(name, args, signal=t.signal, force_confirm=force)
             if outcome.pending:
-                # 需要人工审批：先把票据发给前端，再等它回决定（不阻塞事件流）
+                # 需要人工审批/用户回答：先把票据发给前端，再等它回决定（不阻塞事件流）
                 pending = outcome.pending
-                yield t.builder.tool_approval(
-                    call["id"], name, args,
-                    ticket=str(pending.get("ticket") or ""),
-                    reason=str(pending.get("reason") or ""),
-                    risks=tuple(pending.get("risks") or ()),
-                    expires_in=int(pending.get("expires_in") or 0),
-                )
-                outcome = t.executor.resume(pending, signal=t.signal)
+                if str(pending.get("kind") or "") == "ask":
+                    yield t.builder.tool_ask(
+                        call["id"], str(pending.get("question") or ""),
+                        tuple(pending.get("options") or ()),
+                        ticket=str(pending.get("ticket") or ""),
+                        expires_in=int(pending.get("expires_in") or 0),
+                    )
+                    outcome = t.executor.resume_ask(pending, signal=t.signal)
+                else:
+                    yield t.builder.tool_approval(
+                        call["id"], name, args,
+                        ticket=str(pending.get("ticket") or ""),
+                        reason=str(pending.get("reason") or ""),
+                        risks=tuple(pending.get("risks") or ()),
+                        expires_in=int(pending.get("expires_in") or 0),
+                    )
+                    outcome = t.executor.resume(pending, signal=t.signal)
         except ExecutionCancelled:
             _persist_round(t.session, assistant_msg, round_tools)
             yield t.builder.tool_result(call["id"], False, CANCEL_NOTE, False)
@@ -347,7 +368,8 @@ def _finish_answer(t: _Turn, *, answer: str, reasoning: str, finish_reason):  # 
 
 def _run_final_round(t: _Turn):  # noqa: ANN201
     """轮数用尽：再发一轮**不带 tools** 的请求，保证这一回合一定有回答。"""
-    t.turn_msgs.append({"role": "user", "content": FINAL_WARNING})
+    t.turn_msgs.append({"role": "user",
+                        "content": FINAL_WARNING_EN if is_en_lang(t.lang) else FINAL_WARNING})
     t.timing = _Timing()
     t.usage = None
     result = yield from _stream_round(t, tools=None, final=True)
@@ -430,7 +452,7 @@ def _persist_round(session: Any, assistant_msg: Mapping[str, Any],
 
 def _created_item(name: str, outcome: ToolOutcome) -> dict[str, str] | None:
     """write/edit 成功后返回本轮新建/修改的文件（旧 `createdPath()`，tools-ui.js:107）。"""
-    if not outcome.ok or name not in ("write", "edit"):
+    if not outcome.ok or name not in ("write_file", "edit_file"):
         return None
     match = re.search(r"已(?:写入|追加|修改)\s+([^（\n]+)", str(outcome.output or ""))
     if not match:
@@ -451,7 +473,7 @@ def _trim_written_args(call: dict[str, Any], args: Mapping[str, Any],
     fn = call.get("function")
     if not isinstance(fn, dict):
         return
-    if str(fn.get("name") or "") not in ("write", "edit"):
+    if str(fn.get("name") or "") not in ("write_file", "edit_file"):
         return
     content = args.get("content") if isinstance(args.get("content"), str) else ""
     new_text = args.get("new") if isinstance(args.get("new"), str) else ""
