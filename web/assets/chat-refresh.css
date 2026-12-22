@@ -165,7 +165,8 @@ aside { width: 280px; flex-basis: 280px; }
 
 /* table: 圆角外框 + 与主题强调色一致的分界线 */
 .bub table { border-collapse: collapse; border: 1px solid var(--accent); border-radius: 11px; background: transparent; overflow-x: auto; }
-.bub table th, .bub table td { padding: 8px 11px; border: 0; border-bottom: 1px solid var(--accent); text-align: left; vertical-align: top; }
+.bub table th, .bub table td { padding: 8px 11px; border: 0; border-bottom: 1px solid var(--accent); border-right: 1px solid var(--accent); text-align: left; vertical-align: top; }
+.bub table th:last-child, .bub table td:last-child { border-right: 0; }
 .bub table th { background: var(--hover); font-weight: 620; }
 .bub table tr:nth-child(even) td { background: transparent; }
 .bub table tr:last-child td { border-bottom: 0; }

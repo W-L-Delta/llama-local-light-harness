@@ -17,7 +17,7 @@
     if (old) old.remove();
   }
 
-  function setTurnPending(bubble, kind, name) {
+  function setTurnPending(bubble, kind, name, progress) {
     if (!bubble || !bubble.querySelector) return;
     const label = turnPendingLabel(kind, name);
     if (!label) { clearTurnPending(bubble); return; }
@@ -33,13 +33,55 @@
       for (let i = 0; i < 3; i += 1) dots.appendChild(document.createElement("i"));
       const text = document.createElement("span");
       text.className = "turn-pending-text";
+      const wrap = document.createElement("span");
+      wrap.className = "turn-pending-progress";
+      wrap.hidden = true;
+      const bar = document.createElement("span");
+      bar.className = "turn-pending-bar";
+      bar.setAttribute("role", "progressbar");
+      bar.setAttribute("aria-valuemin", "0");
+      bar.setAttribute("aria-valuemax", "100");
+      bar.setAttribute("aria-label", I18N.t("Prefill 进度"));
+      const fill = document.createElement("i");
+      fill.setAttribute("aria-hidden", "true");
+      const pct = document.createElement("span");
+      pct.className = "turn-pending-pct";
+      pct.textContent = "0%";
+      bar.appendChild(fill);
+      wrap.appendChild(bar);
+      wrap.appendChild(pct);
       el.appendChild(dots);
       el.appendChild(text);
+      el.appendChild(wrap);
       bubble.appendChild(el);
     }
+    const wasContext = el.dataset.kind === "context";
     el.dataset.kind = kind;
     const text = el.querySelector(".turn-pending-text");
     if (text) text.textContent = label;
+    const wrap = el.querySelector(".turn-pending-progress");
+    if (!wrap) return;
+    const isContext = kind === "context";
+    wrap.hidden = !isContext;
+    if (!isContext) return;
+    // 只有真正收到上游 prompt_progress 才显示百分比；进入 prefill 但上游还没报时从 0% 起，
+    // 之后每次进度事件更新同一节点的宽度与数字（不重建气泡、不抢焦点）。
+    let value = wasContext ? Number(el.dataset.progress) || 0 : 0;
+    if (progress && Number(progress.total) > 0) {
+      value = (Number(progress.processed) || 0) / Number(progress.total) * 100;
+    }
+    value = Math.max(0, Math.min(100, value));
+    const rounded = Math.round(value);
+    el.dataset.progress = String(value);
+    const fill = el.querySelector(".turn-pending-bar > i");
+    if (fill) fill.style.width = value.toFixed(1) + "%";
+    const pct = el.querySelector(".turn-pending-pct");
+    if (pct) pct.textContent = rounded + "%";
+    const bar = el.querySelector(".turn-pending-bar");
+    if (bar) {
+      bar.setAttribute("aria-valuenow", String(rounded));
+      bar.setAttribute("aria-valuetext", rounded + "%");
+    }
   }
 
   // ---- 显式导出：classic script 之间只通过这份清单通信 ----

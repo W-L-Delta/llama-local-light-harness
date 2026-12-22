@@ -489,6 +489,7 @@ I18N.register({
   "回答": "Answer",
   "正在准备请求…": "Preparing the request…",
   "正在处理上下文（Prefill）…": "Processing context (Prefill)…",
+  "Prefill 进度": "Prefill progress",
   "正在调用工具：{name}…": "Calling tool: {name}…",
   "正在继续生成回答…": "Continuing the answer…",
   "正在生成回答…": "Generating the answer…",
