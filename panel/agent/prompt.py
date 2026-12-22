@@ -194,11 +194,29 @@ def to_api_message(message: Mapping[str, Any],
         content = str(content)
 
     if role == "tool":
-        return {
+        out = {
             "role": "tool",
             "tool_call_id": message.get("tool_call_id", ""),
             "content": content,
         }
+        ids = message.get("attachment_ids") or ()
+        images: list[str] = []
+        if ids and image_resolver is not None:
+            for ident in ids:
+                try:
+                    url = image_resolver(ident)
+                except Exception:  # noqa: BLE001 - 坏附件不能拖垮整轮
+                    url = None
+                if url:
+                    images.append(str(url))
+        if images:
+            parts: list[dict[str, Any]] = []
+            if content:
+                parts.append({"type": "text", "text": content})
+            for url in images:
+                parts.append({"type": "image_url", "image_url": {"url": url}})
+            out["content"] = parts
+        return out
 
     en = is_en_lang(lang)
     if role == "assistant" and message.get("interrupted"):

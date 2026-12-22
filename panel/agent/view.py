@@ -62,6 +62,7 @@ class SessionView:
     max_rounds: int = 50
     tools_sig: str = ""              # 会话上次请求的权限/工具签名（conv.toolsSig；W8）
     tools_notice: str = ""           # 持久化的工具权限更新说明（conv.toolsNotice；每次请求都带给模型）
+    vision: bool = False             # 实际服务的模型实例是否报 modalities.vision（运行时叠加，不是静态卡配置）
 
 
 def _rank(perm: str) -> int:

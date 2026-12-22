@@ -118,8 +118,9 @@
 - **联网开关已移除（2026-12-22 工具改版）**：`[web] enabled` 与卡段 `web` 只为旧配置兼容保留，不再决定工具是否可见/可调用；
   `web_search` / `web_fetch` 只受工具等级（`tools_tier`）与权限上限约束。`http_request` 也是档 3 工具，
   需要 `full` 与审批，永远禁止 localhost/私网/云元数据，不自动重定向/重试。
-  本次工具目录为 18 个：档 1 八个、档 2 十三个、档 3 全部；`ask_user`/`http_request`/`run_python` 在档 3，
-  `run_command` 在档 1 但权限 `full` 才可调用。详见 `docs/TOOLS.md`。
+  本次工具目录为 21 个：档 1 九个（含运行时条件出现的 `view_image`）、档 2 十四个、档 3 全部；
+  `ask_user`/`http_request`/`run_python`/`run_in_background`/`read_output` 在档 3，`run_command` 在档 1
+  但权限 `full` 才可调用。详见 `docs/TOOLS.md`。
 - **行内注释**：除 `custom_api_headers` 外，普通键支持 `空白 + #/;` 行内注释，写回时保留旧注释。
   `custom_api_headers` 是自由文本（`;` 是多个 header 的分隔符、`#` 属于值），**不支持行内注释**。
 - **直连（默认 `use_system_proxy = false`）**：先解析并逐个 IP 拦截内网 / 回环 / 保留地址；

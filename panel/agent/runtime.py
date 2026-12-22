@@ -12,6 +12,7 @@ CLI（阶段 1）和 HTTP API（阶段 2）需要的东西完全一样：会话�
 from __future__ import annotations
 
 import os
+from dataclasses import replace
 from typing import Any, Mapping, Sequence
 
 from agent import prompt as prompt_mod
@@ -157,9 +158,55 @@ def resolve_view(conv: str = "") -> SessionView:
     if not conv_id:
         raise RuntimeError_("找不到会话：请先启动面板并在聊天页建一个会话，或显式指定会话 id")
     try:
-        return view_mod.resolve(conv_id)
+        resolved = view_mod.resolve(conv_id)
     except view_mod.ViewError as exc:
         raise RuntimeError_(str(exc)) from exc
+    try:
+        return replace(resolved, vision=runtime_vision(resolved))
+    except Exception:  # noqa: BLE001 - 能力探测失败时 fail-closed（vision=False）
+        return resolved
+
+
+def runtime_vision(view: SessionView) -> bool:
+    """当前实际服务的模型实例是否具备视觉输入能力。
+
+    以目标实例（常驻池按卡路由）的 `/props.modalities.vision` 为准，不拿静态卡片
+    `vision=true` 或模型名猜；服务未起、加载中、旧版无字段、模板不支持工具调用都按 False。
+    """
+    try:
+        from urllib.parse import urlparse
+        from core import llama_props
+
+        port = None
+        try:
+            from config import parse_conf
+            from core.panelproc import health, pool_cfg, pool_port_map
+
+            values = parse_conf()
+            if pool_cfg(values).get("enabled"):
+                # 常驻池：本卡实例没在跑/没启动就不能借用别的端口的能力。
+                role = str(getattr(view, "role", "") or "")
+                candidate = pool_port_map(values).get(role)
+                if candidate and health(candidate):
+                    port = int(candidate)
+                else:
+                    return False
+        except Exception:  # noqa: BLE001 - 读不到池配置时不凭池猜测
+            return False
+        if not port:
+            port = urlparse(server_base_for(view)).port
+        if not port:
+            return False
+        props = llama_props.props(int(port))
+        modalities = props.get("modalities") if isinstance(props, dict) else None
+        if not isinstance(modalities, Mapping) or not bool(modalities.get("vision")):
+            return False
+        caps = props.get("chat_template_caps") if isinstance(props, dict) else None
+        if isinstance(caps, Mapping) and caps.get("supports_tools") is False:
+            return False
+        return True
+    except Exception:  # noqa: BLE001
+        return False
 
 
 # ---------------------------------------------------------------- prompt
@@ -249,6 +296,10 @@ def tools_schema(view: SessionView, lang: str = "zh", level: str = "", *,
         if not interactive:
             schema = [t for t in schema
                       if str(((t.get("function") or {}).get("name")) or "") != "ask_user"]
+        if not bool(getattr(view, "vision", False)):
+            # 配置/档位里的 view_image 始终可见可改；实际下发要等运行时探测到视觉。
+            schema = [t for t in schema
+                      if str(((t.get("function") or {}).get("name")) or "") != "view_image"]
         return schema or None
     except Exception:  # noqa: BLE001 - 取不到就不带工具，而不是崩
         return None

@@ -53,11 +53,11 @@ MAX_CONVS = 200             # 授权状态最多保留这么多个会话（按�
 # 不再维护第二份映射（两份映射会漂移：approval 与 tools-policy 各改一半）。
 _TOOL_KIND = local_tools.TOOL_KIND
 _KIND_RISK = {"read": "low", "web": "mid", "write": "mid", "delete": "high",
-              "move": "high", "exec": "high", "http": "high", "ask": "low",
-              "other": "mid"}
+              "move": "high", "exec": "high", "background": "high",
+              "http": "high", "ask": "low", "other": "mid"}
 _KIND_LABEL = {"read": "读取", "web": "联网", "write": "写入", "delete": "删除",
-               "move": "移动", "exec": "执行命令", "http": "HTTP 请求",
-               "ask": "向用户提问", "other": "其它"}
+               "move": "移动", "exec": "执行命令", "background": "后台执行",
+               "http": "HTTP 请求", "ask": "向用户提问", "other": "其它"}
 _RISK_LABEL = {"high": "高危", "mid": "中等风险", "low": "低风险"}
 _ASK_MODES = ("always", "kind", "risk", "never")
 _ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
@@ -301,7 +301,8 @@ def check(conv: str, name: str, args: dict, level: str, role: str,
         "risk_label": _RISK_LABEL.get(risk, risk),
         # shell 的高危命令标签（审计 2026-12-19 #4）：审批弹窗靠 verdict['risks']
         # 标红，不能只在 ctl 的拒绝路径里算。executor._pending() 原样读这个键。
-        "risks": shellguard.risk_reasons(args.get("command") or "") if kind == "exec" else [],
+        "risks": shellguard.risk_reasons(args.get("command") or "")
+                 if kind in ("exec", "background") else [],
         "reason": "",
         "ask_key": _ask_key(kind, risk),
     }

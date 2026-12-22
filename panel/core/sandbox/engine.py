@@ -241,7 +241,8 @@ def _fallback_result(fallback: Callable[[], Mapping[str, Any]] | None) -> Mappin
 def run_tool(name: str, args: Mapping[str, Any], workspace: str, permission: str, *,
              fallback: Callable[[], Mapping[str, Any]] | None = None,
              backend: SandboxBackend | None = None,
-             values: Mapping[str, Any] | None = None) -> Mapping[str, Any]:
+             values: Mapping[str, Any] | None = None,
+             timeout: float | None = None) -> Mapping[str, Any]:
     """执行一个触宿主机工具。
 
     只有显式请求沙箱且已确认降级风险时，L0 才允许回落 fallback；
@@ -281,6 +282,7 @@ def run_tool(name: str, args: Mapping[str, Any], workspace: str, permission: str
     spec = RunSpec(
         tool=str(name), args=dict(args or {}), workspace=str(workspace or ""),
         permission=str(permission or "off"), sandbox_level=st["effective"],
+        **({"timeout": float(timeout)} if timeout is not None else {}),
     )
     try:
         result = backend.run(spec)

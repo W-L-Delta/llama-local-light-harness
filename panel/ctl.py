@@ -149,7 +149,8 @@ def exec_tool(payload: dict) -> dict:
     ticket = str(payload.get("ticket") or "").strip()
     shell_command = ""
     shell_risks: list[str] = []
-    if name == "run_command":
+    shell_tool = name in ("run_command", "run_in_background")
+    if shell_tool:
         shell_command = str(args.get("command") or "") if isinstance(args, dict) else ""
         shell_risks = shellguard.risk_reasons(shell_command)
     verdict = approval.check(conv, name, args, level, role, workspace)
@@ -165,7 +166,7 @@ def exec_tool(payload: dict) -> dict:
         return {"ok": False, "tool": name, "needs_confirm": True, "risks": shell_risks,
                 "error": rejected,
                 "hint": "在聊天弹窗里点「允许」后重试；参数被改过要重新批准"}
-    if name == "run_command":
+    if shell_tool:
         # 可选白名单：留空不限制；配了就必须全部命中（逐段检查命令，见 shellguard）。
         # allow_cwd 是现行键名；旧配置里的 allow_dirs 仍兼容（仅当 allow_cwd 未设置时读取）。
         allow_programs = shellguard.parse_allow(cfg_get(values, "shell", "allow_commands", ""))
@@ -182,7 +183,7 @@ def exec_tool(payload: dict) -> dict:
     # 审计 fail-closed（v0.3 / 审计 S4）：shell / 删除 / 工作区外写在执行前必须先落下
     # 「这次要做什么」。写不进去就不执行——「做了但留不下记录」比「不做」更危险。
     # 只读与联网不阻断（它们不改本机状态，审计缺失的后果也不同）。
-    if name == "run_command" or verdict.get("kind") in ("delete", "move") or verdict.get("outside"):
+    if shell_tool or verdict.get("kind") in ("delete", "move") or verdict.get("outside"):
         started = shellguard.audit({
             "event": "tool-start", "tool": name, "kind": verdict.get("kind"),
             "risk": verdict.get("risk"), "level": level, "role": role, "conv": conv,
@@ -194,7 +195,7 @@ def exec_tool(payload: dict) -> dict:
                     "hint": "检查 panel/data 目录的写权限与磁盘空间；审计恢复后重试",
                     "audit_error": started.get("error")}
 
-    if name == "todo_write":
+    if name in ("todo_write", "run_in_background", "read_output"):
         # 会话 id 由面板注入，模型不能自己指定，避免串会话
         args = dict(args, _conv=str(payload.get("conv") or ""))
     try:

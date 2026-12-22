@@ -35,6 +35,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from core import background_jobs
 from core.fetch import web_fetch
 from core.panelhwinfo import decode_bytes
 from core.paths import inside, resolve_path
@@ -631,12 +632,39 @@ def _tool_http_request(args: dict, workspace: str, level: str, web_ok: bool | No
     return net.format_http_response(result)
 
 
+def _tool_view_image(args: dict, workspace: str, level: str, web_ok: bool | None = None):
+    raw = str(args.get("path") or "").strip()
+    if not raw:
+        return _err("view_image", "缺少 path", "给出工作区内的图片路径，例如 screenshots/plot.png")
+    target = _resolve(workspace, raw, level)
+    if not target.is_file():
+        return _err("view_image", f"文件不存在：{target}", "先用 list_dir / glob 找图片路径")
+    try:
+        from agent import attachments
+
+        if target.stat().st_size > attachments.MAX_BYTES:
+            return _err("view_image", f"图片太大（上限 {attachments.MAX_BYTES // (1 << 20)} MB）",
+                        "先用外部工具压缩/缩小图片，再调用 view_image")
+        attachments.cleanup()   # 过期附件回收不只依赖浏览器上传路径；view_image 也可能单独使用
+        stored = attachments.save_bytes(target.name, target.read_bytes())
+    except Exception as exc:  # noqa: BLE001 - AttachmentError / 读盘失败统一回工具错误
+        return _err("view_image", str(exc), "只支持真实 PNG / JPEG / GIF / WebP 图片")
+    return {"ok": True, "tool": "view_image", "images": [stored.id],
+            "output": (f"已读取图片 {stored.name}（{stored.mime}，{stored.bytes} 字节，"
+                       f"{target}）。图片会作为本轮工具结果的视觉输入交给当前模型；"
+                       "请直接根据看到的图像内容回答后续问题。")}
+
+
 HANDLERS = {
     "list_dir": _tool_list_dir, "read_file": _tool_read_file, "glob": _tool_glob, "grep": _tool_grep,
     "write_file": _tool_write_file, "apply_patch": _tool_apply_patch, "todo_write": _tool_todo_write,
     "edit_file": _tool_edit_file, "delete_file": _tool_delete_file, "move_file": _tool_move_file,
     "web_search": _tool_web_search, "web_fetch": _tool_web_fetch,
     "run_command": _tool_run_command, "run_python": _tool_run_python,
+    "run_in_background": background_jobs.tool_run_in_background,
+    "read_output": background_jobs.tool_read_output,
+    "run_command_bg": background_jobs.tool_run_command_bg,
+    "view_image": _tool_view_image,
     "system_info": _tool_system_info, "get_time": _tool_get_time,
     "ask_user": _tool_ask_user, "http_request": _tool_http_request,
 }
@@ -649,6 +677,8 @@ def run(name: str, args: dict, level: str, workspace: str, web_ok: bool | None =
     ``web_ok`` 仅为旧调用签名保留，联网开关已移除（是否可用只看档位/权限）。
     """
     meta = BY_NAME.get(name)
+    if meta is None and name == "run_command_bg":
+        meta = {"level": "full", "approval": False}   # 内部：后台任务线程交给沙箱 worker
     if not meta:
         return _err(name, f"未知工具：{name}", "可用工具见系统提示词里的 tools 列表")
     if level_of(meta["level"]) > level_of(level):

@@ -142,6 +142,15 @@
     if (name === "http_request") {
       return { icon: "🌐", name: "http_request", text: ((args.method || "GET") + " " + (args.url || "")).slice(0, 70), meta: I18N.t("已执行") };
     }
+    if (name === "run_in_background") {
+      return { icon: "⏳", name: "run_in_background", text: (args.command || "").slice(0, 50), meta: I18N.t("已启动") };
+    }
+    if (name === "read_output") {
+      return { icon: "📄", name: "read_output", text: String(args.job_id || ""), meta: I18N.t("已读取") };
+    }
+    if (name === "view_image") {
+      return { icon: "🖼", name: "view_image", text: String(args.path || ""), meta: I18N.t("已查看") };
+    }
     return { icon: "🔧", name: name, text: "", meta: "" };
   }
 
