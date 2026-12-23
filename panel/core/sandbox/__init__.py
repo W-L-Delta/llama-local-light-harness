@@ -15,11 +15,13 @@ from .contract import (
     SandboxConsentRequired, SandboxError, SandboxUnavailable, LEVEL_LABELS,
 )
 from .engine import (
-    accept_downgrade, cleanup_all, cleanup_on_exit, cleanup_on_startup,
-    is_host_tool, reset_probe_cache, run_tool, set_requested_level, status,
+    DEFAULT_LEVEL, DEFAULT_REQUESTED, accept_downgrade, cleanup_all, cleanup_on_exit,
+    cleanup_on_startup, is_host_tool, reset_probe_cache, run_tool, set_requested_level,
+    status,
 )
 
 __all__ = [
+    "DEFAULT_LEVEL", "DEFAULT_REQUESTED",
     "HOST_TOOLS", "L0", "LEVELS", "OFF", "LEVEL_LABELS", "ProbeResult", "RunSpec",
     "SandboxBackend", "SandboxConsentRequired", "SandboxError", "SandboxUnavailable",
     "accept_downgrade", "cleanup_all", "cleanup_on_exit", "cleanup_on_startup",

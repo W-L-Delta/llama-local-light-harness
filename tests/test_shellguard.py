@@ -110,7 +110,9 @@ class ExecToolGateTest(unittest.TestCase):
             mock.patch.object(ctl, "tools_state",
                               return_value={"level": "full",
                                             "workspace": str(self.tmp)}),
-            mock.patch.object(ctl, "parse_conf", return_value={}),
+            # 默认沙箱等级现为 L2；这些用例验证审批 / 白名单 / 审计闸门本身，显式关沙箱
+            # 才会走原来的本地执行路径（否则会真的进 Windows 沙箱）。
+            mock.patch.object(ctl, "parse_conf", return_value={"sandbox": {"level": "off"}}),
             mock.patch.object(ctl, "web_cfg", return_value={}),
             mock.patch.object(ctl, "log", lambda *a, **k: None),
             mock.patch.object(auditlog, "log", lambda *a, **k: None),
@@ -209,6 +211,7 @@ class ExecToolGateTest(unittest.TestCase):
     # ---- shell 白名单（2026-12-14 审计收口）：allow_cwd 现行键名 + 旧 allow_dirs 兼容 ----
 
     def _shell_with_conf(self, conf, command="echo hi"):
+        conf = dict(conf, sandbox={"level": "off"})
         with mock.patch.object(ctl, "parse_conf", return_value=conf):
             ticket = self._ticket(args={"command": command})
             return app.exec_tool({"name": "run_command", "args": {"command": command},
@@ -335,7 +338,7 @@ class ExecToolGateTest(unittest.TestCase):
 
     def test_run_python_rejected_when_allow_commands_set(self):
         code = "print(1)"
-        conf = {"shell": {"allow_commands": "git"}}
+        conf = {"shell": {"allow_commands": "git"}, "sandbox": {"level": "off"}}
         with mock.patch.object(ctl, "parse_conf", return_value=conf):
             ticket = self._ticket(name="run_python", args={"code": code})
             r = app.exec_tool(self._python_payload(code, ticket))

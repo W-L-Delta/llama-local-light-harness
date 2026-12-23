@@ -302,14 +302,27 @@
           });
           if (!ok) return;
         }
-        conv().perm = id;
+        const c = conv();
+        const cid = c && c.id;
+        if (!cid) return;
+        let applied = id;
+        // 权限是服务端权威：先经受校验接口落盘成功，再改本地状态；失败保持原档位
+        try {
+          const r = await apiPost("/api/session/perm", { conv: cid, perm: id });
+          applied = (r && r.perm) || id;
+        } catch (e) {
+          toast(I18N.t("保存失败：{msg}", { msg: e && e.message ? e.message : String(e) }));
+          updatePermChip();
+          return;
+        }
+        c.perm = applied;
         // 换权限档位就作废本会话的「始终允许」——旧档位批过的工具不能顺延到更高权限
-        try { await apiPost("/api/tools/confirm/revoke", { conv: conv().id }); } catch (e) {}
-        conv().autoApprove = [];
+        try { await apiPost("/api/tools/confirm/revoke", { conv: cid }); } catch (e) {}
+        c.autoApprove = [];
         save();
-        await loadApproval(conv().id);
+        await loadApproval(cid);
         updatePermChip();
-        toast(I18N.t("本会话权限：{perm}", { perm: permText(id) }));
+        toast(I18N.t("本会话权限：{perm}", { perm: permText(applied) }));
       });
       menu.appendChild(it);
     });

@@ -193,7 +193,8 @@ def background_rev(data_url: str) -> str:
     raw = str(data_url or "")
     if not raw:
         return ""
-    return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:12]
+    # 只做主题缓存的文件指纹，不用于安全摘要；显式声明非安全用途以满足 B324。
+    return hashlib.sha1(raw.encode("utf-8"), usedforsecurity=False).hexdigest()[:12]
 
 
 def public_entry(role: str) -> dict:

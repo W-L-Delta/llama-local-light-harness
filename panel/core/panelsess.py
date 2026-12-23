@@ -215,7 +215,8 @@ def _conv_body(conv: dict, cid: str, ws_id: str) -> dict:
 def _conv_fingerprint(body: dict) -> str:
     core = {k: body.get(k) for k in ("id", "wsId", "messages", "summary", "summaryUpTo")}
     raw = json.dumps(core, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha1(raw.encode("utf-8")).hexdigest()
+    # 只做消息内容变化检测，不用于安全摘要；显式声明非安全用途以满足 B324。
+    return hashlib.sha1(raw.encode("utf-8"), usedforsecurity=False).hexdigest()
 
 
 def _build_index(payload: dict) -> dict:
@@ -247,7 +248,8 @@ def _build_index(payload: dict) -> dict:
 def _index_fingerprint(index: dict) -> str:
     core = {k: v for k, v in index.items() if k != "updatedAt"}
     raw = json.dumps(core, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha1(raw.encode("utf-8")).hexdigest()
+    # 只做索引变化检测，不用于安全摘要；显式声明非安全用途以满足 B324。
+    return hashlib.sha1(raw.encode("utf-8"), usedforsecurity=False).hexdigest()
 
 
 # --------------------------------------------------------------------------
@@ -469,70 +471,6 @@ def load_sessions():
     return data
 
 
-def merge_ui_state(payload: dict) -> dict:
-    """浏览器只交 UI 状态：消息/摘要以服务端已有文件为准。
-
-    `state.js` 仍会带 workspaces/convs/drafts/settings，但不应再拥有消息。
-    这里按会话 id 把消息、摘要、裁剪点从磁盘补回去；新会话保持空。
-
-    标题也以服务端为准：浏览器手里可能还是旧值（例如新建会话后一直没刷新，
-    `conv.title` 仍是「新会话」），整包保存会把服务端已经按第一轮提问写好的标题
-    覆盖回「新会话」，下一轮服务端又会拿最新提问命名 → 标题变成最后一次提问
-    （2026-12-13 实测反馈）。只有浏览器 **明确改名**（非默认值）时才采用。
-    """
-    data = load_sessions()
-    if not isinstance(data, dict):
-        return payload
-    # settings 也不能被「不带 settings 的 UI 保存」清空：老缓存/旧客户端可能整包里没有
-    # settings（或只有部分键），照单全收会把总工作区、语言等全局设置抹掉
-    # （2026-12-13 会话标题修复脚本就曾这么清过一次）。磁盘值兜底，客户端带了才覆盖。
-    disk_settings = data.get("settings")
-    if isinstance(disk_settings, dict):
-        incoming = payload.get("settings")
-        if not isinstance(incoming, dict):
-            payload["settings"] = dict(disk_settings)
-        else:
-            merged = dict(disk_settings)
-            merged.update(incoming)
-            payload["settings"] = merged
-    existing: dict[str, dict] = {}
-    for w in data.get("workspaces") or []:
-        if not isinstance(w, dict):
-            continue
-        for conv in w.get("convs") or []:
-            if isinstance(conv, dict) and conv.get("id"):
-                existing[str(conv["id"])] = conv
-    for w in payload.get("workspaces") or []:
-        if not isinstance(w, dict):
-            continue
-        for conv in w.get("convs") or []:
-            if not isinstance(conv, dict):
-                continue
-            old = existing.get(str(conv.get("id") or ""))
-            if old is None:
-                continue
-            conv["messages"] = old.get("messages") or []
-            conv["summary"] = old.get("summary") or ""
-            conv["summaryUpTo"] = old.get("summaryUpTo") or 0
-            # toolsSig / toolsNotice 是服务端计算的权限/工具状态：浏览器快照可能落后，
-            # 不能被它覆盖（否则下一轮会丢掉对模型的持久权限说明）。
-            old_sig = str(old.get("toolsSig") or "")
-            if old_sig:
-                conv["toolsSig"] = old_sig
-            else:
-                conv.pop("toolsSig", None)
-            old_notice = str(old.get("toolsNotice") or "")
-            if old_notice:
-                conv["toolsNotice"] = old_notice
-            else:
-                conv.pop("toolsNotice", None)
-            old_title = str(old.get("title") or "").strip()
-            new_title = str(conv.get("title") or "").strip()
-            if old_title and old_title != "新会话" and new_title in ("", "新会话"):
-                conv["title"] = old.get("title")
-    return payload
-
-
 def save_sessions(payload) -> int:
     """写会话：只重写变化的会话文件，索引最后写；返回本次写入的字节数。"""
     global _INDEX_FP
@@ -596,4 +534,10 @@ from core.panelsess_cfg import (  # noqa: F401  re-export 保持旧导入点
     chat_cfg,
     tools_state,
     web_cfg,
+)
+from core.panelsess_authority import (  # noqa: E402,F401  re-export 保持旧导入点
+    apply_workspaces,
+    merge_ui_state,
+    sanitize_sessions_payload,
+    set_conv_perm,
 )

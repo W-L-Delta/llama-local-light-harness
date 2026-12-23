@@ -27,6 +27,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
+from core import workspaceroots as wsr
+
 PERM_RANK = {"off": 0, "read": 1, "write": 2, "full": 3}
 DEFAULT_ROUNDS = 50
 MIN_ROUNDS = 1
@@ -63,6 +65,7 @@ class SessionView:
     tools_sig: str = ""              # 会话上次请求的权限/工具签名（conv.toolsSig；W8）
     tools_notice: str = ""           # 持久化的工具权限更新说明（conv.toolsNotice；每次请求都带给模型）
     vision: bool = False             # 实际服务的模型实例是否报 modalities.vision（运行时叠加，不是静态卡配置）
+    perm_ceiling: str = "off"        # 这张模型卡的工具档位上限（会话权限可设置的最大值）
 
 
 def _rank(perm: str) -> int:
@@ -113,7 +116,8 @@ def resolve(
     found = _find_conv(index, conv_key)
     if found is None:
         raise ViewError(f"会话不存在：{conv_key}")
-    workspace_folder, conv_meta, _include_listing = found   # 目录清单功能已删除：旧 includeListing 字段忽略
+    # 目录清单功能已删除：旧 includeListing 字段忽略
+    workspace_folder, conv_meta, _include_listing, ws_meta = found
 
     tool_state = dict(tools or {})
     global_level = _perm_or(tool_state.get("level"), "off")
@@ -122,28 +126,18 @@ def resolve(
     # 会话里记的模型优先。记了但找不到 → 拒绝（显式错误不该被静默改写成别的卡，
     # 那等于用错卡的工具上限）。没记 → 回落到控制台激活的卡（旧前端把模型存在全局，
     # 老会话本来就没有 model 字段，这是正常状态而不是错误）。
-    recorded = str(conv_meta.get("model") or "").strip()
-    if recorded:
-        role, card = _role_for_alias(models or {}, recorded)
-        # 规范化成卡上的别名：会话里可能存的是槽位名（如 qwen36），
-        # 但发给 llama-server 的 `model` 必须是别名（qwen3.6），否则会 400。
-        alias = str(card.get("alias") or recorded) if role else recorded
-        if not role:
-            raise ViewError(
-                f"会话 {conv_key} 记录的模型 {recorded} 不在当前配置里；"
-                "在聊天页重新选一次模型，或改回那张卡的别名后再发消息"
-            )
-    else:
-        role, card = _default_card(models or {}, active)
-        if not role:
-            raise ViewError(f"会话 {conv_key} 没记录模型，配置里也没有可用的模型卡；"
-                            "先在控制台选一张卡再发消息")
-        alias = str(card.get("alias") or role or "")
-
+    role, alias, card = _resolve_card(conv_key, conv_meta, models or {}, active)
     card_ceiling = _perm_or(card.get("tools_level"), global_level)
     effective = _clamp_perm(perm_raw, card_ceiling)
 
     workspace = str(workspace_folder or tool_state.get("workspace") or "")
+    # 独立白名单：即使索引被其它写入路径改成任意目录，执行面也只认允许的工作区。
+    if workspace_folder and not _workspace_allowed(
+            workspace_folder, index, tool_state, bool((ws_meta or {}).get("legacy"))):
+        raise ViewError(
+            f"会话 {conv_key} 的工作区不在允许范围内（{workspace_folder}）；"
+            "请重新选择当前总工作区/默认工作区内的目录，或把旧路径工作区迁入当前总工作区"
+        )
     catalog = tool_state.get("tools") or []
     names = tuple(_allowed_tools(catalog, effective, card))
     all_names = tuple(str(t.get("name") or "") for t in catalog if isinstance(t, dict) and t.get("name"))
@@ -168,16 +162,37 @@ def resolve(
         include_listing=False,
         tools_sig=str(conv_meta.get("toolsSig") or ""),
         tools_notice=str(conv_meta.get("toolsNotice") or ""),
+        perm_ceiling=card_ceiling,
     )
 
 
-def _load_state(index, tools, models, active=""):  # noqa: ANN001 - 内部辅助
+def _resolve_card(conv_key: str, conv_meta: Mapping[str, Any],
+                  models: Mapping[str, Any], active: str) -> tuple[str, str, dict[str, Any]]:
+    """会话记录的模型 → (槽位, 别名, 卡信息)；拿不准抛 ViewError。"""
+    recorded = str(conv_meta.get("model") or "").strip()
+    if recorded:
+        role, card = _role_for_alias(models, recorded)
+        # 规范化成卡上的别名：会话里可能存的是槽位名（如 qwen36），
+        # 但发给 llama-server 的 `model` 必须是别名（qwen3.6），否则会 400。
+        alias = str(card.get("alias") or recorded) if role else recorded
+        if not role:
+            raise ViewError(
+                f"会话 {conv_key} 记录的模型 {recorded} 不在当前配置里；"
+                "在聊天页重新选一次模型，或改回那张卡的别名后再发消息"
+            )
+        return role, alias, card
+    role, card = _default_card(models, active)
+    if not role:
+        raise ViewError(f"会话 {conv_key} 没记录模型，配置里也没有可用的模型卡；"
+                        "先在控制台选一张卡再发消息")
+    return role, str(card.get("alias") or role or ""), card
+
+
+def _load_card_state(tools, models, active):  # noqa: ANN001 - 内部辅助
     from config import parse_conf  # 延迟 import：只有真跑时才碰配置
     from core import panelsess
 
     values = parse_conf()
-    if index is None:
-        index = panelsess.load_index() or {}
     if tools is None:
         tools = panelsess.tools_state()
     if models is None:
@@ -189,18 +204,64 @@ def _load_state(index, tools, models, active=""):  # noqa: ANN001 - 内部辅助
             active = str(cfg_get(values, "models", "active", "base") or "base")
         except Exception:  # noqa: BLE001 - 配置读不出来就用 base
             active = "base"
+    return tools, models, active
+
+
+def _load_state(index, tools, models, active=""):  # noqa: ANN001 - 内部辅助
+    from core import panelsess
+
+    if index is None:
+        index = panelsess.load_index() or {}
+    tools, models, active = _load_card_state(tools, models, active)
     return index, tools, models, active
 
 
+def ceiling_for_model(model: str = "", *, tools=None, models=None, active="") -> str:
+    """给定会话记录的模型别名，推出这张卡的工具档位上限（缺省回落活动卡/全局档位）。"""
+    tools, models, active = _load_card_state(tools, models, active)
+    tool_state = dict(tools or {})
+    global_level = _perm_or(tool_state.get("level"), "off")
+    _role, _alias, card = _resolve_card("", {"model": str(model or "").strip()},
+                                        models or {}, active)
+    return _perm_or(card.get("tools_level"), global_level)
+
+
+def perm_ceiling(conv_id: str, *, index=None, tools=None, models=None, active="") -> str:
+    """会话所在模型卡的工具档位上限；会话或模型卡无法确定时抛 ViewError。"""
+    conv_key = str(conv_id or "").strip()
+    if not conv_key:
+        raise ViewError("缺少会话 id，无法确定权限与工作区")
+    if index is None or tools is None or models is None or not active:
+        index, tools, models, active = _load_state(index, tools, models, active)
+    found = _find_conv(index, conv_key)
+    if found is None:
+        raise ViewError(f"会话不存在：{conv_key}")
+    tool_state = dict(tools or {})
+    global_level = _perm_or(tool_state.get("level"), "off")
+    _role, _alias, card = _resolve_card(conv_key, found[1], models or {}, active)
+    return _perm_or(card.get("tools_level"), global_level)
+
+
+def _workspace_allowed(folder: str, index: Mapping[str, Any],
+                       tool_state: Mapping[str, Any], legacy: bool) -> bool:
+    """工作区白名单：默认工作区、磁盘总工作区、legacy，或无总工作区时的既有目录。"""
+    settings = index.get("settings") if isinstance(index.get("settings"), Mapping) else {}
+    root = str(settings.get("rootWorkspace") or "").strip()
+    default_ws = str(tool_state.get("workspace") or "").strip()
+    if legacy or wsr.under_any(folder, (default_ws, root)):
+        return True
+    return not root
+
+
 def _find_conv(index: Mapping[str, Any], conv_id: str):
-    """在索引里按会话 id 找它所属的工作区目录、元数据与"是否注入目录清单"。"""
+    """在索引里按会话 id 找它所属的工作区目录、会话元数据与工作区元数据。"""
     for workspace in index.get("workspaces") or []:
         if not isinstance(workspace, dict):
             continue
         for conv in workspace.get("convs") or []:
             if isinstance(conv, dict) and str(conv.get("id") or "") == conv_id:
                 return (str(workspace.get("folder") or ""), conv,
-                        bool(workspace.get("includeListing")))
+                        bool(workspace.get("includeListing")), workspace)
     return None
 
 

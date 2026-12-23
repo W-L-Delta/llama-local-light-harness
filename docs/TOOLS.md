@@ -61,8 +61,12 @@
   `run_python` 的审计记录截断并脱敏的 `code`、exit/ok/elapsed/level/role/workspace/risks（risks 扫 `code`）；
   审计写不进去时拒绝执行。
 - **沙箱**：`L2/L3` 的 shell / `run_python` / `http_request` 无网络或被隔离；`http_request` 永远只连公网
-  并钉住已校验 IP（禁止 localhost、回环、私网、链路本地、云元数据）；Linux L1 下 `run_command` 可访问本机
-  面板 API（默认无 token 时等于控制面），不要把 L1 当默认。
+  并钉住已校验 IP（禁止 localhost、回环、私网、链路本地、云元数据）。Linux L1 下 `run_command` 不隔离网络，
+  可访问本机面板 API（`127.0.0.1:8090`）：默认未设 `[panel] token` 时等同于控制面（可改配置 / 会话、自行
+  批准待审批操作），L1 沙箱进程也没有 token 凭据保护，不要把 L1 当默认（缺省为 `L2`，显式 `off` 才关闭）；
+  需要网络隔离请用 `L2`/`L3`，共享主机请设置 `[panel] token`。Linux 的 seccomp 系统调用表只覆盖 x86_64：aarch64/arm64 等架构下
+  `L2`/`L3` 不可用（会报「seccomp 不支持当前架构」），`L1` 也无法安装 `setsid`/`setpgid` 过滤，仅剩
+  Landlock 文件隔离。
 - **Windows 命令 shell**（2026-12-22）：`run_command` 优先用已安装的 PowerShell 7（`pwsh`，支持 `&&`），
   找不到 `pwsh` 时才回退 Windows PowerShell 5.1（不支持 `&&`，用 `;`）。
   沙箱 worker 需要 ACL 授权 PowerShell 安装目录（AppContainer 读不到 WindowsApps/MSIX 包目录），

@@ -266,19 +266,30 @@ extra_args = --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU
   必须在控制台右栏「harness 功能（全局）→ 沙箱」显式确认风险后才按实际级别运行；`ack` 签名绑定当前能力组合，
   能力或请求级别变化自动失效。无原生能力时只有显式确认后才按原路径回落；沙箱启动/执行失败绝不静默回落。
 - **L1 不隔离网络（重要）**：L1 只做文件隔离，不隔离网络。Linux 下 L1 的 `shell` / 子进程可访问
-  本机回环，包括面板 API（`127.0.0.1:8090`）；`[panel] token` 默认留空时，这等于能访问控制面。
+  本机回环，包括面板 API（`127.0.0.1:8090`）；`[panel] token` 默认留空时，这等同于控制面：
+  可改会话 / 配置，也可自行批准待审批操作（L1 沙箱进程环境不注入 token，也没有凭据保护）。
   本次工具改版起 `run_command` 是原 `shell` 的新名字；`http_request` 不允许 localhost/私网（即使 L1/关闭沙箱也一样）。
-  需要网络隔离请用 `L2` / `L3`。Windows 下 L1 也保留网络能力（AppContainer 的 loopback 是否放行
-  取决于系统 loopback exemption，不要假设 L1 会断网）。默认值：配置缺 `[sandbox]`/空/未知 = `off`，
-  示例配置（新装复制）为 `L2`；详见 `docs/CONFIG.md`。
+  需要网络隔离请用 `L2` / `L3`，共享主机请设置 `[panel] token`。Windows 下 L1 也保留网络能力
+  （AppContainer 的 loopback 是否放行取决于系统 loopback exemption，不要假设 L1 会断网）。
+  Linux 的 seccomp 系统调用表只覆盖 x86_64：aarch64/arm64 等架构下 `L2`/`L3` 不可用（会报
+  「seccomp 不支持当前架构」），`L1` 也无法安装 `setsid`/`setpgid` 过滤，仅剩 Landlock 文件隔离。
+  默认值：配置缺 `[sandbox]`/空/未知 = `L2`（显式 `off` 才关闭；老配置升级后没有该段也默认 `L2`）；
+  平台能力不足时按降级 / 待确认流程；详见 `docs/CONFIG.md`。
 - 审计：`panel/data/sandbox.log`（JSONL + 4MB 轮转）记录级别变更、风险确认、拦截、无隔离回落、
   沙箱运行和错误；写入失败由统一审计告警出口暴露，不静默。现有 shell / 审批审计不变。
 
 ### 前端不做消息持久化
 
 会话消息由服务端 `agent.sessions` 写入。页面保存时发 `uiOnly: true` 的整包快照（settings /
-工作区 / 草稿 / 队列 / perm / 标题），服务端按会话 id 把磁盘上的 `messages`、`summary`、
-`summaryUpTo` 补回去，**客户端提交的消息会被忽略**。写盘仍分两层（v0.2.5 起）：
+工作区 / 草稿 / 队列 / 标题），服务端按会话 id 把磁盘上的 `messages`、`summary`、`summaryUpTo`
+补回去，**客户端提交的消息会被忽略**。同一快照里的权威字段也不采用客户端值：已有会话的
+`perm`/`toolsSig`/`toolsNotice`、已有工作区的 `folder`/`legacy`、`settings.rootWorkspace` 一律保留磁盘值；
+新会话丢弃客户端 `perm`；新工作区只有目录位于磁盘总工作区或默认 `[tools] workspace` 下才接受
+（缺省工作区仍可删除、名字仍可改）。改会话权限走 `POST /api/session/perm`（≤ 模型卡 `tools_level` 上限），
+改总工作区/工作区目录走 `POST /api/workspaces`（绝对、存在、目录、非文件系统根，新目录须位于总工作区或
+默认工作区内）；`SessionView.resolve` 另有独立工作区白名单。非 `uiOnly` 的 `/api/sessions` 也会把 `perm`
+夹到卡上限并忽略根外目录/`rootWorkspace` 改动。实现见 `core/workspaceroots.py`、
+`core/panelsess_authority.py`、`api/post_session_authority.py`。写盘仍分两层（v0.2.5 起）：
 
 | 文件 | 内容 |
 |---|---|
@@ -553,6 +564,46 @@ AI 还在回答时，用户继续输入并点发送（或 Ctrl+Enter）不会开
 - 注释/文档：按 DOC-24/25/26 清理近期注释里的「用户」字眼、日期/审计编号/流水账、过期事实；`tests/test_bundle_budget.py`
   的逐日预算账本压缩为当前预算依据；USAGE/CONFIG/TOOLS 更新 grep 5 秒超时、60 秒总时限、Host/`Sec-Fetch-Site` 守卫、
   「只读档也可联网外发」的明确说明（SEC-06 保留现有设计，仅文档警示）。
+
+#### 2026-12-23 复核问题清单修复（M1 / L1–L5 / I1–I3）+ 默认沙箱 L2
+
+- **M1 会话权限/工作区权威收口**：`uiOnly` 快照的 `perm`/`folder`/`legacy`/`rootWorkspace` 不再由客户端决定
+  （规则见「前端不做消息持久化」）；新增 `POST /api/session/perm`（`{conv, perm}`，必须 ≤ 该会话模型卡
+  `tools_level`，`perm_ceiling` 由 `agent.view` 统一推导）与 `POST /api/workspaces`（`{rootWorkspace?, workspaces?}`；
+  根须绝对/存在/目录/非文件系统根；目录须绝对、存在，且位于生效总工作区或默认工作区内，或与磁盘既有目录相同
+  以保留 legacy；经 realpath 再判）。两个接口原子写索引、**不 bump `updatedAt`**（避免浏览器下一次 uiOnly 保存
+  CAS 409），不改消息文件。非 `uiOnly` 的完整保存走 `sanitize_sessions_payload`：`perm` 夹到卡上限、
+  根外 folder/`rootWorkspace` 改动忽略；`SessionView.resolve` 独立白名单（默认工作区、总工作区、`legacy`、
+  或总工作区为空时的既有目录），否则 `ViewError`。聊天页 🔒 权限菜单（`tools-policy.js`）与工作区管理
+  （`workspaces.js`）改为先调专用接口、成功才更新本地状态，失败 toast 并保持原状态。已知语义：复制工作区
+  等生成的新会话不再由客户端带 `perm`，回落默认/卡上限，需要用 🔒 重设。
+- **L1 Landlock 结构体**：`_add_path_rule` 的 `landlock_path_beneath_attr` 统一为 **16 字节显式对齐布局**
+  （u64@0、s32@8、尾 4 字节补零；兼容内核 UAPI 的 packed 12 字节视图与自然对齐 16 字节视图），
+  ruleset attr（`QQ`）未动。
+- **L2 审批越界**：`_outside_paths`/`_outside_target` 纳入 `move` 与 `source`/`destination` 键：`move_file`
+  的源或落点越界 → high、每次确认（grant 不豁免）、弹窗列真实落点；实际执行仍由 `_resolve_inside` 拦截。
+- **L3 PowerShell `Quote-Arg`**：按 `CommandLineToArgvW` 规则处理引号前/结尾连续反斜杠（`2n` / `2n+1`）；
+  测试覆盖 Windows PowerShell 5.1 与 pwsh 7，含尾随反斜杠/中文/空格路径。
+- **L4 SHA1 指纹**：4 处（审批参数哈希、会话消息/索引指纹、外观 rev）改为
+  `hashlib.sha1(..., usedforsecurity=False)`（哈希值不变，仅声明非安全用途；对应 bandit B324）。
+- **L5 架构限制**：Linux seccomp 系统调用表仅 x86_64；文档与沙箱状态 UI（`details.arch` + features）在
+  非 x86_64 Linux 提示 L2/L3 不可用、L1 仅 Landlock；未添加 aarch64 表。
+- **I1 `exec_tool` 工作区白名单**：显式 `workspace` 必须位于 `[tools] workspace`、会话索引工作区目录或
+  `settings.rootWorkspace` 内（resolve 后等于/包含；`ctl._workspace_roots`），否则在审批/审计/沙箱前返回
+  「工作区不在已配置的工作区根列表中」；未传 workspace 仍用默认根。
+- **I2 分支保护**：GitHub ruleset `protect-main-linux` 覆盖 `main`/`linux`：要求 PR（无需审核人）+ 必需检查
+  `static (windows-latest)`、`static (ubuntu-latest)`、`tests (windows-latest, py3.10)`、
+  `tests (windows-latest, py3.13)`、`tests (ubuntu-latest, py3.13)`、`tests (ref=linux, py3.13)`、`csharp (windows)`；
+  禁止删除/强推；两分支不再接受直接 push。
+- **I3 共享主机（仅文档）**：`docs/CONFIG.md` 的 `[panel]` 段与示例配置写明共享主机应设 `[panel] token`、
+  token 明文存储需保护配置文件、Linux `panel/data` 默认按 umask（常见 755/644）可被同机其他系统用户读取，
+  建议 `chmod 700 panel/data`、文件 600；**默认免登录与目录权限实现未改**。
+- **M2（按决定不改 L1 行为）**：L1 仍不隔离网络；文档/UI 写清完整链：Linux L1 的 shell 可访问
+  `127.0.0.1:8090` 面板 API，默认未设 `[panel] token` 时等同控制面（可改配置/会话、自行批准待审批操作）；
+  需要网络隔离用 L2/L3，共享主机设 token。未加 L1 强制 token，也未在 L1 禁网。
+- **默认沙箱 L2**：未配置 `[sandbox]` 段、缺 `level`、留空或未知值 → 请求 **L2**（`engine.DEFAULT_LEVEL`）；
+  显式 `off`/关闭别名才走原执行路径；平台能力不足走既有降级/待确认流程；`set_requested_level` 显式 API
+  语义不变（空串仍归一为 off）。老配置没有该段升级后也默认 L2；文档/示例/测试同步。
 
 ### 浏览器安全头
 

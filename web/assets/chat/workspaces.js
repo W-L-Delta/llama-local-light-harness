@@ -63,6 +63,19 @@
     return j;
   }
 
+  async function postWorkspaces(body) {
+    if (typeof apiPost === "function") return apiPost("/api/workspaces", body);
+    return postJSON("/api/workspaces", body);
+  }
+
+  // 只提交有目录的工作区：专用接口会校验目录绝对、存在且在总工作区/默认工作区内。
+  async function persistWorkspaces(list) {
+    const items = (Array.isArray(list) ? list : (state.workspaces || []))
+      .filter((w) => w && String(w.folder || "").trim())
+      .map((w) => ({ id: w.id, name: w.name, folder: w.folder, legacy: !!w.legacy }));
+    return postWorkspaces({ workspaces: items });
+  }
+
   async function fsEntries(path) {
     try {
       const j = await apiGet("/api/fs?path=" + encodeURIComponent(path));
@@ -232,7 +245,6 @@
                              message: String((e && e.message) || e) });
       }
     }
-    save();
     return result;
   }
 
@@ -243,6 +255,10 @@
     if (!legacyWorkspaces(r).length) { toast(I18N.t("没有需要迁移的旧路径工作区")); return null; }
     const res = await migrateDialog(r);
     if (!res) return null;
+    try { await persistWorkspaces(); } catch (e) {
+      toast(I18N.t("保存失败：{msg}", { msg: e && e.message ? e.message : String(e) }));
+      return null;
+    }
     save();
     // 只刷新列表/标题，不重填设置表单（避免盖掉正在编辑、还没保存的内容）
     if (typeof renderWs === "function") renderWs();
@@ -270,9 +286,19 @@
     const dst = joinPath(root, sub);
     await ensureDir(dst);
     const w = newWs(window.LEGACY_DEFAULTS.wsDefault, dst);
+    const prevWs = state.activeWs, prevConv = state.activeConv;
     state.workspaces.push(w);
     state.activeWs = w.id;
     state.activeConv = w.convs[0].id;
+    try {
+      await persistWorkspaces([w]);
+    } catch (e) {
+      state.workspaces = state.workspaces.filter((x) => x.id !== w.id);
+      state.activeWs = prevWs;
+      state.activeConv = prevConv;
+      toast(I18N.t("创建默认工作区失败：{msg}", { msg: e && e.message ? e.message : String(e) }));
+      throw e;
+    }
     clearAttachments();   // 新工作区/新会话：旧会话的待发附件不能带过来
     return w;
   }
@@ -280,10 +306,9 @@
   async function applyRoot(root) {
     const clean = cleanRootPath(root);
     await ensureDir(clean);
-    state.settings.rootWorkspace = clean;
-    // 先落盘：迁移时后端只允许在新总工作区范围内移动目录
-    save();
-    await flush(true);
+    // 先经受校验接口落盘总工作区（/api/fs/move 才允许进入新根），再改内存状态
+    const saved = await postWorkspaces({ rootWorkspace: clean });
+    state.settings.rootWorkspace = (saved && saved.rootWorkspace) || clean;
     let migration = null;
     if (!state.workspaces.length) {
       await createDefaultWorkspace(clean);
@@ -301,6 +326,7 @@
       migration = await migrateDialog(clean);
     }
     state.workspaces.forEach((w) => { if (!w.convs.length) w.convs.push(newConv()); });
+    await persistWorkspaces();
     save();
     renderAll();
     return migration || { total: 0, checked: 0, migrated: 0, kept: 0,
@@ -314,9 +340,14 @@
       // 不再每次进入页面都弹「选择总工作区」
       const inferred = rootFromWorkspaces();
       if (inferred) {
-        state.settings.rootWorkspace = inferred;
-        root = inferred;
-        save();
+        try {
+          const res = await postWorkspaces({ rootWorkspace: inferred });
+          root = String((res && res.rootWorkspace) || inferred);
+          state.settings.rootWorkspace = root;
+        } catch (e) {
+          toast(I18N.t("设置总工作区失败：{msg}", { msg: e && e.message ? e.message : String(e) }));
+          root = "";
+        }
       }
     }
     if (!root) {
@@ -337,7 +368,6 @@
     }
     if (!state.workspaces.length) {
       await createDefaultWorkspace(root);
-      save();
     } else {
       for (const w of state.workspaces) {
         if (!w.folder) {
@@ -350,6 +380,7 @@
           w.legacy = !isUnderRoot(w.folder, root);
         }
       }
+      await persistWorkspaces();
     }
     state.workspaces.forEach((w) => { if (!w.convs.length) w.convs.push(newConv()); });
     save();
@@ -371,9 +402,19 @@
     const dst = joinPath(root, sub);
     await ensureDir(dst);
     const w = newWs(name, dst);
+    const prevWs = state.activeWs, prevConv = state.activeConv;
     state.workspaces.push(w);
     state.activeWs = w.id;
     state.activeConv = w.convs[0].id;
+    try {
+      await persistWorkspaces([w]);
+    } catch (e) {
+      state.workspaces = state.workspaces.filter((x) => x.id !== w.id);
+      state.activeWs = prevWs;
+      state.activeConv = prevConv;
+      toast(I18N.t("创建工作区失败：{msg}", { msg: e && e.message ? e.message : String(e) }));
+      throw e;
+    }
     clearAttachments();   // 新建工作区会切到新会话：旧会话的待发附件不能带过来
     save();
     renderAll();
@@ -389,6 +430,8 @@
   window.joinPath = joinPath;
   window.isUnderRoot = isUnderRoot;
   window.postJSON = postJSON;
+  window.postWorkspaces = postWorkspaces;
+  window.persistWorkspaces = persistWorkspaces;
   window.fsEntries = fsEntries;
   window.fsProbe = fsProbe;
   window.legacyWorkspaces = legacyWorkspaces;

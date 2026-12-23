@@ -52,10 +52,13 @@ class ExecToolGuardTest(unittest.TestCase):
         self.addCleanup(lambda: __import__("shutil").rmtree(ws, ignore_errors=True))
         payload = {"name": "read", "args": {"path": "x"}, "level": "read",
                    "workspace": str(ws), "role": "", "conv": "c"}
-        with mock.patch.object(ctl.local_tools, "run",
-                               side_effect=PermissionError("路径越界：../x")):
-            with mock.patch.object(ctl, "log", lambda *a, **k: None):
-                out = ctl.exec_tool(payload)
+        # 默认 [tools] workspace 指向这个临时目录，让白名单放行后走到路径拦截那一步。
+        state = {"level": "read", "workspace": str(ws)}
+        with mock.patch.object(ctl, "tools_state", return_value=state), \
+                mock.patch.object(ctl.local_tools, "run",
+                                  side_effect=PermissionError("路径越界：../x")), \
+                mock.patch.object(ctl, "log", lambda *a, **k: None):
+            out = ctl.exec_tool(payload)
         self.assertFalse(out.get("ok"))
         self.assertIn("路径越界", out.get("error", ""))
         self.assertIn("工作区", out.get("hint", ""))

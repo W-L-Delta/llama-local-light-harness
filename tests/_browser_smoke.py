@@ -37,6 +37,10 @@ CONF = """[tools]
 level = read
 workspace = {ws}
 
+# 浏览器 smoke 只验证聊天/面板链路，不测真实沙箱；显式关闭以免依赖平台能力与耗时。
+[sandbox]
+level = off
+
 [gpu]
 tools_level = full
 

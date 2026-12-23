@@ -105,11 +105,15 @@ class LevelTest(unittest.TestCase):
         self.assertEqual(st["supported"], "L3")
         self.assertFalse(st["consent_required"])
 
-    def test_invalid_config_level_is_treated_as_off(self):
+    def test_unknown_config_level_falls_back_to_default_l2(self):
         b = FakeBackend(ALL)
         st = sandbox.status(backend=b, values=cfg("L9"))
-        self.assertEqual(st["requested"], "off")
-        self.assertFalse(st["enabled"])
+        self.assertEqual(st["requested"], "L2")
+        self.assertEqual(st["requested"], sandbox.DEFAULT_LEVEL)
+        self.assertTrue(st["enabled"])
+        self.assertEqual(st["effective"], "L2")
+        self.assertFalse(st["degraded"])
+        self.assertFalse(st["consent_required"])
 
     def test_host_tools_set(self):
         self.assertTrue({"read_file", "list_dir", "glob", "grep", "write_file", "edit_file",
@@ -121,6 +125,84 @@ class LevelTest(unittest.TestCase):
         self.assertNotIn("ask_user", HOST_TOOLS)
         self.assertTrue(sandbox.is_host_tool("read_file"))
         self.assertFalse(sandbox.is_host_tool("web_search"))
+
+
+class RequestedLevelTest(unittest.TestCase):
+    """请求档位：缺段/缺键/留空/未知按 DEFAULT_LEVEL；显式关闭词才 OFF。"""
+
+    def setUp(self):
+        sandbox.reset_probe_cache()
+
+    def tearDown(self):
+        sandbox.reset_probe_cache()
+
+    def test_default_constants_are_l2(self):
+        self.assertEqual(sandbox.DEFAULT_LEVEL, "L2")
+        self.assertEqual(sandbox.DEFAULT_REQUESTED, "L2")
+        self.assertEqual(sandbox.DEFAULT_REQUESTED, sandbox.DEFAULT_LEVEL)
+        self.assertEqual(sandbox.engine.DEFAULT_LEVEL, "L2")
+
+    def test_missing_sandbox_section_defaults_to_l2(self):
+        b = FakeBackend(ALL)
+        st = sandbox.status(backend=b, values={})
+        self.assertEqual(st["requested"], "L2")
+        self.assertTrue(st["enabled"])
+        self.assertEqual(st["effective"], "L2")
+        self.assertFalse(st["degraded"])
+        self.assertFalse(st["consent_required"])
+
+    def test_missing_level_key_defaults_to_l2(self):
+        for values in ({"sandbox": {"ack": ""}}, {"sandbox": {}}, {"other": {"level": "off"}}):
+            with self.subTest(values=values):
+                st = sandbox.status(backend=FakeBackend(ALL), values=values)
+                self.assertEqual(st["requested"], "L2")
+                self.assertTrue(st["enabled"])
+
+    def test_non_mapping_sandbox_section_defaults_to_l2(self):
+        st = sandbox.status(backend=FakeBackend(ALL), values={"sandbox": "off"})
+        self.assertEqual(st["requested"], "L2")
+        self.assertTrue(st["enabled"])
+
+    def test_blank_or_unknown_level_defaults_to_l2(self):
+        for raw in ("", "   ", "\t\n", None, "L9", "bogus", "high"):
+            with self.subTest(raw=raw):
+                st = sandbox.status(backend=FakeBackend(ALL), values={"sandbox": {"level": raw}})
+                self.assertEqual(st["requested"], "L2")
+                self.assertTrue(st["enabled"])
+                self.assertEqual(st["effective"], "L2")
+
+    def test_explicit_off_aliases_disable_sandbox(self):
+        for raw in ("off", "OFF", " off ", "0", "false", "False", "disabled", "none",
+                    "l0", "未隔离", 0, False):
+            with self.subTest(raw=raw):
+                self.assertEqual(sandbox.engine._normalize_requested(raw), "off")
+                st = sandbox.status(backend=FakeBackend(ALL), values=cfg(raw))
+                self.assertEqual(st["requested"], "off")
+                self.assertFalse(st["enabled"])
+                self.assertEqual(st["effective"], "off")
+                self.assertFalse(st["consent_required"])
+                self.assertEqual(st["supported"], "L3")
+
+    def test_levels_and_aliases(self):
+        expected = {
+            "L1": "L1", "l1": "L1", "1": "L1", "file": "L1", "文件": "L1",
+            "L2": "L2", "l2": "L2", "2": "L2", "net": "L2", "网络": "L2",
+            "L3": "L3", "l3": "L3", "3": "L3", "strict": "L3", "严格": "L3",
+        }
+        for raw, want in expected.items():
+            with self.subTest(raw=raw):
+                self.assertEqual(sandbox.engine.requested_from_values(cfg(raw)), want)
+                st = sandbox.status(backend=FakeBackend(ALL), values=cfg(raw))
+                self.assertEqual(st["requested"], want)
+                self.assertTrue(st["enabled"])
+
+    def test_normalize_requested_keeps_explicit_api_semantics(self):
+        self.assertEqual(sandbox.engine._normalize_requested(""), "off")
+        self.assertEqual(sandbox.engine._normalize_requested("   "), "off")
+        self.assertEqual(sandbox.engine._normalize_requested(None), "off")
+        self.assertEqual(sandbox.engine._normalize_requested("off"), "off")
+        self.assertIsNone(sandbox.engine._normalize_requested("L9"))
+        self.assertIsNone(sandbox.engine._normalize_requested("bogus"))
 
 
 class RunToolTest(unittest.TestCase):
@@ -144,6 +226,34 @@ class RunToolTest(unittest.TestCase):
                                backend=b, values=cfg("off"))
         self.assertTrue(out["ok"])
         self.assertEqual(calls, [1])
+
+    def test_default_values_runs_backend_at_l2(self):
+        b = FakeBackend(ALL)
+        out = sandbox.run_tool(
+            "read_file", {}, "/tmp/ws", "read",
+            fallback=lambda: {"ok": False, "wrong": True}, backend=b, values={})
+        self.assertTrue(out["ok"])
+        self.assertEqual(len(b.runs), 1)
+        self.assertEqual(b.runs[0].sandbox_level, "L2")
+        events = [json.loads(x) for x in
+                  self.audit_file.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual([e["event"] for e in events], ["run"])
+        self.assertEqual(events[0]["requested"], "L2")
+        self.assertEqual(events[0]["effective"], "L2")
+
+    def test_missing_sandbox_section_blocks_at_default_l2_without_consent(self):
+        b = FakeBackend(FS_ONLY)
+        fallback = []
+        with self.assertRaises(SandboxConsentRequired) as cm:
+            sandbox.run_tool("read_file", {}, "/tmp/ws", "read",
+                             fallback=lambda: fallback.append(1), backend=b,
+                             values={"sandbox": {}})
+        self.assertEqual(cm.exception.status["requested"], "L2")
+        self.assertEqual(cm.exception.status["effective"], "L1")
+        self.assertEqual(cm.exception.status["missing"], ["net_isolation"])
+        self.assertTrue(cm.exception.status["consent_required"])
+        self.assertEqual(fallback, [])
+        self.assertEqual(b.runs, [])
 
     def test_degraded_without_consent_blocks_without_fallback(self):
         b = FakeBackend(FS_ONLY)
@@ -267,6 +377,94 @@ class ConfigTest(unittest.TestCase):
     def test_set_invalid_level_rejected(self):
         with self.assertRaises(ValueError):
             sandbox.set_requested_level("L9")
+
+    def test_set_level_off_aliases_explicitly_disable(self):
+        b = FakeBackend(ALL)
+        for raw in ("off", "OFF", "", "   ", "0", "false", "disabled", "none", "l0", "未隔离"):
+            with self.subTest(raw=raw):
+                self.state = cfg("L3", "old-ack")
+                with mock.patch.object(sandbox.engine, "get_backend", return_value=b):
+                    st = sandbox.set_requested_level(raw)
+                self.assertEqual(st["requested"], "off")
+                self.assertFalse(st["enabled"])
+                self.assertEqual(st["effective"], "off")
+                self.assertEqual(self.state["sandbox"]["level"], "off")
+                self.assertEqual(self.state["sandbox"]["ack"], "")
+
+    def test_status_without_values_uses_config_default_l2(self):
+        self.state = {}
+        b = FakeBackend(ALL)
+        st = sandbox.status(backend=b)
+        self.assertEqual(st["requested"], "L2")
+        self.assertTrue(st["enabled"])
+        self.assertEqual(st["effective"], "L2")
+        self.assertFalse(st["degraded"])
+        self.assertEqual(sandbox.engine.requested_from_values(None), "L2")
+
+    def test_requested_from_values_none_reads_parse_conf(self):
+        self.state = {"sandbox": {"level": "off"}}
+        self.assertEqual(sandbox.engine.requested_from_values(None), "off")
+        self.state = {}
+        self.assertEqual(sandbox.engine.requested_from_values(None), "L2")
+
+    def test_accept_downgrade_with_missing_config_defaults_to_l2(self):
+        self.state = {}
+        b = FakeBackend(FS_ONLY)
+        with mock.patch.object(sandbox.engine, "get_backend", return_value=b):
+            before = sandbox.status(backend=b)
+            self.assertEqual(before["requested"], "L2")
+            self.assertTrue(before["enabled"])
+            self.assertEqual(before["effective"], "L1")
+            self.assertTrue(before["degraded"])
+            self.assertTrue(before["consent_required"])
+            self.assertEqual(before["missing"], ["net_isolation"])
+            st = sandbox.accept_downgrade()
+        self.assertEqual(st["requested"], "L2")
+        self.assertEqual(st["effective"], "L1")
+        self.assertTrue(st["degraded"])
+        self.assertFalse(st["consent_required"])
+        self.assertTrue(st["consent_signature"])
+        self.assertEqual(self.state["sandbox"]["ack"], st["consent_signature"])
+        events = [json.loads(x) for x in
+                  self.audit_file.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual([e["event"] for e in events], ["risk-accepted"])
+        self.assertEqual(events[0]["requested"], "L2")
+        self.assertEqual(events[0]["effective"], "L1")
+
+    def test_accept_with_default_l2_and_full_backend_does_not_write_ack(self):
+        self.state = {}
+        b = FakeBackend(ALL)
+        with mock.patch.object(sandbox.engine, "get_backend", return_value=b):
+            st = sandbox.accept_downgrade()
+        self.assertEqual(st["requested"], "L2")
+        self.assertEqual(st["effective"], "L2")
+        self.assertFalse(st["degraded"])
+        self.assertFalse(st["consent_required"])
+        self.assertEqual(self.state.get("sandbox", {}).get("ack", ""), "")
+
+    def test_default_l2_accepted_l0_explicitly_falls_back(self):
+        self.state = {}
+        b = FakeBackend(NONE)
+        calls = []
+        with mock.patch.object(sandbox.engine, "get_backend", return_value=b):
+            st = sandbox.accept_downgrade()
+            out = sandbox.run_tool(
+                "read_file", {}, "/tmp/ws", "read",
+                fallback=lambda: calls.append(1) or {"ok": True, "fallback": True})
+        self.assertEqual(st["requested"], "L2")
+        self.assertEqual(st["effective"], "L0")
+        self.assertTrue(st["degraded"])
+        self.assertFalse(st["consent_required"])
+        self.assertEqual(st["missing"], ["fs_isolation", "net_isolation"])
+        self.assertTrue(out.get("fallback"))
+        self.assertEqual(calls, [1])
+        self.assertEqual(b.runs, [])
+        events = [json.loads(x) for x in
+                  self.audit_file.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual([e["event"] for e in events], ["risk-accepted", "fallback"])
+        self.assertEqual(events[0]["requested"], "L2")
+        self.assertEqual(events[1]["requested"], "L2")
+        self.assertEqual(events[1]["reason"], "no-isolation")
 
     def test_accept_downgrade_writes_current_signature(self):
         self.state = cfg("L3", "")

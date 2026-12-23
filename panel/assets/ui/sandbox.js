@@ -10,9 +10,11 @@
     fs_isolation: "文件隔离", net_isolation: "网络隔离",
     privilege_hardening: "权限/系统调用加固",
   };
-  // L1 只做文件隔离、不隔离网络；Linux L1 的 shell 可访问本机面板 API（默认无 token 时等于控制面）。
-  // 不改 L1 语义/后端，只把风险显式写在级别状态与降级确认里。
-  const L1_WARNING = "文件隔离仅限制文件访问、不隔离网络；Linux 下 shell 可访问本机面板 API（默认无 token 时等于控制面）。";
+  // L1 只做文件隔离、不隔离网络；Linux L1 的 shell 可访问本机面板 API（默认未设 token 时等同于控制面）。
+  // 不改 L1 语义/后端，只把完整风险链显式写在级别状态与降级确认里。
+  const L1_WARNING = "文件隔离仅限制文件访问、不隔离网络；Linux 下 L1 的 shell 可访问本机面板 API（127.0.0.1:8090）：默认未设 [panel] token 时等同于控制面，可改配置/会话或自行批准待审批操作；需要网络隔离请用 L2/L3，共享主机请设置 [panel] token。";
+  // Linux seccomp 系统调用表只覆盖 x86_64；其他架构上 L2/L3 不可用，L1 也没有 setsid/setpgid 过滤。
+  const SANDBOX_ARCH_WARNING = "当前 Linux 架构 {arch} 没有 seccomp 系统调用表：L2/L3 不可用（会报「seccomp 不支持当前架构」），L1 也无法安装 setsid/setpgid 过滤，仅剩 Landlock 文件隔离；需要网络隔离或系统调用加固请使用 x86_64 Linux。";
 
   let sandboxLast = null;
   let sandboxReq = 0;
@@ -27,6 +29,15 @@
   function sandboxSyncSelect() {
     const sel = $("#sandboxLevel");
     if (sel && window.TLSelect) TLSelect.sync(sel);
+  }
+
+  // 仅 Linux probe 会在 details.arch 里报告架构；非 x86_64 且 seccomp 能力缺失时提示架构限制。
+  function sandboxArchWarning(st) {
+    const arch = String((st && st.details && st.details.arch) || "").toLowerCase();
+    if (!arch || arch === "x86_64" || arch === "amd64") return "";
+    const features = (st && st.features) || {};
+    if (features.net_isolation && features.privilege_hardening) return "";
+    return T(SANDBOX_ARCH_WARNING, { arch: arch });
   }
 
   function sandboxSummary(st) {
@@ -94,6 +105,9 @@
     }
     if (reasons) {
       const rows = [];
+      // 非 x86_64 Linux：seccomp 表缺失是架构限制；沙箱关闭时也提示，说明本机能力边界。
+      const archWarning = sandboxArchWarning(st);
+      if (archWarning) rows.push(archWarning);
       // L1 风险提示：无论是否降级都显示（它是级别本身的边界，不是降级信息）
       if (enabled && (req === "L1" || eff === "L1")) rows.push(T(L1_WARNING));
       if (enabled && st.degraded && (st.missing || []).length) {

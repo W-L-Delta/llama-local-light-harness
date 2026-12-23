@@ -29,6 +29,10 @@ CONF = """[tools]
 level = read
 workspace = {ws}
 
+# 真实 HTTP 契约测试只验证接口与回合链路，不测真实沙箱；显式关闭以免依赖平台能力与耗时。
+[sandbox]
+level = off
+
 [gpu]
 tools_level = full
 

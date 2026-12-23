@@ -189,6 +189,16 @@ def _fs_read_exec() -> int:
     return _FS_READ | _FS_EXECUTE
 
 
+def _path_beneath_attr(access: int, parent_fd: int) -> bytes:
+    """打包 struct landlock_path_beneath_attr 的 16 字节对齐布局。
+
+    字段：allowed_access（u64，偏移 0）、parent_fd（s32，偏移 8）、尾部 4 字节显式补零。
+    内核 UAPI 声明为 packed（只读前 12 字节），两种视图的字段偏移一致；补齐到
+    自然对齐的 16 字节后，尾部是确定的零值而不是未定义内存。
+    """
+    return struct.pack("Qi4x", access, parent_fd)
+
+
 def _add_path_rule(libc, ruleset_fd: int, path: str, access: int,
                    *, permission: bool = True) -> None:
     if not path or not os.path.exists(path):
@@ -196,7 +206,7 @@ def _add_path_rule(libc, ruleset_fd: int, path: str, access: int,
     pfd = None
     try:
         pfd = os.open(path, _O_PATH | getattr(os, "O_CLOEXEC", 0))
-        attr = struct.pack("Qi", access, pfd)
+        attr = _path_beneath_attr(access, pfd)
         buf = ctypes.create_string_buffer(attr)
         rc = int(libc.syscall(
             ctypes.c_long(_SYS_LANDLOCK_ADD_RULE),
