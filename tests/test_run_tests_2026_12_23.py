@@ -132,6 +132,21 @@ class RunTestsTest(unittest.TestCase):
         (Path(d3.name) / "go.mod").write_text("module x\n", encoding="utf-8")
         self.assertEqual(tools_testrun.detect_test_command(d3.name), ("go test ./...", "go"))
 
+    def test_py_cmd_uses_console_python_for_pythonw(self):
+        # 面板由 pythonw.exe 启动时，`& pythonw.exe -m unittest` 输出会丢；_py_cmd 应切同目录 python.exe。
+        class F:
+            IS_WIN = True
+
+        with mock.patch.object(tools_testrun, "_facade", return_value=F()), \
+                mock.patch.object(tools_testrun.sys, "executable", r"C:\Py\pythonw.exe"), \
+                mock.patch.object(tools_testrun.os.path, "isfile", return_value=True):
+            self.assertEqual(tools_testrun._py_cmd("-m unittest discover -s tests"),
+                             '& "C:\\Py\\python.exe" -m unittest discover -s tests')
+        with mock.patch.object(tools_testrun, "_facade", return_value=F()), \
+                mock.patch.object(tools_testrun.sys, "executable", r"C:\Py\pythonw.exe"), \
+                mock.patch.object(tools_testrun.os.path, "isfile", return_value=False):
+            self.assertIn("pythonw.exe", tools_testrun._py_cmd("-V"))
+
     def test_parse_counts_pytest_cargo_npm_go(self):
         p = tools_testrun._parse_counts(
             "=== 3 passed, 1 failed, 1 skipped in 0.12s ===\nFAILED tests/test_x.py::test_y\n"
