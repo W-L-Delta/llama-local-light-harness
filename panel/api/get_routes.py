@@ -202,11 +202,25 @@ def get_ping(h, path, query, A):
     return h._json({"ok": True})
 
 
+def get_notifications(h, path, query, A):
+    """取出并清空当前会话的待展示应用内通知（notify 工具写入；聊天页轮询后弹 toast）。"""
+    from core import notifications
+    conv = str((query.get("conv") or [""])[0] or "").strip()
+    if not conv:
+        return h._json({"ok": True, "items": []})
+    try:
+        items = notifications.pop_pending(conv)
+    except Exception as exc:  # noqa: BLE001 - 通知队列读失败不拖垮聊天页轮询
+        return h._json({"ok": False, "items": [], "error": f"{type(exc).__name__}: {exc}"})
+    return h._json({"ok": True, "items": items})
+
+
 ROUTES = {
     "/api/state": get_0_state,
     "/api/llama": get_llama_info,
     "/api/llama/scan": get_llama_scan,
     "/api/ping": get_ping,
+    "/api/notifications": get_notifications,
     "/api/job": get_1_job,
     "/api/logs": get_2_logs,
     "/api/fs/attach": get_3_fs_attach,

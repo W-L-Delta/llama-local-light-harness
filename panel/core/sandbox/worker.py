@@ -70,7 +70,7 @@ def main() -> int:
     workspace = str(req.get("workspace") or "")
     # Windows AppContainer 不挂载数据盘根，会弄坏 PowerShell provider；执行类工具
     # 的 cwd 用平台 adapter 提供的 C: 别名，文件工具仍用真实工作区路径。
-    if name in ("run_command", "run_python", "run_command_bg") and req.get("shell_workspace"):
+    if name in ("run_command", "run_python", "run_command_bg", "run_tests") and req.get("shell_workspace"):
         workspace = str(req.get("shell_workspace") or workspace)
     try:
         result = tools.run(name, args, str(req.get("permission") or "off"),

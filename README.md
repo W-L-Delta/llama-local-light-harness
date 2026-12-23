@@ -96,7 +96,7 @@ Linux 默认没有 WinForms 外壳：`open-panel.sh` 会打开浏览器界面。
 
 ### 工具、权限与安全
 
-- 23 个能力工具：`list_dir` / `read_file` / `write_file` / `edit_file` / `move_file` / `delete_file` / `run_command` / `run_python` / `run_in_background` / `read_output` / `stop_background` / `list_jobs` / `view_image`（需实际视觉能力）/ `web_search` / `web_fetch` / `http_request` / `system_info` / `get_time` / `todo_write` / `ask_user` 等
+- 34 个能力工具：`list_dir` / `read_file` / `write_file` / `edit_file` / `move_file` / `delete_file` / `run_command` / `run_python` / `run_in_background` / `read_output` / `stop_background` / `list_jobs` / `view_image`（需实际视觉能力）/ `web_search` / `web_fetch` / `http_request` / `system_info` / `get_time` / `todo_write` / `ask_user` / `download_file` / `list_checkpoints` / `undo` / `search_codebase` / `run_tests` / `diff_view` / `env_info` / `watch` / `template` / `notify` / `schedule` 等
 - 另加 1 个上下文维护 meta 工具 `recall_context`：回读本会话已归档的大工具结果；不计入能力档位/卡工具清单，默认每轮 12 次
 - 四层控制：工具等级（按模型能力适配工具面，可调/自定义）→ 模型卡权限上限 → 会话权限 → 信任等级
 - 带风险提示的审批、每工具限额、一次性审批票据和审计日志

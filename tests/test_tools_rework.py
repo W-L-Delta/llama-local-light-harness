@@ -26,12 +26,19 @@ from core import asks, net  # noqa: E402
 class ToolTierTest(unittest.TestCase):
     def test_tier_membership_and_counts(self):
         self.assertEqual(len(tools.tier_catalog()), 3)
-        self.assertEqual([len(t["tools"]) for t in tools.tier_catalog()], [9, 14, 23])
+        self.assertEqual([len(t["tools"]) for t in tools.tier_catalog()], [11, 21, 34])
         t1 = set(tools.tier_tool_names("tier1"))
         self.assertEqual(t1, {
             "get_time", "read_file", "list_dir", "write_file", "edit_file",
             "run_command", "web_search", "web_fetch", "view_image",
+            "list_checkpoints", "undo",
         })
+        for name in ("download_file", "search_codebase", "run_tests", "diff_view", "env_info"):
+            self.assertIn(name, tools.tier_tool_names("tier2"))
+            self.assertIn(name, tools.tier_tool_names("tier3"))
+        for name in ("watch", "template", "notify", "schedule"):
+            self.assertNotIn(name, tools.tier_tool_names("tier2"))
+            self.assertIn(name, tools.tier_tool_names("tier3"))
         self.assertNotIn("delete_file", t1)
         self.assertNotIn("move_file", t1)
         self.assertNotIn("run_in_background", t1)

@@ -156,8 +156,12 @@ def _shell_argv(cmd: str) -> list[str]:
     return ["bash", "--noprofile", "--norc", "-c", cmd]
 
 
-def _run_shell(cmd: str, workspace: str, *, should_stop=None) -> tuple[int, str, bool]:
+def _run_shell(cmd: str, workspace: str, *, should_stop=None,
+               cwd: str | None = None, timeout: float | None = None) -> tuple[int, str, bool]:
     """跑 shell，输出重定向到临时文件再读。
+
+    可选 cwd/timeout 给 run_tests 用（必须已在 ctl 校验在工作区内）；不传时与原行为一致
+    （cwd=workspace、超时=facade.SHELL_TIMEOUT）。
 
     **不能用 capture_output（PIPE）**：Windows 上 subprocess.run 超时后是 kill 再
     communicate()，而那个 communicate 不带超时 —— 只要命令留下的孙进程还握着
@@ -175,9 +179,10 @@ def _run_shell(cmd: str, workspace: str, *, should_stop=None) -> tuple[int, str,
         with open(log_path, "wb") as fh:
             proc = subprocess.Popen(
                 argv, stdout=fh, stderr=subprocess.STDOUT,
-                creationflags=CREATE_NO_WINDOW, cwd=workspace or None,
+                creationflags=CREATE_NO_WINDOW, cwd=cwd or workspace or None,
             )
-        code, timed_out = _wait_process(proc, facade.SHELL_TIMEOUT, should_stop)
+        code, timed_out = _wait_process(
+            proc, facade.SHELL_TIMEOUT if timeout is None else float(timeout), should_stop)
         try:
             # 子进程输出不保证是 UTF-8：中文 Windows 的 PowerShell/命令行按 cp936
             # 写管道，固定 utf-8 解码会把整段中文变成乱码。统一走 decode_bytes

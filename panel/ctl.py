@@ -55,6 +55,12 @@ def apply_tool_config(payload: dict) -> dict:
             raise ValueError("level 只能是 off / read / write / full")
         updates["level"] = level
     ws = str(payload.get("workspace") or "").strip()
+    raw_download = payload.get("download_max_mb")
+    if raw_download not in (None, ""):
+        dl_mb = as_int(raw_download, -1)
+        if dl_mb < 1 or dl_mb > 4096:
+            raise ValueError("download_max_mb 必须是 1..4096 的整数")
+        updates["download_max_mb"] = str(dl_mb)
     raw_rounds = payload.get("max_rounds")
     if raw_rounds not in (None, ""):
         try:
@@ -86,7 +92,7 @@ def apply_tool_config(payload: dict) -> dict:
                 raise ValueError(f"无法创建工作区目录 {target}：{exc}") from exc
         updates["workspace"] = str(target)
     if not updates:
-        raise ValueError("缺少要修改的项：level / workspace / max_rounds")
+        raise ValueError("缺少要修改的项：level / workspace / max_rounds / download_max_mb")
     update_conf({"tools": updates})
     return tools_state()
 
@@ -195,14 +201,19 @@ def exec_tool(payload: dict) -> dict:
     shell_command = ""
     python_code = ""
     shell_risks: list[str] = []
-    # run_python 与 run_command / run_in_background 同属「执行任意代码」的 exec 类：
-    # 审批（kind=exec）、shell 白名单、fail-closed 审计与 shell-run 记录都必须覆盖它。
-    shell_tool = name in ("run_command", "run_in_background", "run_python")
+    # run_python/run_tests 同属 exec 类：审批、白名单、fail-closed 审计与 shell-run 覆盖它们。
+    shell_tool = name in ("run_command", "run_in_background", "run_python", "run_tests")
     audit_text = ""
+    run_tests_framework = ""
+    policy_cwd = workspace
     if shell_tool:
         if name == "run_python":
             python_code = str(args.get("code") or "") if isinstance(args, dict) else ""
             audit_text = python_code
+        elif name == "run_tests":
+            from tools_testrun import prepare_run_tests   # 宿主侧解析 cwd/命令，供白名单/审计/注入
+            shell_command, run_tests_framework, policy_cwd = prepare_run_tests(args, workspace)
+            audit_text = shell_command
         else:
             shell_command = str(args.get("command") or "") if isinstance(args, dict) else ""
             audit_text = shell_command
@@ -242,7 +253,7 @@ def exec_tool(payload: dict) -> dict:
         else:
             blocked = shellguard.check_policy(
                 python_code if name == "run_python" else shell_command,
-                workspace, allow_programs, allow_cwds)
+                policy_cwd, allow_programs, allow_cwds)
         if blocked:
             refused = {"event": "shell-refused", "tool": name, "reason": blocked["reason"],
                        "level": level, "role": role,
@@ -274,10 +285,20 @@ def exec_tool(payload: dict) -> dict:
                     "hint": "检查 panel/data 目录的写权限与磁盘空间；审计恢复后重试",
                     "audit_error": started.get("error")}
 
-    if name in ("todo_write", "run_in_background", "read_output",
-                "stop_background", "list_jobs"):
-        # 会话 id 由面板注入，模型不能自己指定，避免串会话
-        args = dict(args, _conv=str(payload.get("conv") or ""))
+    _conv_tools = ("todo_write", "run_in_background", "read_output", "stop_background", "list_jobs",
+                   "download_file", "list_checkpoints", "undo", "search_codebase", "run_tests",
+                   "diff_view", "env_info", "watch", "template", "notify", "schedule")
+    if name in _conv_tools:
+        args = dict(args, _conv=str(payload.get("conv") or ""))   # 会话 id 由面板注入，模型不能伪造
+    if name == "run_tests" and shell_command:
+        args = dict(args, _resolved_command=shell_command, _framework=run_tests_framework)
+    # checkpoint/undo：写类工具执行前自动快照（失败不阻断；只备份已存在文件）。
+    if name in ("write_file", "edit_file", "apply_patch", "delete_file", "move_file"):
+        try:
+            from core import checkpoints as _checkpoints
+            _checkpoints.snapshot_before(name, args, workspace, level, conv)
+        except Exception:  # noqa: BLE001
+            pass
     # 可选的取消回调：只能来自服务端 agent 执行面（HTTP 表单传不进来可调用对象）；
     # 旧调用方不传就完全不传这个关键字，保持 tools.run 既有签名/桩兼容。
     should_stop = payload.get("should_stop")
@@ -316,10 +337,19 @@ def exec_tool(payload: dict) -> dict:
                   "hint": "路径必须在工作区内；需要越界请用 full 权限并按提示确认"}
     result = local_i18n.localize_tool_result(
         name, result, local_i18n.normalize_lang(payload.get("lang")))
-    if name in ("run_command", "run_python"):
-        m = re.search(r"exit=(-?\d+)", str(result.get("output") or ""))
+    if name in ("run_command", "run_python", "run_tests"):
+        exit_code = None
+        if name == "run_tests":
+            try:
+                parsed = json.loads(str(result.get("output") or "{}"))
+                exit_code = parsed.get("exit_code") if isinstance(parsed, dict) else None
+            except (TypeError, ValueError):
+                exit_code = None
+        else:
+            m = re.search(r"exit=(-?\d+)", str(result.get("output") or ""))
+            exit_code = int(m.group(1)) if m else None
         run_event = {"event": "shell-run", "tool": name,
-                     "exit": int(m.group(1)) if m else None,
+                     "exit": exit_code,
                      "ok": result.get("ok"), "elapsed": result.get("elapsed"),
                      "level": level, "role": role, "workspace": workspace,
                      "risks": shell_risks}
@@ -327,6 +357,8 @@ def exec_tool(payload: dict) -> dict:
             run_event["code"] = python_code[:2000]
         else:
             run_event["command"] = shell_command[:2000]
+        if name == "run_tests":
+            run_event["framework"] = run_tests_framework
         shellguard.audit(run_event)
     log(f"tool {name} level={level} role={role or '-'} ok={result.get('ok')}")
     return result
@@ -543,6 +575,8 @@ def build_state() -> dict:
         "toolTiers": local_tools.tier_catalog(),
         # 全局「总回合上限」：单条消息里最多运行多少轮工具调用（1..999）。
         "maxRounds": max(1, min(999, as_int(cfg_get(values, "tools", "max_rounds", "50"), 50))),
+        # download_file 的硬上限（MB）：工具默认单次 50MB，最多不超过这个全局值。
+        "downloadMaxMb": max(1, min(4096, as_int(cfg_get(values, "tools", "download_max_mb", "512"), 512))),
         "pool": {**pool_cfg(values), "instances": pool_instance_info(values)},
         "other_files": others,
         "platform": "win" if IS_WIN else "linux",
