@@ -268,19 +268,31 @@
     // 本轮定稿：整段 md + 代码增强
     const finalizeRound = () => {
       if (!roundAnswer && !roundReasoning) return;
+      const target = bubble;
+      const answer = roundAnswer, reasoning = roundReasoning;
       const text = typeof window.sanitizeAnswer === "function"
-        ? window.sanitizeAnswer(roundAnswer) : roundAnswer;
-      // 定稿会整块替换气泡 innerHTML：先记下选区（可能跨气泡，故相对整个 #thread），替换后还原。
-      const selRoot = (bubble.closest && bubble.closest("#thread")) || bubble;
-      const keepSel = typeof window.captureSelection === "function"
-        ? window.captureSelection(selRoot) : null;
-      bubble.innerHTML = (roundReasoning && typeof window.buildThink === "function"
-        ? window.buildThink(roundReasoning) : "")
-        + (typeof window.md === "function" ? window.md(text) : "");
-      if (typeof window.enhanceCode === "function") window.enhanceCode(bubble);
-      if (keepSel && typeof window.restoreSelection === "function") {
-        window.restoreSelection(selRoot, keepSel);
+        ? window.sanitizeAnswer(answer) : answer;
+      // 定稿替换 innerHTML：先记下选区（可能跨气泡），替换后还原。
+      const selRoot = (target.closest && target.closest("#thread")) || target;
+      const apply = () => {
+        const keepSel = typeof window.captureSelection === "function"
+          ? window.captureSelection(selRoot) : null;
+        target.innerHTML = (reasoning && typeof window.buildThink === "function"
+          ? window.buildThink(reasoning) : "")
+          + (typeof window.md === "function" ? window.md(text) : "");
+        if (typeof window.enhanceCode === "function") window.enhanceCode(target);
+        if (keepSel && typeof window.restoreSelection === "function") {
+          window.restoreSelection(selRoot, keepSel);
+        }
+      };
+      // 选区压在本气泡（含 markdown 标记）：保留原 DOM 供复制，选区收起后再定稿。
+      if (typeof window.deferSelectionAction === "function"
+          && typeof window.selectionTouches === "function"
+          && window.selectionTouches(target)) {
+        window.deferSelectionAction(target, apply);
+        return;
       }
+      apply();
       think = null; thinkBody = null; thinkText = null;
       answerSpan = null;
     };
