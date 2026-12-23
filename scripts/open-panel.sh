@@ -53,6 +53,17 @@ if [ "$NO_OPEN" = 1 ]; then
   exit 1
 fi
 
+# 自动登录：设了 [panel] token（L1 自动生成或显式）时，由面板 authguard 生成
+# /?token=...&next=/chat；无 token 时就是原 /chat 地址。token 不打印到终端/日志。
+LOGIN_URL="$(PYTHONPATH="$ROOT/panel" LLAMA_CPP_ROOT="$ROOT" python3 - "$PORT" <<'PY' 2>/dev/null || true
+import sys
+from core import authguard
+port = sys.argv[1]
+print(authguard.login_url("http://127.0.0.1:%s" % port, "/chat"))
+PY
+)"
+[ -n "$LOGIN_URL" ] || LOGIN_URL="$URL"
+
 opener=""
 for c in xdg-open gio sensible-browser x-www-browser; do
   command -v "$c" >/dev/null 2>&1 && { opener="$c"; break; }
@@ -60,10 +71,10 @@ done
 
 if [ -n "$opener" ]; then
   case "$opener" in
-    xdg-open) xdg-open "$URL" >/dev/null 2>&1 & ;;
-    gio)      gio open "$URL" >/dev/null 2>&1 & ;;
-    *)        "$opener" "$URL" >/dev/null 2>&1 & ;;
+    xdg-open) xdg-open "$LOGIN_URL" >/dev/null 2>&1 & ;;
+    gio)      gio open "$LOGIN_URL" >/dev/null 2>&1 & ;;
+    *)        "$opener" "$LOGIN_URL" >/dev/null 2>&1 & ;;
   esac
 else
-  echo "控制台已启动：$URL （没找到浏览器，请手动打开）"
+  echo "控制台已启动：$URL （没找到浏览器；从桌面入口或重新运行 open-panel.sh 会自动登录）"
 fi
