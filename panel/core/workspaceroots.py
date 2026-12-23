@@ -84,9 +84,47 @@ def under_any(folder, roots) -> bool:
     return any(is_under(folder, root) for root in (roots or ()) if root)
 
 
+def _same_flavor(orig, resolved) -> bool:
+    """resolve 后的路径是否仍是同一种绝对路径风格（跨平台假路径不做真实路径比较）。"""
+    if not resolved:
+        return False
+    return _flavor(normalize_raw(orig).replace("\\", "/")) == _flavor(str(resolved).replace("\\", "/"))
+
+
+def is_under_resolved(folder, root) -> bool:
+    """先按词法，再按真实路径（resolve 后）判断包含；兼容 8.3 短路径/符号链接写法。
+
+    只有两边 resolve 后仍与各自原路径同风格才比较：Linux 上的 `D:/ws` 假路径或
+    Windows 上的 `/tmp/root` 假路径不会被宿主平台解析成另一套路径后误判（POSIX
+    大小写敏感语义不能被 Windows 的盘符路径规则覆盖）。
+    """
+    if not root:
+        return False
+    if is_under(folder, root):
+        return True
+    rf, rr = real_path(folder), real_path(root)
+    if not (_same_flavor(folder, rf) and _same_flavor(root, rr)):
+        return False
+    return is_under(rf, rr)
+
+
+def under_any_resolved(folder, roots) -> bool:
+    return any(is_under_resolved(folder, root) for root in (roots or ()) if root)
+
+
 def same_path(a, b) -> bool:
     na, nb = norm_path(a), norm_path(b)
     return bool(na) and na == nb
+
+
+def same_path_resolved(a, b) -> bool:
+    """词法相同，或两者解析后的真实路径相同（短路径/符号链接写法差异）。"""
+    if same_path(a, b):
+        return True
+    ra, rb = real_path(a), real_path(b)
+    if not (_same_flavor(a, ra) and _same_flavor(b, rb)):
+        return False
+    return same_path(ra, rb)
 
 
 def is_filesystem_root(raw) -> bool:
