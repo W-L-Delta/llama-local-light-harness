@@ -152,7 +152,7 @@
 
     // 代码块（先从原文抽出，避免里面的 ** 被当成粗体；交给语法高亮，
     // 高亮器不可用/不认识语言时退回纯文本 + 缩进点）
-    raw = raw.replace(/```([\w+#.-]*)\n([\s\S]*?)```/g, (_, l, code) => {
+    const fenceHtml = (l, code) => {
       const showSp = !(state && state.settings && state.settings.showSpaces === false);
       if (window.Syntax) {
         const html = window.Syntax.render(code, l, { indent: showSp });
@@ -163,7 +163,38 @@
       // 点的位置互相重叠、字发虚。点由 CSS 背景画，不参与布局。
       if (showSp && body.length < 20000) body = codeIndent(body);
       return stash("<pre><code>" + body + "</code></pre>");
-    });
+    };
+    // 引用里的围栏：`> ```python` 这类每行带 `>` 前缀的代码块。先逐行剥掉与开头
+    // 同深度的引用前缀、再交给 fenceHtml，替换成「原前缀 + 占位符」留给引用块解析。
+    // 否则下面的全局围栏正则没有行首锚定，会从 `> ``` ` 中段起匹配，把 `> ` 当代码正文。
+    raw = (function extractQuotedFences(src) {
+      const lines = src.split("\n");
+      const out = [];
+      let i = 0;
+      while (i < lines.length) {
+        const open = /^((?:[ \t]*>[ \t]?)+)[ \t]*```([\w+#.-]*)[ \t]*$/.exec(lines[i]);
+        if (!open) { out.push(lines[i]); i++; continue; }
+        const prefix = open[1];
+        const depth = (prefix.match(/>/g) || []).length;
+        const lead = new RegExp("^(?:[ \\t]*>[ \\t]?){" + depth + "}");
+        let j = i + 1, closed = -1;
+        const code = [];
+        while (j < lines.length) {
+          const hit = lead.exec(lines[j]);
+          if (!hit) break;
+          const rest = lines[j].slice(hit[0].length);
+          if (/^[ \t]*```[ \t]*$/.test(rest)) { closed = j; break; }
+          code.push(rest);
+          j++;
+        }
+        if (closed < 0) { out.push(lines[i]); i++; continue; }
+        out.push(prefix + fenceHtml(open[2], code.length ? code.join("\n") + "\n" : ""));
+        i = closed + 1;
+      }
+      return out.join("\n");
+    })(raw);
+    // 普通（非引用）围栏：保持原行为。
+    raw = raw.replace(/```([\w+#.-]*)\n([\s\S]*?)```/g, (_, l, code) => fenceHtml(l, code));
     let h = esc(raw);
     // 行内代码（在数学/转义之前抽走，里面的 *、_、| 都不会参与后续解析）
     h = protectCodeSpans(h, stash);
@@ -189,6 +220,31 @@
       if (!/^(https?:\/\/|mailto:)/i.test(plainUrl(s))) return null;
       return { href: s, title: title };
     };
+    const trimBareUrl = (raw) => {
+      let u = String(raw || "");
+      while (u) {
+        const last = u[u.length - 1];
+        // 句末标点（含中文全角）留在链接外；用 Unicode 转义避免中文硬编码守卫误报
+        if (".,;:!?\uFF0C\u3002\uFF1B\uFF1A\uFF01\uFF1F\u3001\u2026".indexOf(last) >= 0) {
+          u = u.slice(0, -1);
+          continue;
+        }
+        if (last === ")" && (u.match(/\(/g) || []).length < (u.match(/\)/g) || []).length) {
+          u = u.slice(0, -1);
+          continue;
+        }
+        if ("\uFF09\u3011\u300B\u300D\u300F".indexOf(last) >= 0) { u = u.slice(0, -1); continue; }
+        break;
+      }
+      return u;
+    };
+    const linkifyBare = (s) => s.replace(
+      /(^|[^A-Za-z0-9_])(https?:\/\/[^\s<>"']+)/gi,
+      (m, pre, raw) => {
+        const url = trimBareUrl(raw);
+        if (!url || url.length <= 8) return m;
+        return pre + anchor(url, url, "") + raw.slice(url.length);
+      });
     const inline = (t) => {
       let s = String(t);
       s = s.replace(/(^|[^!])\[([^\]\n]+)\]\(([^)\n]+)\)/g, (m, pre, label, raw) => {
@@ -199,6 +255,9 @@
       });
       s = s.replace(/&lt;((?:https?:\/\/|mailto:)[^\s&]+(?:&amp;[^\s&]+)*)&gt;/gi, (m, url) =>
         anchor(url, url, ""));
+      // 裸 URL（GFM 风格自动链接）：显式链接与尖括号 autolink 已先抽成占位符，
+      // 行内代码/数学也已先行抽走；这里只把剩下的 http(s) 文本变成可点链接。
+      s = linkifyBare(s);
       return inlineFormat(s, 0);
     };
 

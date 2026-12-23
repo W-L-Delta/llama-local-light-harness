@@ -195,9 +195,9 @@
       }
       syncedAt = Number(r.updatedAt) || 0;
       const out = finishLoad(r);
-      if (opts && opts.preserveActive && (addedLocal || modelRetry)) {
-        dirty = true;
-        save();
+      if (opts && opts.preserveActive) {
+        if (preserveInputDraft(state, state.activeConv)) { dirty = true; save(); }
+        if (addedLocal || modelRetry) { dirty = true; save(); }
       }
       setSync(I18N.t("已从服务端加载"));
       return out;
@@ -220,6 +220,26 @@
   }
   let retryTimer = null;
   let syncedAt = 0;   // 上一次成功从服务端读到/写回的 updatedAt（多窗口 CAS 基线）
+
+  // 输入框里正在输入的文字优先于服务端旧草稿：发送中又打了下一条、后台回合结束重载、
+  // 409 冲突重载时，不能把刚输入（还没来得及保存）的草稿被旧快照吞掉。
+  function preserveInputDraft(target, convId) {
+    try {
+      const inp = document.getElementById("input");
+      const live = inp ? String(inp.value || "") : "";
+      if (!live.trim() || !target) return false;
+      const cid = String(convId || (state && state.activeConv) || "");
+      for (const w of (target.workspaces || [])) {
+        for (const c of (w.convs || [])) {
+          if (!c || String(c.id) !== cid) continue;
+          if (c.draft === live) return false;
+          c.draft = live;
+          return true;
+        }
+      }
+    } catch (e) { /* 输入框还没就绪（首屏）时忽略 */ }
+    return false;
+  }
   // normalize() 里发现「这台浏览器还没写过 accent 迁移标记」时会置位，
   // 等 state 真正落到内存（loadState 返回前）再把标记 flush 回服务端。
   let accentMigrationPending = false;
@@ -304,6 +324,10 @@
             save();
           }
           if (addedLocal || modelRetry) { // 本地新建的会话/工作区/模型选择要在下一拍补存到服务端
+            dirty = true;
+            save();
+          }
+          if (preserveInputDraft(state, state.activeConv)) { // 409 重载不能吞掉正在输入的新草稿
             dirty = true;
             save();
           }
