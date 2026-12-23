@@ -225,6 +225,17 @@ class ArchiveWriteTest(_ArchiveCase):
         self.assertIsNone(ca.archive_text("c1", "read_file", "x" * 5000))
         self.assertEqual(list(outside.iterdir()), [])
 
+    def test_linked_root_detected_without_path_is_junction(self):
+        # Python 3.10 没有 Path.is_junction()：Windows 必须靠 lstat reparse 属性兜底。
+        outside = self.tmp / "outside-oldpy"
+        outside.mkdir()
+        linked = self.tmp / "root-oldpy"
+        _make_dir_link(outside, linked)
+        with mock.patch.object(ca, "archive_root", return_value=linked), \
+                mock.patch.object(Path, "is_junction", None, create=True):
+            self.assertIsNone(ca.archive_text("c1", "read_file", "x" * 5000))
+        self.assertEqual(list(outside.iterdir()), [])
+
     def test_successful_archive_cleans_old_entries_but_keeps_new_ref(self):
         _write_record(self.root, "c1", _ref(1), "old-1", created=self.now - 2000,
                       last_used=self.now - 2000)
