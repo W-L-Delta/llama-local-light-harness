@@ -403,8 +403,8 @@ class CatalogViewTest(unittest.TestCase):
                           models=models or self._models())
 
     def test_catalog_meta_tool_fields_and_counts(self):
-        self.assertEqual(len(tools.TOOLS), 24)
-        self.assertEqual(len(tools.BY_NAME), 24)
+        self.assertEqual(len(tools.TOOLS), 35)
+        self.assertEqual(len(tools.BY_NAME), 35)
         self.assertEqual(tools_catalog.META_TOOLS, frozenset({"recall_context"}))
         entry = tools.BY_NAME["recall_context"]
         self.assertEqual((entry["name"], entry["level"], entry["approval"], entry["meta"]),
@@ -423,7 +423,7 @@ class CatalogViewTest(unittest.TestCase):
         self.assertIn("meta", en.lower())
         self.assertIn("untrusted", en.lower())
 
-        self.assertEqual([len(t["tools"]) for t in tools.tier_catalog()], [9, 14, 23])
+        self.assertEqual([len(t["tools"]) for t in tools.tier_catalog()], [11, 21, 34])
         for tier in ("tier1", "tier2", "tier3"):
             self.assertNotIn("recall_context", tools.tier_tool_names(tier))
         self.assertEqual(tools.tier_tool_names("custom", ["recall_context", "read_file"]),
@@ -444,7 +444,7 @@ class CatalogViewTest(unittest.TestCase):
 
     def test_allowed_tools_meta_unconditional_and_permission_gated(self):
         cat = tools.catalog("read")
-        for tier, want in (("tier1", 10), ("tier2", 15), ("tier3", 24)):
+        for tier, want in (("tier1", 12), ("tier2", 22), ("tier3", 35)):
             tier_names = list(tools.tier_tool_names(tier))
             card = {"tools_allowed": tier_names}
             full = vw._allowed_tools(cat, "full", card)

@@ -112,6 +112,16 @@ class ConsolePermissionUiTest(unittest.TestCase):
         self.assertIn("max_rounds: raw", TRUST)
         self.assertIn("state.data.maxRounds", TRUST)
 
+    def test_download_max_mb_control_exists(self):
+        self.assertIn('id="downloadMaxMb"', UI)
+        self.assertIn('id="downloadMaxMbSave"', UI)
+        self.assertIn('id="downloadMaxRow"', UI)
+        self.assertIn("下载大小上限（全局）", UI)
+        self.assertIn("download_max_mb: raw", TRUST)
+        self.assertIn("state.data.downloadMaxMb", TRUST)
+        self.assertIn('"downloadMaxMb": max(1, min(4096', (ROOT / "panel" / "ctl.py").read_text(encoding="utf-8"))
+        self.assertIn("下载大小上限（全局）", (ROOT / "panel" / "assets" / "ui" / "i18n-en-console.js").read_text(encoding="utf-8"))
+
     def test_custom_draft_survives_poll(self):
         # 点「自定义」后轮询重绘不能把胶囊弹回服务端旧值
         self.assertIn("trustDraft", TRUST)

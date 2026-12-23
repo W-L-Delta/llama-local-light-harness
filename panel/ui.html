@@ -578,6 +578,15 @@
         </div>
       </div>
 
+      <div class="field harness-rounds" id="downloadMaxRow">
+        <label><b data-i18n="下载大小上限（全局）">下载大小上限（全局）</b><span class="k" data-i18n="download_file 单次最大 MB · 默认 512">download_file 单次最大 MB · 默认 512</span></label>
+        <div class="ctl">
+          <input type="number" id="downloadMaxMb" min="1" max="4096" step="1" style="width:90px">
+          <button class="btn" id="downloadMaxMbSave" type="button" data-i18n="保存">保存</button>
+          <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="download_file 每次调用的硬上限（1–4096 MB，默认 512）；工具默认单次请求 50MB，调用参数 max_size_mb 不能超过这里。只影响下载大小，不改写文件/命令权限；保存后下一条消息生效。" data-i18n-title="download_file 每次调用的硬上限（1–4096 MB，默认 512）；工具默认单次请求 50MB，调用参数 max_size_mb 不能超过这里。只影响下载大小，不改写文件/命令权限；保存后下一条消息生效。">?</span>
+        </div>
+      </div>
+
         </div>
       </section>
 <section class="card" id="sandboxCard">

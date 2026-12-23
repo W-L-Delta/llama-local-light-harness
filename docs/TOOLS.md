@@ -1,6 +1,6 @@
 # TLH 工具清单（模型可调用）
 
-共 **23 个能力工具 + 1 个上下文维护 meta 工具（`recall_context`）**。下表列的是 23 个能力工具；
+共 **34 个能力工具 + 1 个上下文维护 meta 工具（`recall_context`）**。下表列的是 34 个能力工具；
 `recall_context` 单列在「上下文维护 meta 工具」一节——它不是普通能力工具，不占能力档位，也不受卡上
 `tools_allowed` 的能力清单限制。沙箱开启时 `list_dir` / `read_file` / `glob` / `grep` / `write_file` / `edit_file` /
 `apply_patch` / `delete_file` / `move_file` / `run_command` / `run_python` / `run_in_background`
@@ -15,7 +15,7 @@
 `recall_context` 不参与这套能力清单交集：它不计入档位、不占 `tiers_tool_names`、不受卡上 `tools_allowed`
 限制，会话权限达到 `read` 即随会话可用（权限 `off` 仍不可用；见「上下文维护 meta 工具」）。
 **档位是适配不是授权**：每个档都跨 read/write/full；档 1 也有 `write_file` / `edit_file` / `run_command`；
-档 3 包含所有 23 个能力工具；自定义可手选任意子集（空清单 = 无能力工具；`recall_context` 是另列 meta 工具，
+档 3 包含所有 34 个能力工具；自定义可手选任意子集（空清单 = 无能力工具；`recall_context` 是另列 meta 工具，
 会话权限 ≥ `read` 时仍随会话可用）。没有“按模型大小禁止选高档”。
 联网开关已移除：`web_search` / `web_fetch` 只受档位与权限约束；`http_request` 也只受档位/权限，
 但永远只访问公网地址（禁止 localhost/私网）。
@@ -45,6 +45,17 @@
 | `view_image` | read | 否 | 把工作区图片交给当前模型原生视觉（PNG/JPEG/GIF/WebP，≤8MB）；仅实际加载实例 `/props.modalities.vision` 为真且支持工具调用时下发 |
 | `ask_user` | read | 否 | 向用户提出一个澄清问题（档 3；仅交互式聊天；内嵌卡片） |
 | `http_request` | full | 是 | 公网 HTTP GET/POST/PUT/PATCH/DELETE，原始状态/头/正文，`json`/`body` 二选一 |
+| `download_file` | write | 是 | 公网 http/https **GET** 下载到工作区（只接受公网、SSRF 逐跳校验/钉 IP；不带自定义 header/Cookie/登录；流式写 `.part` 后原子替换）；默认 50MB，硬上限由控制台 `[tools] download_max_mb`（默认 512MB）决定；目标已存在默认拒绝（`overwrite=true` 才覆盖）；返回路径/字节/SHA256 |
+| `list_checkpoints` | read | 否 | 列出本会话最近的文件快照（写类工具执行前自动建；最多 20 份/14 天）；只读 |
+| `undo` | write | 是 | 按快照 id 还原快照里**原本已存在**的文件；不删除快照后新建的文件；只还原工作区内文件 |
+| `search_codebase` | read | 否 | 增强 grep：多关键词/正则、上下文、按文件分组与相关度排序；无索引/无 embedding/不联网 |
+| `run_tests` | full | 是 | 自动识别 pytest/unittest/npm/cargo/go 或显式 `command`；同 run_command 的沙箱/白名单/审计；返回 JSON 结构化 exit_code/passed/failed/errors/skipped/failures/output_excerpt；cwd 限工作区内，超时 5–600 秒（默认 180） |
+| `diff_view` | read | 否 | 只读 unified diff 预览：`path+patch` 在内存预演 apply_patch（不写盘），`path+other` 比较两文件，`context` 0–10 |
+| `env_info` | read | 否 | 只读探测 python/node/npm/git/pwsh/powershell/pip/uv/docker/cargo/go/make 的版本与路径（固定白名单、不跑任意命令、缓存 60s） |
+| `watch` | read | 否 | 有界等待文件变更（≤30 秒）：新增/删除/修改，`timeout_ms=0` 立即快照对比；不常驻、不写文件 |
+| `template` | write | 是 | 本地内置项目模板：`action=list` 查看；`action=create` 在空/不存在 dest 生成（python-cli / python-lib / static-web）；非空目标/已有文件拒绝，不覆盖，不联网 |
+| `notify` | read | 否 | 给操作者发提醒：应用内 toast 队列 + best-effort 系统通知；message ≤500 字、限频；不写工作区/不联网 |
+| `schedule` | full | 是 | 管理定时固定命令（`add/list/remove/pause/resume`）：**add 每次必须操作者确认**；登记后只按原样 `command` 每隔 `interval_sec`（30–86400）无人值守执行、不弹审批、不可改命令；`max_runs` 可选（0=不限）；命令在登记时的工作区内运行 |
 
 - **最低权限**：会话权限达到这一档才能调用（`read < write < full`；`off` 不能用任何工具）。
   `delete_file` / `move_file` 在 `write` 档可用，但永远限定工作区内（即使 `full` 也拒绝越界）；
@@ -87,6 +98,34 @@
   Windows PowerShell 5.1 下 `curl` 是 `Invoke-WebRequest` 的别名（可用 `curl.exe`）；
   `exit=` 只是进程退出码——多语句命令只有最后一条决定它，`try/catch` 吞掉异常后仍可能是 `exit=0`，
   必须同时看命令输出。提示写进模型看到的 desc（中英各一份），避免模型反复试探或误判。
+
+## 新工具（2026-12-23 批次：下载 / 快照 / 开发辅助 / 提醒 / 定时）
+
+共新增 11 个能力工具（能力工具 23 → **34**；`recall_context` 仍是唯一 meta 工具；Qwen 推荐里的 checkpoint/undo 拆成 `list_checkpoints` + `undo` 两个工具）：
+
+| 新工具 | 档位 | 权限 / 审批 / kind | 保守 / 标准 / 宽松 | 说明 |
+|---|---|---|---|---|
+| `download_file` | 2 | write / 是 / `write`（中危） | 0 / 2 / 5 | 只 GET 公网 http(s)；目标工作区内（full 才可越界，越界每次确认）；默认上限 50MB，控制台硬上限默认 512MB（1–4096 可调）；不覆盖已有文件（`overwrite=true` 才原子替换） |
+| `list_checkpoints` | 1 | read / 否 / `read` | 2 / 5 / 10 | 只读列本会话快照 |
+| `undo` | 1 | write / 是 / `write`（中危） | 1 / 2 / 4 | 只还原快照里原本已存在的文件；不删新建文件 |
+| `search_codebase` | 2 | read / 否 / `read` | 2 / 6 / 12 | 先做词法增强 grep，不依赖 embedding |
+| `run_tests` | 2 | full / 是 / `exec`（高危） | 0 / 2 / 5 | 与 run_command 同沙箱/白名单/审计；结构化结果 |
+| `diff_view` | 2 | read / 否 / `read` | 2 / 4 / 8 | 只读 diff 预览 |
+| `env_info` | 2 | read / 否 / `read` | 2 / 4 / 8 | 只读环境探测 |
+| `watch` | 3 | read / 否 / `read` | 1 / 2 / 4 | 有界等待/快照对比，不常驻 |
+| `template` | 3 | write / 是 / `write`（中危） | 1 / 2 / 4 | 本地内置模板；目标非空拒绝 |
+| `notify` | 3 | read / 否 / `other`（中危，不审批） | 2 / 4 / 8 | 应用内 toast + best-effort 系统通知 |
+| `schedule` | 3 | full / 是 / `background`（高危） | 0 / 1 / 2 | 只执行已批准的固定命令；add 强制每次确认 |
+
+- **档位**：档 1 增加 `list_checkpoints`、`undo`（9 → 11）；档 2 增加 `download_file`、`search_codebase`、`run_tests`、`diff_view`、`env_info`（14 → 21）；档 3 自动包含全部 34 个能力工具（其中 `watch`、`template`、`notify`、`schedule` 仅档 3 / 自定义可勾）。
+- **次数**：上面的保守 / 标准 / 宽松是每轮每工具上限；`0`=每次审批、`-1`=不限；自定义默认沿用标准档值，旧卡缺项也会自动补上新工具的标准值（`DEFAULT_LIMITS`）。
+- **`download_file`**：凭 `write` 权限只写工作区（`full` 才可越界，且越界每次确认）；`kind=write` 中危 → 标准档同类首次问、宽松档自动（受 5 次上限；第 6 次起强制审批）、保守每次问。SSRF 规则与 `web_fetch`/`http_request` 同源：只公网、直连钉已校验 IP、重定向最多 5 跳逐跳复核、禁止跳到本机/内网/云元数据；无自定义 header/Cookie/登录/POST；总时限 600 秒；失败/超时/超限清理 `.part`、不覆盖既有目标。控制台 **harness 功能（全局）→「下载大小上限（全局）」**（`[tools] download_max_mb`，默认 512，范围 1–4096）改的是硬上限；调用参数 `max_size_mb` 默认 50、会被硬上限夹住。下载是宿主侧工具（同 web_fetch/http_request），不经过沙箱 worker。
+- **checkpoint / undo**：`ctl.exec_tool` 在 `write_file`（覆盖/追加）、`edit_file`、`apply_patch`（已存在文件）、`delete_file`、`move_file` 执行前自动快照工作区内**已存在**文件（每文件 ≤16MB；不阻断原工具；full 越界路径不快照）；存 `panel/data/checkpoints/<id>/manifest.json + files/<sha256>`。每会话最多 20 份、整个目录 ≤128MB、14 天清理。`undo(checkpoint_id|latest)` 只恢复快照里的已有文件（被删除/移动的会重建），**不删除快照后新建的文件**；跨会话/跨工作区不可见；manifest 路径逃出工作区会被拒绝。`list_checkpoints` 只读。
+- **`run_tests`**：宿主侧先确定 cwd（工作区内）与命令（显式 `command` 或自动识别：pytest → npm test → cargo → go → unittest），再做沙箱/白名单/审计；worker 里用同一命令、cwd 运行，输出解析成 JSON：`{ok,framework,command,cwd,exit_code,timed_out,duration_sec,passed,failed,errors,skipped,failures,output_excerpt}`。`exit≠0`/超时/解析到失败时 JSON 的 `ok=false`，但工具调用本身仍返回文本（模型能读结构化失败）；`run_tests` 归 `exec` 高危，标准/宽松/保守按上表；白名单（`[shell] allow_commands/allow_cwd`）与 `run_command` 相同，审计写 `tool-start` + `shell-run`（framework 一起记）。
+- **`watch` / `template`**：`watch` 只在调用期间最多等 30s（`timeout_ms` 夹 0..30000、`poll_ms` 50..2000），对 `path`/`pattern` 做前后快照（mtime_ns+size），返回新增/删除/修改；不建常驻 watcher。`template` 只内置 `python-cli` / `python-lib` / `static-web`；`create` 要求目标不存在或为空目录且无同名文件，绝不覆盖；模板文件路径固定，`dest` 用 `_resolve_inside` 限定（**即使 full 也只写工作区内**，与 delete/move 同边界）；不联网/不安装依赖；它在沙箱 worker 内写文件（与 write_file 同隔离）。
+- **`notify`**：写入 `panel/data/notifications.json` 待展示队列（每会话最多 50 条），聊天页轮询 `/api/notifications?conv=…` 取出后弹应用内 toast；同时 daemon 线程 best-effort 系统通知（Windows PowerShell NotifyIcon / Linux `notify-send` / macOS `osascript`，失败静默）。每会话限频（约 10 秒 1 条、每分钟 ≤4 条），message 1–500 字、title ≤80；不改工作区、不联网。
+- **`schedule`**：`add` 在 `approval.check` 中**强制每次确认**（连 `ask=never`/「始终允许」也不能跳过），登记 `{name,command,interval_sec,max_runs,workspace,conv}`；调度线程到期用已登记的原样命令无人值守执行（不弹审批、不可改命令；要改只能 remove 后重新 add→重新审批），使用与 `run_command` 同源的沙箱执行器（由面板注入；沙箱启动失败不回落宿主 shell）并写 `shellguard.audit`（`schedule-add`/`schedule-run`/`schedule-error`）。`interval_sec` 30–86400；`max_runs` 0=不限；每会话最多 10 个、全局最多 20 个；只执行本会话/本 workspace 的 job；`list/remove/pause/resume` 按信任策略走普通审批。持久化 `panel/data/scheduler.json`。
+- **新工具沙箱归属**：`run_tests`、`template` 在宿主工具沙箱 worker 里运行（同 write_file/run_command）；`download_file`、`env_info`、`search_codebase`、`diff_view`、`watch`、`notify`、`list_checkpoints`、`undo`、`schedule` 在面板主进程（下载只写经 `_resolve` 的目标；undo 需读 `panel/data/checkpoints`；env_info 只读固定探测）。
 
 ## 上下文维护 meta 工具（`recall_context`）
 
@@ -132,12 +171,12 @@
 
 | 档位 | 目标 | 工具集合 |
 |---|---|---|
-| `tier1` | 小模型（≤4B） | `get_time`、`read_file`、`list_dir`、`write_file`、`edit_file`、`run_command`、`web_search`、`web_fetch`、`view_image`（仅实际视觉实例下发） |
-| `tier2` | 中等模型 | 档 1（9 个，含条件下发的 `view_image`） + `glob`、`grep`、`move_file`、`delete_file`、`system_info`（合计 14 个） |
-| `tier3` | 大模型/MoE | 全部 23 个能力工具（含仅档 3 的 `run_in_background`、`read_output`、`stop_background`、`list_jobs`） |
+| `tier1` | 小模型（≤4B） | `get_time`、`read_file`、`list_dir`、`write_file`、`edit_file`、`run_command`、`web_search`、`web_fetch`、`view_image`（仅实际视觉实例下发）、`list_checkpoints`、`undo` |
+| `tier2` | 中等模型 | 档 1（11 个，含条件下发的 `view_image`） + `glob`、`grep`、`move_file`、`delete_file`、`system_info`、`download_file`、`search_codebase`、`run_tests`、`diff_view`、`env_info`（合计 21 个） |
+| `tier3` | 大模型/MoE | 全部 34 个能力工具（含仅档 3 的 `run_in_background`、`read_output`、`stop_background`、`list_jobs`、`watch`、`template`、`notify`、`schedule`） |
 | `custom` | 用户手选 | 任意子集（保存 `tools_custom`；空清单就是无能力工具；`view_image` 也可勾选，实际仍看运行时视觉） |
 
-- 上表计数只算 **23 个能力工具**；`recall_context` 是单列的上下文维护 meta 工具，不占档位、不占
+- 上表计数只算 **34 个能力工具**；`recall_context` 是单列的上下文维护 meta 工具，不占档位、不占
   `tiers_tool_names`、不受 `tools_allowed` 限制（会话权限 ≥ `read` 即随会话可用，见「上下文维护 meta 工具」）。
 - 新建卡按模型能力推荐默认（≤4B→档1；MoE 总参数 ≥20B 或总参数 ≥30B→档3；其余档2），建卡时和之后
   在左栏「信任与权限 → 工具等级」都能改；缺 `tools_tier` 的旧卡读侧给可改的推荐默认。
@@ -227,7 +266,7 @@
 - **「始终允许」**：只有弹窗里显式勾选（`always` 模式会渲染「本会话内『{kind}』不再询问」复选框）
   才会 `grant`；状态在服务端 `panel/data/approval-state.json`（按会话 + 工具名），刷新/重启
   不丢。切换会话权限档位时前端会调 `confirm/revoke` 清空本会话授权；`grant` 不覆盖越界路径。
-- **每工具限额**（`panel/trust.py:TOOL_LIMITS`）：23 个能力工具 + 上下文维护 meta 工具 `recall_context` 共 24 项，保守 / 标准 / 宽松三套预设（`run_in_background` 0/1/3、`read_output` 5/15/30、`stop_background` 2/5/10、`list_jobs` 5/15/30、`view_image` 4/8/12；`recall_context` 三套均为 12，旧卡 `trust_limits` 缺项时也按 12 补）；
+- **每工具限额**（`panel/trust.py:TOOL_LIMITS`）：34 个能力工具 + 上下文维护 meta 工具 `recall_context` 共 35 项，保守 / 标准 / 宽松三套预设（`run_in_background` 0/1/3、`read_output` 5/15/30、`stop_background` 2/5/10、`list_jobs` 5/15/30、`view_image` 4/8/12；`recall_context` 三套均为 12，旧卡 `trust_limits` 缺项时也按 12 补）；
   自定义档读卡段 `limit_<工具>`。**`0` = 每一次调用都要问**，**`-1` = 不限**（保存时控制台会
   二次确认）。**超限不熔断**：某个工具本轮超过上限后，**每一次**调用都强制审批；批准不写
   `asked`，否则批准一次就绕过了限额。例外是只读的 `recall_context`：超限直接失败、不弹审批

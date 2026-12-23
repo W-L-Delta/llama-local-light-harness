@@ -338,6 +338,9 @@ def check(conv: str, name: str, args: dict, level: str, role: str,
                             + "（每次都需要确认一次；「始终允许」不覆盖越界操作）"))
         return info
 
+    if name == "schedule" and str(args.get("action") or "").strip().lower() == "add":
+        info.update(needs_confirm=True, reason="定时任务只登记已批准的固定命令：新增必须由操作者确认"); return info
+
     if name in (rec.get("grants") or []):
         info.update(was_granted=True, reason="本会话已选择始终允许这个工具")
         return info
