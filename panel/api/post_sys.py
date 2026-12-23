@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from core import asks
+from .post_session_authority import post_session_perm, post_workspaces
 from .post_sys_files import (
     _inside_any,
     _resolved,
@@ -17,10 +18,13 @@ from .post_sys_files import (
 def post_1_sessions(h, path, payload, A):
     if not isinstance(payload, dict) or not isinstance(payload.get("workspaces"), list):
         return h._error("会话数据格式不对：需要 {workspaces: [...]}", 400)
+    from core import panelsess
     if payload.get("uiOnly"):
         # 浏览器只写 UI 状态：消息/摘要/裁剪点必须用服务端已有值，客户端不能覆盖。
-        from core import panelsess
         payload = panelsess.merge_ui_state(payload)
+    else:
+        # 完整保存同样收口权限/工作区：权限夹到卡上限，根外目录与 rootWorkspace 改动忽略。
+        payload = panelsess.sanitize_sessions_payload(payload)
     # 多窗口 CAS（审计 S3/P2-2）：整包写必须带 baseUpdatedAt。不传就退化成
     # last-writer-wins，B 窗口的旧快照会把 A 窗口刚建的会话从索引里挤掉。
     # 缺失 → 428（客户端需要先重新加载再写），而不是静默覆盖。
@@ -400,6 +404,8 @@ ROUTES = {
     "/api/fs/mkdir": post_fs_mkdir,
     "/api/fs/move": post_fs_move,
     "/api/sessions": post_1_sessions,
+    "/api/session/perm": post_session_perm,
+    "/api/workspaces": post_workspaces,
     "/api/reveal": post_2_reveal,
     "/api/pick-file": post_pick_file,
     "/api/llama/server-exe": post_llama_server_exe,

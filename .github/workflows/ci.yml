@@ -19,9 +19,11 @@
 #     其它 lint 规则（E/F/W/I：F401 未用导入、I001 导入排序、E501 行宽等）由
 #     `lint-report` job **显式 `--select E,F,W,I`** 非阻塞报告——注意它必须自己带
 #     `--select`，否则会沿用 pyproject 的硬错误 select，变成重复检查（2026-12-14 修）。
-#   * **合并门禁**：GitHub 侧（Settings → Rules / branch protection）需要把 `static`、
-#     `tests (windows-latest, py3.10/3.13)`、`tests-linux-ref`、`csharp` 设为 required；
-#     本仓库截至 2026-12-14 还没有配 ruleset，所以 CI 红了只标红、不阻止直接 push。
+#   * **合并门禁**：仓库 ruleset `protect-main-linux` 覆盖 main/linux，要求走 PR 并通过
+#     必需检查：`static (windows-latest)`、`static (ubuntu-latest)`、
+#     `tests (windows-latest, py3.10)`、`tests (windows-latest, py3.13)`、
+#     `tests (ubuntu-latest, py3.13)`、`tests (ref=linux, py3.13)`、`csharp (windows)`；
+#     两个分支不再接受直接 push（曾长期未配保护，CI 红只标红）。
 #   * 不装 llama.cpp、不下载模型：所有测试都是纯标准库 + 假数据。
 #   * **Engram 真实文件用例不在 CI 跑**：`tests/test_engram.py` 的 2 条真实用例只有在
 #     `TLH_TEST_ENGRAM=<本机 Qwen4 part1.gguf 路径>` 时才执行（该变量是文件路径，不是

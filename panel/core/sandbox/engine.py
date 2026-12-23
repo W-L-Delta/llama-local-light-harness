@@ -23,6 +23,10 @@ from .registry import get_backend
 _CACHE: dict[str, ProbeResult] = {}
 _CACHE_LOCK = threading.Lock()
 
+# 未配置 [sandbox]、缺 level、留空或写成未知值时的请求档位；只有显式关闭词才得到 OFF。
+DEFAULT_LEVEL = "L2"
+DEFAULT_REQUESTED = DEFAULT_LEVEL
+
 
 def reset_probe_cache() -> None:
     with _CACHE_LOCK:
@@ -48,15 +52,21 @@ def _normalize_requested(raw: Any) -> str | None:
 
 
 def requested_from_values(values: Mapping[str, Any] | None = None) -> str:
+    """取请求档位：缺段/缺键/留空/未知值按 DEFAULT_LEVEL，显式关闭词得到 OFF。
+
+    ``values`` 为 None 时读取 ``parse_conf()``；传入空 mapping 或缺 ``[sandbox]`` 段
+    都视为未配置。默认语义只在这里生效：``_normalize_requested`` 的显式 API 语义
+    保持为空串=OFF、未知=None，供 ``set_requested_level`` 校验使用。
+    """
     if values is None:
         from config import parse_conf
         values = parse_conf()
-    raw = ""
     section = (values or {}).get("sandbox")
-    if isinstance(section, Mapping):
-        raw = section.get("level", "")
+    raw = section.get("level") if isinstance(section, Mapping) else None
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        return DEFAULT_REQUESTED
     level = _normalize_requested(raw)
-    return level if level is not None else OFF
+    return level if level is not None else DEFAULT_REQUESTED
 
 
 def _probe(backend: SandboxBackend | None, *, refresh: bool = False) -> tuple[SandboxBackend, ProbeResult]:
@@ -252,7 +262,7 @@ def run_tool(name: str, args: Mapping[str, Any], workspace: str, permission: str
         raise SandboxError(f"不是需要沙箱的工具：{name}")
     requested = requested_from_values(values)
     if requested == OFF:
-        # 老配置/未启用：不探测、不创建平台资源，保持原执行路径。
+        # 显式关闭：不探测、不创建平台资源，保持原执行路径。
         return _fallback_result(fallback)
     backend, probe = _probe(backend)
     st = _status_dict(probe, requested, _ack_from_values(values))

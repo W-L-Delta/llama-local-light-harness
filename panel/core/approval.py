@@ -61,6 +61,8 @@ _KIND_LABEL = {"read": "读取", "web": "联网", "write": "写入", "delete": "
 _RISK_LABEL = {"high": "高危", "mid": "中等风险", "low": "低风险"}
 _ASK_MODES = ("always", "kind", "risk", "never")
 _ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+_OUTSIDE_KINDS = ("write", "delete", "move")
+_OUTSIDE_KEYS = ("path", "file", "dir", "rel", "source", "destination")
 
 _STATE_LOCK = threading.RLock()   # 授权状态（内存字典 + 文件）
 _TICKET_LOCK = threading.Lock()   # 待审批票据
@@ -233,10 +235,10 @@ def _outside(path_text, workspace: str) -> bool:
 
 def _outside_paths(name: str, args: dict, workspace: str) -> list[str]:
     """越界目标的真实路径（给确认弹窗看）：resolve 后才是软链/相对穿越的真正落点。"""
-    if _kind(name) not in ("write", "delete") or not isinstance(args, dict):
+    if _kind(name) not in _OUTSIDE_KINDS or not isinstance(args, dict):
         return []
     out = []
-    for key in ("path", "file", "dir", "rel"):
+    for key in _OUTSIDE_KEYS:
         raw = normalize_raw(args.get(key))
         if not raw or not _outside(raw, workspace):
             continue
@@ -251,15 +253,15 @@ def _outside_paths(name: str, args: dict, workspace: str) -> list[str]:
 
 
 def _outside_target(name: str, args: dict, workspace: str) -> bool:
-    """这次调用的目标路径是否越出工作区（只对 write / delete 有意义）。
+    """这次调用的目标路径是否越出工作区（write / delete / move 的源和落点）。
 
     单独抽出来是因为有两处要用：`_risk()` 据此判高危，`check()` 据此判
     「越界必须每次确认」。以前这段内联在 `_risk()` 里，`check()` 只拿得到 risk，
     分不清「删除」和「越界写」——于是 never 模式只能整类放行（审计 P0-1）。
     """
-    if _kind(name) not in ("write", "delete") or not isinstance(args, dict):
+    if _kind(name) not in _OUTSIDE_KINDS or not isinstance(args, dict):
         return False
-    for key in ("path", "file", "dir", "rel"):
+    for key in _OUTSIDE_KEYS:
         if _outside(args.get(key), workspace):
             return True
     return False
@@ -323,7 +325,7 @@ def check(conv: str, name: str, args: dict, level: str, role: str,
     # 「risk/always 每次都要重新判定」。放在 needs_confirm 分支之前，保证要问人时一定有值。
     info["ask"] = ask
 
-    # 越界写 / 删除：每次确认一次，**且不受「始终允许」豁免**。
+    # 越界写 / 删除 / 移动：每次确认一次，**且不受「始终允许」豁免**。
     # grant 是按工具名记的，无法表达「只允许工作区内」；而越界的目标文件是这一次
     # 上下文决定的，不能沿用上次的批准。放在 grant 判断之前才有效。
     outside_paths = _outside_paths(name, args, workspace)
@@ -404,7 +406,8 @@ def _args_hash(name: str, args: dict, level: str = "", role: str = "",
         "role": _norm_role(role),
         "workspace": _ws_key(workspace),
     }, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha1(raw.encode("utf-8")).hexdigest()
+    # 只做请求级关联键，不用于安全摘要；显式声明非安全用途以满足 B324。
+    return hashlib.sha1(raw.encode("utf-8"), usedforsecurity=False).hexdigest()
 
 
 def _prune_tickets() -> None:

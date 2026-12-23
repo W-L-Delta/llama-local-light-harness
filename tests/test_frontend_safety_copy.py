@@ -30,7 +30,15 @@ SANDBOX_JS = (UI / "sandbox.js").read_text(encoding="utf-8")
 APPROVAL_PY = (ROOT / "panel" / "core" / "approval.py").read_text(encoding="utf-8")
 SHELLGUARD_PY = (ROOT / "panel" / "core" / "shellguard.py").read_text(encoding="utf-8")
 
-L1_WARNING = "文件隔离仅限制文件访问、不隔离网络；Linux 下 shell 可访问本机面板 API（默认无 token 时等于控制面）。"
+L1_WARNING = (
+    "文件隔离仅限制文件访问、不隔离网络；Linux 下 L1 的 shell 可访问本机面板 API"
+    "（127.0.0.1:8090）：默认未设 [panel] token 时等同于控制面，可改配置/会话或自行批准"
+    "待审批操作；需要网络隔离请用 L2/L3，共享主机请设置 [panel] token。"
+)
+ARCH_WARNING = (
+    "当前 Linux 架构 {arch} 没有 seccomp 系统调用表：L2/L3 不可用（会报「seccomp 不支持当前架构」），"
+    "L1 也无法安装 setsid/setpgid 过滤，仅剩 Landlock 文件隔离；需要网络隔离或系统调用加固请使用 x86_64 Linux。"
+)
 
 
 class NeverCopyTest(unittest.TestCase):
@@ -82,7 +90,7 @@ class NeverCopyTest(unittest.TestCase):
 
 
 class SandboxRiskCopyTest(unittest.TestCase):
-    """S-04：控制台明确 L1 风险（仅文件隔离、不隔离网络；Linux L1 shell 可达面板 API）。"""
+    """S-04：控制台明确 L1 风险（仅文件隔离、不隔离网络；Linux L1 shell 可达面板 API 且默认无 token 等于控制面）。"""
 
     def test_console_html_shows_l1_warning(self):
         # 控制台改版把静态风险说明收进问号圈的 title；data-i18n-title 负责语言切换。
@@ -91,8 +99,13 @@ class SandboxRiskCopyTest(unittest.TestCase):
         self.assertIn('"%s":' % L1_WARNING, I18N_EN)
         m = re.search(r'"%s"\s*:\s*"([^"]+)"' % re.escape(L1_WARNING), I18N_EN)
         self.assertIsNotNone(m, "缺 L1 风险提示英文词条")
-        self.assertIn("not the network", m.group(1))
-        self.assertIn("panel API", m.group(1))
+        en = m.group(1)
+        for needle in ("not the network", "panel API", "127.0.0.1:8090", "control plane",
+                       "approve", "L2/L3", "[panel] token"):
+            self.assertIn(needle, en)
+        for needle in ("127.0.0.1:8090", "控制面", "自行批准待审批操作", "L2/L3", "共享主机",
+                       "[panel] token"):
+            self.assertIn(needle, L1_WARNING)
 
     def test_sandbox_js_repeats_warning_in_status_and_accept_confirm(self):
         self.assertIn(L1_WARNING, SANDBOX_JS)
@@ -107,6 +120,24 @@ class SandboxRiskCopyTest(unittest.TestCase):
         self.assertIn('"文件隔离": "File isolation"', I18N_EN)
         self.assertIn('data-i18n="文件隔离"', UI_HTML)
         self.assertIn('<option value="L1"', UI_HTML)
+
+    def test_old_l1_warning_replaced_everywhere(self):
+        old = "默认无 token 时等于控制面）。"
+        for name, text in (("sandbox.js", SANDBOX_JS), ("ui.html", UI_HTML),
+                           ("i18n-en-console.js", I18N_EN)):
+            self.assertNotIn(old, text, f"{name} 仍残留旧 L1 提示")
+
+    def test_arch_warning_key_and_english_table(self):
+        """L5：非 x86_64 Linux 的 seccomp 架构警告必须与英文词条完全一致。"""
+        self.assertIn(ARCH_WARNING, SANDBOX_JS)
+        self.assertIn('"%s":' % ARCH_WARNING, I18N_EN)
+        m = re.search(r'"%s"\s*:\s*"([^"]+)"' % re.escape(ARCH_WARNING), I18N_EN)
+        self.assertIsNotNone(m, "缺 Linux 架构警告英文词条")
+        en = m.group(1)
+        self.assertNotRegex(en, r"[\u4e00-\u9fff]")
+        for needle in ("seccomp", "x86_64", "L2/L3", "setsid/setpgid", "Landlock"):
+            self.assertIn(needle, en)
+        self.assertIn("{arch}", en)
 
 
 class DynamicI18nOwnerTest(unittest.TestCase):

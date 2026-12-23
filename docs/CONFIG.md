@@ -17,11 +17,11 @@
 | `[extra]` | `args`：追加到命令行的通用参数；卡段 `extra_args` 追加在其后，同名参数以最后一次出现为准 |
 | `[sampling]` | 采样参数兜底值（卡段没写时用） |
 | `[tools]` | 工具权限：`level` 默认级别、`workspace` 默认工作区（工具路径边界，不是沙箱）、`max_rounds` 全局总回合上限（1–999，默认 50；控制台右下「harness 功能（全局）」里可改，所有卡共用）；单卡上限在卡段 `tools_level`（未写回落 `level`） |
-| `[sandbox]` | 触宿主机工具的平台原生隔离：`level`（`off` / `L1` / `L2` / `L3`）；`ack` 是控制台风险确认写入的内部签名。**默认**：配置文件里没写/留空/未知值 = `off`；示例配置（新装复制）是 `L2` |
+| `[sandbox]` | 触宿主机工具的平台原生隔离：`level`（`off` / `L1` / `L2` / `L3`）；`ack` 是控制台风险确认写入的内部签名。**默认**：配置文件里没写/留空/未知值 = `L2`（显式 `off` 才关闭）；示例配置（新装复制）也是 `L2` |
 | `[web]` | 联网：搜索链（`searxng` / `custom_api` / `custom_api_headers` / `engine` / `fallback`）、`max_results` / `scan_pages` / `fetch_pages` / `fetch_chars` / `max_chars`、`search_budget`、`timeout` 与按引擎的 `timeout_<引擎>`、`engine_fail_limit` / `engine_cooldown`、渲染（`render` / `render_timeout` / `render_max_kb`）、`site_api` / `jina` / `jina_base` / `search_fallback` / `use_system_proxy`、`block_private`；`enabled`（**默认 `false`**）与卡段 `web` 仅旧配置兼容，不再决定工具可用性 |
 | `[chat]` | 对话程序：`summarize`、`sum_threshold`、`sum_keep` |
 | `[pool]` | **多模型就靠这个**：常驻集合里每张卡各跑一个 llama-server（各自端口），切模型不用重启；`enabled` / `models` / `port_base` / `ports`（`ports` 由面板自动写，读侧会防御坏值） |
-| `[panel]` | 控制台自身：`token`（可选访问口令，留空 = 不启用） |
+| `[panel]` | 控制台自身：`token`（可选访问口令，留空 = 不启用；共享主机应设置，见「`[panel]` 访问口令与共享主机」） |
 | `[shell]` | shell 工具的可选白名单（默认留空 = 不限制，**不是沙箱**）：`allow_commands`（只限程序名） / `allow_cwd`（只限命令工作目录；旧名 `allow_dirs` 兼容） |
 
 > `[tools] ceiling`（本机上限）已于 2026-12-15 删除：旧配置里残留该键会被忽略；
@@ -73,13 +73,17 @@
 
 - **级别只按隔离强度分**：`L1` 文件隔离；`L2` 文件 + 网络隔离；`L3` 文件 + 网络 + 权限/系统调用加固。
   与工具权限 `off/read/write/full`、审批、审计互相独立，不改变原来的权限/审批逻辑。
-- **默认值**：配置文件里**没有 `[sandbox]` 段、`level` 留空或写成未知值 = `off`**（保持原有执行路径）；
-  示例配置（`scripts/llama.conf.example.ini`）里 `level = L2`，新装复制示例即默认 L2。
-  老配置升级后若没写这个段，默认仍是 `off`，需要到控制台显式选择/确认。
+- **默认值**：配置文件里**没有 `[sandbox]` 段、`level` 留空或写成未知值 = 默认 `L2`**（与示例配置一致）；
+  只有显式写 `level = off` 才关闭（保持原有执行路径）。老配置升级后没有该段也会默认 `L2`。
+  平台能力不足时按下方「请求高于可用」的降级 / 风险确认流程处理（不会静默降级，也不会静默回落）；
+  需要关闭或降到 `L1` 可在控制台「harness 功能（全局）→ 沙箱」选择。示例配置
+  （`scripts/llama.conf.example.ini`）里 `level = L2`。
 - **L1 不隔离网络（重要）**：`L1` 只做文件隔离，**不隔离网络**。Linux 下 L1 的 `shell` / 子进程可以访问
-  本机回环地址，包括面板 API（`127.0.0.1:8090`）；`[panel] token` 默认留空时，这等于能访问控制面。
-  需要网络隔离请用 `L2`/`L3`。Windows 下 L1 保留网络能力（AppContainer 是否放行 loopback 取决于系统
-  loopback exemption，不要假设 L1 会断网）。
+  本机回环地址，包括面板 API（`127.0.0.1:8090`）；`[panel] token` 默认留空时，这等同于控制面：
+  可改配置 / 会话、调用其他面板接口，也可自行批准待审批操作（L1 沙箱进程环境不注入 token，也没有
+  凭据保护）。需要网络隔离请用 `L2`/`L3`；共享主机请设置 `[panel] token`（见下文
+  「`[panel]` 访问口令与共享主机」）。Windows 下 L1 保留网络能力（AppContainer 是否放行 loopback
+  取决于系统 loopback exemption，不要假设 L1 会断网）。
 - **请求高于可用**：触宿主机工具默认被拦住。必须在控制台右下「harness 功能（全局）→ 沙箱」里显式确认风险，
   才按**实际可用级别**运行；`ack` 存的就是这个确认的签名。平台能力或请求级别一变，签名失效、重新拦住。
   `off` 不启用沙箱；无原生能力又已确认时按显式回落到原执行路径。
@@ -94,6 +98,11 @@
   L3 额外拒绝危险系统调用与 pidfd_*/process_madvise 等）。seccomp 同时拒绝 x32 ABI 系统调用号
   （`__X32_SYSCALL_BIT`）；L3 不拦 `clone3`（避免破坏 glibc fork/线程的 ENOSYS 回退）。需要
   Landlock 5.13+ 与 seccomp；能力不足时报告缺失并降级提示。
+- **Linux 架构限制（seccomp 仅 x86_64）**：seccomp 系统调用表只覆盖 **x86_64**。aarch64/arm64 等架构下
+  `L2`/`L3` 不可用：探测会报告缺少「网络隔离 / 权限/系统调用加固」（原因「seccomp 不可用或当前架构尚无
+  过滤表」）并降级为 L1 要求确认；直接按 L2/L3 启动 worker 会报「seccomp 不支持当前架构：<arch>」。
+  `L1` 也无法安装 `setsid`/`setpgid` 过滤，只剩 Landlock 文件隔离（同样不隔离网络）。控制台沙箱状态会
+  显示架构提示。需要网络隔离或系统调用加固请使用 x86_64 Linux。
 - **范围**：`list_dir/read_file/glob/grep/write_file/edit_file/apply_patch/delete_file/move_file/run_command/run_python/run_in_background`
   走沙箱 worker（`run_in_background` 经内部 runner `run_command_bg` 托管长驻 worker）；`web_search` / `web_fetch` / `http_request` /
   `system_info` / `get_time` / `ask_user` / `todo_write` / `read_output` / `stop_background` / `list_jobs` / `view_image`
@@ -106,6 +115,19 @@
   `TLHProbe*` 的 TLH profile 对账（状态文件丢失也能撤共享目标与 `C:\TLH-Sandbox` 上的 TLH SID ACE），
   只清 TLH 自己的 SID，不碰 DSH / 其它 AppContainer，也不动 `panel/data` 用户数据。
 - `ack` 由控制台自动写入，不要手工编辑；删除它或改 `level` 等于撤销风险确认。
+
+### `[panel]` 访问口令与共享主机
+
+- `token` 可选，**默认留空 = 不启用**；单人本机够用。面板只监听回环，口令防的是同一台机器上的其他系统
+  用户 / 进程，不是公网认证方案（无 TLS、无账号体系）。共享主机**应设置** `[panel] token`：
+  浏览器首次访问 `http://127.0.0.1:8090/?token=…` 后记住（cookie）；脚本带 `X-Panel-Token: …` 或
+  `Authorization: Bearer …`。没设时，同机其他系统用户 / 进程（以及 Linux L1 沙箱里的 shell）可直接调用
+  面板 API，等同于控制面（见 `[sandbox]` 的 L1 说明）。`token` 明文写在配置文件里，配置文件本身也应对
+  其他系统用户不可读。
+- **数据目录权限**：`panel/data` 在 Linux 下按面板进程的 umask 创建（常见 umask 022 时目录约 `755`、
+  文件约 `644`），同机其他系统用户可读取其中的会话、审批、审计、测速等文件；面板不会自动收紧权限。
+  共享主机建议手动执行 `chmod 700 panel/data`，并把其中已有文件收紧为 `600`（例如
+  `find panel/data -type f -exec chmod 600 {} +`；子目录同样建议 `700`）。Windows 依赖用户目录 ACL。
 
 ### `[shell]` 白名单的边界（2026-12-14 审计收口）
 

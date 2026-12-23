@@ -16,7 +16,7 @@ import i18n as local_i18n
 import tools as local_tools
 from config import (CONF, ROOT, backup_conf, cfg_get, parse_conf, resolve_path,
                     update_conf)
-from core import approval, auditlog, authguard, modellook, sandbox, shellguard
+from core import approval, auditlog, authguard, modellook, panelsess, sandbox, shellguard
 from core.engram import engram_info
 from core.gguf import gguf_meta
 from core.jobrunner import JOB
@@ -91,6 +91,37 @@ def apply_tool_config(payload: dict) -> dict:
     return tools_state()
 
 
+def _workspace_roots(st: dict) -> list[Path]:
+    """已配置的工作区根：默认 [tools] workspace + 会话索引里登记的工作区 / 总工作区。
+
+    缺失、损坏或读不出来的索引只丢弃对应根，不回退成「任意目录都放行」。
+    """
+    raws = [st.get("workspace")]
+    try:
+        data = panelsess.load_index()
+    except Exception:  # noqa: BLE001 - 索引读失败不能把工具调用打崩
+        data = None
+    if isinstance(data, dict):
+        settings = data.get("settings") if isinstance(data.get("settings"), dict) else {}
+        raws.append(settings.get("rootWorkspace"))
+        workspaces = data.get("workspaces") if isinstance(data.get("workspaces"), list) else []
+        for item in workspaces:
+            if isinstance(item, dict):
+                raws.append(item.get("folder"))
+    roots: list[Path] = []
+    for raw in raws:
+        text = str(raw or "").strip()
+        if not text:
+            continue
+        try:
+            root = Path(text).expanduser().resolve()
+        except (OSError, RuntimeError, ValueError):
+            continue
+        if root.is_dir() and root not in roots:
+            roots.append(root)
+    return roots
+
+
 def exec_tool(payload: dict) -> dict:
     name = str(payload.get("name") or "")
     args = payload.get("args") or {}
@@ -141,6 +172,12 @@ def exec_tool(payload: dict) -> dict:
         if not p.is_dir():
             return {"ok": False, "tool": name, "error": f"工作区目录不存在：{p}",
                     "hint": "点聊天顶栏的文件夹重新选一个存在的目录"}
+        # 纵深防御：请求体里的 workspace 只能落在已配置的工作区根之内，
+        # 不能凭「绝对 + 已存在 + 是目录」就把任意目录当成沙箱根。
+        if not any(p == root or p.is_relative_to(root) for root in _workspace_roots(st)):
+            return {"ok": False, "tool": name,
+                    "error": f"工作区不在已配置的工作区根列表中：{p}",
+                    "hint": "在聊天页重新选择工作区，或到控制台把 [tools] workspace 指向该目录"}
         workspace = str(p)
     # 审批：服务端判定「这次要不要问人」（工具种类 + 权限 + 这张卡的信任策略），
     # 需要问的时候只认一次性票据（绑定会话 + 工具 + 参数 + 级别）。

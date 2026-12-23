@@ -124,8 +124,22 @@ function Set-ActiveModel([string]$Role) {
 }
 
 function Quote-Arg([string]$Value) {
-    if ($Value -match '[\s"]') { return '"' + ($Value -replace '"', '\"') + '"' }
-    return $Value
+    # 按 CommandLineToArgvW 规则转义：反斜杠只在一对引号前（字符串结尾视为在闭合引号前）有意义。
+    if ($Value -notmatch '[\s"]') { return $Value }
+    $out = ''
+    $slashes = 0
+    foreach ($ch in $Value.ToCharArray()) {
+        if ($ch -eq '\') { $slashes++; continue }
+        if ($ch -eq '"') {
+            $out += ('\' * ($slashes * 2 + 1)) + '"'
+            $slashes = 0
+            continue
+        }
+        if ($slashes -gt 0) { $out += '\' * $slashes; $slashes = 0 }
+        $out += $ch
+    }
+    if ($slashes -gt 0) { $out += '\' * ($slashes * 2) }
+    return '"' + $out + '"'
 }
 
 function Show-Tail([string]$Path, [int]$Lines = 12) {
