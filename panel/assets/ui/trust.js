@@ -118,18 +118,26 @@
 
   // 「自定义」正在编辑时，轮询重绘不能被服务端旧值顶掉（实测反馈：点自定义几秒后跳回去）
   let trustDraft = null;
+  let trustAskSeq = 0;   // 预设档改询问策略的保存序号：慢回包/切卡不能清掉后来的编辑
 
   // 切模型卡时立刻作废草稿：
   // 以前只靠 2.5s 轮询里 renderTrust 的 role 检查，切卡后这段时间里点「保存」
   // 会把上一张卡的自定义 ask/steps 写到新卡上；切卡时同步清掉并立即重绘。
   function resetTrustDraft() {
     trustDraft = null;
+    trustAskSeq += 1;
     tierDraft = null;
   }
 
   function trustCard() {
     const ms = (state.data && state.data.models) || {};
     return ms[state.selected] || {};
+  }
+
+  // 这张卡当前生效的询问策略：卡上 trust_ask 优先（可独立于等级覆盖），否则用该档默认。
+  function effectiveAsk(m) {
+    const lvl = (m && m.trust) || "standard";
+    return (m && m.trust_ask) || (TRUST_META[lvl] || {}).ask || "kind";
   }
 
   function tierCatalogTools(tier) {
@@ -237,16 +245,18 @@
     document.querySelectorAll("#trustPills button").forEach((b) => {
       b.classList.toggle("on", b.dataset.trust === level);
     });
-    const ask = trustDraft ? trustDraft.ask
-      : (m.trust_ask || (TRUST_META[baseLevel] || {}).ask || "kind");
+    const ask = trustDraft ? trustDraft.ask : effectiveAsk(m);
     const limits = trustDraft ? trustDraft.limits : limitsOf(m);
     // 这一长段询问策略/每轮限额不再直接堆在卡面上，收进旁边的问号圈；
     // title/data-tip 由 tooltip.js 在 hover/点击时显示完整纯文本。
+    const presetAsk = (TRUST_META[baseLevel] || {}).ask || "kind";
+    const askOverridden = baseLevel !== "custom" && ask !== presetAsk;
     const trustLineText = T("询问：{ask} · 每轮限额：{limits}", {
       ask: T(TRUST_ASK_TEXT[ask] || ask),
       limits: limitsSummary(limits),
     })
-      + (level === "custom" ? "" : T("（{desc}）", { desc: T((TRUST_META[baseLevel] || {}).desc || "") }));
+      + (level === "custom" || askOverridden
+        ? "" : T("（{desc}）", { desc: T((TRUST_META[baseLevel] || {}).desc || "") }));
     const trustLine = $("#trustLine");
     if (trustLine) {
       trustLine.title = trustLineText;
@@ -256,10 +266,10 @@
     $("#trustCustom").style.display = level === "custom" ? "flex" : "none";
     const limitsBox = $("#trustLimits");
     if (limitsBox) limitsBox.style.display = level === "custom" ? "block" : "none";
-    if (level === "custom") {
-      $("#trustAsk").value = ask;
-      renderLimitInputs(limits);
-    }
+    // 询问策略对每个等级都可见可调（不再收在 #trustCustom 里）；只有自定义档的逐工具限额
+    // 还需要草稿 + 保存按钮。
+    $("#trustAsk").value = ask;
+    if (level === "custom") renderLimitInputs(limits);
     const toolsSel = $("#trustTools");
     if (toolsSel) toolsSel.value = m.tools_level || "off";
     const toolsHint = $("#trustToolsHint");
@@ -331,9 +341,26 @@
     } catch (e) { toast(e.message, true); return false; }
   }
 
+  // 预设档改「询问」：只保存 ask（等级与每轮限额不动）；自定义档仍走草稿 + 保存。
+  async function setAsk(ask) {
+    const m = trustCard();
+    if (!m || !m.exists) { toast(T("先选一张有模型文件的卡"), true); return false; }
+    try {
+      await api("/api/trust", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model: state.selected, ask }),
+      });
+      trustSuggestCache[state.selected] = null;
+      await refresh();
+      toast(T("询问策略已改：{ask}", { ask: T(TRUST_ASK_TEXT[ask] || ask) }));
+      return true;
+    } catch (e) { toast(e.message, true); return false; }
+  }
+
   document.querySelectorAll("#trustPills button").forEach((b) => {
     b.addEventListener("click", () => {
       const level = b.dataset.trust;
+      trustAskSeq += 1;   // 切档时作废还在飞的 ask 保存
       if (level === "custom") {
         // 只是进入编辑态：先存成草稿，轮询重绘也不会把胶囊弹回去
         const m = trustCard();
@@ -372,13 +399,32 @@
   }
   const askEl = $("#trustAsk");
   if (askEl) {
-    askEl.addEventListener("change", () => {
-      if (askEl.value === "never" && !confirmNever()) {
-        askEl.value = (trustDraft && trustDraft.ask) || "kind";
+    askEl.addEventListener("change", async () => {
+      const m = trustCard();
+      const want = askEl.value;
+      if (want === "never" && !confirmNever()) {
+        renderTrust();
         return;
       }
-      if (!trustDraft || trustDraft.level !== "custom") ensureCustomDraft(askEl.value);
-      if (trustDraft && trustDraft.level === "custom") trustDraft.ask = askEl.value;
+      // 自定义档：仍先建草稿，点「保存」才和每轮限额一起写
+      if (m && m.trust === "custom") {
+        if (!trustDraft || trustDraft.level !== "custom") ensureCustomDraft(want);
+        if (trustDraft && trustDraft.level === "custom") trustDraft.ask = askEl.value;
+        renderTrust();
+        return;
+      }
+      if (!m || !m.exists) { toast(T("先选一张有模型文件的卡"), true); renderTrust(); return; }
+      if (want === effectiveAsk(m)) { renderTrust(); return; }
+      // 预设档（保守/标准/宽松）：询问策略也可单独改。先挂草稿顶住 2.5s 轮询，
+      // 再只保存 ask；成功后清草稿，失败后 renderTrust 回填服务端值。
+      const seq = ++trustAskSeq;
+      const role = state.selected;
+      trustDraft = { role, level: m.trust || "standard", ask: want, limits: limitsOf(m) };
+      renderTrust();
+      await setAsk(want);
+      if (seq !== trustAskSeq) return;
+      if (trustDraft && trustDraft.role === role) trustDraft = null;
+      renderTrust();
     });
   }
   const limitsEl = $("#trustLimits");

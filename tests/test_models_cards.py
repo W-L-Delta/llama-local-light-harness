@@ -339,6 +339,28 @@ class MmprojValidationApiTest(unittest.TestCase):
         self.assertIn("只能二选一", out[1])
         self.assertEqual(self.updates, [])
 
+    # ---- 询问策略可独立于信任等级（建卡弹窗不再只在 custom 才可选） ----
+    def test_new_card_preset_tier_accepts_ask_override(self):
+        out = self._new(trust="standard", trust_ask="risk")
+        self.assertEqual(out[0], "json", out)
+        card = self.updates[-1]["qwen4"]
+        self.assertEqual(card["trust"], "standard")
+        self.assertEqual(card["trust_ask"], "risk")
+
+    def test_new_card_invalid_preset_ask_is_ignored(self):
+        out = self._new(trust="conservative", trust_ask="bogus")
+        self.assertEqual(out[0], "json", out)
+        self.assertNotIn("trust_ask", self.updates[-1]["qwen4"],
+                         "预设档非法 ask 不写覆盖，读侧回落该档默认")
+
+    def test_new_card_custom_ask_default_and_override(self):
+        out = self._new(trust="custom")
+        self.assertEqual(out[0], "json", out)
+        self.assertEqual(self.updates[-1]["qwen4"]["trust_ask"], "kind")
+        out = self._new(trust="custom", trust_ask="never")
+        self.assertEqual(out[0], "json", out)
+        self.assertEqual(self.updates[-1]["qwen4"]["trust_ask"], "never")
+
 
 if __name__ == "__main__":
     unittest.main()

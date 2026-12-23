@@ -113,6 +113,7 @@ window.UI_I18N_EN_CONSOLE = {
     "Per-tool limit per turn: 0 = ask every time, -1 = unlimited",
   "询问：{ask} · 每轮限额：{limits}":
     "Ask: {ask} · per-turn limits: {limits}",
+  "询问策略已改：{ask}": "Ask policy set: {ask}",
   "要把「询问」改成「从不询问」吗？\n\n":
     "Turn asking off for this card?\n\n",
   "最后确认：确定关闭这张卡的所有审批提示？此选择会写进配置文件。":
