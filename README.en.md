@@ -24,7 +24,7 @@ Local model clients broadly fall into a few camps: all-in-one platforms such as 
 ### Everyday experience
 
 - **Ready to use**: one command checks the environment, downloads llama.cpp, and writes the config; you can also prepare llama.cpp and GGUF files manually.
-- **More than chat**: streaming replies with collapsible reasoning, Markdown / code highlighting / KaTeX, image and text attachments, long-conversation summaries, workspaces and sessions.
+- **More than chat**: streaming replies with collapsible reasoning, Markdown / code highlighting / KaTeX, image and text attachments, archived large tool-output recall, rollback-capable long-conversation summaries, workspaces and sessions.
 - **One parameter set per model card**: GPU layers, context, KV quantisation, parallelism, sampling, vision and tool permissions are all tunable; includes One-click recommendation, measured auto-tuning, and a chat speed test.
 - **Built to get work done**: file, shell, and web tools with approvals, per-tool limits, trust levels, auditing, and platform sandboxes.
 - **Local first**: the panel and llama-server listen on `127.0.0.1` by default; sessions, config, and models stay on this machine.
@@ -78,7 +78,8 @@ Linux has no WinForms shell by default: `open-panel.sh` opens the browser UI. Th
 - Streaming replies with collapsible reasoning
 - Markdown, syntax highlighting and copy, KaTeX formulas
 - Image input; text/code attachments
-- Context usage ring; automatic summaries for long conversations
+- Context usage ring and a Context panel: current summary, summary history with rollback, and paged viewing of archived tool output
+- Automatic summaries for long conversations (short tool-output previews with `ref`, structured slots, UI language following); large tool outputs are archived and can be read back with `recall_context`, and summaries can be rolled back
 - Workspace-oriented sessions; sessions are bound to a model
 - Copy / regenerate / delete the latest answer, with token count, tok/s, and completion time
 - Same-model parallel chats across sessions (bounded by the model's parallel slots)
@@ -95,7 +96,8 @@ Linux has no WinForms shell by default: `open-panel.sh` opens the browser UI. Th
 
 ### Tools, permissions and security
 
-- 23 tools: `list_dir` / `read_file` / `write_file` / `edit_file` / `move_file` / `delete_file` / `run_command` / `run_python` / `run_in_background` / `read_output` / `stop_background` / `list_jobs` / `view_image` (requires actual vision support) / `web_search` / `web_fetch` / `http_request` / `system_info` / `get_time` / `todo_write` / `ask_user`, etc.
+- 23 capability tools: `list_dir` / `read_file` / `write_file` / `edit_file` / `move_file` / `delete_file` / `run_command` / `run_python` / `run_in_background` / `read_output` / `stop_background` / `list_jobs` / `view_image` (requires actual vision support) / `web_search` / `web_fetch` / `http_request` / `system_info` / `get_time` / `todo_write` / `ask_user`, etc.
+- Plus 1 context-maintenance meta tool, `recall_context`: reads back this session's archived large tool outputs; it is not part of capability tiers or card tool lists and defaults to 12 calls per turn
 - Four layers: tool tier (capability-adapted, editable/custom) → per-card permission ceiling → session permission → trust level
 - Risk-aware approvals, per-tool limits, single-use approval tickets, and audit logs
 - Path boundary checks, SSRF protection, and child-process sandboxes (native platform isolation)

@@ -13,7 +13,7 @@ from core import workspaceroots as wsr
 
 PERM_RANK = {"off": 0, "read": 1, "write": 2, "full": 3}
 DEFAULT_WS_NAME = "工作区"
-_NEW_CONV_SERVER_KEYS = ("perm", "toolsSig", "toolsNotice")
+_NEW_CONV_SERVER_KEYS = ("perm", "toolsSig", "toolsNotice", "summaryMeta", "summaryHistory")
 
 
 def _ps():
@@ -86,11 +86,27 @@ def _index_maps(data: dict):
     return ws_by_id, convs
 
 
+def _restore_summary_meta(conv: dict, old: dict | None) -> None:
+    """摘要记录/历史只认磁盘：有则覆盖客户端值，旧会话没有就不带。"""
+    old = old if isinstance(old, dict) else {}
+    meta = old.get("summaryMeta")
+    if isinstance(meta, dict):
+        conv["summaryMeta"] = meta
+    else:
+        conv.pop("summaryMeta", None)
+    history = old.get("summaryHistory")
+    if isinstance(history, list):
+        conv["summaryHistory"] = history
+    else:
+        conv.pop("summaryHistory", None)
+
+
 def _merge_conv(conv: dict, old: dict) -> None:
-    """已有会话：消息/摘要/标题沿用既有规则，权限与工具签名强制用磁盘值。"""
+    """已有会话：消息/摘要/标题沿用既有规则，权限/工具签名/摘要记录强制用磁盘值。"""
     conv["messages"] = old.get("messages") or []
     conv["summary"] = old.get("summary") or ""
     conv["summaryUpTo"] = old.get("summaryUpTo") or 0
+    _restore_summary_meta(conv, old)
     old_sig = str(old.get("toolsSig") or "")
     if old_sig:
         conv["toolsSig"] = old_sig
@@ -339,7 +355,8 @@ def _clamp_perm(conv: dict, old: dict | None) -> None:
 def sanitize_sessions_payload(payload: dict) -> dict:
     """非 uiOnly 的完整保存：权限夹到卡上限，工作区根/目录按白名单收口。
 
-    消息、摘要、标题仍按客户端原样保留（完整保存语义）；`rootWorkspace` 只认磁盘值。
+    消息、摘要、标题仍按客户端原样保留（完整保存语义）；`rootWorkspace` 只认磁盘值；
+    `summaryMeta` / `summaryHistory` 只认磁盘（客户端值丢弃，旧会话没有就不带）。
     """
     if not isinstance(payload, dict) or not isinstance(payload.get("workspaces"), list):
         return payload
@@ -396,5 +413,7 @@ def sanitize_sessions_payload(payload: dict) -> dict:
     for workspace in out:
         for conv in workspace.get("convs") or []:
             if isinstance(conv, dict):
-                _clamp_perm(conv, disk_convs.get(str(conv.get("id") or "")))
+                old = disk_convs.get(str(conv.get("id") or ""))
+                _clamp_perm(conv, old)
+                _restore_summary_meta(conv, old)
     return payload

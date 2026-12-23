@@ -18,6 +18,8 @@ from agent import runtime
 from agent.prompt import MAX_FILES, attach_files
 from agent.loop import run_turn
 
+from .agent_context import post_agent_summary_rollback
+
 MAX_PROMPT = 20000
 
 
@@ -54,8 +56,8 @@ def post_0_agent_run(h, path, payload, A):  # noqa: N802 - 路由函数命名跟
         except Exception as exc:  # noqa: BLE001 - 准入后写入失败：旧历史未丢，明确回 409
             return h._error("无法写入会话：" + str(exc), 409)
         if ctx.get("regen"):
-            ctx["summary"], ctx["summary_up_to"] = _maybe_summarize(
-                ctx["view"], ctx["history"])
+            ctx["summary"], ctx["summary_up_to"] = _summarize_call(
+                ctx["view"], ctx["history"], str(ctx.get("lang") or "zh"))
         committed = True
         try:
             for event in run_turn(**_turn_kwargs(ctx)):
@@ -103,9 +105,9 @@ def _terminal_events(ctx, code: str, message: str, turn_id: str = "") -> list[di
 
 
 def _turn_kwargs(ctx) -> dict:
-    """`run_turn` 的参数：准入辅助字段（regen 标记）不传进 loop。"""
+    """`run_turn` 的参数：准入辅助字段（regen 标记/本轮语言）不传进 loop。"""
     return {key: value for key, value in ctx.items()
-            if key not in ("regen", "regen_mark_perm")}
+            if key not in ("regen", "regen_mark_perm", "lang")}
 
 
 def _run_background_turn(job, ctx) -> None:
@@ -153,8 +155,8 @@ def post_1_agent_stream(h, path, payload, A):  # noqa: N802
         # 准入成功后才落盘：普通请求先写提问；regen 此时才截断上一轮回答。
         _commit_start(ctx)
         if ctx.get("regen"):
-            ctx["summary"], ctx["summary_up_to"] = _maybe_summarize(
-                ctx["view"], ctx["history"])
+            ctx["summary"], ctx["summary_up_to"] = _summarize_call(
+                ctx["view"], ctx["history"], str(ctx.get("lang") or "zh"))
     except Exception as exc:  # noqa: BLE001 - 已经发过 SSE 头，只能回事件
         for data in _terminal_events(ctx, "session_write_failed",
                                      "无法写入会话：" + str(exc), job.turn_id):
@@ -238,9 +240,9 @@ def post_2_agent_upload(h, path, payload, A):  # noqa: N802
 
 
 def post_3_agent_summarize(h, path, payload, A):  # noqa: N802
-    """手动摘要：浏览器只发 conv，压缩与落库都在服务端。
+    """手动摘要：浏览器只发 conv（可选 lang），压缩与落库都在服务端。
 
-    这是旧 `summarize.js` 的服务端替代：不再让浏览器直连 `/v1`、也不再整包写会话。
+    与自动摘要共用 `agent.context_compact` 的输入/提示词/记录/落库；失败保留旧摘要。
     """
     if not isinstance(payload, dict):
         return h._error("请求体必须是 JSON 对象", 400)
@@ -252,34 +254,17 @@ def post_3_agent_summarize(h, path, payload, A):  # noqa: N802
         # 生成中的 loop 还会继续 append；此时按旧历史写 summary/summaryUpTo 会把两者写乱。
         return h._error("这个会话正在回答，请先停止或等它结束", 409)
 
-    from agent import sessions, summarize
+    from agent import context_compact
 
-    history = sessions.load_messages(view.conv)
-    meta = sessions.read_meta(view.conv)
-    up_to = max(0, min(int(meta.get("summary_up_to") or 0), len(history)))
-    keep = max(1, int(runtime.chat_cfg().get("sum_keep") or summarize.DEFAULT_KEEP))
-    cut = summarize.split_index(history, keep)
-    if cut <= up_to:
-        return h._json({"ok": False, "error": "没有可摘要的新内容（保留最近几轮）",
-                        "summary_up_to": up_to}, 400)
-    body = summarize.build_body(history, start=up_to, upto=cut,
-                                prev_summary=str(meta.get("summary") or ""))
-    if not body:
-        return h._json({"ok": False, "error": "没有可摘要的新内容"}, 400)
     try:
-        text = runtime.make_transport(base=runtime.server_base_for(view)).complete(
-            summarize.request_payload(view.alias, body))
-    except Exception as exc:  # noqa: BLE001 - 摘要失败是 502，不是 500
-        return h._error("摘要请求失败：" + str(exc), 502)
-    if not text:
-        return h._json({"ok": False, "error": "摘要结果为空，稍后再试"}, 400)
-    applied = summarize.apply(history, text, cut)
-    try:
-        sessions.set_summary(view.conv, applied["summary"], applied["summary_up_to"])
-    except Exception as exc:  # noqa: BLE001 - 摘要写失败要明确返回，不要 500
-        return h._error("摘要写入会话失败：" + str(exc), 409)
-    return h._json({"ok": True, "summary_up_to": applied["summary_up_to"],
-                    "chars": len(applied["summary"])})
+        result = context_compact.manual_summarize(
+            view, lang=context_compact.resolve_lang(payload.get("lang")))
+    except context_compact.CompactError as exc:
+        if exc.payload is not None:
+            return h._json(exc.payload, exc.status)
+        return h._error(str(exc), exc.status)
+    return h._json({"ok": True, "summary_up_to": result["summary_up_to"],
+                    "chars": result["chars"], "summaryMeta": result["summaryMeta"]})
 
 
 def post_4_agent_delete(h, path, payload, A):  # noqa: N802
@@ -365,7 +350,7 @@ def _prepare(payload, *, interactive: bool = True, persist_user: bool = True) ->
         summary = str(meta.get("summary", ""))
         summary_up_to = int(meta.get("summary_up_to") or 0)
     else:
-        summary, summary_up_to = _maybe_summarize(view, history)
+        summary, summary_up_to = _summarize_call(view, history, lang)
 
     # 文本附件在服务端拼进正文（与旧路径逐字一致），图片走 image_url 分段
     try:
@@ -456,46 +441,36 @@ def _prepare(payload, *, interactive: bool = True, persist_user: bool = True) ->
         "session": sink,
         "regen": regen,
         "regen_mark_perm": regen_mark_perm,
+        "lang": lang,
     }
 
 
-def _maybe_summarize(view, history) -> tuple[str, int]:
-    """压缩较早的历史；任何一步失败都当作"这轮不压"，不能影响对话本身。
+def _maybe_summarize(view, history, *, lang: str = "zh") -> tuple[str, int]:
+    """压缩较早的历史；任何一步失败都当作「这轮不压」，不能影响对话本身。
 
-    失败时必须返回**已经读到的**旧摘要/裁剪点，而不是空串：否则一次上游抖动就会
-    把之前压缩掉的历史重新塞回上下文，反而更容易超限。
+    实现下沉到 `agent.context_compact`（自动/手动共用）；失败时必须返回**已经读到
+    的**旧摘要/裁剪点，而不是空串，否则一次上游抖动就会把之前压缩掉的历史重新塞
+    回上下文。本函数保留原名，便于调用方与既有测试打桩。
     """
-    from agent import sessions, summarize
+    from agent import context_compact
 
-    summary = ""
-    up_to = 0
+    return context_compact.maybe_summarize(view, history, lang=lang)
+
+
+def _summarize_call(view, history, lang: str) -> tuple[str, int]:
+    """按本轮语言调 `_maybe_summarize`；兼容只接两个位置参数的旧测试替身。"""
+    import inspect
+
+    fn = _maybe_summarize
     try:
-        meta = sessions.read_meta(view.conv)
-        summary = str(meta.get("summary", ""))
-        up_to = int(meta.get("summary_up_to") or 0)
-        cfg = runtime.chat_cfg()
-        used = int(meta.get("ctx_used") or 0) or summarize.estimate_tokens(history, up_to)
-        plan = summarize.plan(
-            history, summary_up_to=up_to, used=used, limit=runtime.ctx_limit(view),
-            threshold=float(cfg.get("sum_threshold") or summarize.DEFAULT_THRESHOLD),
-            keep=int(cfg.get("sum_keep") or summarize.DEFAULT_KEEP),
-            enabled=cfg.get("summarize") is not False,
-        )
-        if not plan["should"]:
-            return summary, up_to
-        body = summarize.build_body(history, start=plan["from"], upto=plan["upto"],
-                                    prev_summary=summary)
-        if not body:
-            return summary, up_to
-        text = runtime.make_transport(base=runtime.server_base_for(view)).complete(
-            summarize.request_payload(view.alias, body))
-        if not text:
-            return summary, up_to
-        applied = summarize.apply(history, text, plan["upto"])
-        sessions.set_summary(view.conv, applied["summary"], applied["summary_up_to"])
-        return applied["summary"], applied["summary_up_to"]
-    except Exception:  # noqa: BLE001 - 摘要只是优化，失败就别挡对话
-        return summary, up_to
+        params = inspect.signature(fn).parameters
+        accepts_lang = "lang" in params or any(
+            p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
+    except (TypeError, ValueError):
+        accepts_lang = False
+    if accepts_lang:
+        return fn(view, history, lang=lang)
+    return fn(view, history)
 
 
 _SessionSink = http_support.SessionSink
@@ -583,5 +558,6 @@ ROUTES = {
     "/api/agent/runs": post_1d_agent_runs,
     "/api/agent/upload": post_2_agent_upload,
     "/api/agent/summarize": post_3_agent_summarize,
+    "/api/agent/summary/rollback": post_agent_summary_rollback,
     "/api/agent/delete": post_4_agent_delete,
 }

@@ -48,7 +48,13 @@ class ToolTierTest(unittest.TestCase):
         self.assertIn("list_jobs", tools.tier_tool_names("tier3"))
         self.assertNotIn("stop_background", tools.tier_tool_names("tier2"))
         self.assertNotIn("list_jobs", tools.tier_tool_names("tier2"))
-        self.assertEqual(set(tools.tier_tool_names("tier3")), set(tools.BY_NAME))
+        # recall_context 是上下文维护 meta 工具：不在任何能力档位/自定义清单里。
+        for tier in ("tier1", "tier2", "tier3"):
+            self.assertNotIn("recall_context", tools.tier_tool_names(tier))
+        self.assertEqual(set(tools.tier_tool_names("tier3")),
+                         set(tools.BY_NAME) - set(tools_catalog.META_TOOLS))
+        self.assertEqual(tools.tier_tool_names("custom", ["recall_context", "read_file"]),
+                         ("read_file",))
 
     def test_custom_normalization_keeps_catalog_order_and_drops_unknown(self):
         got = tools.tier_tool_names("custom", ["http_request", "bogus", "read_file", "read_file"])
@@ -133,7 +139,8 @@ class ToolsTierFieldsTest(unittest.TestCase):
         values = {"gpu": {"tools_tier": "tier3"}}
         f = modelcards_build._tools_tier_fields(
             values, "gpu", {"experts": 0}, self._q4_10b(), "Qwen-10B-Q4_K_M.gguf")
-        self.assertEqual(set(f["tools_allowed"]), set(tools.BY_NAME))
+        self.assertEqual(set(f["tools_allowed"]),
+                         set(tools.BY_NAME) - set(tools_catalog.META_TOOLS))
 
     def test_set_trust_persists_tier_and_custom_list(self):
         values = {"models": {"active": "base"}, "model": {"model": "m.gguf"}}

@@ -40,6 +40,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import tools as local_tools
+from agent import context_archive
 from config import (
     ROOT,
     CONF,
@@ -427,6 +428,13 @@ def main():
             log(f"沙箱启动清理：{_sandbox_cleaned}")
     except Exception as exc:  # noqa: BLE001
         log(f"沙箱启动清理失败（已忽略）：{type(exc).__name__}: {exc}")
+    # 上下文归档启动清理：按保留配额淘汰旧归档；失败只记日志，不阻塞启动。
+    try:
+        _archive_cleaned = context_archive.cleanup()
+        if _archive_cleaned and _archive_cleaned.get("removed"):
+            log(f"上下文归档启动清理：{_archive_cleaned}")
+    except Exception as exc:  # noqa: BLE001
+        log(f"上下文归档启动清理失败（已忽略）：{type(exc).__name__}: {exc}")
     # 后台先查一次保活状态：PowerShell 要 2s，别让第一个 /api/state 干等
     _keepalive_refresh_async()
     restore_keepalive_async()

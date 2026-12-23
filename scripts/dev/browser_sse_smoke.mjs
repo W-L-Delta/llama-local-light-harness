@@ -24,6 +24,7 @@ import { runAskSurfaceMode, runLayoutMode } from "./smoke-layout.mjs";
 import { runLanguageAutonymsMode, runSettingsLayoutMode } from "./smoke-settings.mjs";
 import { isChatMode, runChatMode } from "./smoke-chat.mjs";
 import { runModuleMode } from "./smoke-module.mjs";
+import { runContextPanelMode } from "./smoke-context.mjs";
 
 // Node 20（CI 的 windows 测试镜像）没有全局 WebSocket；CDP 需要它。
 // 这是测试环境缺失，不是产品失败：以 3 退出，Python 侧按 skip 处理。
@@ -42,6 +43,7 @@ async function main() {
     if (mode === "language-autonyms") return await runLanguageAutonymsMode(session, args);
     if (mode === "settings-layout") return await runSettingsLayoutMode(session, args);
     if (mode === "ask-surface") return await runAskSurfaceMode(session, args);
+    if (mode === "context-panel") return await runContextPanelMode(session, args);
     if (isChatMode(mode)) return await runChatMode(session, args);
     return await runModuleMode(session, args);
   } finally {
