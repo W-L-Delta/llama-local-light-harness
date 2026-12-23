@@ -159,7 +159,7 @@
     root.querySelectorAll("pre").forEach((pre) => {
       if (pre.parentElement && pre.parentElement.classList.contains("code-wrap")) return;
       const code = pre.querySelector("code");
-      if (!code || !code.textContent.trim()) return;
+      if (!code) return;   // 空代码块也套上标题行/复制按钮，避免只剩 27px 空白条
       const wrap = document.createElement("div");
       wrap.className = "code-wrap";
       const head = document.createElement("div");
