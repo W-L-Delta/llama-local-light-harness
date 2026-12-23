@@ -61,7 +61,11 @@ main { gap: 22px; grid-template-columns: minmax(340px, .82fr) minmax(0, 1.18fr);
 #nglMaxHint { flex-basis: 100%; margin-left: 0 !important; }
 #parallelHint { color: var(--dim); }
 
-.switch-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(195px, 1fr)); gap: 8px; }
+/* 宽屏（≥约 1540px）下容器封顶 1480：旧 minmax(195px) 会排成 4 列，每卡仅 ~200px，
+   「连续批处理」「输出层不上卡」「--no-op-offload」等被省略号截断（2026-12-23 实测）。
+   改成 minmax(240px) → 宽屏稳定 3 列（每卡 ~268px），中文标签+flag 单行完整显示；
+   英文长标签/flag 仍允许正常换行，绝不裁切。≤720px 仍单列、隐藏 flag（既有规则）。 */
+.switch-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px; }
 .switch-cell {
   display: flex; align-items: center; gap: 8px; min-width: 0;
   padding: 9px 10px; border: 1px solid var(--line-soft); border-radius: 10px;
@@ -69,8 +73,8 @@ main { gap: 22px; grid-template-columns: minmax(340px, .82fr) minmax(0, 1.18fr);
 }
 .switch-cell:hover { border-color: var(--line); }
 .switch-cell .track { flex: 0 0 auto; }
-.switch-cell .lbl { color: var(--text); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.switch-cell .k { margin-left: auto; font-family: var(--mono); font-size: 10px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.switch-cell .lbl { color: var(--text); font-size: 12px; line-height: 1.25; white-space: normal; overflow-wrap: anywhere; min-width: 0; }
+.switch-cell .k { flex: 0 0 auto; margin-left: auto; font-family: var(--mono); font-size: 10px; line-height: 1.25; color: var(--dim); text-align: right; white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
 .switch-cell .switch-state { flex: 0 0 auto; font-size: 10.5px; color: var(--dim); }
 
 details.advanced {
