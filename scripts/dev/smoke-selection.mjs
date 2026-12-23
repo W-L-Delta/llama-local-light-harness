@@ -99,6 +99,34 @@ export async function runSelectionMode(session, args) {
   out.renderAfter = await selState();
   await sleep(1200);
   out.renderAfterIdle = await selState();
+
+  // ---------- D：流式阶段选原始 markdown（含 ** 标记），定稿后标记被渲染掉 ----------
+  await beginTurn("选区测试三：markdown 流式");
+  await waitFor(`(() => { const b = document.querySelectorAll("#thread .row.assistant .bub");
+    const t = b.length ? (b[b.length - 1].textContent || "") : "";
+    return /\\*\\*加粗开头\\*\\*/.test(t) && /行内代码/.test(t); })()`, 15000);
+  const mdSel = await selectIn(`(() => { const b = document.querySelectorAll("#thread .row.assistant .bub"); return b[b.length - 1]; })()`, 0, 10);
+  out.mdSelected = mdSel;
+  await sleep(250);
+  out.mdDuring = await selState();
+  await waitFor(`(() => { const ms = (window.conv().messages || []).filter((m) => m.role === "assistant");
+    const last = ms[ms.length - 1] || {};
+    return !(window.activeConvBusy && window.activeConvBusy()) && /STREAM-C-END/.test(String(last.content || "")); })()`, 30000);
+  await sleep(800);
+  out.mdAfterEnd = await selState();
+  await sleep(1800);
+  out.mdAfterIdle = await selState();
+  // 选区还在时应保留原始 markdown（未定稿/未重绘）；清掉选区后应自动补定稿+重绘成 <strong>。
+  out.mdBeforeCollapse = await js(`(() => ({
+    marked: /\\*\\*加粗开头\\*\\*/.test(document.getElementById("thread").textContent || ""),
+    strong: !!document.querySelector("#thread strong") }))()`);
+  await ev(`(() => { const s = window.getSelection(); if (s) s.removeAllRanges(); return true; })()`);
+  await sleep(1000);
+  out.mdAfterCollapse = await js(`(() => ({
+    marked: /\\*\\*加粗开头\\*\\*/.test(document.getElementById("thread").textContent || ""),
+    strong: !!document.querySelector("#thread strong"),
+    busy: !!(window.activeConvBusy && window.activeConvBusy()),
+    selLen: String(window.getSelection() || "").length }))()`);
   out.clientErrors = clientErrors.slice(0, 8);
   console.log(JSON.stringify(out));
   return 0;

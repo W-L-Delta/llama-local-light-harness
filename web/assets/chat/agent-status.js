@@ -14,7 +14,15 @@
   function clearTurnPending(bubble) {
     if (!bubble || !bubble.querySelector) return;
     const old = bubble.querySelector(".turn-pending");
-    if (old) old.remove();
+    if (!old) return;
+    // 用户正选中等待状态文字时，先别删这个节点；等选区收起再移除（否则选区被清）。
+    if (typeof window.deferSelectionAction === "function"
+        && typeof window.selectionTouches === "function"
+        && window.selectionTouches(old)) {
+      window.deferSelectionAction(old, () => old.remove());
+      return;
+    }
+    old.remove();
   }
 
   function setTurnPending(bubble, kind, name, progress) {

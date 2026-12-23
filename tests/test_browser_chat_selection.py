@@ -31,9 +31,20 @@ def _chunks(tag, n=10):
     return arr
 
 
+def _markdown_chunks():
+    """流式阶段是原始 markdown 文本，定稿后 ** / ` 标记会被渲染掉（选中原文会变）。"""
+    return [
+        {"choices": [{"delta": {"content": "**加粗开头** 普通句子，"}}]},
+        {"choices": [{"delta": {"content": "后面有 `行内代码` 和列表。"}}]},
+        {"choices": [{"delta": {"content": " STREAM-C-END"}}]},
+        {"choices": [{"delta": {}, "finish_reason": "stop"}],
+         "usage": {"prompt_tokens": 3, "completion_tokens": 2}},
+    ]
+
+
 class BrowserChatSelectionCase(BrowserSmokeBase):
     def test_selected_chat_text_survives_stream_end_and_rerender(self):
-        self._reset(scripts=[_chunks("A"), _chunks("B")], delay=0.2)
+        self._reset(scripts=[_chunks("A"), _chunks("B"), _markdown_chunks()], delay=0.2)
         # 预置一条历史提问 + 一条历史回答（供场景 A 在流式输出中选中），并设置会话标题。
         ws = str(self.ws).replace("\\", "/")
         index = {"v": 1, "settings": {}, "activeWs": "w1", "activeConv": "c1",
@@ -90,6 +101,28 @@ class BrowserChatSelectionCase(BrowserSmokeBase):
         self.assertTrue(after3.get("connected") and after3.get("inThread"), after3)
         self.assertEqual((payload.get("renderAfterIdle") or {}).get("text"), render_selected,
                          "整段选区在空闲轮询后丢失: %r" % (payload.get("renderAfterIdle"),))
+
+        # ---- 场景 D：流式中选「原始 markdown」（含 ** 标记）→ 定稿渲染后标记消失 ----
+        md_selected = (payload.get("mdSelected") or {}).get("text") or ""
+        self.assertEqual(md_selected, "**加粗开头** 普", "应选中含 markdown 标记的原文: %r" % (payload.get("mdSelected"),))
+        self.assertEqual((payload.get("mdDuring") or {}).get("text"), md_selected,
+                         "流式中选中 markdown 原文后立刻丢了: %r" % (payload.get("mdDuring"),))
+        md_after = payload.get("mdAfterEnd") or {}
+        self.assertEqual(md_after.get("text"), md_selected,
+                         "markdown 定稿把含 ** 的选区清掉/改掉了: %r" % (md_after,))
+        self.assertTrue(md_after.get("connected") and md_after.get("inThread"), md_after)
+        self.assertEqual((payload.get("mdAfterIdle") or {}).get("text"), md_selected,
+                         "markdown 选区空闲后丢了: %r" % (payload.get("mdAfterIdle"),))
+        before_collapse = payload.get("mdBeforeCollapse") or {}
+        self.assertTrue(before_collapse.get("marked"),
+                        "选区还在时应先保留原始 markdown 节点（延迟定稿）: %r" % (before_collapse,))
+        after_collapse = payload.get("mdAfterCollapse") or {}
+        self.assertTrue(after_collapse.get("strong"),
+                        "选区收起后应自动补定稿渲染出 <strong>: %r" % (after_collapse,))
+        self.assertFalse(after_collapse.get("marked"),
+                         "选区收起后不应还停在原始 markdown: %r" % (after_collapse,))
+        self.assertEqual(after_collapse.get("selLen"), 0, after_collapse)
+        self.assertFalse(after_collapse.get("busy"), after_collapse)
 
 
 if __name__ == "__main__":
