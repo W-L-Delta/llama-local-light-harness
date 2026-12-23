@@ -63,18 +63,27 @@ def _save(panelsess, payload) -> int:
 
 
 def append(conv_id: str, message: Mapping[str, Any], *,
-           attempts: int = MAX_ATTEMPTS, title: str | None = None) -> dict[str, Any]:
-    """往会话末尾追加一条消息，返回 {ok, attempts, bytes}。"""
-    return append_many(conv_id, [message], attempts=attempts, title=title)
+           attempts: int = MAX_ATTEMPTS, title: str | None = None,
+           clear_draft_if: str | None = None) -> dict[str, Any]:
+    """往会话末尾追加一条消息，返回 {ok, attempts, bytes}。
+
+    `clear_draft_if` 仅用于提交提问：若会话里保存的输入草稿与这次发出的文本一致
+    就一并清空（与消息同一次 CAS 落库），避免回合结束后重新加载把已发送内容带回输入框。
+    """
+    return append_many(conv_id, [message], attempts=attempts, title=title,
+                       clear_draft_if=clear_draft_if)
 
 
 @_serialized
 def append_many(conv_id: str, messages: Sequence[Mapping[str, Any]], *,
-                attempts: int = MAX_ATTEMPTS, title: str | None = None) -> dict[str, Any]:
+                attempts: int = MAX_ATTEMPTS, title: str | None = None,
+                clear_draft_if: str | None = None) -> dict[str, Any]:
     """追加多条（一个回合的 assistant/tool 消息），一次 CAS 写完。
 
     `title` 非空时顺手改会话标题：浏览器在服务端控制面下不再整包写会话，
     标题也得跟着消息一起落库，否则「新会话」永远改不过来。
+    `clear_draft_if` 非空且本批含 user 消息时：`conv.draft` 去掉首尾空白后与给定
+    文本相同才清空；发送过程中新输入的不同草稿保留。清空与消息同一次写盘。
     """
     from core import panelsess
 
@@ -103,6 +112,14 @@ def append_many(conv_id: str, messages: Sequence[Mapping[str, Any]], *,
         # 无条件写会让「改过的标题」被下一条消息冲掉（2026-12-13 回归）。
         if title and str(conv.get("title") or "").strip() in ("", "新会话"):
             conv["title"] = str(title)[:120]
+        # 提问已落库：把与这次提问一致的旧草稿一并清掉（同一次 CAS）；不匹配说明发送中
+        # 又输入了新内容，保留新草稿。草稿清空必须落盘，否则回合结束后 loadState 会把它读回。
+        if (clear_draft_if is not None
+                and any(str(item.get("role") or "") == "user" for item in pending)):
+            draft = conv.get("draft")
+            if (isinstance(draft, str) and draft.strip()
+                    and draft.strip() == str(clear_draft_if).strip()):
+                conv["draft"] = ""
         # 上下文占用：旧路径每轮把真实 usage 写回 `conv.ctxUsed`（tools.js:406），
         # 占用环才不会退回字符估算。中断/失败轮没有可用用量，跳过（与旧路径一致）。
         for item in pending:
