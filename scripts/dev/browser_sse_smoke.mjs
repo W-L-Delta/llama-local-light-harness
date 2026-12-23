@@ -27,6 +27,7 @@ import { runModuleMode } from "./smoke-module.mjs";
 import { runContextPanelMode } from "./smoke-context.mjs";
 import { runDraftMode } from "./smoke-draft.mjs";
 import { runSelectionMode } from "./smoke-selection.mjs";
+import { runDropMode } from "./smoke-drop.mjs";
 
 // Node 20（CI 的 windows 测试镜像）没有全局 WebSocket；CDP 需要它。
 // 这是测试环境缺失，不是产品失败：以 3 退出，Python 侧按 skip 处理。
@@ -48,6 +49,7 @@ async function main() {
     if (mode === "context-panel") return await runContextPanelMode(session, args);
     if (mode === "draft") return await runDraftMode(session, args);
     if (mode === "selection") return await runSelectionMode(session, args);
+    if (mode === "drop") return await runDropMode(session, args);
     if (isChatMode(mode)) return await runChatMode(session, args);
     return await runModuleMode(session, args);
   } finally {

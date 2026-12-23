@@ -19,8 +19,69 @@
     if (!ok) {
       const s0 = t.selectionStart, s1 = t.selectionEnd;
       t.setRangeText(text, s0, s1, "end");
+      t.dispatchEvent(new Event("input", { bubbles: true }));
     }
     autoGrow();
+  }
+
+  // ---- 拖入：文字 / 网页图片 / 本地图片与文本文件都接 ----
+  // 拖到输入框：在光标处插入；拖到页面其它地方：追加到输入框末尾（已有文字时换行分隔）。
+  function insertDroppedText(text, targetEl) {
+    const clean = String(text || "").replace(/\r\n?/g, "\n");
+    if (!clean.trim()) return false;
+    const t = $("input");
+    if (!t) return false;
+    const onInput = !!(targetEl && (targetEl === t || (t.contains && t.contains(targetEl))));
+    t.focus();
+    if (onInput) { insertAtCursor(clean); return true; }
+    const cur = t.value || "";
+    const sep = cur && !/\s$/.test(cur) && !/^\s/.test(clean) ? "\n" : "";
+    t.setRangeText(sep + clean, cur.length, cur.length, "end");
+    autoGrow();
+    t.dispatchEvent(new Event("input", { bubbles: true }));
+    return true;
+  }
+
+  function droppedImageFromHtml(html) {
+    try {
+      const doc = new DOMParser().parseFromString(String(html || ""), "text/html");
+      const img = doc.querySelector("img");
+      if (!img) return null;
+      return { src: (img.getAttribute("src") || "").trim(), alt: (img.getAttribute("alt") || "").trim() };
+    } catch (e) { return null; }
+  }
+
+  function looksLikeImageUrl(url) {
+    return /^data:image\//i.test(url) || /\.(png|jpe?g|webp|gif|bmp|avif)(?:[?#].*)?$/i.test(url);
+  }
+
+  // 拖来的图片：data URL 直接收；本地路径交面板代读；http(s)/同源地址先 fetch 成 blob 再走 addFiles。
+  // 拿不到（跨域、非图片）就返回 false，让调用方回退成把地址当文字插入，绝不静默丢弃。
+  async function attachDroppedImage(src, alt) {
+    const url = String(src || "").trim();
+    if (!url) return false;
+    try {
+      if (/^data:image\//i.test(url)) {
+        const shrunk = await shrinkDataUrl(url);
+        pendingAtts.push({ kind: "image", url: shrunk, name: alt || "拖入图片.png" });
+        renderAttach();
+        return true;
+      }
+      const local = normalizeLocalImagePath(url);
+      if (local) { await attachFromPath(local); return true; }
+      if (!/^(https?:)?\/\//i.test(url) && !url.startsWith("/")) return false;
+      const resp = await fetch(url, { credentials: "same-origin" });
+      if (!resp.ok) return false;
+      const blob = await resp.blob();
+      if (!(blob.type || "").startsWith("image/")) return false;
+      let name = alt || "拖入图片.png";
+      try {
+        const last = new URL(url, location.href).pathname.split("/").pop();
+        if (last) name = decodeURIComponent(last);
+      } catch (e) { /* 保留 alt / 默认名 */ }
+      await addFiles([new File([blob], name, { type: blob.type })]);
+      return true;
+    } catch (e) { return false; }
   }
 
   const PAIRS = { "{": "}", "[": "]", "(": ")" };
@@ -131,7 +192,10 @@
   // 只要拖动里带了东西就阻止默认行为，否则 WebKit 会直接把窗口导航到 file:// 图片
   ["dragenter", "dragover"].forEach((ev) => {
     document.addEventListener(ev, (e) => {
-      if (e.dataTransfer) e.preventDefault();
+      if (e.dataTransfer) {
+        e.preventDefault();
+        try { e.dataTransfer.dropEffect = "copy"; } catch (err) {}
+      }
     }, true);
   });
   document.addEventListener("drop", async (e) => {
@@ -143,24 +207,42 @@
       uiLog("drop types=" + JSON.stringify(types) +
             " files=" + (dt.files ? dt.files.length : 0));
     } catch (err) {}
-    if (dt.files && dt.files.length) {
-      e.preventDefault();
-      e.stopPropagation();
-      await addFiles(dt.files);
-      return;
-    }
-    const uri = (dt.getData && (dt.getData("text/uri-list") || dt.getData("text/plain"))) || "";
-    const path = localImagePath(uri);
-    if (path) {
-      e.preventDefault();
-      e.stopPropagation();
-      await attachFromPath(path);
-      return;
-    }
-    // 没命中附件分支也必须阻止默认：拖一段普通文本/链接会把整个 SPA 导航走
+    // 任何分支都先阻止默认：拖普通文本/链接/图片会把整个 SPA 导航走或打开文件
     // （Windows 外壳没有后退按钮，草稿直接丢）。
     e.preventDefault();
     e.stopPropagation();
+    const targetEl = e.target;
+    // 1) 本地文件（图片/文本文件）——资源管理器/桌面拖入
+    if (dt.files && dt.files.length) { await addFiles(dt.files); return; }
+    let html = "", plain = "", uri = "";
+    try { html = dt.getData("text/html") || ""; } catch (err) {}
+    try { plain = dt.getData("text/plain") || ""; } catch (err) {}
+    try { uri = dt.getData("text/uri-list") || ""; } catch (err) {}
+    // 2) 网页里拖来的图片：<img src>（data URL / 本地路径 / 可抓取的 http(s)）
+    const img = droppedImageFromHtml(html);
+    if (img && await attachDroppedImage(img.src, img.alt)) return;
+    // 3) 图片地址本身被拖进来：先尝试抓成附件；抓不到再把地址当文字插入
+    const rawUrl = (plain || uri).trim();
+    if (/^https?:\/\//i.test(rawUrl) && looksLikeImageUrl(rawUrl)
+        && await attachDroppedImage(rawUrl, "")) return;
+    // 4) 本地图片路径（file:// 或 Windows 路径）；整段里夹着路径也认（先插其余文字再附图）
+    const path = localImagePath(uri || plain);
+    if (path) { await attachFromPath(path); return; }
+    if (!/^https?:\/\//i.test(rawUrl)) {
+      const hit = findImagePathInText(rawUrl);
+      if (hit) {
+        const rest = rawUrl.replace(hit.rawText, "").trim();
+        if (rest) insertDroppedText(rest, targetEl);
+        await attachFromPath(hit.path);
+        return;
+      }
+    }
+    // 5) 普通文字：text/plain 优先；富文本拖拽没给纯文本时从 HTML 取文字
+    let text = plain || uri;
+    if (!text && html) {
+      try { text = new DOMParser().parseFromString(html, "text/html").body.textContent || ""; } catch (err) {}
+    }
+    if (text) insertDroppedText(text, targetEl);
   }, true);
   $("model").addEventListener("change", async (e) => {
     if (typeof window.activeConvBusy === "function" && window.activeConvBusy()) {
