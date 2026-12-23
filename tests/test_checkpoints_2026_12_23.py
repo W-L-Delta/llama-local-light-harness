@@ -534,6 +534,7 @@ class ListCheckpointToolTest(_Base):
         self.make("a.txt", "12345")
         self.make("dir/b.txt", "1234567")
         first = self.snap("write_file", {"path": "a.txt"})
+        time.sleep(0.02)  # manifest created_at 只到毫秒；Linux 快机上两次同毫秒时列表顺序由随机 id 决定（会 flaky）
         second = self.snap("delete_file", {"path": "dir/b.txt"})
         text = self.list_tool()
         for expected in (first["id"], second["id"], "write_file", "delete_file", "a.txt",
