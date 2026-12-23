@@ -374,6 +374,92 @@ const {
     ok(calls2.sandbox === 0 && calls2.trustAuto === 0, "元素不存在时不调用沙箱/信任重绘");
   });
 
+  // ================================================================ 询问策略独立于信任等级
+  await test("信任：预设档也能改「询问」（下拉在自定义档外），只 POST ask 不动等级/限额", async () => {
+    const env = makeEnv();
+    const trustButtons = ["conservative", "standard", "lenient", "custom"].map((v) => {
+      const b = env.make("button");
+      b.dataset.trust = v;
+      env.mount(env.get("trustPills"), b);
+      return b;
+    });
+    const tierButtons = ["tier1", "tier2", "tier3", "custom"].map((v) => {
+      const b = env.make("button");
+      b.dataset.tier = v;
+      env.mount(env.get("tierPills"), b);
+      return b;
+    });
+    env.docQueries["#trustPills button"] = trustButtons;
+    env.docQueries["#tierPills button"] = tierButtons;
+
+    const ma = model("a", { trust: "standard", trust_ask: "kind", trust_limits: {},
+      tools_level: "write", tools_tier: "tier2", tools_custom: [] });
+    const state = baseState({ a: ma }, "a");
+    const calls = [];
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    const sandbox = consoleSandbox(env, {
+      state,
+      api: async (url, opts) => {
+        const body = opts && opts.body ? JSON.parse(opts.body) : null;
+        calls.push({ url, body });
+        if (url === "/api/trust") {
+          await gate;
+          if (body && body.trust) ma.trust = body.trust;
+          if (body && body.trust && !body.ask) {
+            ma.trust_ask = { conservative: "always", standard: "kind", lenient: "risk" }[body.trust];
+          }
+          if (body && body.ask) ma.trust_ask = body.ask;
+        }
+        return { ok: true };
+      },
+      refresh: async () => {},
+      fetch: async () => ({ ok: true, json: async () => ({
+        level: "standard", label: "标准", reasons: [], tools_tier: "tier2" }) }),
+    });
+    const ctx = load(sandbox, ["trust.js"]);
+    ctx.renderTrust();
+    await flush();
+    const askEl = env.get("trustAsk");
+    ok(askEl.value === "kind", "标准档应显示默认「同类问一次」: " + askEl.value);
+    ok(env.get("trustCustom").style.display === "none", "预设档不显示自定义限额区");
+
+    askEl.value = "risk";
+    const firing = env.fire(askEl, "change");
+    await flush();
+    ctx.renderTrust();   // 模拟 2.5s 轮询在保存回包前到达
+    await flush();
+    ok(askEl.value === "risk", "保存中的轮询把预设档询问下拉弹回旧值: " + askEl.value);
+    ok(env.get("trustCustom").style.display === "none", "预设档改 ask 不应露出自定义限额区");
+    release();
+    await firing;
+    await flush(6);
+    const post = calls.find((c) => c.url === "/api/trust");
+    ok(!!post, "改预设档询问策略应 POST /api/trust");
+    ok(post.body.model === "a" && post.body.ask === "risk",
+      "只发 ask=risk: " + JSON.stringify(post.body));
+    ok(!("trust" in post.body) && !("limits" in post.body),
+      "只改 ask 不应重写等级/限额: " + JSON.stringify(post.body));
+    ok(ma.trust_ask === "risk" && askEl.value === "risk", "保存完成后卡与下拉都应是 risk");
+
+    // 切到保守档：只发 trust，可带/不带 ask？这里不带，由服务端回落该档默认 always
+    await env.fire(trustButtons[0], "click");
+    await flush(6);
+    ctx.renderTrust();
+    await flush();
+    const lastPost = calls[calls.length - 1];
+    ok(lastPost.body.trust === "conservative" && !("ask" in lastPost.body),
+      "切预设档应只发 trust（由后端回到该档默认 ask）: " + JSON.stringify(lastPost.body));
+    ok(askEl.value === "always", "切保守后询问下拉应回到「每次都问」: " + askEl.value);
+    ok(env.get("trustCustom").style.display === "none", "保守档仍不显示自定义限额区");
+
+    // 点自定义：限额区才出现；询问策略沿用当前值，修改仍走草稿 + 保存
+    await env.fire(trustButtons[3], "click");
+    await flush(6);
+    ok(env.get("trustCustom").style.display === "flex", "自定义档应显示限额区");
+    ok(askEl.value === "always", "进入自定义应先沿用当前询问策略: " + askEl.value);
+  });
+
   report();
 })().catch((e) => {
   console.error(e && e.stack ? e.stack : e);

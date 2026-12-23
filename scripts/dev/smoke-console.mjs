@@ -63,6 +63,18 @@ export async function runConsoleRedesign(session, args) {
       reg: document.getElementById("btnRecommend").textContent.trim(),
       thinkSaveBtn: !!document.getElementById("sThinkMaxSave"),
       thinkHint: (document.getElementById("thinkMaxHint") || {}).textContent || "",
+      // 「询问」下拉必须在自定义档之外：标准档也要可见，自定义限额区才隐藏。
+      trust: {
+        level: (state.data.models[state.selected] || {}).trust || "",
+        ask: (document.getElementById("trustAsk") || {}).value || "",
+        askRowVisible: (() => {
+          const r = document.getElementById("trustAskRow");
+          if (!r) return false;
+          const b = r.getBoundingClientRect();
+          return b.width > 0 && b.height > 0;
+        })(),
+        customVisible: getComputedStyle(document.getElementById("trustCustom")).display !== "none",
+      },
     });
   })()`);
   const behavior = JSON.parse(await evaluate(`(async () => {
@@ -120,8 +132,41 @@ export async function runConsoleRedesign(session, args) {
         hadAliasRow, renameEntry: !!document.querySelector(".model [data-rename]"),
         copyEntry: !!document.querySelector(".model .m-copy"), serverName: state.data.models[state.selected].display_name || "",
         nameInput: (document.getElementById("sModelName") || {}).value || "" };
+
+      // 预设档单独改「询问」：真实 select change → POST /api/trust（只带 model+ask）→
+      // refresh 后卡上 trust_ask=risk、等级仍 standard；自定义限额区不出现。
+      const trustRole = state.selected;
+      const trustCalls = [];
+      const wrappedFetch = window.fetch;
+      window.fetch = async (url, opts) => {
+        if (String(url) === "/api/trust") {
+          trustCalls.push(JSON.parse((opts && opts.body) || "{}"));
+        }
+        return wrappedFetch(url, opts);
+      };
+      let trustAfter = null;
+      try {
+        const trustAsk = document.getElementById("trustAsk");
+        trustAsk.value = "risk";
+        trustAsk.dispatchEvent(new Event("input", { bubbles: true }));
+        trustAsk.dispatchEvent(new Event("change", { bubbles: true }));
+        for (let i = 0; i < 50; i++) {
+          await sleep(100);
+          const cur = state.data.models[state.selected] || {};
+          if (cur.trust_ask === "risk") {
+            trustAfter = {
+              level: cur.trust, ask: cur.trust_ask, select: trustAsk.value,
+              customVisible: getComputedStyle(document.getElementById("trustCustom")).display !== "none",
+            };
+            break;
+          }
+        }
+      } finally {
+        window.fetch = wrappedFetch;
+      }
+      const trustChange = { role: trustRole, calls: trustCalls, after: trustAfter };
       return JSON.stringify({ calls, dirtyWhileThinkAuto, autoHint, dirtyAfterCtx, baselineReset,
-        help: { open: helpOpen, closed: helpClosed }, rename });
+        help: { open: helpOpen, closed: helpClosed }, rename, trustChange });
     } finally {
       window.fetch = realFetch;
     }
