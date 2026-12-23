@@ -54,6 +54,8 @@ _SHA_RE = re.compile(r"^[0-9a-f]{64}$")
 _WIN_ABS_RE = re.compile(r"^[A-Za-z]:")
 _ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _LOCK = threading.RLock()
+# 同一毫秒内连续快照时保证 created_at 严格递增（否则 latest/列表按随机 id 破平局会选错）。
+_LAST_CREATED_AT = 0.0
 
 
 # ---- 路径 / 会话辅助 ----
@@ -384,6 +386,7 @@ def snapshot_before(tool, args, workspace, level="write", conv="") -> dict | Non
     **已存在**的普通文件（单文件 >16MB 跳过）；新建 / 目录 / 空目录 / 越界 / 无会话 id 返回
     None；任何异常内部吞掉，只返回 ``{"ok": False, "error": ...}``，**绝不抛**。
     """
+    global _LAST_CREATED_AT
     tool_name = str(tool or "").strip()
     try:
         conv_id = str(conv or "").strip()
@@ -410,7 +413,11 @@ def snapshot_before(tool, args, workspace, level="write", conv="") -> dict | Non
             return {"ok": False, "tool": tool_name, "skipped": skipped,
                     "error": f"本次快照 {total} 字节超过总上限 {MAX_TOTAL_BYTES} 字节，已跳过"}
         with _LOCK:
-            manifest = _write_snapshot(workspace_text, conv_id, tool_name, pairs, time.time())
+            created = time.time()
+            if created <= _LAST_CREATED_AT:
+                created = _LAST_CREATED_AT + 0.001
+            _LAST_CREATED_AT = created
+            manifest = _write_snapshot(workspace_text, conv_id, tool_name, pairs, created)
             try:
                 pruned = list(_prune_locked().get("removed") or [])
             except Exception:  # noqa: BLE001 - 清理失败只影响占用，不算快照失败
