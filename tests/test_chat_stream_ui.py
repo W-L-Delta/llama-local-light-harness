@@ -40,7 +40,7 @@ class IncrementalRenderTest(unittest.TestCase):
         self.assertIn("appendData", RENDER)
         self.assertIn('answerSpan.className = "stream-raw"', RENDER)
         self.assertIn("window.md(text)", RENDER)
-        self.assertIn("window.enhanceCode(bubble)", RENDER)
+        self.assertIn("window.enhanceCode(target)", RENDER)
         self.assertIn(".bub .stream-raw{", CSS)
 
 
