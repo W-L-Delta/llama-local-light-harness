@@ -16,7 +16,7 @@
 | `[vision]` | `enabled` 是视觉投影的全局默认；卡段 `vision = true/false` 可覆盖。投影文件按卡配，只有 base 卡回落 `[model] mmproj` |
 | `[extra]` | `args`：追加到命令行的通用参数；卡段 `extra_args` 追加在其后，同名参数以最后一次出现为准 |
 | `[sampling]` | 采样参数兜底值（卡段没写时用） |
-| `[tools]` | 工具权限：`level` 默认级别、`workspace` 默认工作区（工具路径边界，不是沙箱）、`max_rounds` 全局总回合上限（1–999，默认 50；控制台右下「harness 功能（全局）」里可改，所有卡共用）；单卡上限在卡段 `tools_level`（未写回落 `level`） |
+| `[tools]` | 工具权限：`level` 默认级别、`workspace` 默认工作区（工具路径边界，不是沙箱）、`max_rounds` 全局总回合上限（1–999，默认 50；控制台右下「harness 功能（全局）」里可改，所有卡共用）、`download_max_mb` 下载硬上限（1–4096，默认 512；同处「下载大小上限（全局）」可改；`download_file` 默认单次 50MB、参数 `max_size_mb` 被它夹住）；单卡上限在卡段 `tools_level`（未写回落 `level`） |
 | `[sandbox]` | 触宿主机工具的平台原生隔离：`level`（`off` / `L1` / `L2` / `L3`）；`ack` 是控制台风险确认写入的内部签名。**默认**：配置文件里没写/留空/未知值 = `L2`（显式 `off` 才关闭）；示例配置（新装复制）也是 `L2` |
 | `[web]` | 联网：搜索链（`searxng` / `custom_api` / `custom_api_headers` / `engine` / `fallback`）、`max_results` / `scan_pages` / `fetch_pages` / `fetch_chars` / `max_chars`、`search_budget`、`timeout` 与按引擎的 `timeout_<引擎>`、`engine_fail_limit` / `engine_cooldown`、渲染（`render` / `render_timeout` / `render_max_kb`）、`site_api` / `jina` / `jina_base` / `search_fallback` / `use_system_proxy`、`block_private`；`enabled`（**默认 `false`**）与卡段 `web` 仅旧配置兼容，不再决定工具可用性 |
 | `[chat]` | 对话程序：`summarize`、`sum_threshold`、`sum_keep`、`context_archive`（大工具结果归档回读，默认开启）；摘要/归档/回读与回滚见「`[chat]` 上下文归档与摘要」 |
@@ -262,8 +262,8 @@
   `web_search` / `web_fetch` 只受工具等级（`tools_tier`）与权限上限约束。`http_request` 也是档 3 工具，
   需要 `full` 与审批，永远禁止 localhost/私网/云元数据，不自动重定向/重试。
   **直连总时限**：`http_request` 与 `web_fetch` 直连默认 60 秒硬上限（含响应头/响应体读取与重定向各跳；慢速滴流也会被中止，超时错误「读取超时」不返回半截内容）；逐次 `timeout` 仍单独生效，显式配置更大的 `timeout` 时总时限相应放宽。走系统代理/trusted_local 的 urllib 路径仍只有逐次 socket 超时（已知残余）。
-  本次工具目录为 **23 个能力工具 + 1 个上下文维护 meta 工具（`recall_context`）**：能力档位照旧——档 1 九个（含运行时条件出现的
-  `view_image`）、档 2 十四个、档 3 全部 23 个能力工具；`recall_context` 不计档位/卡 `tools_allowed`，会话权限 ≥ `read` 时随会话可用。
+  本次工具目录为 **34 个能力工具 + 1 个上下文维护 meta 工具（`recall_context`）**：能力档位——档 1 十一个（含运行时条件出现的
+  `view_image`、`list_checkpoints`、`undo`）、档 2 二十一个、档 3 全部 34 个能力工具；`recall_context` 不计档位/卡 `tools_allowed`，会话权限 ≥ `read` 时随会话可用。
   `ask_user`/`http_request`/`run_python`/`run_in_background`/`read_output`/`stop_background`/`list_jobs` 在档 3，`run_command` 在档 1
   但权限 `full` 才可调用。详见 `docs/TOOLS.md`。
 - **行内注释**：除 `custom_api_headers` 外，普通键支持 `空白 + #/;` 行内注释，写回时保留旧注释。
@@ -529,3 +529,14 @@ python panel\app.py --port 8091
 - **`last_eval` / 状态栏「最近日志速度」**：从 `llama-server.err.log` 尾部正则抓最近一条 `eval time`，带日志 mtime（`at`）；可能是任意一次请求，仅作诊断。
 - **一键精调**：`short` = decode tok/s；`long` = √(decode×prefill)；`tools` = (prompt+completion)/总耗时；`score` 是三者几何平均的配置排序分。它们都不是可直接对外的 tok/s，只有 `delta_pct` 是相对基线的中位提升。
 - 想拿引擎上限对照可用 `llama-bench`（与 llama-server 同模型同 ngl/fa/KV/线程）；它绕过服务端采样/HTTP/mmproj 等，`tg128` 通常比服务端实际值高约 9–11%（本机实测），不是 TLH 计时应显示的“精确值”。
+
+## 新工具（2026-12-23 批次）的配置、存储与边界
+
+- **`[tools] download_max_mb`**：`download_file` 的硬上限（MB，整数 1–4096，默认 512）。控制台右栏「harness 功能（全局）」→「下载大小上限（全局）」可改（`POST /api/tools/config {download_max_mb}`，下一条消息生效）；`/api/state` 暴露 `downloadMaxMb`。工具本身默认单次 50MB（参数 `max_size_mb`，1..硬上限），即硬上限被改小时 50 也会被夹到硬上限。只是大小上限，不改写文件/命令权限。下载只写经 `_resolve` 的 `write` 工作区内目标（`full` 才可越界且越界每次确认）；非写权限不可用。
+- **`[tools]` 的其它全局项**：`max_rounds`（1–999，默认 50）、`level`、`workspace` 不变。新工具的档位/每轮次数在 `panel/tools_catalog.py`（+ `tools_catalog_extra.py` 数据）、`panel/trust.py:TOOL_LIMITS`（保守/标准/宽松；custom 默认标准）。
+- **checkpoint / undo**：存 `panel/data/checkpoints/<id>/{manifest.json,files/<sha256>}`（`[panel]` 同级的 `panel/data`；测试可用 `LLAMA_PANEL_DATA` 覆盖）。每会话最多 20 份、整个目录 ≤128MB、14 天清理、单文件 >16MB 跳过；只自动快照上述 5 个写工具执行前工作区内**已存在**的文件（新建文件不备份，undo 不删新建文件）；不超过 20 份/128MB/14 天由 `prune()` 在每次快照时执行。`undo` 自己不再做快照（避免改变 list 顺序）。
+- **schedule**：存 `panel/data/scheduler.json`（`[tools]` 无关；按 `conv + workspace` 归属）。`add` 每次强制审批；登记命令后无人值守按 `interval_sec`（30–86400）原样执行，不弹审批、不可改命令；每会话最多 10 个、全局 20 个；`max_runs` 0=不限（≤1000）；首次执行在 `created_at + interval_sec`，无 `run_now`；`pause/resume/remove/list` 走普通审批策略。执行走 `run_command` 同源沙箱（`core/scheduler_exec.py`；沙箱不可用/失败不回落宿主 shell），写 `shellguard.audit`（`schedule-start`/`schedule-run`/`schedule-error`）；未注入 runner（如极端测试环境）时只记录“未配置执行器”，不执行。退出面板时调度线程停止，正在执行的命令最多等当前 `run_command` 60 秒超时。
+- **notify**：待展示队列 `panel/data/notifications.json`（每会话 ≤50 条、全局 ≤500；`GET /api/notifications?conv=…` 取出并清空，聊天页每 4s 轮询并按当前会话弹应用内 toast）；同时 daemon 线程 best-effort 系统通知（Windows PowerShell NotifyIcon / Linux `notify-send` / macOS `osascript`，失败静默，不阻塞入队）；每会话 10s 最多 1 条、每分钟 ≤4 条；message 1–500 字、title ≤80。只写队列（内部状态），不写工作区、不联网。
+- **`env_info` / `diff_view` / `search_codebase`**：纯只读、宿主进程执行；`env_info` 固定白名单探测外部工具版本（3s/项超时、60s 内存缓存，不跑任意命令）；`diff_view` 只在内存用 `core.patch.apply_unified` 预演，不写盘；`search_codebase` 无索引/无 embedding（跳过忽略目录、>512KB/二进制文件，最多 5000 文件、输出约 9000 字符）；`search_codebase` 的 `regex=true` 在进程内匹配（无 ReDoS 子进程隔离；复杂正则请改普通关键词或拆小）。
+- **`run_tests`**：full 权限、`exec` 高危、需审批；与 `run_command` 同 sandbox worker/白名单/审计（`tool-start`+`shell-run` 带 framework）。cwd 必须在工作区内（`_resolve_inside`），自动识别 pytest/npm/cargo/go/unittest 或显式 `command`，超时 5–600 秒（默认 180）；返回 JSON 结构化结果（exit_code/passed/failed/errors/skipped/failures/output_excerpt）；`exit≠0` 时 JSON `ok=false`，但工具调用本身返回文本让模型读取结构化失败。`[shell] allow_commands` 白名单会按自动识别的同一条命令/ cwd 校验（宿主侧识别与 worker 执行同一命令，避免“识别出的命令绕过白名单”）。
+- **`watch` / `template`**：`watch` 有界 ≤30s（不是常驻 watcher；只比较 `mtime_ns+size`，最多 5000 文件/200 条报告；`timeout_ms=0` 立即返回）；`template` 仅 `python-cli`/`python-lib`/`static-web`，目标非空或已有文件拒绝，模板为内置固定相对路径（不联网/不装依赖），在 sandbox worker 内写（同 write_file 隔离）。

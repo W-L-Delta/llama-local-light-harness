@@ -53,7 +53,7 @@ class ContextDocsTest(unittest.TestCase):
         self.assertFalse(entry["approval"])
         self.assertEqual(tools.TOOL_KIND["recall_context"], "read")
         # 能力档位计数不变：档 1 九个、档 2 十四个、档 3 二十三个；meta 工具不占档位/自定义清单。
-        self.assertEqual([len(t["tools"]) for t in tools.tier_catalog()], [9, 14, 23])
+        self.assertEqual([len(t["tools"]) for t in tools.tier_catalog()], [11, 21, 34])
         for tier in ("tier1", "tier2", "tier3"):
             self.assertNotIn("recall_context", tools.tier_tool_names(tier))
         self.assertEqual(tools.tier_tool_names("custom", ["recall_context", "read_file"]),
@@ -61,7 +61,7 @@ class ContextDocsTest(unittest.TestCase):
 
     def test_tools_doc_describes_meta_tool_counts_and_archive_limits(self):
         for needle in (
-            "23 个能力工具 + 1 个上下文维护 meta 工具",
+            "34 个能力工具 + 1 个上下文维护 meta 工具",
             "## 上下文维护 meta 工具（`recall_context`）",
             "会话权限达到 `read` 即随会话可用",
             "不走审批、不写审批/审计日志、不进沙箱",
@@ -126,10 +126,10 @@ class ContextDocsTest(unittest.TestCase):
             self.assertIn(needle, USAGE, "USAGE.md 缺：" + needle)
 
     def test_readmes_and_example_config_show_capability_plus_meta_tools(self):
-        self.assertIn("23 个能力工具", README_ZH)
+        self.assertIn("34 个能力工具", README_ZH)
         self.assertIn("`recall_context`", README_ZH)
         self.assertIn("上下文", README_ZH)
-        self.assertIn("23 capability tools", README_EN)
+        self.assertIn("34 capability tools", README_EN)
         self.assertIn("`recall_context`", README_EN)
         self.assertIn("Context panel", README_EN)
         self.assertIn("context_archive = true", EXAMPLE)

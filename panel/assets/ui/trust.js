@@ -282,6 +282,11 @@
       const r = Number(state.data && state.data.maxRounds);
       roundsEl.value = (Number.isFinite(r) && r >= 1 && r <= 999) ? String(Math.trunc(r)) : "50";
     }
+    const dlEl = $("#downloadMaxMb");
+    if (dlEl && document.activeElement !== dlEl) {
+      const d = Number(state.data && state.data.downloadMaxMb);
+      dlEl.value = (Number.isFinite(d) && d >= 1 && d <= 4096) ? String(Math.trunc(d)) : "512";
+    }
     trustSyncSelects();
     renderTrustAuto(m.role, m);
   }
@@ -534,6 +539,33 @@
   if (maxRoundsInput) {
     maxRoundsInput.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && maxRoundsSaveBtn) maxRoundsSaveBtn.click();
+    });
+  }
+
+  // 全局下载大小上限：存在 [tools] download_max_mb（默认 512MB），download_file 单次最多用到这里。
+  const downloadMaxSaveBtn = $("#downloadMaxMbSave");
+  if (downloadMaxSaveBtn) {
+    downloadMaxSaveBtn.addEventListener("click", async () => {
+      const input = $("#downloadMaxMb");
+      const raw = input ? Number(input.value) : NaN;
+      if (!Number.isInteger(raw) || raw < 1 || raw > 4096) {
+        toast(T("下载大小上限必须是 1–4096 的整数"), true);
+        return;
+      }
+      try {
+        await api("/api/tools/config", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ download_max_mb: raw }),
+        });
+        await refresh();
+        toast(T("下载大小上限已改为 {n} MB", { n: String(raw) }));
+      } catch (e) { toast(e.message, true); }
+    });
+  }
+  const downloadMaxInput = $("#downloadMaxMb");
+  if (downloadMaxInput) {
+    downloadMaxInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && downloadMaxSaveBtn) downloadMaxSaveBtn.click();
     });
   }
 

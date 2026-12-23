@@ -50,7 +50,7 @@ from config import (
     update_conf,
     resolve_path,
 )
-from core import approval, authguard, l1auth, modellook, sandbox, shellguard
+from core import approval, authguard, l1auth, modellook, sandbox, scheduler, scheduler_exec, shellguard
 from core.panelpaths import (
     SCRIPTS,
     LOGS,
@@ -435,6 +435,12 @@ def main():
             log(f"上下文归档启动清理：{_archive_cleaned}")
     except Exception as exc:  # noqa: BLE001
         log(f"上下文归档启动清理失败（已忽略）：{type(exc).__name__}: {exc}")
+    # 定时固定命令（schedule）：注入沙箱执行器并启动 daemon 调度线程；失败只记日志不阻塞启动。
+    try:
+        scheduler.set_runner(scheduler_exec.run_scheduled_command)
+        scheduler.start_scheduler()
+    except Exception as exc:  # noqa: BLE001
+        log(f"调度器启动失败（已忽略）：{type(exc).__name__}: {exc}")
     # 后台先查一次保活状态：PowerShell 要 2s，别让第一个 /api/state 干等
     _keepalive_refresh_async()
     restore_keepalive_async()
@@ -457,6 +463,11 @@ def main():
         try:
             httpd.server_close()
         finally:
+            # 退出时停调度线程（不再启动新任务；正在跑的命令由沙箱/子进程自身超时收尾）。
+            try:
+                scheduler.stop_scheduler(2.0)
+            except Exception:  # noqa: BLE001
+                pass
             # 退出时回收本安装记录的沙箱资源；/api/exit、/api/quit 触发的
             # shutdown() 也会走到这里。任务可能仍在收尾，失败只记日志。
             try:
