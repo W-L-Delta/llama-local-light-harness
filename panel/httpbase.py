@@ -280,7 +280,7 @@ class PanelHTTPBase(BaseHTTPRequestHandler):
             return [self._localize_payload(v, depth + 1) for v in value]
         return value
 
-    def _json(self, payload, status: int = 200):
+    def _json(self, payload, status: int = 200, extra: list[tuple[str, str]] | None = None):
         if hasattr(self, "_localize_payload"):
             payload = self._localize_payload(payload)
         try:
@@ -289,7 +289,11 @@ class PanelHTTPBase(BaseHTTPRequestHandler):
             # POSIX 非 UTF-8 文件名会以孤立代理项出现在字符串里；
             # 先替换成可编码文本，保证接口不 500/400（可逆性由反斜杠转义保留）。
             body = json.dumps(_sanitize_json(payload), ensure_ascii=False).encode("utf-8")
-        self._send(status, body, "application/json; charset=utf-8")
+        if extra:
+            # 只有显式给了额外头才传第四参：兼容只实现 3 参 _send 的旧桩/假 handler。
+            self._send(status, body, "application/json; charset=utf-8", extra)
+        else:
+            self._send(status, body, "application/json; charset=utf-8")
 
     def _asset(self, path: str):
         """静态资源：/assets/* 来自 web/assets，/ui-assets/* 来自 panel/assets。"""

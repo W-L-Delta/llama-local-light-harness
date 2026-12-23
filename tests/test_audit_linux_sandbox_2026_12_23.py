@@ -241,45 +241,67 @@ def _plain(text: str) -> str:
     return re.sub(r"\s+", "", re.sub(r"[`*]", "", text))
 
 
+# 旧「L1 未设 token 等同控制面 / 可自行批准」的表述；新文档与 UI 必须已改掉。
+OLD_L1_PHRASES = (
+    "等同于控制面", "默认未设 [panel] token", "默认无 token 时等于控制面",
+    "默认未设 token", "自行批准待审批操作", "默认留空 = 不启用",
+    "默认免登录与目录权限实现未改", "默认没有口令", "没设时控制台提示一次",
+    "留空 = 不启用，行为与以前完全一致",
+)
+
+
 class CopyChainGuardTest(unittest.TestCase):
-    """文档 / 示例配置 / 控制台必须同步 L1 完整风险链与 x86_64 限制。"""
+    """文档 / 示例配置 / 控制台必须同步 L1 新边界（仍不隔离网络 + 自动口令/自动登录）、x86_64 限制与默认 L2。"""
 
     def test_config_sandbox_mentions_full_l1_chain_and_arch_limit(self):
         text = _plain(CONFIG)
-        for needle in ("127.0.0.1:8090", "等同于控制面", "自行批准待审批操作", "L2/L3",
-                       "共享主机请设置 [panel] token"):
+        for needle in ("不隔离网络", "仍可访问", "127.0.0.1:8090", "自动生成", "自动登录",
+                       "沙箱内读不到 token", "401", "不能访问控制面", "L2/L3",
+                       "共享主机仍建议自设 [panel] token", "同 OS 用户下未沙箱",
+                       "写不进去", "不静默降级"):
             self.assertIn(_plain(needle), text, "CONFIG [sandbox] L1 风险链缺：" + needle)
         for needle in ("seccomp 系统调用表只覆盖 x86_64", "aarch64/arm64", "setsid/setpgid",
                        "Landlock 文件隔离", "seccomp 不支持当前架构"):
             self.assertIn(_plain(needle), text, "CONFIG Linux 架构限制缺：" + needle)
 
-    def test_config_panel_documents_shared_host_token_and_data_perms(self):
+    def test_config_panel_documents_token_auto_generation_login_and_shared_host(self):
         text = _plain(CONFIG)
         self.assertIn("[panel]访问口令与共享主机", text)
-        for needle in ("共享主机", "[panel] token", "chmod 700 panel/data", "chmod 600",
+        for needle in ("未启用 L1 且未显式设置时默认免登录", "L1 自动口令", "自动登录",
+                       "secrets.token_urlsafe(32)", "已有显式 token 保留、不覆盖",
+                       "清空后重启或重新选 L1 会重新生成", "写不进去时", "默认 L2 / off 不生成 token",
+                       "7 天 HttpOnly cookie", "303", "Set-Cookie", "地址栏不再留 token",
+                       "X-Panel-Token", "Authorization: Bearer", "同 OS 用户下未沙箱",
+                       "共享主机", "[panel] token", "chmod 700 panel/data", "chmod 600",
                        "umask", "755", "644", "Windows 依赖用户目录 ACL"):
             self.assertIn(_plain(needle), text, "CONFIG [panel] 缺：" + needle)
 
     def test_usage_and_tools_warn_l1_chain_and_arch(self):
         for name, text in (("USAGE.md", _plain(USAGE)), ("TOOLS.md", _plain(TOOLS))):
-            for needle in ("不隔离网络", "127.0.0.1:8090", "控制面", "自行批准待审批操作",
-                           "L2/L3", "[panel] token", "x86_64", "aarch64/arm64",
+            for needle in ("不隔离网络", "127.0.0.1:8090", "自动生成", "自动登录",
+                           "沙箱内读不到", "401", "L2/L3", "[panel] token",
+                           "同 OS 用户下未沙箱", "x86_64", "aarch64/arm64",
                            "seccomp 不支持当前架构", "setsid/setpgid"):
                 self.assertIn(_plain(needle), text, f"{name} 缺：{needle}")
 
     def test_architecture_l1_section_updated(self):
         text = _plain(ARCH)
-        for needle in ("等同于控制面", "自行批准待审批操作", "共享主机请设置 [panel] token",
+        for needle in ("不隔离网络", "自动生成", "自动登录", "沙箱内读不到 token",
+                       "L1 自动口令与自动登录", "secrets.token_urlsafe(32)", "Set-Cookie",
+                       "303", "HttpOnly", "不能访问控制面", "401", "显式 [panel] token",
+                       "同 OS 用户下未沙箱", "未启用 L1 且未显式设置时默认免登录",
+                       "未加 aarch64 表", "共享主机仍建议自设 [panel] token",
                        "seccomp 系统调用表只覆盖 x86_64", "aarch64/arm64", "setsid/setpgid"):
             self.assertIn(_plain(needle), text, "ARCHITECTURE L1 段缺：" + needle)
 
     def test_example_config_warns_l1_and_panel(self):
         text = _plain(EXAMPLE)
-        for needle in ("127.0.0.1:8090", "等同于控制面", "自行批准待审批操作",
-                       "共享主机请设置 [panel] token", "L2/L3",
+        for needle in ("不隔离网络", "127.0.0.1:8090", "自动生成", "自动登录",
+                       "沙箱内读不到", "L1 调面板 API 需要凭据（401）", "L2/L3",
+                       "共享主机仍建议自设 [panel] token", "同 OS 用户下未沙箱",
+                       "未启用 L1 且未显式设置时默认免登录", "共享主机应设置 [panel] token",
                        "seccomp 系统调用表只覆盖 x86_64", "aarch64/arm64", "setsid/setpgid",
-                       "seccomp 不支持当前架构", "共享主机应设置 [panel] token",
-                       "chmod 700 panel/data", "chmod 600", "755/644"):
+                       "seccomp 不支持当前架构", "chmod 700 panel/data", "chmod 600", "755/644"):
             self.assertIn(_plain(needle), text, "示例配置缺：" + needle)
 
     def test_docs_make_l2_the_default_sandbox_level(self):
@@ -308,8 +330,19 @@ class CopyChainGuardTest(unittest.TestCase):
                        "features.net_isolation && features.privilege_hardening",
                        "const archWarning = sandboxArchWarning(st);", "rows.push(archWarning)"):
             self.assertIn(needle, SANDBOX_JS, "sandbox.js 架构提示缺：" + needle)
-        for needle in ("127.0.0.1:8090", "自行批准待审批操作", "共享主机请设置 [panel] token"):
+        for needle in ("L1 只做文件隔离、不隔离网络", "127.0.0.1:8090", "自动生成",
+                       "自动登录", "沙箱内读不到", "L2/L3", "共享主机", "[panel] token"):
             self.assertIn(needle, UI_HTML, "ui.html L1 提示缺：" + needle)
+        for old in OLD_L1_PHRASES:
+            self.assertNotIn(old, UI_HTML, "ui.html 仍残留旧 L1 提示：" + old)
+
+    def test_old_l1_control_plane_claims_removed_everywhere(self):
+        for name, text in (("CONFIG", CONFIG), ("USAGE", USAGE), ("TOOLS", TOOLS),
+                           ("ARCH", ARCH), ("EXAMPLE", EXAMPLE), ("UI_HTML", UI_HTML),
+                           ("SANDBOX_JS", SANDBOX_JS)):
+            plain = _plain(text)
+            for old in OLD_L1_PHRASES:
+                self.assertNotIn(_plain(old), plain, f"{name} 仍残留旧 L1 表述：{old}")
 
 
 if __name__ == "__main__":

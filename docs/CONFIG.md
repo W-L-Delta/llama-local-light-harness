@@ -21,7 +21,7 @@
 | `[web]` | 联网：搜索链（`searxng` / `custom_api` / `custom_api_headers` / `engine` / `fallback`）、`max_results` / `scan_pages` / `fetch_pages` / `fetch_chars` / `max_chars`、`search_budget`、`timeout` 与按引擎的 `timeout_<引擎>`、`engine_fail_limit` / `engine_cooldown`、渲染（`render` / `render_timeout` / `render_max_kb`）、`site_api` / `jina` / `jina_base` / `search_fallback` / `use_system_proxy`、`block_private`；`enabled`（**默认 `false`**）与卡段 `web` 仅旧配置兼容，不再决定工具可用性 |
 | `[chat]` | 对话程序：`summarize`、`sum_threshold`、`sum_keep` |
 | `[pool]` | **多模型就靠这个**：常驻集合里每张卡各跑一个 llama-server（各自端口），切模型不用重启；`enabled` / `models` / `port_base` / `ports`（`ports` 由面板自动写，读侧会防御坏值） |
-| `[panel]` | 控制台自身：`token`（可选访问口令，留空 = 不启用；共享主机应设置，见「`[panel]` 访问口令与共享主机」） |
+| `[panel]` | 控制台自身：`token`（访问口令，可选；未启用 L1 且留空 = 不启用；L1 会自动生成，显式设置任意级别生效；共享主机应设置，见「`[panel]` 访问口令与共享主机」） |
 | `[shell]` | shell 工具的可选白名单（默认留空 = 不限制，**不是沙箱**）：`allow_commands`（只限程序名） / `allow_cwd`（只限命令工作目录；旧名 `allow_dirs` 兼容） |
 
 > `[tools] ceiling`（本机上限）已于 2026-12-15 删除：旧配置里残留该键会被忽略；
@@ -78,12 +78,19 @@
   平台能力不足时按下方「请求高于可用」的降级 / 风险确认流程处理（不会静默降级，也不会静默回落）；
   需要关闭或降到 `L1` 可在控制台「harness 功能（全局）→ 沙箱」选择。示例配置
   （`scripts/llama.conf.example.ini`）里 `level = L2`。
-- **L1 不隔离网络（重要）**：`L1` 只做文件隔离，**不隔离网络**。Linux 下 L1 的 `shell` / 子进程可以访问
-  本机回环地址，包括面板 API（`127.0.0.1:8090`）；`[panel] token` 默认留空时，这等同于控制面：
-  可改配置 / 会话、调用其他面板接口，也可自行批准待审批操作（L1 沙箱进程环境不注入 token，也没有
-  凭据保护）。需要网络隔离请用 `L2`/`L3`；共享主机请设置 `[panel] token`（见下文
-  「`[panel]` 访问口令与共享主机」）。Windows 下 L1 保留网络能力（AppContainer 是否放行 loopback
-  取决于系统 loopback exemption，不要假设 L1 会断网）。
+- **L1 不隔离网络（重要）**：`L1` 只做文件隔离，**不隔离网络**。Linux 下 L1 的 `shell` / 子进程仍可访问
+  本机回环地址，包括面板 API（`127.0.0.1:8090`）；Windows 下 L1 也保留网络能力（AppContainer 是否放行
+  loopback 取决于系统 loopback exemption，不要假设 L1 会断网）。**L1 自动启用访问口令**：L1 生效（请求
+  级别为 `L1`，或 `L2`/`L3` 在已确认降级后实际为 `L1`）且 `[panel] token` 为空时，面板自动生成随机口令并
+  写回 `[panel] token`（已有显式 token 保留、不覆盖；清空后重启或重新选 L1 会重新生成）；写不进去时 L1 的
+  触宿主机工具会被拒绝并提示，不会静默降级。浏览器由启动器 / 桌面入口 / TLH 外壳打开，或在控制台切到 L1
+  （确认降级到 L1）时自动登录；脚本 / 外部调用读配置里的 token 带 `X-Panel-Token` / `Bearer`。沙箱内
+  读不到 token（Linux L1 的 Landlock 不授权 `scripts/` 配置，只读 `panel/core`、系统目录、工作区；Windows
+  L1 AppContainer 不授权 `scripts/`，面板目录只授权 `panel/` 树，token 在 `scripts/llama.conf.ini` 而不在
+  `panel/data`；worker 环境也不注入 token），因此 L1 的 shell 调面板 API 得 401，不能访问控制面。残余：
+  同 OS 用户下未沙箱的其他进程仍可读配置 / 数据（token 不防它们）；L1 的 shell 仍可访问回环其它端口 /
+  外网。需要网络隔离请用 `L2`/`L3`；共享主机仍建议自设 `[panel] token` 并收紧配置 / 数据权限（见下文
+  「`[panel]` 访问口令与共享主机」）。
 - **请求高于可用**：触宿主机工具默认被拦住。必须在控制台右下「harness 功能（全局）→ 沙箱」里显式确认风险，
   才按**实际可用级别**运行；`ack` 存的就是这个确认的签名。平台能力或请求级别一变，签名失效、重新拦住。
   `off` 不启用沙箱；无原生能力又已确认时按显式回落到原执行路径。
@@ -118,12 +125,25 @@
 
 ### `[panel]` 访问口令与共享主机
 
-- `token` 可选，**默认留空 = 不启用**；单人本机够用。面板只监听回环，口令防的是同一台机器上的其他系统
-  用户 / 进程，不是公网认证方案（无 TLS、无账号体系）。共享主机**应设置** `[panel] token`：
-  浏览器首次访问 `http://127.0.0.1:8090/?token=…` 后记住（cookie）；脚本带 `X-Panel-Token: …` 或
-  `Authorization: Bearer …`。没设时，同机其他系统用户 / 进程（以及 Linux L1 沙箱里的 shell）可直接调用
-  面板 API，等同于控制面（见 `[sandbox]` 的 L1 说明）。`token` 明文写在配置文件里，配置文件本身也应对
-  其他系统用户不可读。
+- `token` 可选，**未启用 L1 且未显式设置时默认免登录**；单人本机够用。面板只监听回环，口令防的是同一台
+  机器上的其他系统用户 / 进程，不是公网认证方案（无 TLS、无账号体系）。共享主机**应设置** `[panel] token`。
+  `token` 明文写在配置文件里，配置文件本身也应对其他系统用户不可读。
+- **L1 自动口令**：请求级别为 `L1`，或 `L2`/`L3` 在已确认降级后实际级别为 `L1` 时，若 `[panel] token`
+  为空，面板会在启动 / 切换时通过 `secrets.token_urlsafe(32)` 自动生成并写回 `[panel] token`；已有显式
+  token 保留、不覆盖，清空后重启或重新选 L1 会重新生成。写不进去时 L1 的触宿主机工具会被拒绝并提示
+  （不静默降级）。默认 `L2` / `off` 不生成 token、行为不变。**沙箱内读不到 token**：Linux L1 的 Landlock
+  不授权 `scripts/` 配置（只读 `panel/core`、系统目录、工作区）；Windows L1 AppContainer 不授权
+  `scripts/`（面板目录授权是 `panel/` 树，token 在 `scripts/llama.conf.ini` 而不在 `panel/data`）；
+  worker 环境不注入 token。因此 L1 的 shell 调面板 API 得 401，不能访问控制面。残余：同 OS 用户下未沙箱
+  的其他进程仍可读配置 / 数据（token 不防它们）。
+- **自动登录**：浏览器由 `--open` / 桌面入口打开，或从 TLH 外壳的 WebView2 聊天 / 控制台与「在浏览器打开」
+  外链进入时，自动走一次性登录地址 `http://127.0.0.1:8090/?token=<urlencoded>&next=<urlencoded>`；服务端
+  校验后种 7 天 HttpOnly cookie 并 303 跳回 `/`（或 `next` 指定的站内路径，如 `/chat`），地址栏不再留 token。在控制台
+  把级别切到 `L1`（或确认降级到 `L1`）时，该响应会 `Set-Cookie` 自动登录当前浏览器。正常桌面使用无需手动
+  输入口令；只有手动在新浏览器 / 清 cookie 后敲裸地址等兜底场景才见登录页（可输入口令，或从启动器重开）。
+  显式 `[panel] token` 在任意级别仍生效；手动访问也可用 `/?token=…` 引导一次。
+- **脚本 / 外部调用**：读配置里的 token，带 `X-Panel-Token: …` 或 `Authorization: Bearer …`；也可手动访问
+  `http://127.0.0.1:8090/?token=…` 让浏览器记住。
 - **数据目录权限**：`panel/data` 在 Linux 下按面板进程的 umask 创建（常见 umask 022 时目录约 `755`、
   文件约 `644`），同机其他系统用户可读取其中的会话、审批、审计、测速等文件；面板不会自动收紧权限。
   共享主机建议手动执行 `chmod 700 panel/data`，并把其中已有文件收紧为 `600`（例如

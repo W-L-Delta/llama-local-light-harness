@@ -51,6 +51,11 @@ def _normalize_requested(raw: Any) -> str | None:
     return None
 
 
+def normalize_requested(raw: Any) -> str | None:
+    """公开的显式归一：空=OFF、未知=None（默认档位策略见 requested_from_values）。"""
+    return _normalize_requested(raw)
+
+
 def requested_from_values(values: Mapping[str, Any] | None = None) -> str:
     """取请求档位：缺段/缺键/留空/未知值按 DEFAULT_LEVEL，显式关闭词得到 OFF。
 

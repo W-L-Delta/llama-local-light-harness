@@ -16,7 +16,7 @@ import i18n as local_i18n
 import tools as local_tools
 from config import (CONF, ROOT, backup_conf, cfg_get, parse_conf, resolve_path,
                     update_conf)
-from core import approval, auditlog, authguard, modellook, panelsess, sandbox, shellguard
+from core import approval, auditlog, authguard, l1auth, modellook, panelsess, sandbox, shellguard
 from core.engram import engram_info
 from core.gguf import gguf_meta
 from core.jobrunner import JOB
@@ -179,6 +179,14 @@ def exec_tool(payload: dict) -> dict:
                     "error": f"工作区不在已配置的工作区根列表中：{p}",
                     "hint": "在聊天页重新选择工作区，或到控制台把 [tools] workspace 指向该目录"}
         workspace = str(p)
+    # L1 保留网络：请求或降级后实际生效为 L1 时，面板 API 必须持口令。这里在审批/
+    # 审计/签票之前兜底：缺 [panel] token 直接拒绝触宿主机工具，不产生任何副作用。
+    if sandbox.is_host_tool(name) and l1auth.requires_token(values) and not authguard.panel_token():
+        return {"ok": False, "tool": name,
+                "error": "L1 隔离需要访问口令 [panel] token，但当前尚未生成；"
+                         "请重启面板或在控制台重新选择 L1 后重试（也可改用 L2/L3）。",
+                "hint": "重启面板会自动生成 [panel] token 并自动登录；"
+                        "L2/L3 已断网，不依赖口令。"}
     # 审批：服务端判定「这次要不要问人」（工具种类 + 权限 + 这张卡的信任策略），
     # 需要问的时候只认一次性票据（绑定会话 + 工具 + 参数 + 级别）。
     # 票据缺失 / 过期 / 被拒 / 参数改过 → 一律拒绝执行（fail closed）。

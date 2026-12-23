@@ -183,7 +183,7 @@ namespace LlamaChat
                     }
                     consoleLoaded = false;
                     bool recovered = await Program.RetryConsoleNavigateAsync(
-                        delegate { consoleView.CoreWebView2.Navigate(Program.ConsoleUrl); },
+                        delegate { consoleView.CoreWebView2.Navigate(Program.ConsoleNavUrl); },
                         delegate { return seq == consoleNavSeq; });
                     if (seq != consoleNavSeq) return;       // 期间已浮出/重新加载：交给新的导航
                     consoleLoaded = recovered;
@@ -205,7 +205,7 @@ namespace LlamaChat
                 }
                 else
                 {
-                    chatView.CoreWebView2.Navigate(Program.ChatUrl);
+                    chatView.CoreWebView2.Navigate(Program.ChatNavUrl);
                 }
                 ApplyLang(Program.ReadLangEn());
 
@@ -305,7 +305,7 @@ namespace LlamaChat
                         bool recovered = await Program.RetryConsoleNavigateAsync(
                             delegate
                             {
-                                if (seq == consoleNavSeq) consoleView.CoreWebView2.Navigate(Program.ConsoleUrl);
+                                if (seq == consoleNavSeq) consoleView.CoreWebView2.Navigate(Program.ConsoleNavUrl);
                             },
                             delegate { return seq == consoleNavSeq && !IsDisposed; });
                         if (seq != consoleNavSeq) return;
@@ -320,7 +320,7 @@ namespace LlamaChat
                     return;
                 }
                 if (seq != consoleNavSeq) return;
-                consoleView.CoreWebView2.Navigate(Program.ConsoleUrl);
+                consoleView.CoreWebView2.Navigate(Program.ConsoleNavUrl);
             }
             catch
             {
@@ -489,7 +489,7 @@ namespace LlamaChat
                                     // 启动时面板没起来 → 聊天页停在 WebView2 错误页；恢复后自动重载一次
                                     if (!chatLoaded && chatView.CoreWebView2 != null)
                                     {
-                                        try { chatView.CoreWebView2.Navigate(Program.ChatUrl); } catch { }
+                                        try { chatView.CoreWebView2.Navigate(Program.ChatNavUrl); } catch { }
                                     }
                                 }
                                 return;

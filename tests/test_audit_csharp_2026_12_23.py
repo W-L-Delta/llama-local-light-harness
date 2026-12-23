@@ -10,6 +10,9 @@
   WebView：聊天页启动看 `!panelReady`；内嵌/浮出控制台只有 `/api/ping` 确认是 TLH 面板
   （Ok / 旧版 401）才导航，Foreign/Down（含慢启动）先保持空白并用 B-15 的
   `RetryConsoleNavigateAsync` 探活等待；看门狗恢复导航与导航失败重试仍保留。
+* L1 自动登录：`ChatUrl`/`ConsoleUrl` 仍是基础常量（API 拼接/探活不变），WebView2 全部导航
+  改用 `ChatNavUrl`/`ConsoleNavUrl`；`OpenExternal` 在 scheme 白名单前把面板链接转成
+  `LoginUrlFor` 生成的 `/?token=...&next=...`，非面板链接/无 token 原样。
 
 实现形状变了但语义不变时，请同步更新这里的结构断言（按花括号配平切块，不逐字匹配整段源码）。
 """
@@ -224,21 +227,21 @@ class MainFormForeignPanelTest(unittest.TestCase):
         else_open = end + 1 + em.end() - 1
         else_end = _match_brace(self.boot_masked, else_open)
         else_body = self.boot_masked[else_open + 1:else_end]
-        self.assertRegex(else_body, r"chatView\.CoreWebView2\.Navigate\(Program\.ChatUrl\)",
+        self.assertRegex(else_body, r"chatView\.CoreWebView2\.Navigate\(Program\.ChatNavUrl\)",
                          "面板就绪时仍按原样导航聊天页")
         outside = self.boot_masked[:m.start()] + self.boot_masked[else_end + 1:]
-        self.assertNotRegex(outside, r"Navigate\s*\(\s*Program\.ChatUrl\s*\)",
+        self.assertNotRegex(outside, r"Navigate\s*\(\s*Program\.ChatNavUrl\s*\)",
                             "BootAsync 里不能留一个无条件 Navigate(ChatUrl)")
 
     def test_watchdog_still_navigates_when_panel_recovers(self):
         _, wd = _method_pair(self.src, "private void StartPanelWatchdog()")
-        self.assertEqual(wd.count("Navigate(Program.ChatUrl)"), 1)
+        self.assertEqual(wd.count("Navigate(Program.ChatNavUrl)"), 1)
         pm = re.search(r"\bif\s*\(\s*panelDown\s*\)\s*\{", wd)
         self.assertIsNotNone(pm, "看门狗恢复分支（if (panelDown)）不能丢")
         body, _ = _if_block(wd, pm)
         self.assertIn("panelDown = false;", body)
         self.assertRegex(body, r"!\s*chatLoaded", "恢复导航仍以聊天页未加载为条件")
-        self.assertRegex(body, r"chatView\.CoreWebView2\.Navigate\(Program\.ChatUrl\)",
+        self.assertRegex(body, r"chatView\.CoreWebView2\.Navigate\(Program\.ChatNavUrl\)",
                          "面板恢复后必须自动重新导航聊天页")
         okm = re.search(r"\bif\s*\(\s*ok\s*\)\s*\{", wd)
         self.assertIsNotNone(okm)
@@ -266,13 +269,13 @@ class MainFormForeignPanelTest(unittest.TestCase):
         unconfirmed, guard_end = _if_block(load, gm)
         self.assertIn("RetryConsoleNavigateAsync", unconfirmed, "未确认期间应经 B-15 探活 helper 等面板可用")
         self.assertRegex(unconfirmed, r"\bwhile\s*\(", "未确认时要持续等待，而不是等一轮就放弃")
-        navs = [mm.start() for mm in re.finditer(r"\.Navigate\s*\(\s*Program\.ConsoleUrl\s*\)", unconfirmed)]
+        navs = [mm.start() for mm in re.finditer(r"\.Navigate\s*\(\s*Program\.ConsoleNavUrl\s*\)", unconfirmed)]
         self.assertEqual(len(navs), 1)
         self.assertLess(unconfirmed.index("RetryConsoleNavigateAsync("), navs[0],
                         "未确认分支里的 Navigate 只能在 RetryConsoleNavigateAsync 的导航回调里（先 Ping 认出 TLH 面板）")
         self.assertRegex(unconfirmed, r"\breturn\s*;", "Foreign/Down 等待后不得落到直接导航")
         tail = load[guard_end + 1:]
-        self.assertRegex(tail, r"consoleView\.CoreWebView2\.Navigate\(Program\.ConsoleUrl\)",
+        self.assertRegex(tail, r"consoleView\.CoreWebView2\.Navigate\(Program\.ConsoleNavUrl\)",
                          "确认是 TLH 面板（Ok/Unauthorized）后仍按原样立即导航")
 
 
@@ -310,7 +313,7 @@ class ConsoleFormForeignPanelTest(unittest.TestCase):
         fm = self._unconfirmed_if()
         _, guard_end = _if_block(self.boot_masked, fm)
         navs = [mm.start() for mm in
-                re.finditer(r"\.Navigate\s*\(\s*Program\.ConsoleUrl\s*\)", self.boot_masked)]
+                re.finditer(r"\.Navigate\s*\(\s*Program\.ConsoleNavUrl\s*\)", self.boot_masked)]
         self.assertEqual(len(navs), 2,
                          "BootAsync 只应有两处 ConsoleUrl 导航：B-15 重试回调 + 确认面板后的直接导航")
         retry_pos, direct_pos = navs
@@ -326,8 +329,67 @@ class ConsoleFormForeignPanelTest(unittest.TestCase):
         self.assertRegex(self.wait_masked, r"\bwhile\s*\(", "窗口存活期间应持续等待面板可用")
         self.assertIn("Program.RetryConsoleNavigateAsync", self.wait_masked)
         self.assertLess(self.wait_masked.index("Program.RetryConsoleNavigateAsync"),
-                        self.wait_masked.index(".Navigate(Program.ConsoleUrl)"),
+                        self.wait_masked.index(".Navigate(Program.ConsoleNavUrl)"),
                         "等待 helper 的导航必须在 RetryConsoleNavigateAsync 回调里（先 Ping 认出 TLH 面板）")
+
+
+class AutoLoginNavigationTest(unittest.TestCase):
+    """L1 自动登录：基础 URL 常量不变，WebView2 导航与外部链接走带 token 的登录地址。"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.program = _read("Program.cs")
+        cls.main = _read("MainForm.cs")
+        cls.console = _read("ConsoleForm.cs")
+        cls.urls = _read("ProgramUrls.cs")
+        cls.window = _read("WindowMemory.cs")
+        cls.tests = (ROOT / "chat-app" / "tests" / "MiniJsonTests.cs").read_text(encoding="utf-8-sig")
+
+    def test_base_url_constants_stay_for_api_and_probes(self):
+        self.assertIn('internal const string ChatUrl = "http://127.0.0.1:8090/chat";', self.program)
+        self.assertIn('internal const string ConsoleUrl = "http://127.0.0.1:8090";', self.program)
+        self.assertIn('internal const string PingUrl = "http://127.0.0.1:8090/api/ping";', self.program)
+        self.assertIn('Program.ConsoleUrl + "/api/exit"', self.window,
+                      "API 拼接必须继续用 ConsoleUrl 基础常量，不能改成登录地址")
+
+    def test_login_url_helper_is_pure_and_test_build_compiles_it(self):
+        self.assertIn("internal static string LoginUrlFor(string targetUrl, string token)", self.urls)
+        self.assertIn("http://127.0.0.1:8090/?token=", self.urls)
+        self.assertIn("Uri.EscapeDataString(token)", self.urls)
+        self.assertIn("Uri.EscapeDataString(next)", self.urls)
+        for dep in ("System.Windows.Forms", "Microsoft.Web.WebView2", "ConfToken("):
+            self.assertNotIn(dep, self.urls,
+                             "ProgramUrls.cs 必须是纯逻辑（build.ps1 -Test 单独编译，不引 WinForms/WebView2/配置）")
+        build = (ROOT / "chat-app" / "build.ps1").read_text(encoding="utf-8-sig")
+        self.assertIn("src\\ProgramUrls.cs", build)
+        self.assertIn("Program.LoginUrlFor", self.tests, "MiniJsonTests 要覆盖 LoginUrlFor 纯函数")
+
+    def test_nav_urls_read_token_and_pass_through_login_helper(self):
+        self.assertIn("LoginUrlFor(ChatUrl, ConfToken())", self.program)
+        self.assertIn("LoginUrlFor(ConsoleUrl, ConfToken())", self.program)
+
+    def test_every_webview_navigation_uses_login_url(self):
+        self.assertNotRegex(_mask_cs(self.main),
+                            r"\.Navigate\s*\(\s*Program\.(?:Chat|Console)Url\s*\)",
+                            "MainForm 仍有 Navigate 基础 URL：会绕过自动登录")
+        self.assertNotRegex(_mask_cs(self.console),
+                            r"\.Navigate\s*\(\s*Program\.(?:Chat|Console)Url\s*\)",
+                            "ConsoleForm 仍有 Navigate 基础 URL：会绕过自动登录")
+        self.assertEqual(len(re.findall(r"\.Navigate\s*\(\s*Program\.ChatNavUrl\s*\)", _mask_cs(self.main))), 2)
+        self.assertEqual(len(re.findall(r"\.Navigate\s*\(\s*Program\.ConsoleNavUrl\s*\)", _mask_cs(self.main))), 3)
+        self.assertEqual(len(re.findall(r"\.Navigate\s*\(\s*Program\.ConsoleNavUrl\s*\)", _mask_cs(self.console))), 3)
+        self.assertIn('Navigate("about:blank")', self.main, "浮出时内嵌控制台清空页面的行为不变")
+
+    def test_open_external_converts_panel_links_before_scheme_guard(self):
+        method, _ = _method_pair(self.program, "internal static void OpenExternal(string url)")
+        self.assertIn("ConfToken()", method)
+        self.assertIn("LoginUrlFor(url, token)", method)
+        self.assertLess(method.index("LoginUrlFor(url, token)"), method.index("Uri.TryCreate"),
+                        "外链要先换成自动登录地址，再走既有 URI 解析与 scheme 白名单")
+        self.assertLess(method.index("LoginUrlFor(url, token)"), method.index("Process.Start"))
+        self.assertRegex(method,
+                         r'if\s*\(\s*scheme\s*!=\s*"http"\s*&&\s*scheme\s*!=\s*"https"\s*&&\s*scheme\s*!=\s*"mailto"\s*\)',
+                         "非法 scheme 的白名单拦截不能丢")
 
 
 if __name__ == "__main__":

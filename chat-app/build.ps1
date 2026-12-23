@@ -20,11 +20,12 @@ foreach ($d in @($coreDll, $formDll)) {
 if ($Test) {
     # 只编译解析器 + 手写断言（不碰 WebView2，CI/本机都能跑）
     $testOut = Join-Path $PSScriptRoot "tests\minijson-tests.exe"
-    # 不碰 WebView2 / WinForms：只编能独立测的纯逻辑（JSON 解析、消息路由、Python 查找）
+    # 不碰 WebView2 / WinForms：只编能独立测的纯逻辑（JSON 解析、消息路由、Python 查找、面板登录 URL）
     & $csc /nologo /target:exe "/out:$testOut" `
         (Join-Path $PSScriptRoot "src\MiniJson.cs") `
         (Join-Path $PSScriptRoot "src\WebMessage.cs") `
         (Join-Path $PSScriptRoot "src\PythonFinder.cs") `
+        (Join-Path $PSScriptRoot "src\ProgramUrls.cs") `
         (Join-Path $PSScriptRoot "tests\MiniJsonTests.cs")
     if ($LASTEXITCODE -ne 0) { throw "测试编译失败（exit $LASTEXITCODE）" }
     & $testOut

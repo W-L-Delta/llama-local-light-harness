@@ -5,6 +5,7 @@
 1. 纯函数单测（快，覆盖各种凭证来源与优先级）
 2. 一个真起面板的集成测试（证明 _guard 真的拦住了，而不只是函数写对了）
 """
+import http.client
 import json
 import os
 import socket
@@ -14,6 +15,7 @@ import tempfile
 import time
 import unittest
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from unittest import mock
@@ -300,7 +302,20 @@ class PanelAuthIntegrationTest(unittest.TestCase):
             with urllib.request.urlopen(req, timeout=10) as resp:
                 return resp.status, resp.read(), dict(resp.headers)
         except urllib.error.HTTPError as exc:
-            return exc.code, exc.read(), dict(exc.headers)
+            try:
+                return exc.code, exc.read(), dict(exc.headers)
+            finally:
+                exc.close()
+
+    def _raw_get(self, path, headers=None):
+        """不跟随 303 的原始 GET：验证登录引导的响应本身。"""
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        try:
+            conn.request("GET", path, headers=headers or {})
+            resp = conn.getresponse()
+            return resp.status, resp.read(), dict(resp.getheaders())
+        finally:
+            conn.close()
 
     def test_api_without_token_is_401(self):
         status, body, _ = self._get("/api/state")
@@ -337,14 +352,37 @@ class PanelAuthIntegrationTest(unittest.TestCase):
         status, _body, _h = self._get("/api/state", {"X-Panel-Token": "wrong"})
         self.assertEqual(status, 401)
 
-    def test_bootstrap_cookie_then_api(self):
-        status, _body, headers = self._get(f"/?token={TOKEN}")
-        self.assertEqual(status, 200)
+    def test_bootstrap_cookie_redirects_then_api(self):
+        # 有效 ?token= 不再渲染页面：303 + cookie + Location，口令不留在地址栏里。
+        status, body, headers = self._raw_get(f"/?token={TOKEN}")
+        self.assertEqual(status, 303)
+        self.assertEqual(body, b"")
+        self.assertEqual(headers.get("Location"), "/")
+        self.assertIn("no-store", headers.get("Cache-Control", ""))
         cookie = headers.get("Set-Cookie", "")
         self.assertIn(authguard.COOKIE_NAME, cookie)
+        self.assertIn("HttpOnly", cookie)
         name_value = cookie.split(";")[0]
         status2, _b2, _h2 = self._get("/api/state", {"Cookie": name_value})
         self.assertEqual(status2, 200, "cookie 引导之后应该不用再带 token")
+
+    def test_bootstrap_next_whitelist(self):
+        status, _body, headers = self._raw_get(f"/chat?token={TOKEN}&next=%2Fchat")
+        self.assertEqual(status, 303)
+        self.assertEqual(headers.get("Location"), "/chat")
+        self.assertIn("Set-Cookie", headers)
+        for bad in ("//evil.example", "http://evil.example/", "/api/state", "/chat/"):
+            status, _body, headers = self._raw_get(
+                "/?token=" + TOKEN + "&next=" + urllib.parse.quote(bad, safe=""))
+            self.assertEqual(status, 303, bad)
+            self.assertEqual(headers.get("Location"), "/", bad)
+            self.assertEqual(headers.get("Set-Cookie", "").count(authguard.COOKIE_NAME), 1)
+
+    def test_api_query_token_still_returns_json(self):
+        # 只有页面路由做 303 引导；API 带 query token 仍按 _guard 放行后正常返回。
+        status, body, _h = self._get(f"/api/state?token={TOKEN}")
+        self.assertEqual(status, 200)
+        self.assertIn("auth", json.loads(body.decode("utf-8")))
 
     def test_wrong_query_token_does_not_set_cookie(self):
         status, _body, headers = self._get("/?token=wrong")
