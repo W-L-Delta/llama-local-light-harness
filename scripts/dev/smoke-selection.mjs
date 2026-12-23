@@ -15,6 +15,7 @@ export async function runSelectionMode(session, args) {
       connected: !!(r && r.startContainer && r.startContainer.isConnected),
       inThread: !!(r && thread && thread.contains(r.startContainer)),
       busy: !!(window.activeConvBusy && window.activeConvBusy()),
+      active: document.activeElement ? (document.activeElement.id || document.activeElement.tagName) : "",
       msgs: (window.conv && window.conv()) ? (window.conv().messages || []).length : null };
   })()`);
   const selectIn = (exprEl, start, end) => js(`(() => {
@@ -158,6 +159,44 @@ export async function runSelectionMode(session, args) {
       selLen: String(window.getSelection() || "").length,
       busy: !!(window.activeConvBusy && window.activeConvBusy()) };
   })()`);
+  // ---------- F：流式思考过程正文选中 → 后续 reasoning delta / 回答定稿 ----------
+  await beginTurn("选区测试五：思考过程");
+  await waitFor(`(() => { const b = document.querySelectorAll("#thread .row.assistant .bub");
+    const body = b.length ? b[b.length - 1].querySelector(".think .body") : null;
+    return !!(body && (body.textContent || "").trim().length >= 10); })()`, 15000);
+  await ev(`(() => { const b = document.querySelectorAll("#thread .row.assistant .bub");
+    const d = b.length ? b[b.length - 1].querySelector(".think") : null;
+    if (d) d.open = true; return true; })()`);
+  await sleep(150);
+  out.thinkSelected = await selectIn(`(() => { const b = document.querySelectorAll("#thread .row.assistant .bub");
+    return b[b.length - 1].querySelector(".think .body"); })()`, 3, 18);
+  await sleep(250);
+  out.thinkDuring = await selState();
+  await waitFor(`(() => { const ms = (window.conv().messages || []).filter((m) => m.role === "assistant");
+    const last = ms[ms.length - 1] || {};
+    return !(window.activeConvBusy && window.activeConvBusy()) && /STREAM-F-END/.test(String(last.content || "")); })()`, 30000);
+  await sleep(800);
+  out.thinkAfterEnd = await selState();
+  await sleep(1500);
+  out.thinkAfterIdle = await selState();
+
+  // ---------- G：真实根因——鼠标拖选后 activeElement=body；syncAgentRuns→refreshBusyUI 不得抢焦点回输入框 ----------
+  await ev(`(() => { const s = window.getSelection(); if (s) s.removeAllRanges(); return true; })()`);
+  await sleep(800);
+  out.focusSelected = await selectIn(`document.querySelectorAll("#thread .row.assistant .bub")[0]`, 5, 24);
+  out.focusBlur = await js(`(() => {
+    const a = document.activeElement;
+    if (a && typeof a.blur === "function") a.blur();
+    return { active: document.activeElement ? (document.activeElement.id || document.activeElement.tagName) : "",
+      text: String(window.getSelection() || "") };
+  })()`);
+  await sleep(200);
+  out.focusAfterBlur = await selState();
+  await ev(`(async () => { if (window.syncAgentRuns) await window.syncAgentRuns({ force: true }); return true; })()`);
+  await sleep(700);
+  out.focusAfterSync = await selState();
+  await sleep(1300);
+  out.focusAfterIdle = await selState();
   out.clientErrors = clientErrors.slice(0, 8);
   console.log(JSON.stringify(out));
   return 0;

@@ -63,7 +63,7 @@
     try {
       if (/^data:image\//i.test(url)) {
         const shrunk = await shrinkDataUrl(url);
-        pendingAtts.push({ kind: "image", url: shrunk, name: alt || "拖入图片.png" });
+        pendingAtts.push({ kind: "image", url: shrunk, name: alt || (I18N.t("图片") + ".png") });
         renderAttach();
         return true;
       }
@@ -74,7 +74,7 @@
       if (!resp.ok) return false;
       const blob = await resp.blob();
       if (!(blob.type || "").startsWith("image/")) return false;
-      let name = alt || "拖入图片.png";
+      let name = alt || (I18N.t("图片") + ".png");
       try {
         const last = new URL(url, location.href).pathname.split("/").pop();
         if (last) name = decodeURIComponent(last);
