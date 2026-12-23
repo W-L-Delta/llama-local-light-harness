@@ -128,7 +128,7 @@
       <button type="button" data-trust="custom" data-i18n="自定义">自定义</button>
     </div>
     <span class="help-dot" id="trustLine" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="询问策略与每轮限额">?</span>
-    <div id="trustCustom" style="display:none">
+    <div class="trust-tools" id="trustAskRow">
       <label><span data-i18n="询问">询问</span>
         <select id="trustAsk">
           <option value="always" data-i18n="每次都问">每次都问</option>
@@ -137,6 +137,8 @@
           <option value="never" data-i18n="从不询问（仅越界会问）">从不询问（仅越界会问）</option>
         </select>
       </label>
+    </div>
+    <div id="trustCustom" style="display:none">
       <div id="trustLimits" class="trust-limits" style="display:none;flex-basis:100%"></div>
       <button class="btn" id="trustSave" type="button" data-i18n="保存">保存</button>
     </div>

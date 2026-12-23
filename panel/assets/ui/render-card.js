@@ -116,15 +116,14 @@
             </select>
           </label>
           <div class="hint" id="nmTrustAuto" style="margin:-4px 0 2px"></div>
-          <div id="nmTrustCustom" style="display:none;gap:8px;align-items:center">
-            <select id="nmTrustAsk" style="flex:1">
+          <label>${esc(T("询问"))}
+            <select id="nmTrustAsk">
               <option value="always">${esc(T("每次都问"))}</option>
               <option value="kind">${esc(T("同类问一次"))}</option>
               <option value="risk">${esc(T("只问高危"))}</option>
               <option value="never">${esc(T("从不询问（仅越界会问）"))}</option>
             </select>
-
-          </div>
+          </label>
           <div class="hint" id="nmTrustHint" style="margin:-4px 0 2px"></div>
           <label>${esc(T("工具等级"))}
             <select id="nmToolTier">

@@ -342,16 +342,19 @@ def post_7_models_new(h, path, payload, A):
             return h._error("--cpu-moe 与 --n-cpu-moe 只能二选一", 400)
         updates[key]["cpu_moe"] = "true" if cpu_moe else "false"
         updates[key]["n_cpu_moe"] = str(n_cpu)
+    # 询问策略独立于信任等级（建卡弹窗也把它放在自定义档外面）：任何等级都接受
+    # trust_ask 覆盖；custom 没传仍回落 kind，预设档没传则不写（读侧回落该档默认）。
+    raw_ask = str(payload.get("trust_ask") or "").strip().lower()
+    ask = raw_ask if raw_ask in A.TRUST_ASK_MODES else ""
     if trust_level == "custom":
-        ask = str(payload.get("trust_ask") or "kind").strip().lower()
-        if ask not in A.TRUST_ASK_MODES:
-            ask = "kind"
-        updates[key]["trust_ask"] = ask
+        updates[key]["trust_ask"] = ask or "kind"
         raw_limits = payload.get("trust_limits")
         if isinstance(raw_limits, dict):
             for name, default in DEFAULT_LIMITS.items():
                 value = A.as_int(raw_limits.get(name), default)
                 updates[key]["limit_" + name] = str(max(-1, min(999, value)))
+    elif ask:
+        updates[key]["trust_ask"] = ask
     warnings: list[str] = []
     if mm_rel_in:
         mm_target = A.resolve_path(mm_rel_in)

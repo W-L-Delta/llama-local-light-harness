@@ -40,7 +40,7 @@ from models import (
     image_size,
     quant_of,
 )
-from trust import (DEFAULT_LIMITS, TRUST_ASK_MODES, TRUST_LEVELS,
+from trust import (DEFAULT_LIMITS, TRUST_ASK_MODES, TRUST_LEVELS, TRUST_PRESETS,
                    trust_judge, trust_policy)
 from tools_catalog import TOOL_TIERS, normalize_custom_tools
 
@@ -375,19 +375,23 @@ def set_trust(payload: dict) -> dict:
     raw_tier = payload.get("tools_tier")
     has_tier = raw_tier not in (None, "")
     has_custom = "tools_custom" in payload
-    if not level and not has_tools and not has_tier and not has_custom:
-        raise ValueError("缺少要修改的项：trust / tools_level / tools_tier / tools_custom")
+    raw_ask = payload.get("ask")
+    has_ask = raw_ask not in (None, "")
+    if not level and not has_tools and not has_tier and not has_custom and not has_ask:
+        raise ValueError("缺少要修改的项：trust / ask / tools_level / tools_tier / tools_custom")
     if level and level not in TRUST_LEVELS:
         raise ValueError("信任等级只能是 conservative / standard / lenient / custom")
+    ask = ""
+    if has_ask:
+        ask = str(raw_ask).strip().lower()
+        if ask not in TRUST_ASK_MODES:
+            raise ValueError("询问策略只能是 always / kind / risk / never")
     section = "gpu" if role == "base" else role
     update = {}
     if level:
         update["trust"] = level
         if level == "custom":
-            ask = str(payload.get("ask") or "kind").strip().lower()
-            if ask not in TRUST_ASK_MODES:
-                raise ValueError("询问策略只能是 always / kind / risk / never")
-            update["trust_ask"] = ask
+            update["trust_ask"] = ask or "kind"
             # 每工具每轮上限：0=每次都问，-1=不限，其余 1..999
             raw_limits = payload.get("limits")
             if isinstance(raw_limits, dict):
@@ -397,6 +401,13 @@ def set_trust(payload: dict) -> dict:
                     value = as_int(raw_limits.get(name),
                                    current.get(name, DEFAULT_LIMITS[name]))
                     update["limit_" + name] = str(max(-1, min(999, value)))
+        else:
+            # 询问策略可独立覆盖；切到预设档却没显式指定 ask 时回到该档默认值，
+            # 不沿用上一档留下的覆盖值（否则「保守」可能还是只问高危）。
+            update["trust_ask"] = ask or TRUST_PRESETS[level]["ask"]
+    elif has_ask:
+        # 只改询问策略：等级与限额（预设或自定义）都不动
+        update["trust_ask"] = ask
     if has_tools:
         tools_level = str(raw_tools).strip().lower()
         if tools_level not in local_tools.LEVELS:
