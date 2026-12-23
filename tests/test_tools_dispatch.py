@@ -113,8 +113,14 @@ class SandboxTempVisibilityTest(unittest.TestCase):
 class DispatchCoverageTest(unittest.TestCase):
     def test_every_catalog_tool_has_a_handler_and_vice_versa(self):
         self.assertEqual(set(tools.HANDLERS), set(tools.BY_NAME) | {"run_command_bg"})
-        self.assertEqual(len(tools.HANDLERS), 24)
+        self.assertEqual(len(tools.HANDLERS), 25)   # 24 个公开工具（23 能力 + recall_context meta）+ 1 内部 runner
         self.assertNotIn("run_command_bg", tools.BY_NAME, "后台内部 runner 不暴露给模型")
+
+    def test_recall_context_direct_dispatch_is_refused_without_conversation(self):
+        r = tools.run("recall_context", {"ref": "ctx_" + "0" * 16}, "read", "")
+        self.assertFalse(r["ok"])
+        self.assertEqual(r["tool"], "recall_context")
+        self.assertIn("需在会话上下文中使用", r["error"])
 
     def test_unknown_tool_is_an_error(self):
         r = tools.run("nope", {}, "full", "")

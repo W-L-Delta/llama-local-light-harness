@@ -23,8 +23,8 @@ WEB = ROOT / "web"
 # 聊天页 = `assets/chat/` 前缀。上限 = 当前实测 + 小余量：超了要么瘦身，要么显式上调并
 # 说明理由；逐次调整记录留在提交历史与交接里，这里只记当前值。
 #
-# 当前实测：web **561,230 B** / 聊天页 **454,408 B**（上限 TOTAL_BUDGET=566,000 /
-# CHAT_BUDGET=458,000，余量约 4,770 B / 3,592 B，约 0.85% / 0.79%）。
+# 当前实测：web **609,675 B** / 聊天页 **491,140 B**（上限 TOTAL_BUDGET=614,500 /
+# CHAT_BUDGET=494,500，余量约 4,825 B / 3,360 B，约 0.79% / 0.68%）。
 # 最初基线是 web 362,252 B / 聊天页 317,139 B；之后随视觉刷新、Markdown 补齐、
 # 后台回合续传、工具等级、宽度拖柄/轮次条、设置四栏、prefill 进度条与聊天页拆分等
 # 功能增长逐步上调，每次只留约 1% 余量，避免悄悄长胖。
@@ -45,12 +45,16 @@ WEB = ROOT / "web"
 #   聊天抽屉关闭时 inert/aria-hidden、lightbox dialog 语义+键盘打开/焦点还原、控制台
 #   rerenderDynamic 补沙箱/trustAuto、newModelCard dialog 语义+Esc 关闭（panel/assets/ui 下
 #   2 个文件）。
-# - 拆分与单文件：当前最大单文件 chat.css 39,371 B、chat-refresh.css 39,060 B，均低于
-#   MAX_SINGLE_FILE=40,000；拆出的聊天模块 events-settings.js 26,291 B、settings.js 15,942 B、
-#   send.js 17,543 B、init.js 12,298 B 也都低于上限。
+# - 上下文压缩 UI：聊天页新增「上下文」面板（context-panel.js 24,282 B、context-view.js 6,133 B、
+#   chat-context.css 11,109 B、i18n-context.js 2,996 B，加上 chat.html/main.js 入口接线约 0.8 KB，
+#   合计约 45.3 KB）：摘要历史/回滚、归档原文分页阅读、加载/空/错误态与键盘可达入口。i18n.js 实测
+#   38,043 B 已接近单文件上限，上下文词条单放 i18n-context.js 并同步词表守卫覆盖两份。
+# - 拆分与单文件：当前最大单文件 chat.css 39,371 B、chat-refresh.css 39,060 B、i18n.js 38,043 B，
+#   均低于 MAX_SINGLE_FILE=40,000；拆出的聊天模块 events-settings.js 26,291 B、context-panel.js
+#   24,282 B、agent-render.js 22,993 B 也都低于上限。
 # 后续新增体积仍需说明理由；优先拆模块/复用，不要堆进单个文件。
-TOTAL_BUDGET = 566_000
-CHAT_BUDGET = 458_000
+TOTAL_BUDGET = 614_500
+CHAT_BUDGET = 494_500
 MAX_SINGLE_FILE = 40_000        # 单个文件上限（现在最大是 assets/chat.css 约 39.4KB）
 
 SOURCE_SUFFIXES = {".js", ".css", ".html"}

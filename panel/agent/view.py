@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping
 
 from core import workspaceroots as wsr
+from tools_catalog import DEFAULT_META_TOOL_LIMITS, META_TOOLS
 
 PERM_RANK = {"off": 0, "read": 1, "write": 2, "full": 3}
 DEFAULT_ROUNDS = 50
@@ -141,6 +142,10 @@ def resolve(
     catalog = tool_state.get("tools") or []
     names = tuple(_allowed_tools(catalog, effective, card))
     all_names = tuple(str(t.get("name") or "") for t in catalog if isinstance(t, dict) and t.get("name"))
+    limits = {str(k): int(v) for k, v in (card.get("trust_limits") or {}).items()}
+    # 旧卡没有记录 meta 工具限额：缺省补 12（显式 0 / -1 保留）；不这样会按 0 每次强制审批。
+    for meta_name, default_limit in DEFAULT_META_TOOL_LIMITS.items():
+        limits.setdefault(meta_name, int(default_limit))
 
     return SessionView(
         conv=conv_key,
@@ -150,7 +155,7 @@ def resolve(
         workspace_note=str(tool_state.get("workspace_note") or ""),
         role=role,
         alias=alias,
-        tool_limits={str(k): int(v) for k, v in (card.get("trust_limits") or {}).items()},
+        tool_limits=limits,
         max_rounds=clamp_rounds(tool_state.get("max_rounds")),
         max_tokens=_int_or(card.get("max_tokens"), DEFAULT_MAX_TOKENS),
         tool_names=names,
@@ -320,9 +325,20 @@ def _role_for_alias(models: Mapping[str, Any], alias: str) -> tuple[str, dict[st
     return "", {}
 
 
+def _is_meta_tool(tool: Mapping[str, Any]) -> bool:
+    """meta 工具：上下文维护用，不参与能力档位/卡上 tools_allowed 的交集。"""
+    name = str(tool.get("name") or "")
+    return bool(tool.get("meta")) or name in META_TOOLS
+
+
 def _allowed_tools(catalog: Any, effective_perm: str, card: Mapping[str, Any]) -> list[str]:
-    """该档位/权限下真正能用的工具名：工具档位 ∩ 权限上限（联网开关已移除）。"""
+    """该档位/权限下真正能用的工具名。
+
+    普通能力工具仍受「权限上限 ∩ 卡上 tools_allowed」约束；带 ``meta`` 标记的
+    上下文维护工具只要权限够就无条件加入（旧卡显式清单缺它也能用），排在末尾。
+    """
     out: list[str] = []
+    meta: list[str] = []
     limit = _rank(effective_perm)
     tier_filter = "tools_allowed" in card
     allowed = set(card.get("tools_allowed") or [])
@@ -334,9 +350,14 @@ def _allowed_tools(catalog: Any, effective_perm: str, card: Mapping[str, Any]) -
             continue
         if _rank(str(tool.get("level") or "off")) > limit:
             continue
+        if _is_meta_tool(tool):
+            if name not in meta:
+                meta.append(name)
+            continue
         if tier_filter and name not in allowed:
             continue
         out.append(name)
+    out.extend(name for name in meta if name not in out)
     return out
 
 

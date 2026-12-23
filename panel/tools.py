@@ -78,6 +78,7 @@ from tools_exec import (
     _tool_ask_user,
     _tool_get_time,
     _tool_http_request,
+    _tool_recall_context,
     _tool_run_command,
     _tool_run_python,
     _tool_system_info,
@@ -118,6 +119,7 @@ HANDLERS = {
     "view_image": _tool_view_image,
     "system_info": _tool_system_info, "get_time": _tool_get_time,
     "ask_user": _tool_ask_user, "http_request": _tool_http_request,
+    "recall_context": _tool_recall_context,
 }
 
 

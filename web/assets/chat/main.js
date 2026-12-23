@@ -5,6 +5,7 @@
 // 只改本文件；chat.html 只保留 theme-boot（首屏同步经典脚本）、katex（第三方经典脚本）和本入口。
 import "../i18n.js";
 import "./i18n.js";
+import "./i18n-context.js";
 import "./pure.js";
 import "./syntax.js";
 import "./core.js";
@@ -39,5 +40,7 @@ import "./events-model.js";
 import "./settings-markup.js";
 import "./events-settings.js";
 import "./events.js";
+import "./context-view.js";
+import "./context-panel.js";
 import "./init.js";
 import "./skins.js";

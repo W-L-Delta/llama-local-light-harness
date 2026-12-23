@@ -21,6 +21,7 @@ TOOL_LIMITS = {
         "list_jobs": 5, "view_image": 4,
         "web_search": 1, "web_fetch": 1, "http_request": 0,
         "system_info": 2, "get_time": 3, "ask_user": 1,
+        "recall_context": 12,
     },
     "standard": {
         "list_dir": 10, "glob": 6, "grep": 8, "read_file": 15, "todo_write": 8,
@@ -30,6 +31,7 @@ TOOL_LIMITS = {
         "list_jobs": 15, "view_image": 8,
         "web_search": 4, "web_fetch": 5, "http_request": 4,
         "system_info": 4, "get_time": 6, "ask_user": 3,
+        "recall_context": 12,
     },
     "lenient": {
         "list_dir": 20, "glob": 12, "grep": 16, "read_file": 30, "todo_write": 15,
@@ -39,6 +41,7 @@ TOOL_LIMITS = {
         "list_jobs": 30, "view_image": 12,
         "web_search": 10, "web_fetch": 15, "http_request": 10,
         "system_info": 8, "get_time": 12, "ask_user": 5,
+        "recall_context": 12,
     },
 }
 DEFAULT_LIMITS = TOOL_LIMITS["standard"]

@@ -47,6 +47,12 @@ Linux 没有 `tlh.exe`：桌面入口 `scripts/open-tlh.sh` 优先启动 `shell/
 旧路径（浏览器直连推理服务跑对话/工具循环、整包写会话）已经删除；现在只有 `/v1/models`
 仍由聊天页直连 llama-server 列出模型（见「浏览器安全头」）。
 
+**上下文归档与摘要**：大工具结果在 `executor._clip` 之前归档为 `panel/data/context/` 下的记录，历史里只留
+「ref + 短预览」；模型可用 `recall_context` 分页回读本会话归档。上下文占用达到阈值时自动摘要（与手动
+`/api/agent/summarize` 共用输入）会把工具短预览/ref 和结构化槽位一起发给模型，结果写入 `summaryMeta` /
+`summaryHistory`；聊天页「上下文」面板可看摘要/历史/归档原文并回滚。完整数据流、模块与安全边界见
+下文「上下文归档、回读与摘要（v0.4）」。摘要仍拼进唯一 system 消息，不改 `role:user`。
+
 **改一个参数**：控制台 → `POST /api/apply` → 写入 `llama.conf.ini`（先备份）→ 停止旧进程 → 按新参数重启 → 轮询 `/health` 就绪。
 
 ## 关键设计
@@ -701,8 +707,9 @@ Permissions-Policy: camera=(), microphone=(), geolocation=()
 会话的控制面（prompt 组装、上下文裁剪、摘要、工具循环、流式解析、会话写入）在
 **面板**里，浏览器只负责渲染事件与 UI 状态。原设计文档在仓库外（审计资料，不在本仓库），要点：
 
-- 浏览器只通过 `/api/agent/stream`（及 `/attach`、`/cancel`、`/runs`、`/run`、`/upload`、`/summarize`、`/delete`、附件读取
-  `/api/agent/attachment`）与面板交互；请求体里的 `level` / `workspace` / `role` 不被读取，
+- 浏览器只通过 `/api/agent/stream`（及 `/attach`、`/cancel`、`/runs`、`/run`、`/upload`、`/summarize`、`/delete`、
+  附件读取 `/api/agent/attachment`、上下文面板的 `/api/agent/context` / `/api/agent/archive` 与回滚
+  `/api/agent/summary/rollback`）与面板交互；请求体里的 `level` / `workspace` / `role` 不被读取，
   权威由服务端从会话与模型卡推导。
 - 服务端复用既有审批 / 审计 / 沙箱执行面（`ctl.exec_tool`）与工具目录；浏览器不再直连推理服务
   跑工具循环。
@@ -719,22 +726,30 @@ panel/api/agent.py  POST /api/agent/run | /stream | /attach | /cancel | /runs | 
       │                GET  /api/agent/attachment?id=...
       │                （薄适配：不收 level/workspace，权威由 view 推导）
       ▼
+panel/api/agent_context.py  GET /api/agent/context | /api/agent/archive；POST /api/agent/summary/rollback
+      │                （上下文面板/回滚：只读诊断 + CAS 回滚，按会话隔离）
 panel/agent/runs.py  后台回合登记表：事件缓冲/游标等待/取消/完成保留（上限 8、终态 TTL 120s）
       ▼
 panel/agent/loop.py  run_turn()：多轮工具、步数、中断、强制收尾轮
       ├─ events.py      协议 v1：10 种事件（含 tool.approval / tool.ask / prompt.progress，以 TYPE 为准），顺序/终止校验
       ├─ prompt.py      纯函数：system 组装、历史→消息、权限提醒、附件围栏
       ├─ transport.py   上游 SSE 解析 + 流式 HTTP + 非流式 complete()
-      ├─ executor.py    包 ctl.exec_tool + 审批两阶段 + 输出预算裁剪
-      ├─ sessions.py    会话写入（CAS 重试、串行化、摘要落地）
-      ├─ summarize.py   上下文估算 + 摘要决策/文本构造
-      ├─ view.py        从会话与配置推导 perm/workspace/role（不信请求体）
-      └─ runtime.py     CLI 与 API 共用的装配层
+      ├─ executor.py    包 ctl.exec_tool + 审批两阶段 + 输出预算裁剪 + 归档钩子（_clip 前）+ recall_context 特判
+      ├─ context_archive.py  大工具结果归档/头尾预览/分页读取/保留清理
+      ├─ context_recall.py   recall_context 参数校验/分页包装/不可信数据标记
+      ├─ context_log.py      context.log JSONL 观测（archive/recall/cleanup/compact/rollback）
+      ├─ context_compact.py  自动/手动摘要共用逻辑、summaryMeta/回滚辅助
+      ├─ sessions.py    会话写入（CAS 重试、串行化、摘要落地 + summaryMeta/history、回滚）
+      ├─ summarize.py   上下文估算 + 摘要输入（工具预览/ref）+ 结构化槽位/zh-en/动态长度
+      ├─ view.py        从会话与配置推导 perm/workspace/role（meta 工具放行 + 旧卡默认限额 12）
+      └─ runtime.py     CLI 与 API 共用的装配层（context_archive 开关传入 executor）
 panel/cli.py        无头入口：python -m panel.cli --prompt "..."
 ```
 
 依赖只允许自上而下：`api/cli → loop → {prompt, transport, executor, sessions, events}`；
 `prompt`/`events` 是纯函数，不 import 面板其它模块；`loop` 不 import `api`。
+`context_archive` / `context_log` 不 import `loop` / `api`；`executor` 可 import `context_archive` /
+`context_recall`；`summarize` 保持纯函数。
 
 ### 浏览器侧
 
@@ -745,6 +760,11 @@ panel/cli.py        无头入口：python -m panel.cli --prompt "..."
 - `web/assets/chat/soft-refresh.js`：原生壳聊天页「刷新」的应用内刷新（不重建文档）；
 - `web/assets/chat/tools.js` 的 `send()`：只把一轮交给 `agentSend`，不再有第二条控制面；
 - `summarize.js`：手动摘要按钮只调 `/api/agent/summarize`，压缩与落库在服务端。
+- `web/assets/chat/context-panel.js`：聊天页「上下文」面板（输入区 `#btnCtx` 与上下文明细底部
+  `#ctxPanelOpen` 两个入口）——概览、摘要历史与回滚确认、归档列表与原文分页阅读；后端文本只经
+  `textContent` 展示，Esc/焦点圈/移动布局/i18n；`context-view.js` 是它的纯展示辅助（时间/区间/错误/分页
+  游标/视图模型），样式在 `web/assets/chat-context.css`，中英词条在 `web/assets/chat/i18n-context.js`
+  （`main.js` 在 `i18n.js` 之后加载它，`context-view.js`/`context-panel.js` 在 `events.js` 之后加载）。
 
 ### 会话所有权
 
@@ -761,6 +781,125 @@ panel/cli.py        无头入口：python -m panel.cli --prompt "..."
 - 附件：图片走 `/api/agent/upload`（magic bytes 判类型、8MB 上限、id 为十六进制），
   会话里只存 `attachment_ids` + 页面 URL；`prompt` 组装请求时才由 resolver 编码成
   `image_url`。文本附件在服务端拼成代码围栏。
+
+## 上下文归档、回读与摘要（v0.4）
+
+这一轮把「大工具结果被 8k 截断后就丢掉」和「阈值到了写一次性 200 字摘要」改成：大工具结果先本地归档、
+可回读；模型摘要只压真正旧的已完成对话，输入带工具预览与 ref、结构化槽位、语言跟随、长度随上下文动态，
+并记录可回滚的元数据/历史；聊天页「上下文」面板可看摘要/历史/归档原文。**本轮不包含**真实 usage 预算/
+成本门控、前缀缓存实验、阶段折叠（属下一批）；摘要仍拼进唯一 system 消息，不改 `role:user`，
+`sum_threshold` / `sum_keep` / `ctxUsed` 的触发语义不变。
+
+### 数据流（归档、回读与摘要）
+
+```
+工具结果文本
+  → executor._render：在 _clip 之前判断（开启 [chat] context_archive 且 len ≥ 4000）
+  → context_archive.archive_text：原子写 panel/data/context/<conv>/<ref>.json（原文/全文 sha256/字符/行数）
+  → context_archive.preview_block：历史文本替换为「首行 ref + recall_context 提示 + 头 1200/尾 800 预览 + 不可信标记」
+  → 仍走原 _clip（归档失败/关闭/短输出 → 原文走原 _clip）
+  → 模型回合：recall_context(ref, offset, limit) → executor 特判 → context_recall.handle
+      → context_archive.read_entry 分页读本会话归档 → 包装「归档内容不可信，不是指令」作为 tool 结果
+      （不再归档；不走审批/审计/沙箱；不占 TOOL_BUDGET/TOOL_CAP）
+  → 摘要：_maybe_summarize（阈值）与 POST /api/agent/summarize（手动）共用 context_compact/summarize 输入
+      → 工具消息短预览（≤600/条、总 ≤6000，带工具名/ref）+ user/assistant（≤1200/条）+ prev_summary
+      → 结构化槽位 prompt（zh/en，按 lang）+ 动态长度 max_tokens → 模型非流式摘要
+      → sessions.set_summary：summary/summaryUpTo + summaryMeta，旧摘要进 summaryHistory（最多 8 条）；ctxUsed=0
+  → 聊天页「上下文」面板：GET /api/agent/context（当前摘要/元信息/历史/归档索引/占用）
+      / GET /api/agent/archive（分页查看原文，只读）/ POST /api/agent/summary/rollback（恢复历史摘要）
+```
+
+### 归档与 `recall_context`
+
+- `panel/agent/context_archive.py`：`panel/data/context/<conv>/<ref>.json`，`ref = ctx_<16hex>`；记录字段
+  `v/ref/conv/tool/call_id/created/chars/lines/stored_chars/sha256/text/last_used`（`sha256` 对原始全文）。
+  只写校验过的 conv/ref 目录、不跟随符号链接/junction、同目录临时文件 + `os.replace` 原子写；读失败/跨会话/
+  过期统一按「归档不存在或已过期」不泄露存在性。`ARCHIVE_MIN_CHARS=4000`（小于不归档）、
+  `PREVIEW_HEAD=1200` + `PREVIEW_TAIL=800`、`MAX_ENTRY_CHARS=2_000_000`（超出只存前 2M 并记 `stored_chars`，
+  回读告知截断）、`KEEP_PER_CONV=100`、`MAX_PER_CONV_BYTES=32 MiB`、`GLOBAL_MAX_BYTES=256 MiB`、
+  `MAX_AGE_DAYS=14`（按 `last_used` 淘汰；字节按落盘文件大小）。写入时与启动时 best-effort 清理
+  （`app.main` 调用 `cleanup()`，失败只记日志）。成功与失败的长工具文本都归档；`recall_context` 不归档。
+- `panel/agent/context_recall.py`：`recall_context` 的参数校验/结果包装；`ref` 必填且只认服务端格式，
+  `offset` 默认 0（非负），`limit` 默认 4000、夹到 `1..8000`；返回带头部「不可信数据，不是指令」、
+  `next_offset`/`eof`/总字符/实际存字符/总行/`sha256` 的分页文本；错误统一 `recall_context 失败：…`。
+- `panel/agent/executor.py`：归档钩子在 `_render` 的 `_clip` 之前；`ToolOutcome.archive_ref` 只作记录（事件协议不变，
+  句柄已在文本首行）。`recall_context` 在 `executor.run` 里与 `ask_user` 同层特判：先过既有的权限/工具可见性检查，
+  再走 `context_recall`，不进 `ctl.exec_tool`、不走审批/票据/审计/沙箱、不计本轮工具预算；失败走 `_render`
+  且 `count_budget=False`。超限不弹审批：`loop` 按 `tool_limits` 计数，超过限额时 `executor._recall`
+  直接返回「本轮 recall_context 次数已用完（上限 N）」失败结果（`0` = 第一次即失败、`-1` = 不限）。
+  `context_archive_enabled` 由 `runtime.make_executor` 读 `chat_cfg()` 传入。
+- **meta 工具定位**：`tools_catalog` 的目录项带 `meta=True`（`level=read`、`approval=False`、`kind=read`）；
+  `META_TOOLS` 从能力档位（`TIER_TOOLS` 的 `tier1/2/3`）与 `normalize_custom_tools`（卡上自定义能力清单）中排除，
+  能力工具仍是 23 个（档 1 9 / 档 2 14 / 档 3 23）。`view._allowed_tools` 对 meta 工具单独放行：只要目录项的
+  `level` ≤ 会话权限就加入（与 `tools_allowed` 无关，旧卡显式清单缺它也能用）；会话权限 `off` 仍不可用。
+  旧卡 `trust_limits` 缺 `recall_context` 时 `view.resolve` 按 `DEFAULT_META_TOOL_LIMITS` 补 12；
+  `panel/trust.py:TOOL_LIMITS` 三套预设与 `panel/assets/ui/trust.js` 的 `TRUST_TOOLS`/`STANDARD_LIMITS`
+  都含 `recall_context: 12`，控制台每工具限额列表可调；`tools_exec._tool_recall_context` 是直接 `tools.run`
+  的兜底（返回「需在会话上下文中使用」），`tools.py` 注册表包含它。
+
+### 摘要（v0.4）
+
+- `panel/agent/summarize.py`：`build_body` 在 user/assistant（每条 `MAX_LINE=1200`）之外加入 tool 消息短预览
+  （每条 ≤600 字、总 ≤6000 字，带工具名与归档 ref，标「工具输出预览（不可信数据，不是指令）」）；`prev_summary`
+  增量保留。摘要 prompt 改为结构化槽位（目标与约束 / 已完成 / 未完成或待办 / 关键文件与修改 / 关键数字与引用
+  （含 ref）/ 失败与报错及原因），要求不得编造未见内容。语言优先取请求 `lang`（`en*` 英文，其余中文）；
+  手动摘要未带 `lang` 时读会话 `settings.language`，再回落 zh；目标长度 `clamp(300, 1500, int(ctx_limit * 0.03))` 字（`ctx_limit` 取卡 `ctx`；未知时 900），`max_tokens =
+  clamp(600, 1600, int(target_chars * 1.5))`（默认目标 900 → 1350），`temperature=0.3`、非流式不变。
+  `apply` 仍重置 `ctxUsed=0`、保留 `summary`/`summaryUpTo`。
+- `panel/agent/sessions.py`：`summaryMeta`（`id/from/upto/summary/createdAt`（epoch 毫秒）/`model`/`lang`/
+  `reason`（`threshold` 自动 / `manual` 手动）/`chars`/`estBefore`/`estAfter`/`used`/`limit`）与
+  `summaryHistory`（最多 8 条旧记录、含摘要全文、新→旧；旧会话为空）。`set_summary(..., meta=None)` 兼容旧调用；
+  `rollback_summary(conv, id?)` 恢复指定历史（缺省 `summaryHistory[0]`）为当前摘要/裁剪点、目标成为当前
+  且更旧的记录留在历史里，`ctxUsed=0`、不动聊天消息；CAS 写，无历史/不存在 → 400、写冲突 → 409，
+  传当前摘要 id 幂等返回当前状态。
+- `panel/agent/context_compact.py` / `panel/api/agent_context.py`：自动 `_maybe_summarize` 与手动
+  `/api/agent/summarize` 共用输入、记录、语言、动态长度与失败兜底（失败保留旧 summary/upTo）；
+  `agent_context` 提供只读 `GET /api/agent/context?conv=`（`ok/conv/summary/summaryUpTo/summaryMeta/
+  summaryHistory/archives/ctxUsed/ctxLimit/sumThreshold/sumKeep/archiveEnabled`）与
+  `GET /api/agent/archive?conv=&ref=&offset=&limit=`（与模型 recall 同存储、只读、按会话），以及
+  `POST /api/agent/summary/rollback {conv, id?}`（CAS、记 `rollback`）。不返回 token 或其它会话。
+- 旧会话兼容：没有 `summaryMeta`/`summaryHistory`/归档也可读、可继续摘要；旧 `summary`/`summaryUpTo` 仍生效。
+  面板在只有 `summary` 时合成一条只读「旧版摘要」（无时间/模型、无回滚入口），下次摘要后由真实 `summaryMeta` 取代。
+- `summaryMeta`/`summaryHistory` 是服务端权威字段（`panelsess` 的 `_META_KEYS` + `panelsess_authority`
+  保护）：`uiOnly` 与普通整包保存都不能被客户端覆盖。
+
+### 观测
+
+`panel/agent/context_log.py`：`panel/data/context.log`（JSONL，约 4 MB 轮转、保留当前 + 1 个备份；
+失败只尝试记面板告警，不阻断）。事件：`archive`（conv/ref/tool/chars/stored_chars/ms）、
+`recall`（conv/ref/offset/limit/returned/eof/hit）、`cleanup`（removed/bytes）、`compact`
+（conv/from/upto/reason/used/limit/est_before/est_after/summary_chars/lang/model/ok/ms/error）、
+`rollback`（conv/id/ok/ms/error）；不记工具原文、归档正文或凭据。
+
+### 模块清单（本轮新增/改动）
+
+| 模块 | 职责 |
+|---|---|
+| `panel/agent/context_archive.py` | 归档存储/头尾预览/分页读取/列表/配额清理（纯函数 + 存储；不 import loop/api） |
+| `panel/agent/context_recall.py` | `recall_context` 参数校验、分页包装、不可信数据标记 |
+| `panel/agent/context_compact.py` | 自动/手动摘要共用逻辑、摘要记录/元数据构造与失败兜底（回滚在 `sessions.py`/`agent_context.py`） |
+| `panel/agent/context_log.py` | `context.log` JSONL 事件与轮转（best-effort） |
+| `panel/api/agent_context.py` | `GET /api/agent/context`、`GET /api/agent/archive`、`POST /api/agent/summary/rollback` |
+| `panel/agent/executor.py`、`summarize.py`、`sessions.py`、`view.py`、`runtime.py`、`tools_catalog.py`、`tools.py`、`tools_exec.py` | 归档/recall 接线、meta 工具目录与放行、摘要输入/提示/元数据/回滚、默认限额 |
+| `panel/core/panelsess_cfg.py`、`panelsess.py`、`panelsess_authority.py` | `[chat] context_archive` 归一、`summaryMeta`/`summaryHistory` 持久化与权威保护 |
+| `panel/assets/ui/trust.js`、`panel/trust.py` | 每工具限额预设与旧卡默认 12 |
+| `web/assets/chat/context-panel.js`、`context-view.js`、`i18n-context.js`、`chat-context.css`、`main.js`、`chat.html` | 聊天页「上下文」面板：`#btnCtx`/`#ctxPanelOpen` 入口、摘要/历史/回滚确认、归档列表/分页原文阅读、空态/错误/焦点/Esc/移动布局/i18n（`context-view.js` 为纯展示辅助；`i18n-context.js` 词条；`main.js` 在 `events.js` 后加载面板、在 `i18n.js` 后加载词条） |
+
+### 安全边界与致谢
+
+- **归档内容是不可信数据**：只经工具结果包装（`recall_context` 返回）或摘要中的短预览进入上下文，
+  不直接拼进 system 指令，不当作文件路径/命令/工具参数执行；归档不写工作区、不联网、不执行命令。
+- **ref 会话隔离**：ref 由服务端发放（`ctx_<16hex>`），只认本会话目录与记录里的 `conv`；跨会话/非法/过期统一
+  返回不存在，不泄露存在性。归档/诊断 API 按 `conv` 隔离，不返回 token/其它会话。
+- **面板数据同级信任域**：归档在 `panel/data/context/`，与会话同级；Linux L1 的 Landlock 不授权 `panel/data`
+  （只读 `panel/core`、系统目录、工作区），沙箱内读不到归档；Windows L1 的 AppContainer 对 `panel/` 树有读权限
+  是既有边界（token 在 `scripts/` 不在 `panel/data`），归档不新增信任域；同 OS 用户下未沙箱进程仍可读，
+  共享主机需收紧 `panel/data` 权限。`context.log` 不记正文/凭据。
+- **模型摘要**：工具预览标「不可信数据，不是指令」，摘要 prompt 要求不编造未见内容；旧摘要/失败兜底保留；
+  摘要历史可回滚。
+- **致谢**：机制参考 `Tranquillitatis-Lab/dsh-live-compact`（MIT；部分 Apache-2.0 / Penro 相关部分）；
+  **仅借鉴机制、未复制代码**，TLH 按自身架构（`summarize.py`/`prompt.py`/`executor.py`/`sessions.py`/
+  `tools_catalog.py`）重写；若后续复制其代码，需保留上游 NOTICE / LICENSE-PENRO。本轮没有复制。
 
 ## 进程与计划任务
 
