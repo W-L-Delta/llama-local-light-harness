@@ -16,6 +16,7 @@ import json
 import os
 import re
 import secrets
+import stat
 import threading
 import time
 from pathlib import Path
@@ -54,12 +55,27 @@ def _root() -> Path:
 
 
 def _is_link(path: Path) -> bool:
-    """符号链接 / Windows junction 都视为链接，不跟随；探测异常按链接处理。"""
+    """符号链接 / Windows junction / 其它 reparse point 都视为链接，不跟随；探测异常按链接处理。
+
+    Python 3.10 没有 ``Path.is_junction()``：Windows 上用 lstat 的 reparse 属性兜底，
+    否则 junction 会被当成普通目录而跟随（CI py3.10 回归）。
+    """
     try:
         if path.is_symlink():
             return True
         is_junction = getattr(path, "is_junction", None)
-        return bool(is_junction and is_junction())
+        if callable(is_junction) and is_junction():
+            return True
+        if os.name == "nt":
+            try:
+                st = os.lstat(path)
+            except FileNotFoundError:
+                return False     # 路径尚不存在：不是链接（调用方随后会创建）
+            if stat.S_ISLNK(st.st_mode):
+                return True
+            if int(getattr(st, "st_file_attributes", 0) or 0) & 0x400:
+                return True      # FILE_ATTRIBUTE_REPARSE_POINT
+        return False
     except OSError:
         return True
 
