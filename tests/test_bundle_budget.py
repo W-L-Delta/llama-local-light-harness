@@ -23,10 +23,12 @@ WEB = ROOT / "web"
 # 聊天页 = `assets/chat/` 前缀。上限 = 当前实测 + 小余量：超了要么瘦身，要么显式上调并
 # 说明理由；逐次调整记录留在提交历史与交接里，这里只记当前值。
 #
-# 当前实测：web **613,538 B** / 聊天页 **495,003 B**（上限 TOTAL_BUDGET=620,000 /
-# CHAT_BUDGET=500,500，余量约 6,462 B / 5,497 B，约 1.05% / 1.11%）。
-# 本次增量来自：引用内围栏代码修复 + 裸 http(s) URL 自动链接（markdown.js）、草稿清空
-# 落盘后 409/后台重载保留输入框新草稿（state.js）、空代码块也套复制标题（render-meta.js）。
+# 当前实测：web **618,571 B** / 聊天页 **500,036 B**（上限 TOTAL_BUDGET=625,000 /
+# CHAT_BUDGET=505,500，余量约 6,429 B / 5,464 B，约 1.03% / 1.09%）。
+# 本次增量来自：聊天文字选区在整线程 renderChat 重建 / 流式气泡 finalizeRound 定稿时保留
+# （render-msg.js 选区快照+恢复 helpers、agent-render.js 两处 call，约 +5.0KB）。
+# 之前增量：引用内围栏 + 裸 URL 自动链接（markdown.js）、409/后台重载保留输入框草稿
+# （state.js）、空代码块复制头（render-meta.js）。
 # 最初基线是 web 362,252 B / 聊天页 317,139 B；之后随视觉刷新、Markdown 补齐、
 # 后台回合续传、工具等级、宽度拖柄/轮次条、设置四栏、prefill 进度条与聊天页拆分等
 # 功能增长逐步上调，每次只留约 1% 余量，避免悄悄长胖。
@@ -55,8 +57,8 @@ WEB = ROOT / "web"
 #   均低于 MAX_SINGLE_FILE=40,000；拆出的聊天模块 events-settings.js 26,291 B、context-panel.js
 #   24,282 B、agent-render.js 22,993 B 也都低于上限。
 # 后续新增体积仍需说明理由；优先拆模块/复用，不要堆进单个文件。
-TOTAL_BUDGET = 620_000
-CHAT_BUDGET = 500_500
+TOTAL_BUDGET = 625_000
+CHAT_BUDGET = 505_500
 MAX_SINGLE_FILE = 40_000        # 单个文件上限（现在最大是 assets/chat.css 约 39.4KB）
 
 SOURCE_SUFFIXES = {".js", ".css", ".html"}

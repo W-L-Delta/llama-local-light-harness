@@ -206,13 +206,16 @@ def _tool_write_file(args: dict, workspace: str, level: str, web_ok: bool | None
     content = args.get("content") or ""
     append = bool(args.get("append"))
     if append:
-        last = ""
+        last = b""
         if target.exists() and target.stat().st_size > 0:
             with target.open("rb") as fh:
                 fh.seek(-1, 2)
-                last = fh.read(1).decode("utf-8", "ignore")
+                last = fh.read(1)
         with target.open("a", encoding="utf-8") as fh:
-            if last and last not in ("\n", "\r") and not content.startswith("\n"):
+            # 一律按原始字节判断是否以换行结尾：只读最后 1 字节再 decode("utf-8")
+            # 时，中文/emoji 等多字节字符的末字节会被 ignore 成空串，导致漏补换行
+            # （原文件末尾是「。」时，追加内容就粘在最后一行末尾）。
+            if last and last not in (b"\n", b"\r") and not content.startswith("\n"):
                 fh.write("\n")
             fh.write(content)
         data = content.encode("utf-8")
