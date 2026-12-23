@@ -7,17 +7,24 @@
     const trustSel = mask.querySelector("#nmTrust");
     const trustAutoEl = mask.querySelector("#nmTrustAuto");
     const trustHint = mask.querySelector("#nmTrustHint");
-    const trustCustomEl = mask.querySelector("#nmTrustCustom");
     const trustAskEl = mask.querySelector("#nmTrustAsk");
     const tierSel = mask.querySelector("#nmToolTier");
     const tierHint = mask.querySelector("#nmTierHint");
     let autoTrust = "standard", autoInfo = null, trustTouched = false;
     let autoTier = "tier2", tierTouched = false;
     let trustSeq = 0;
+    let askTouched = false;
+    // 询问策略不再只在自定义档出现：建卡弹窗任何档位都能选；切到预设档时回到该档默认值。
+    let lastAsk = (TRUST_META[trustSel.value] || {}).ask || "kind";
+    trustAskEl.value = lastAsk;
+    const applyPresetAsk = (level) => {
+      if (level === "custom") return;
+      lastAsk = (TRUST_META[level] || {}).ask || "kind";
+      trustAskEl.value = lastAsk;
+    };
 
     const syncTrustHint = () => {
       const cur = trustSel.value;
-      trustCustomEl.style.display = cur === "custom" ? "flex" : "none";
       if (autoInfo) {
         trustAutoEl.innerHTML = T("自动判定：<b>{label}</b>（{reasons}）", {
           label: esc(T(autoInfo.label || autoInfo.level)),
@@ -54,6 +61,7 @@
         autoTrust = j.level;
         autoTier = j.tools_tier || "tier2";
         if (!trustTouched) trustSel.value = j.level;
+        if (!askTouched) applyPresetAsk(trustSel.value);
         if (tierSel && !tierTouched && (autoTier === "tier1" || autoTier === "tier2" || autoTier === "tier3")) {
           tierSel.value = autoTier;
         }
@@ -86,7 +94,12 @@
       return confirm(T("最后确认：确定关闭这张卡的所有审批提示？此选择会写进配置文件。"));
     };
     trustAskEl.addEventListener("change", () => {
-      if (trustAskEl.value === "never" && !confirmNever()) trustAskEl.value = "kind";
+      if (trustAskEl.value === "never" && !confirmNever()) {
+        trustAskEl.value = lastAsk;
+        return;
+      }
+      lastAsk = trustAskEl.value;
+      askTouched = true;
     });
 
     trustSel.addEventListener("change", () => {
@@ -111,6 +124,8 @@
         }
       }
       trustTouched = true;
+      askTouched = false;
+      applyPresetAsk(v);
       syncTrustHint();
     });
 

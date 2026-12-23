@@ -328,6 +328,8 @@
   .trust-pills button.on { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
   .trust-line { font-size: 12px; color: var(--dim); margin: 9px 0 2px; line-height: 1.7; }
   .trust-line b { color: var(--text); font-weight: 500; }
+  #trustAskRow { margin-top: 8px; }
+  #trustAskRow select { width: 150px; }
   #trustCustom { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0 4px; font-size: 12px; color: var(--dim); }
   #trustCustom select, #trustCustom input { width: 150px; }
   #trustCustom input { width: 80px; }

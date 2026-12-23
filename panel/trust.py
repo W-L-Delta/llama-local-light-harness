@@ -78,15 +78,17 @@ def trust_policy(values: dict, role: str) -> dict:
     section = "gpu" if role == "base" else role
     raw = cfg_get(values, section, "trust", "").strip().lower()
     level = raw if raw in TRUST_LEVELS else "standard"
+    # 询问策略可以独立于等级调整（控制台把下拉放到自定义档外面）：任何等级都优先读卡上的
+    # trust_ask 覆盖值；没写/写坏才回落到该等级默认。限额仍按等级走（custom 才逐工具配）。
+    raw_ask = cfg_get(values, section, "trust_ask", "").strip().lower()
+    override = raw_ask if raw_ask in TRUST_ASK_MODES else ""
     if level == "custom":
-        ask = cfg_get(values, section, "trust_ask", "kind").strip().lower()
-        if ask not in TRUST_ASK_MODES:
-            ask = "kind"
+        ask = override or "kind"
         limits = {name: _limit(cfg_get(values, section, "limit_" + name, str(default)),
                                default)
                   for name, default in DEFAULT_LIMITS.items()}
     else:
-        ask = TRUST_PRESETS[level]["ask"]
+        ask = override or TRUST_PRESETS[level]["ask"]
         limits = dict(TOOL_LIMITS[level])
     return {"level": level, "ask": ask, "limits": limits,
             "label": TRUST_LABELS[level], "ask_label": TRUST_ASK_LABELS[ask],

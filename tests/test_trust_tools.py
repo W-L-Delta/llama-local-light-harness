@@ -54,8 +54,10 @@ class SetTrustTest(unittest.TestCase):
              mock.patch.object(ctl, "trust_policy", return_value={}), \
              mock.patch.object(ctl, "log"):
             ctl.set_trust({"model": "base", "trust": "lenient", "tools_level": "read"})
-        self.assertEqual(upd.call_args[0][0],
-                         {"gpu": {"trust": "lenient", "tools_level": "read"}})
+        self.assertEqual(
+            upd.call_args[0][0],
+            {"gpu": {"trust": "lenient", "trust_ask": "risk", "tools_level": "read"}},
+            "切预设档没显式给 ask 时写回该档默认询问策略，避免沿用上一档的覆盖值")
 
     def test_bad_tools_level_rejected(self):
         with mock.patch.object(ctl, "parse_conf", return_value=self._values()), \
