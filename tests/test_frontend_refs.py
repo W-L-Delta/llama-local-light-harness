@@ -87,7 +87,8 @@ class HtmlIdReferenceTest(unittest.TestCase):
 class I18nKeyReferenceTest(unittest.TestCase):
     def test_chat_keys_exist(self):
         table = dict_keys([ROOT / "web" / "assets" / "i18n.js",
-                           ROOT / "web" / "assets" / "chat" / "i18n.js"])
+                           ROOT / "web" / "assets" / "chat" / "i18n.js",
+                           ROOT / "web" / "assets" / "chat" / "i18n-context.js"])
         used = set()
         for js in sorted((ROOT / "web" / "assets" / "chat").glob("*.js")):
             used.update(unescape_js(k) for k in T_CALL.findall(strip_comments(read(js))))

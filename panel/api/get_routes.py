@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from .agent_context import get_agent_archive, get_agent_context
+
 def get_0_state(h, path, query, A):
     return h._json(A.build_state())
 
@@ -210,6 +212,8 @@ ROUTES = {
     "/api/fs/attach": get_3_fs_attach,
     "/api/sessions": get_4_sessions,
     "/api/agent/attachment": get_agent_attachment,
+    "/api/agent/context": get_agent_context,
+    "/api/agent/archive": get_agent_archive,
     "/api/models/scan": get_5_models_scan,
     "/api/trust/suggest": get_6_trust_suggest,
     "/api/skins": get_7_skins,

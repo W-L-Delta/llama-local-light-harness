@@ -297,5 +297,263 @@ class SessionsCase(unittest.TestCase):
         self.assertIsNone(sessions.find_conv(data, "c3"))
 
 
+def meta(sid: str = "sum_1", *, frm: int = 0, upto: int = 2, text: str = "摘要",
+         reason: str = "threshold", **extra) -> dict:
+    """一条与 `summarize.build_meta` 同形的摘要记录。"""
+    data = {"id": sid, "from": frm, "upto": upto, "summary": text,
+            "createdAt": 1700000000000, "model": "qwen", "lang": "zh",
+            "reason": reason, "chars": len(text), "estBefore": 100,
+            "estAfter": 50, "used": 80, "limit": 1000}
+    data.update(extra)
+    return data
+
+
+class SummaryMetaCase(SessionsCase):
+    """`set_summary(meta=...)`：summaryMeta / summaryHistory 服务端记录。"""
+
+    def _seed_versions(self, count: int = 3):
+        for i in range(1, count + 1):
+            sessions.set_summary("c1", f"摘要{i}", i * 2,
+                                 meta=meta(f"sum_{i}", upto=i * 2, text=f"摘要{i}"))
+
+    def test_set_summary_with_meta_persists_record_and_resets_ctx_used(self):
+        sessions.append("c1", {"role": "assistant", "content": "答",
+                               "meta": {"t": 500}})
+        self.assertEqual(self._conv()["ctxUsed"], 500)
+        record = meta("sum_1", upto=2, text="第一版")
+        out = sessions.set_summary("c1", "第一版", 2, meta=record)
+        self.assertTrue(out["ok"])
+        self.assertEqual(out["summaryMeta"]["id"], "sum_1")
+        conv = self._conv()
+        self.assertEqual(conv["summary"], "第一版")
+        self.assertEqual(conv["summaryUpTo"], 2)
+        self.assertEqual(conv["ctxUsed"], 0, "摘要落地后占用按裁剪后的历史重算")
+        self.assertEqual(conv["summaryMeta"], record)
+        self.assertEqual(conv["summaryHistory"], [])
+        loaded = sessions.read_meta("c1")
+        self.assertEqual(loaded["summary_meta"], record)
+        self.assertEqual(loaded["summary_history"], [])
+        indexed = panelsess.load_index()["workspaces"][0]["convs"][0]
+        self.assertEqual(indexed["summaryMeta"], record)
+        self.assertEqual(indexed["summaryHistory"], [])
+
+    def test_set_summary_without_meta_keeps_record_and_history(self):
+        self._seed_versions(2)
+        before = self._conv()
+        out = sessions.set_summary("c1", "手工摘要", 4)
+        self.assertNotIn("summaryMeta", out)
+        conv = self._conv()
+        self.assertEqual(conv["summary"], "手工摘要")
+        self.assertEqual(conv["summaryUpTo"], 4)
+        self.assertEqual(conv["summaryMeta"], before["summaryMeta"])
+        self.assertEqual(conv["summaryHistory"], before["summaryHistory"])
+
+    def test_history_is_newest_first_and_capped_at_eight(self):
+        for i in range(1, 12):
+            sessions.set_summary("c1", f"摘要{i}", i * 2,
+                                 meta=meta(f"sum_{i}", upto=i * 2, text=f"摘要{i}"))
+        conv = self._conv()
+        self.assertEqual(conv["summaryMeta"]["id"], "sum_11")
+        history = conv["summaryHistory"]
+        self.assertEqual(len(history), sessions.SUMMARY_HISTORY_MAX)
+        self.assertEqual(sessions.SUMMARY_HISTORY_MAX, 8)
+        self.assertEqual([item["id"] for item in history],
+                         [f"sum_{i}" for i in range(10, 2, -1)])
+        self.assertEqual([item["summary"] for item in history],
+                         [f"摘要{i}" for i in range(10, 2, -1)])
+        self.assertEqual(history[0]["summary"], "摘要10", "旧的当前摘要放最前")
+
+    def test_same_id_does_not_duplicate_old_current(self):
+        sessions.set_summary("c1", "一", 1, meta=meta("sum_x", upto=1, text="一"))
+        sessions.set_summary("c1", "二", 2, meta=meta("sum_x", upto=2, text="二"))
+        conv = self._conv()
+        self.assertEqual(conv["summaryHistory"], [])
+        self.assertEqual(conv["summaryMeta"]["summary"], "二")
+
+    def test_record_summary_upto_chars_follow_written_values(self):
+        sessions.set_summary("c1", "实际摘要", 3,
+                             meta=meta("sum_1", upto=99, text="记录的"))
+        record = self._conv()["summaryMeta"]
+        self.assertEqual(record["summary"], "实际摘要")
+        self.assertEqual(record["upto"], 3)
+        self.assertEqual(record["chars"], len("实际摘要"))
+
+    def test_meta_without_id_gets_generated_one(self):
+        record = meta("", text="摘要")
+        record.pop("id")
+        sessions.set_summary("c1", "摘要", 1, meta=record)
+        current = self._conv()["summaryMeta"]
+        self.assertTrue(current["id"].startswith("sum_"))
+        self.assertEqual(len(current["id"]), len("sum_") + 12)
+
+    def test_conflict_retry_does_not_duplicate_history(self):
+        self._seed_versions(1)
+        real = panelsess.save_sessions
+        calls = {"n": 0}
+
+        def flaky(payload):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise panelsess.SessionConflict("另一个窗口刚写过")
+            return real(payload)
+
+        with mock.patch.object(panelsess, "save_sessions", flaky):
+            out = sessions.set_summary("c1", "摘要2", 2,
+                                       meta=meta("sum_2", upto=2, text="摘要2"))
+        self.assertEqual(out["attempts"], 2)
+        conv = self._conv()
+        self.assertEqual(conv["summaryMeta"]["id"], "sum_2")
+        self.assertEqual([item["id"] for item in conv["summaryHistory"]], ["sum_1"])
+
+    def test_write_failure_leaves_old_summary_and_history(self):
+        self._seed_versions(2)
+        before = self._conv()
+        with mock.patch.object(panelsess, "save_sessions",
+                               side_effect=panelsess.SessionConflict("no")):
+            with self.assertRaises(sessions.SessionWriteError):
+                sessions.set_summary("c1", "新摘要", 9,
+                                     meta=meta("sum_9", upto=9, text="新摘要"),
+                                     attempts=2)
+        after = self._conv()
+        self.assertEqual(after["summary"], before["summary"])
+        self.assertEqual(after["summaryUpTo"], before["summaryUpTo"])
+        self.assertEqual(after["summaryMeta"], before["summaryMeta"])
+        self.assertEqual(after["summaryHistory"], before["summaryHistory"])
+        self.assertEqual(after["ctxUsed"], before["ctxUsed"])
+
+    def test_read_meta_old_session_without_record(self):
+        loaded = sessions.read_meta("c1")
+        self.assertIsNone(loaded["summary_meta"])
+        self.assertEqual(loaded["summary_history"], [])
+
+
+class SummaryRollbackCase(SessionsCase):
+    """`rollback_summary`：恢复旧摘要/记录、裁剪历史、CAS 与失败语义。"""
+
+    def _seed_versions(self, count: int = 3):
+        sessions.append_many("c1", [
+            {"role": "user", "content": "问1"}, {"role": "assistant", "content": "答1"},
+            {"role": "user", "content": "问2"}, {"role": "assistant", "content": "答2"},
+            {"role": "user", "content": "问3"}, {"role": "assistant", "content": "答3"},
+            {"role": "user", "content": "问4"}, {"role": "assistant", "content": "答4"},
+        ])
+        for i in range(1, count + 1):
+            sessions.set_summary("c1", f"摘要{i}", i * 2,
+                                 meta=meta(f"sum_{i}", upto=i * 2, text=f"摘要{i}"))
+
+    def test_default_rolls_back_to_previous_and_trims_history(self):
+        self._seed_versions(3)
+        sessions.append("c1", {"role": "assistant", "content": "后续",
+                               "meta": {"t": 777}})
+        messages_before = self._messages()
+        self.assertEqual(self._conv()["ctxUsed"], 777)
+        out = sessions.rollback_summary("c1")
+        self.assertTrue(out["ok"])
+        self.assertEqual(out["conv"], "c1")
+        self.assertEqual(out["summary"], "摘要2")
+        self.assertEqual(out["summaryUpTo"], 4)
+        self.assertEqual(out["summaryMeta"]["id"], "sum_2")
+        self.assertEqual([item["id"] for item in out["summaryHistory"]], ["sum_1"])
+        conv = self._conv()
+        self.assertEqual(conv["summary"], "摘要2")
+        self.assertEqual(conv["summaryUpTo"], 4)
+        self.assertEqual(conv["ctxUsed"], 0)
+        self.assertEqual(conv["summaryMeta"]["id"], "sum_2")
+        self.assertEqual([item["id"] for item in conv["summaryHistory"]], ["sum_1"])
+        self.assertEqual(self._messages(), messages_before, "回滚不动消息数组")
+        self.assertEqual(sessions.read_meta("c1")["summary"], "摘要2")
+
+    def test_specific_middle_id_keeps_older_history(self):
+        self._seed_versions(3)
+        out = sessions.rollback_summary("c1", "sum_2")
+        self.assertEqual(out["summaryMeta"]["id"], "sum_2")
+        self.assertEqual(out["summary"], "摘要2")
+        self.assertEqual([item["id"] for item in out["summaryHistory"]], ["sum_1"])
+
+    def test_specific_oldest_discards_target_and_newer(self):
+        self._seed_versions(3)
+        out = sessions.rollback_summary("c1", "sum_1")
+        self.assertEqual(out["summaryMeta"]["id"], "sum_1")
+        self.assertEqual(out["summary"], "摘要1")
+        self.assertEqual(out["summaryUpTo"], 2)
+        self.assertEqual(out["summaryHistory"], [])
+
+    def test_current_id_is_noop_without_write(self):
+        self._seed_versions(3)
+        before = self._conv()
+        index_before = panelsess.load_index()["updatedAt"]
+        out = sessions.rollback_summary("c1", "sum_3")
+        self.assertTrue(out["ok"])
+        self.assertEqual(out["attempts"], 0)
+        self.assertEqual(out["summaryMeta"]["id"], "sum_3")
+        self.assertEqual([item["id"] for item in out["summaryHistory"]],
+                         ["sum_2", "sum_1"])
+        after = self._conv()
+        self.assertEqual(after["summaryMeta"], before["summaryMeta"])
+        self.assertEqual(after["summaryHistory"], before["summaryHistory"])
+        self.assertEqual(panelsess.load_index()["updatedAt"], index_before)
+
+    def test_repeated_rollback_walks_back_until_empty(self):
+        self._seed_versions(3)
+        self.assertEqual(sessions.rollback_summary("c1")["summaryMeta"]["id"], "sum_2")
+        self.assertEqual(sessions.rollback_summary("c1")["summaryMeta"]["id"], "sum_1")
+        with self.assertRaises(ValueError) as ctx:
+            sessions.rollback_summary("c1")
+        self.assertIn("没有可回滚的历史摘要", str(ctx.exception))
+
+    def test_no_history_raises_value_error_and_keeps_store(self):
+        sessions.append("c1", {"role": "user", "content": "问"})
+        before = self._conv()
+        with self.assertRaises(ValueError):
+            sessions.rollback_summary("c1")
+        self.assertEqual(self._conv()["summary"], before["summary"])
+
+    def test_single_version_without_history_rejects_default(self):
+        self._seed_versions(1)
+        with self.assertRaises(ValueError):
+            sessions.rollback_summary("c1")
+        out = sessions.rollback_summary("c1", "sum_1")
+        self.assertEqual(out["summaryMeta"]["id"], "sum_1")
+
+    def test_unknown_target_id_raises(self):
+        self._seed_versions(3)
+        with self.assertRaises(ValueError):
+            sessions.rollback_summary("c1", "sum_404")
+
+    def test_unknown_conv_raises_not_found(self):
+        with self.assertRaises(sessions.SessionNotFound) as ctx:
+            sessions.rollback_summary("nope")
+        self.assertIsInstance(ctx.exception, sessions.SessionWriteError)
+
+    def test_write_failure_keeps_current_summary_and_history(self):
+        self._seed_versions(3)
+        before = self._conv()
+        with mock.patch.object(panelsess, "save_sessions",
+                               side_effect=panelsess.SessionConflict("no")):
+            with self.assertRaises(sessions.SessionWriteError):
+                sessions.rollback_summary("c1", attempts=2)
+        after = self._conv()
+        self.assertEqual(after["summary"], before["summary"])
+        self.assertEqual(after["summaryMeta"], before["summaryMeta"])
+        self.assertEqual(after["summaryHistory"], before["summaryHistory"])
+        self.assertEqual(after["summaryUpTo"], before["summaryUpTo"])
+
+    def test_conflict_retry_succeeds(self):
+        self._seed_versions(3)
+        real = panelsess.save_sessions
+        calls = {"n": 0}
+
+        def flaky(payload):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise panelsess.SessionConflict("另一个窗口刚写过")
+            return real(payload)
+
+        with mock.patch.object(panelsess, "save_sessions", flaky):
+            out = sessions.rollback_summary("c1")
+        self.assertEqual(out["attempts"], 2)
+        self.assertEqual(self._conv()["summaryMeta"]["id"], "sum_2")
+
+
 if __name__ == "__main__":
     unittest.main()

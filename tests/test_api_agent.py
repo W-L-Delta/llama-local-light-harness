@@ -319,8 +319,10 @@ class SummarizeWiringCase(unittest.TestCase):
             mock.patch.object(api_agent.runtime, "make_transport", lambda *a, **k: FakeConnection()),
             mock.patch.object(summarize, "plan", lambda *a, **k: plan),
             mock.patch.object(summarize, "build_body", lambda *a, **k: "对话正文"),
+            mock.patch("agent.context_log.log_event", lambda *a, **k: True),
             mock.patch("agent.sessions.set_summary",
-                       lambda conv, text, upto: self.written.append((conv, text, upto)) or {"ok": True}),
+                       lambda conv, text, upto, **kw: self.written.append((conv, text, upto))
+                       or self.metas.append(kw.get("meta")) or {"ok": True}),
         ]
         for p in patches:
             p.start()
@@ -328,6 +330,7 @@ class SummarizeWiringCase(unittest.TestCase):
 
     def setUp(self):
         self.written = []
+        self.metas = []
 
     def test_summarizes_and_persists(self):
         self._patch()
@@ -335,6 +338,23 @@ class SummarizeWiringCase(unittest.TestCase):
         self.assertEqual(summary, "新摘要")
         self.assertEqual(upto, 3)
         self.assertEqual(self.written, [("c1", "新摘要", 3)])
+        meta = self.metas[0]
+        self.assertTrue(meta["id"].startswith("sum_"))
+        self.assertEqual(meta["from"], 0)
+        self.assertEqual(meta["upto"], 3)
+        self.assertEqual(meta["summary"], "新摘要")
+        self.assertEqual(meta["reason"], "threshold")
+        self.assertEqual(meta["lang"], "zh")
+        self.assertEqual(meta["model"], "qwen")
+        self.assertEqual((meta["used"], meta["limit"]), (900, 1000))
+        self.assertEqual(meta["chars"], len("新摘要"))
+        self.assertIsInstance(meta["createdAt"], int)
+        self.assertGreaterEqual(meta["estBefore"], 0)
+        self.assertGreaterEqual(meta["estAfter"], 0)
+
+    def test_legacy_two_argument_call_still_works(self):
+        self._patch()
+        self.assertEqual(api_agent._maybe_summarize(VIEW, HISTORY), ("新摘要", 3))
 
     def test_no_plan_leaves_store_alone(self):
         self._patch(should=False)
@@ -357,6 +377,53 @@ class SummarizeWiringCase(unittest.TestCase):
         self.assertEqual((summary, upto), ("旧摘要", 0))
 
 
+class SummarizeLangCallCase(unittest.TestCase):
+    """`_summarize_call`：按语言调用摘要，并兼容旧的两参测试替身。"""
+
+    def test_three_arg_call_receives_lang(self):
+        seen = []
+
+        def fake(view, history, lang="zh"):
+            seen.append(lang)
+            return ("新", 3)
+
+        with mock.patch.object(api_agent, "_maybe_summarize", fake):
+            self.assertEqual(api_agent._summarize_call(VIEW, HISTORY, "en"), ("新", 3))
+        self.assertEqual(seen, ["en"])
+
+    def test_legacy_two_arg_double_still_called(self):
+        with mock.patch.object(api_agent, "_maybe_summarize",
+                               lambda view, history: ("旧", 2)):
+            self.assertEqual(api_agent._summarize_call(VIEW, HISTORY, "en"), ("旧", 2))
+
+    def test_prepare_passes_request_lang(self):
+        seen = []
+        patches = [
+            mock.patch.object(api_agent.runtime, "resolve_view", lambda conv="": VIEW),
+            mock.patch.object(api_agent.runtime, "prompt_input_for",
+                              lambda v: PromptInput(model_prompt="你是助手。")),
+            mock.patch.object(api_agent.runtime, "tools_schema",
+                              lambda v, lang="zh", level="": None),
+            mock.patch.object(api_agent.runtime, "permission_note_for", lambda v, **kw: ""),
+            mock.patch.object(api_agent.runtime, "tools_notice_for",
+                              lambda v, change_note="", lang="zh": ""),
+            mock.patch.object(api_agent.runtime, "model_tools_notice",
+                              lambda text="", lang="zh": ""),
+            mock.patch.object(api_agent.runtime, "thinking_kwargs", lambda v: None),
+            mock.patch.object(api_agent.runtime, "make_transport", lambda *a, **k: object()),
+            mock.patch.object(api_agent.runtime, "make_executor", lambda *a, **k: object()),
+            mock.patch.object(api_agent, "_make_session", lambda conv, title="": None),
+            mock.patch("agent.sessions.load_messages", lambda conv: []),
+            mock.patch.object(api_agent, "_maybe_summarize",
+                              lambda view, history, lang="zh": seen.append(lang) or ("", 0)),
+        ]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        api_agent._prepare({"prompt": "hi", "lang": "en"}, interactive=False)
+        self.assertEqual(seen, ["en"])
+
+
 class ManualSummarizeCase(unittest.TestCase):
     def test_manual_summary_runs_on_server(self):
         history = []
@@ -364,17 +431,20 @@ class ManualSummarizeCase(unittest.TestCase):
             history.append({"role": "user", "content": f"问{i}"})
             history.append({"role": "assistant", "content": f"答{i}"})
         written = []
+        metas = []
         patches = [
             mock.patch.object(api_agent.runtime, "resolve_view", lambda conv="": VIEW),
             mock.patch.object(api_agent.runtime, "chat_cfg",
                               lambda: {"sum_keep": 2, "summarize": True}),
             mock.patch.object(api_agent.runtime, "make_transport",
                               lambda *a, **k: FakeConnection()),
+            mock.patch("agent.context_log.log_event", lambda *a, **k: True),
             mock.patch("agent.sessions.load_messages", lambda conv: list(history)),
             mock.patch("agent.sessions.read_meta",
                        lambda conv: {"summary": "", "summary_up_to": 0, "ctx_used": 0}),
             mock.patch("agent.sessions.set_summary",
-                       lambda conv, text, upto: written.append((text, upto)) or {"ok": True}),
+                       lambda conv, text, upto, **kw: written.append((text, upto))
+                       or metas.append(kw.get("meta")) or {"ok": True}),
         ]
         for p in patches:
             p.start()
@@ -385,6 +455,9 @@ class ManualSummarizeCase(unittest.TestCase):
         self.assertTrue(h.payload["ok"])
         self.assertTrue(written)
         self.assertEqual(written[0][0], "新摘要")
+        self.assertEqual(h.payload["summaryMeta"]["reason"], "manual")
+        self.assertEqual(metas[0]["reason"], "manual")
+        self.assertEqual(h.payload["chars"], len("新摘要"))
 
     def test_manual_summary_without_new_round_is_400(self):
         patches = [
@@ -432,6 +505,16 @@ class RouteCase(unittest.TestCase):
         self.assertIn("/api/agent/run", POST_ROUTES)
         self.assertIn("/api/agent/stream", POST_ROUTES)
         self.assertIn("/api/agent/summarize", POST_ROUTES)
+        self.assertIn("/api/agent/summary/rollback", POST_ROUTES)
+
+    def test_context_routes_registered(self):
+        from api import GET_ROUTES, POST_ROUTES
+
+        self.assertIn("/api/agent/context", GET_ROUTES)
+        self.assertIn("/api/agent/archive", GET_ROUTES)
+        self.assertIn("/api/agent/summary/rollback", api_agent.ROUTES)
+        self.assertNotIn("/api/agent/context", POST_ROUTES)
+        self.assertNotIn("/api/agent/archive", POST_ROUTES)
 
 
 class TextAttachmentFilesMetaCase(unittest.TestCase):

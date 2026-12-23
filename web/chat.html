@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="/assets/chat.css">
 <link rel="stylesheet" href="/assets/chat-refresh.css">
 <link rel="stylesheet" href="/assets/chat-layout.css">
+<link rel="stylesheet" href="/assets/chat-context.css">
 <link rel="stylesheet" href="/vendor/katex/katex.min.css">
 <!-- 前端语法基线（P2-14）：WebKit ≥ 13.1（可选链 ?. / 空值合并 ?? 可用），
      但不用正则后顾断言 (?<=) / (?<!)，也不用 CSS inset 简写 —— 更老的 WebKitGTK/WebKit
@@ -93,6 +94,7 @@
         <div class="composer-foot">
           <div class="composer-tools">
             <button class="ghost" id="btnPerm" type="button" title="本会话的工具权限" data-i18n="关闭" data-i18n-title="本会话的工具权限">关闭</button>
+            <button class="ghost" id="btnCtx" type="button" aria-haspopup="dialog" title="查看摘要历史、回滚与归档原文" data-i18n="上下文" data-i18n-title="查看摘要历史、回滚与归档原文">上下文</button>
           </div>
           <div class="meta">
             <button id="mCtx" class="ctx" type="button" title="上下文占用（点击看明细）" data-i18n-title="上下文占用（点击看明细）">
@@ -135,6 +137,9 @@
       <div class="ctx-pop-row"><b class="tool"></b><span data-i18n="工具定义">工具定义</span><span class="v" id="ctxTool">~0</span></div>
       <div class="ctx-pop-row"><b class="msg"></b><span data-i18n="对话消息">对话消息</span><span class="v" id="ctxMsg">~0</span></div>
       <div class="ctx-pop-foot" data-i18n="数字为估算；整段请求的实际用量以「用量条」里的 prompt 为准">数字为估算；整段请求的实际用量以「用量条」里的 prompt 为准</div>
+      <div class="ctx-pop-actions">
+        <button class="ctx-pop-more" id="ctxPanelOpen" type="button" aria-haspopup="dialog" title="查看摘要历史、回滚与归档原文" data-i18n="摘要与归档…" data-i18n-title="查看摘要历史、回滚与归档原文">摘要与归档…</button>
+      </div>
     </div>
   </main>
 </div>

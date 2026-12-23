@@ -460,6 +460,7 @@ def make_executor(view: SessionView, allow_write: bool = False, allow_full: bool
         interactive=interactive,
         precheck=approval.check,
         refuser=approval.refuse,
+        context_archive_enabled=bool(chat_cfg().get("context_archive", True)),
     )
 
 

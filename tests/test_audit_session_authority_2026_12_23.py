@@ -86,7 +86,9 @@ def _seed_disk(root="D:/root", folder="D:/root/ws1", legacy_folder="E:/legacy-ws
              "convs": [
                  {"id": "c1", "title": "会话一", "perm": "off", "model": "qwen",
                   "messages": [{"role": "user", "content": "旧问"}],
-                  "summary": "旧摘要", "summaryUpTo": 1, "toolsSig": "SIG", "toolsNotice": "NOTE"},
+                  "summary": "旧摘要", "summaryUpTo": 1, "toolsSig": "SIG", "toolsNotice": "NOTE",
+                  "summaryMeta": {"id": "sum_disk", "summary": "旧摘要", "upto": 1},
+                  "summaryHistory": [{"id": "sum_old", "summary": "更旧摘要", "upto": 0}]},
                  {"id": "c2", "title": "会话二", "model": "qwen"},
              ]},
             {"id": "w2", "name": "旧路径工作区", "folder": legacy_folder, "legacy": True,
@@ -118,9 +120,12 @@ class UiOnlyAuthorityTest(_StoreCase):
                       "draft": "正在输入", "autoApprove": ["run_command"],
                       "messages": [{"role": "user", "content": "浏览器旧消息"}],
                       "summary": "浏览器摘要", "summaryUpTo": 9,
+                      "summaryMeta": {"id": "FAKE"}, "summaryHistory": [{"id": "FAKE"}],
                       "toolsSig": "FAKE", "toolsNotice": "FAKE-NOTE"},
-                     {"id": "c2", "title": "我自己改的名字", "perm": "full", "model": "qwen"},
+                     {"id": "c2", "title": "我自己改的名字", "perm": "full", "model": "qwen",
+                      "summaryMeta": {"id": "FAKE2"}, "summaryHistory": []},
                      {"id": "c-new", "title": "新会话", "perm": "full", "model": "qwen",
+                      "summaryMeta": {"id": "FAKE3"}, "summaryHistory": [],
                       "toolsSig": "FAKE", "toolsNotice": "FAKE-NOTE"},
                  ]},
                 {"id": "w2", "name": "旧路径工作区", "folder": "D:/root/hijack", "legacy": False,
@@ -164,10 +169,16 @@ class UiOnlyAuthorityTest(_StoreCase):
         self.assertNotIn("perm", c2, "磁盘没有 perm 的已有会话不带客户端 perm")
         self.assertEqual(c2["title"], "我自己改的名字")
         self.assertIsNone(self.conv("c-evil"), "被丢弃的工作区不能进盘")
+        self.assertEqual(c1["summaryMeta"]["id"], "sum_disk", "摘要记录只认磁盘值")
+        self.assertEqual([m["id"] for m in c1["summaryHistory"]], ["sum_old"])
+        self.assertNotIn("summaryMeta", c2, "磁盘没有摘要记录的已有会话不带伪造值")
+        self.assertNotIn("summaryHistory", c2)
         c_new = self.conv("c-new")
         self.assertNotIn("perm", c_new, "新会话忽略客户端 perm")
         self.assertNotIn("toolsSig", c_new)
         self.assertNotIn("toolsNotice", c_new)
+        self.assertNotIn("summaryMeta", c_new)
+        self.assertNotIn("summaryHistory", c_new)
         c_root_new = self.conv("c-root-new")
         self.assertNotIn("perm", c_root_new)
         w2 = self.ws("w2")

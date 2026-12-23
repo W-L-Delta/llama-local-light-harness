@@ -321,6 +321,12 @@ def _tool_ask_user(args: dict, workspace: str, level: str, web_ok: bool | None =
                 "请直接以文字回复用户，把问题写进最终回答并结束本轮")
 
 
+def _tool_recall_context(args: dict, workspace: str, level: str, web_ok: bool | None = None):
+    """recall_context 只在会话执行链路（agent.executor）里特判；直接 tools.run 没有会话上下文。"""
+    return _err("recall_context", "需在会话上下文中使用，不能脱离会话直接调用",
+                "请在聊天/agent 回合内调用；归档 ref 只属于当前会话")
+
+
 def _tool_http_request(args: dict, workspace: str, level: str, web_ok: bool | None = None):
     from core import net
 
