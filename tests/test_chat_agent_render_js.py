@@ -138,9 +138,9 @@ class AgentRenderJsTest(unittest.TestCase):
         self.assertIn("appendData", render, "流式期间应增量追加文本节点")
         self.assertIn("stream-raw", render, "增量文本容器")
         self.assertIn("window.md(text)", render, "收尾必须用 md 重排（公式）")
-        self.assertIn("window.enhanceCode(bubble)", render, "收尾要跑代码块增强")
-        self.assertIn("window.buildThink(roundReasoning)", render, "思考块要整段重建")
-        self.assertIn("window.sanitizeAnswer(roundAnswer)", render, "收尾要清 think 残片")
+        self.assertIn("window.enhanceCode(target)", render, "收尾要跑代码块增强")
+        self.assertIn("window.buildThink(reasoning)", render, "思考块要整段重建")
+        self.assertIn("window.sanitizeAnswer(answer)", render, "收尾要清 think 残片")
         self.assertIn("stream === false", render, "设置关闭时只累计不增量显示")
         # 服务端 meta（含 tok/s）要直接用在流式结束那一帧，别等重绘
         self.assertIn("serverMeta = action.message.meta", render)

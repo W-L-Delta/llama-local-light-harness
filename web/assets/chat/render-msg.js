@@ -100,6 +100,53 @@
     } catch (e) { return null; }
   }
 
+  function _selectionInRoot(root) {
+    try {
+      if (!root) return false;
+      const doc = root.ownerDocument || document;
+      const win = doc.defaultView || window;
+      const sel = win.getSelection ? win.getSelection() : null;
+      if (!sel || !sel.rangeCount || sel.isCollapsed) return false;
+      const range = sel.getRangeAt(0);
+      if (root.contains(range.startContainer) || root.contains(range.endContainer)) return true;
+      return !!(range.intersectsNode && range.intersectsNode(root));
+    } catch (e) { return false; }
+  }
+
+  function selectionTouches(node) {
+    try {
+      if (!node) return false;
+      const doc = node.ownerDocument || document;
+      const win = doc.defaultView || window;
+      const sel = win.getSelection ? win.getSelection() : null;
+      if (!sel || !sel.rangeCount || sel.isCollapsed) return false;
+      const range = sel.getRangeAt(0);
+      if (range.intersectsNode) return range.intersectsNode(node);
+      return !!(node.contains(range.startContainer) || node.contains(range.endContainer));
+    } catch (e) { return false; }
+  }
+
+  // 选区还压着某块 DOM 时，先别替换/删除它（保留原始节点供复制），等选区收起再执行。
+  // 这是「含 markdown 标记的流式原文」的关键：定稿会去掉 ** / ` 等标记，任何按文字恢复
+  // 都找不回原选区；只有延迟定稿、等用户复制完/点别处再替换才无损。
+  const _selectionDeferred = [];
+
+  function deferSelectionAction(node, fn) {
+    if (typeof fn !== "function") return false;
+    if (!selectionTouches(node)) { fn(); return false; }
+    _selectionDeferred.push({ node, fn });
+    return true;
+  }
+
+  function _flushSelectionDeferred() {
+    for (let i = 0; i < _selectionDeferred.length;) {
+      const item = _selectionDeferred[i];
+      if (selectionTouches(item.node)) { i += 1; continue; }
+      _selectionDeferred.splice(i, 1);
+      try { if (item.node && item.node.isConnected) item.fn(); } catch (e) { /* 单条失败不影响其它 */ }
+    }
+  }
+
   function restoreSelection(root, snap) {
     try {
       if (!root || !snap || !snap.text) return false;
@@ -196,6 +243,27 @@
   // 删除确认期间冻结线程重绘：停止后的异步 reload / 409 冲突都可能正好在确认窗口
   // 打开时调用 renderChat，把正在确认的那一轮（含删除入口）重建成另一版 DOM。
   let pendingTurnDelete = false;
+  // 用户正选中聊天文字时，renderChat 先不重建；等选区收起（复制完/点别处）再补一次重绘。
+  let pendingChatRender = false;
+
+  function flushDeferredChatRender() {
+    if (!pendingChatRender) return;
+    if (window.activeConvBusy && window.activeConvBusy()) return;
+    const box = $("thread");
+    if (_selectionInRoot(box)) return;
+    const top = box ? box.scrollTop : null;
+    pendingChatRender = false;
+    renderChat({ noScroll: true });
+    if (box && top != null) box.scrollTop = top;
+    _flushSelectionDeferred();
+  }
+
+  if (typeof document !== "undefined" && document.addEventListener) {
+    document.addEventListener("selectionchange", () => {
+      if (pendingChatRender) flushDeferredChatRender();
+      _flushSelectionDeferred();
+    });
+  }
 
   // 按对象引用找下标；重载后对象换了就用 at + 正文找回原提问，避免删错/静默失效。
   function findTurnIndex(c, target) {
@@ -362,6 +430,13 @@
       renderedConv = activeId;
       return;
     }
+    // 同一会话且用户正选中聊天文字：先别重建 DOM（markdown 定稿会去掉 ** 等标记，按文字
+    // 恢复找不回原文）；等选区收起后由 flushDeferredChatRender 用最新 state 重绘。
+    if (renderedConv && String(renderedConv) === String(activeId) && _selectionInRoot(box)) {
+      pendingChatRender = true;
+      return;
+    }
+    pendingChatRender = false;
     // 同一会话重绘时，旧 DOM 里的选区在清空后会被浏览器丢弃：先记下，建完新 DOM 再还原。
     const keepSel = (renderedConv && String(renderedConv) === String(activeId))
       ? captureSelection(box) : null;
@@ -464,6 +539,9 @@
   window.renderChat = renderChat;
   window.captureSelection = captureSelection;
   window.restoreSelection = restoreSelection;
+  window.selectionTouches = selectionTouches;
+  window.deferSelectionAction = deferSelectionAction;
+  window.flushDeferredChatRender = flushDeferredChatRender;
   window.syncWelcomeState = syncWelcomeState;
   // 回答结束后滚到哪：设置里可选「回答最底部」（默认）或「回答开头」。
   function scrollAfterReply(convId, allowScroll) {
