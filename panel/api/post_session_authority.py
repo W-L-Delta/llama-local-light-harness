@@ -54,4 +54,3 @@ ROUTES = {
     "/api/session/perm": post_session_perm,
     "/api/workspaces": post_workspaces,
 }
-
