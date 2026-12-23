@@ -265,12 +265,19 @@ extra_args = --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU
 - 级别：L1 文件、L2 文件+网络、L3 再加权限/系统调用加固。请求高于本机可用级别时默认拦住，
   必须在控制台右栏「harness 功能（全局）→ 沙箱」显式确认风险后才按实际级别运行；`ack` 签名绑定当前能力组合，
   能力或请求级别变化自动失效。无原生能力时只有显式确认后才按原路径回落；沙箱启动/执行失败绝不静默回落。
-- **L1 不隔离网络（重要）**：L1 只做文件隔离，不隔离网络。Linux 下 L1 的 `shell` / 子进程可访问
-  本机回环，包括面板 API（`127.0.0.1:8090`）；`[panel] token` 默认留空时，这等同于控制面：
-  可改会话 / 配置，也可自行批准待审批操作（L1 沙箱进程环境不注入 token，也没有凭据保护）。
+- **L1 不隔离网络（重要）**：L1 只做文件隔离，不隔离网络。Linux 下 L1 的 `shell` / `run_command` 子进程仍可
+  访问本机回环，包括面板 API（`127.0.0.1:8090`）；Windows 下 L1 也保留网络能力（AppContainer 的 loopback
+  是否放行取决于系统 loopback exemption，不要假设 L1 会断网）。L1 生效（请求级别为 L1，或 L2/L3 已确认
+  降级后 effective 为 L1）时面板自动启用访问口令：`[panel] token` 为空则生成 `secrets.token_urlsafe(32)`
+  写回（已有显式 token 保留、不覆盖；写不进去时 L1 的触宿主机工具被拒绝并提示，不静默降级）；浏览器走
+  一次性登录地址自动登录（`/?token=…&next=…` 校验后种 7 天 HttpOnly cookie、303 跳回 `/` 或 `/chat`；
+  控制台切到 / 确认降级到 L1 的响应也 `Set-Cookie`）；沙箱内读不到 token（Linux Landlock 只读
+  `panel/core`、系统目录与工作区，不授权 `scripts/` 配置；Windows AppContainer 不授权 `scripts/`，面板
+  目录只授权 `panel/` 树；worker env 不注入 token），L1 shell 调面板 API 得 401，不能访问控制面。残余：
+  同 OS 用户下未沙箱的其他进程仍可读配置 / 数据；L1 的 shell 仍可访问回环其它端口 / 外网。显式
+  `[panel] token` 任意级别仍生效；脚本 / 外部调用读配置里的 token，带 `X-Panel-Token` / `Bearer`。
+  需要网络隔离请用 `L2` / `L3`；共享主机仍建议自设 `[panel] token` 并收紧配置 / 数据权限。
   本次工具改版起 `run_command` 是原 `shell` 的新名字；`http_request` 不允许 localhost/私网（即使 L1/关闭沙箱也一样）。
-  需要网络隔离请用 `L2` / `L3`，共享主机请设置 `[panel] token`。Windows 下 L1 也保留网络能力
-  （AppContainer 的 loopback 是否放行取决于系统 loopback exemption，不要假设 L1 会断网）。
   Linux 的 seccomp 系统调用表只覆盖 x86_64：aarch64/arm64 等架构下 `L2`/`L3` 不可用（会报
   「seccomp 不支持当前架构」），`L1` 也无法安装 `setsid`/`setpgid` 过滤，仅剩 Landlock 文件隔离。
   默认值：配置缺 `[sandbox]`/空/未知 = `L2`（显式 `off` 才关闭；老配置升级后没有该段也默认 `L2`）；
@@ -595,15 +602,37 @@ AI 还在回答时，用户继续输入并点发送（或 Ctrl+Enter）不会开
   `static (windows-latest)`、`static (ubuntu-latest)`、`tests (windows-latest, py3.10)`、
   `tests (windows-latest, py3.13)`、`tests (ubuntu-latest, py3.13)`、`tests (ref=linux, py3.13)`、`csharp (windows)`；
   禁止删除/强推；两分支不再接受直接 push。
-- **I3 共享主机（仅文档）**：`docs/CONFIG.md` 的 `[panel]` 段与示例配置写明共享主机应设 `[panel] token`、
-  token 明文存储需保护配置文件、Linux `panel/data` 默认按 umask（常见 755/644）可被同机其他系统用户读取，
-  建议 `chmod 700 panel/data`、文件 600；**默认免登录与目录权限实现未改**。
-- **M2（按决定不改 L1 行为）**：L1 仍不隔离网络；文档/UI 写清完整链：Linux L1 的 shell 可访问
-  `127.0.0.1:8090` 面板 API，默认未设 `[panel] token` 时等同控制面（可改配置/会话、自行批准待审批操作）；
-  需要网络隔离用 L2/L3，共享主机设 token。未加 L1 强制 token，也未在 L1 禁网。
+- **I3 共享主机（文档 + L1 自动口令）**：`docs/CONFIG.md` 的 `[panel]` 段与示例配置写明共享主机应设
+  `[panel] token`、token 明文存储需保护配置文件、Linux `panel/data` 默认按 umask（常见 755/644）可被同机
+  其他系统用户读取，建议 `chmod 700 panel/data`、文件 600；**未启用 L1 且未显式设置时默认免登录；L1
+  自动生成 token（见下）**；目录权限实现未改。
+- **M2（改为 L1 自动口令 + 自动登录；仍不隔离网络）**：L1 仍不隔离网络，Linux L1 的 shell 仍可访问
+  `127.0.0.1:8090` 面板 API；改为 L1 生效时自动生成 `[panel] token`（保留显式值）、浏览器自动登录、
+  沙箱内读不到 token（L1 shell 调面板 API 得 401，不能访问控制面）；显式 token 任意级别仍生效；同 OS
+  用户下未沙箱进程仍可读配置 / 数据；需要网络隔离用 L2/L3。未加 L1 强制断网。
 - **默认沙箱 L2**：未配置 `[sandbox]` 段、缺 `level`、留空或未知值 → 请求 **L2**（`engine.DEFAULT_LEVEL`）；
   显式 `off`/关闭别名才走原执行路径；平台能力不足走既有降级/待确认流程；`set_requested_level` 显式 API
   语义不变（空串仍归一为 off）。老配置没有该段升级后也默认 L2；文档/示例/测试同步。
+- **L1 自动口令与自动登录**：L1 仍不隔离网络（Linux L1 的 shell 仍可访问回环，含面板 API
+  `127.0.0.1:8090`），控制面改由自动口令保护。
+  - 触发：启动时请求级别为 L1，或 L2/L3 在已确认降级后 `effective = L1`，且 `[panel] token` 为空 → 自动
+    生成 `secrets.token_urlsafe(32)` 写回 `[panel] token`；已有显式 token 保留、不覆盖；清空后重启 / 重选
+    L1 会重新生成；写不进去时 L1 的触宿主机工具被拒绝并提示（不静默降级）。默认 L2 / off 不生成 token，
+    行为不变。
+  - 自动登录：浏览器由 `--open` / 桌面入口打开时走一次性地址
+    `http://127.0.0.1:8090/?token=<urlencoded>&next=<urlencoded>`；服务端校验后种 7 天 HttpOnly cookie
+    并 303 跳回 `/`（或 next 指定的站内路径，如 `/chat`），地址栏不再留 token。`tlh.exe` 的 WebView2 聊天 / 控制台与
+    「在浏览器打开」外链同样带登录地址（C# 侧 `ConfToken()` 读配置）；控制台把级别切到 L1（或确认降级到
+    L1）时该响应 `Set-Cookie` 自动登录当前浏览器。正常桌面使用无需手动输入口令；手动在新浏览器 / 清
+    cookie 后敲裸地址等兜底场景才见登录页（可输口令或从启动器重开）。
+  - 沙箱内读不到 token：Linux L1 的 Landlock 不授权 `scripts/` 配置（只读 `panel/core`、系统目录、工作区）；
+    Windows L1 AppContainer 不授权 `scripts/`（面板目录授权是 `panel/` 树，token 在
+    `scripts/llama.conf.ini` 而不在 `panel/data`）；worker env 不注入 token → L1 shell 调面板 API 得 401。
+  - 显式 `[panel] token`：任意级别仍生效（手动 / 脚本带 `X-Panel-Token` / `Bearer`；浏览器也走自动登录）；
+    脚本 / 外部调用读配置里的 token。共享主机仍建议自设 token 并收紧配置 / 数据权限。
+  - 残余：同 OS 用户下未沙箱的其他进程仍可读配置 / 数据（token 不防它们）；L1 的 shell 仍可访问回环其它
+    端口 / 外网（只是面板 API 需凭据）；要网络隔离用 L2/L3；aarch64 仍只有 L1 Landlock（L5 提示不变），
+    未加 aarch64 表。
 
 ### 浏览器安全头
 

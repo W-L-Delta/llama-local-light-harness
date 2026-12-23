@@ -45,6 +45,7 @@ conf_val() {
 
 PORT="${LLAMA_SERVER_PORT:-$(conf_val server port 8080)}"
 PANEL_PORT="${LLAMA_PANEL_PORT:-8090}"
+PANEL_TOKEN="$(conf_val panel token "")"
 
 say "1. 进程"
 if pgrep -af 'llama-server' >/dev/null 2>&1; then
@@ -77,8 +78,17 @@ else
 fi
 
 say "5. 面板（控制台）"
+# 面板设了 [panel] token（L1 自动生成或显式配置）时 /api/state 要带口令；
+# 口令只进请求头，不打印到输出/日志；没有 token 时请求与以前完全一样。
+panel_state() {
+  if [ -n "$PANEL_TOKEN" ]; then
+    curl -sf --noproxy '*' --max-time 5 -H "X-Panel-Token: $PANEL_TOKEN" "http://127.0.0.1:${PANEL_PORT}/api/state"
+  else
+    curl -sf --noproxy '*' --max-time 5 "http://127.0.0.1:${PANEL_PORT}/api/state"
+  fi
+}
 panel_tmp="$(mktemp)"
-if curl -sf --noproxy '*' --max-time 5 "http://127.0.0.1:${PANEL_PORT}/api/state" > "$panel_tmp" 2>/dev/null; then
+if panel_state > "$panel_tmp" 2>/dev/null; then
   if command -v python3 >/dev/null 2>&1; then
     python3 - "$panel_tmp" <<'PY'
 import json, sys

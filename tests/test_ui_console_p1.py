@@ -197,9 +197,9 @@ class GtkConsoleLazyLoadTest(unittest.TestCase):
         self.assertIn('if console_state["loaded"]:', ensure, "没有挡重复加载的判断")
         self.assertIn("return", ensure)
         self.assertIn('console_state["loaded"] = True', ensure)
-        self.assertIn("console.load_uri(CONSOLE_URL)", ensure)
-        # 全文件只允许这一个加载点：切页 / 浮出 / 刷新都复用它，避免重复 load
-        self.assertEqual(self.src.count("console.load_uri(CONSOLE_URL)"), 1,
+        self.assertIn("console.load_uri(login_url(CONSOLE_URL, token))", ensure)
+        # 全文件只允许这一个加载点（登录包装后仍是唯一 console.load_uri）：切页/浮出/刷新都复用它
+        self.assertEqual(self.src.count("console.load_uri(login_url(CONSOLE_URL, token))"), 1,
                          "控制台只该有一个加载点（ensure_console_loaded），不要在别处再 load")
 
     def test_switch_page_uses_ensure(self):

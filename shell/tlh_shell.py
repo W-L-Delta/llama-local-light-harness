@@ -1,14 +1,6 @@
 #!/usr/bin/env python3
-# ============================================================
-#  tlh_shell.py —— 独立窗口外壳 v2（GTK3 + WebKit2）
-#
-#  相比 v1 的改动：
-#    · 单实例：重复点击图标不会开第二个窗口（用文件锁）
-#    · 统一图标：设置 WM class = tlh，Dock 里就是这个图标
-#    · 两个标签页：聊天 / 控制台 各自独立，互不顶掉
-#    · 控制台页首次切换时才加载，省内存
-#  自检： python3 tlh_shell.py --check
-# ============================================================
+# tlh_shell.py —— 独立窗口外壳 v2（GTK3 + WebKit2）：单实例；聊天 / 控制台双标签按需加载；
+# [panel] token 自动登录（read_panel_token / login_url / redact_uri）；自检：python3 tlh_shell.py --check。
 import fcntl
 import json
 import os
@@ -16,6 +8,7 @@ import re
 import sys
 import time
 import traceback
+from urllib.parse import parse_qs, quote, urlencode
 from urllib.parse import urlsplit
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -34,9 +27,8 @@ _WINDOWS = []   # create 信号打开的额外窗口，保持引用防止被回�
 os.environ.setdefault("WEBKIT_DISABLE_COMPOSITING_MODE", "1")
 os.environ.setdefault("WEBKIT_DISABLE_DMABUF_RENDERER", "1")
 
-# L-07：GNOME 里设了 manual 代理时，WebKit 连 127.0.0.1 也会走代理，而浏览器会绕过
-# localhost —— 外壳就白屏 / 报 Could not connect to proxy server。先把本机地址塞进
-# NO_PROXY（给 libsoup 等下游看），WebKit 自身再用 NO_PROXY 模式覆盖（见 main）。
+# GNOME manual 代理下 WebKit 连 127.0.0.1 也走代理而浏览器绕过 localhost，外壳会白屏；先塞
+# NO_PROXY（给 libsoup 等下游看），WebKit 再用 NO_PROXY 模式覆盖（见 main）。
 _NO_PROXY = "127.0.0.1,localhost,::1"
 
 
@@ -63,13 +55,8 @@ def _clean_uri(uri):
 
 
 def is_panel_url(uri, *, port=PANEL_PORT):
-    """严格判断是否「面板自身」URL（S-10）。
-
-    只接受 http/https + 回环 host（127.0.0.1 / localhost / ::1）+ 显式端口
-    （默认 8090）。拒绝 userinfo（``127.0.0.1@evil.com``）、相似域名
-    （``localhost.evil.com`` / ``127.0.0.1.evil.com``）、任意其它端口、非
-    http(s) scheme，以及含空白/控制字符/反斜杠的伪 URL。
-    """
+    """严格判断是否「面板自身」URL：仅 http(s)+回环 host（127.0.0.1/localhost/::1）
+    + 显式端口 8090；拒绝 userinfo、相似域名、其它端口/scheme 及含空白/控制/反斜杠的伪 URL。"""
     text = _clean_uri(uri)
     if not text:
         return False
@@ -89,12 +76,9 @@ def is_panel_url(uri, *, port=PANEL_PORT):
 
 
 def uri_action(uri, *, port=PANEL_PORT):
-    """把导航/新窗口请求分成三类（纯函数，GTK 不可用时也能单测）。
-
-    - ``allow``：面板自身 URL（http(s) + 回环 + 8090）或 ``about:blank``；
-    - ``external``：外部 http(s) URL，交系统浏览器，绝不加载进 WebView；
-    - ``block``：file:/data:/javascript:/blob: 等其它 scheme 与畸形 URL。
-    """
+    """把导航/新窗口请求分三类（纯函数，GTK 不可用时也能单测）：``allow`` = 面板自身
+    URL 或 ``about:blank``；``external`` = 外部 http(s)，交系统浏览器，绝不进 WebView；
+    ``block`` = file:/data:/javascript:/blob: 等其它 scheme 与畸形 URL。"""
     if is_panel_url(uri, port=port):
         return "allow"
     text = _clean_uri(uri)
@@ -109,6 +93,76 @@ def uri_action(uri, *, port=PANEL_PORT):
     if scheme in _PANEL_SCHEMES:
         return "external"
     return "block"
+
+
+def read_panel_token(root=None):
+    """读 ``<root>/scripts/llama.conf.ini`` 的 ``[panel] token``；缺失/读失败/未设置 → 空串。
+    段名/键名不分大小写；跳过 ``#``/``;`` 注释行；行内注释只在「空白 + #/;」处截断；
+    不剥引号（与面板一致，按配置原文比较）；返回值不落日志。"""
+    root = root or os.environ.get("LLAMA_CPP_ROOT") or os.path.dirname(HERE)
+    try:
+        with open(os.path.join(root, "scripts", "llama.conf.ini"),
+                  encoding="utf-8-sig", errors="replace") as fh:
+            lines = fh.read().splitlines()
+    except OSError:
+        return ""
+    in_panel = False
+    for raw in lines:
+        line = raw.strip()
+        if not line or line[0] in "#;":
+            continue
+        if line[0] == "[":
+            in_panel = line.strip("[]").strip().lower() == "panel"
+            continue
+        if not in_panel or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        if key.strip().lower() != "token":
+            continue
+        marker = re.search(r"(?<=\s)[#;]", value)
+        if marker is not None:
+            value = value[:marker.start()]
+        return "" if value.lstrip()[:1] in ("#", ";") else value.strip()
+    return ""
+
+
+def login_url(target_url, token):
+    """面板 URL → 一次性自动登录地址；token 为空或非面板 URL 时原样返回 target。
+    ``<scheme>://<host>:<port>/?token=..&next=..``：next 仅 path 精确 ``/chat`` 保留，其余
+    一律 ``/``；target 的 query 不进 next；原 ``?t=`` 缓存破坏参数附在末尾。"""
+    if not token or not is_panel_url(target_url):
+        return target_url
+    parts = urlsplit(target_url)
+    params = {"token": token, "next": "/chat" if parts.path == "/chat" else "/"}
+    url = "%s://%s/?%s" % (parts.scheme, parts.netloc, urlencode(params, quote_via=quote))
+    bust = parse_qs(parts.query).get("t")
+    return url + ("&t=" + quote(bust[0], safe="") if bust else "")
+
+
+def autologin_url(uri, token):
+    """面板 URL 的自动登录地址；about:blank、非面板、token 为空或已带 token 参数的原样返回。"""
+    if not token or not is_panel_url(uri):
+        return uri
+    if "token" in parse_qs(urlsplit(uri).query):
+        return uri
+    return login_url(uri, token)
+
+
+def redact_uri(uri):
+    """把 URI query 里 ``token`` 参数的值换成 ``***``；非 URL 或无此参数时原样返回。
+    只替换原始 query 里的 ``token=...``，保留其它参数的编码/顺序与 ``#fragment``。"""
+    if not isinstance(uri, str) or "?" not in uri or "token=" not in uri:
+        return uri
+    try:
+        parts = urlsplit(uri)
+    except ValueError:
+        return uri
+    if not parts.scheme and not parts.netloc:
+        return uri
+    head, sep, frag = uri.partition("#")
+    path, mark, query = head.partition("?")
+    query = re.sub(r"(^|&)token=[^&]*", r"\1token=***", query)
+    return path + mark + query + sep + frag
 
 
 def log(msg):
@@ -131,7 +185,7 @@ def already_running():
 
 
 def _proxy_probe():
-    """Gio 解析本机地址时会不会走代理？浏览器绕过 localhost，外壳以前不绕（L-07）。"""
+    """Gio 解析本机地址时会不会走代理？浏览器绕过 localhost，外壳以前不绕。"""
     try:
         from gi.repository import Gio
         proxies = Gio.ProxyResolver.get_default().lookup(CHAT_URL, None)
@@ -200,7 +254,7 @@ def main():
         except Exception as e:
             log("关闭页面缓存失败（忽略）: %r" % (e,))
 
-        # 本机直连：GNOME manual 代理会拦 127.0.0.1，浏览器绕过 localhost 而 WebKit 不绕（L-07）。
+        # 本机直连：GNOME manual 代理会拦 127.0.0.1，浏览器绕过 localhost 而 WebKit 不绕。
         # 不同 WebKit2 版本 API 不同，逐个探测；都失败时还有模块级 NO_PROXY 兜底。
         proxy_mode = "env"
         try:
@@ -246,6 +300,8 @@ def main():
         GLib.set_application_name(TITLE)
 
         log("启动 DISPLAY=%s WAYLAND_DISPLAY=%s" % (os.environ.get("DISPLAY"), os.environ.get("WAYLAND_DISPLAY")))
+        token = read_panel_token()   # 启动时读一次；切换 L1 后重开外壳生效
+        log("访问口令        = " + ("已设置（自动登录）" if token else "未设置"))
 
         win = Gtk.Window(title=TITLE)
         win.set_default_size(1280, 860)
@@ -260,8 +316,7 @@ def main():
             except Exception as e:
                 log("设置图标失败（忽略）: %r" % (e,))
 
-        # 页面 → 外壳 的桥：window.__llamaShell({type:"open-console"|"open-chat"})
-        # 两个页面（聊天 / 控制台）都会注入，切面板不用靠浏览器跳转
+        # 页面 → 外壳 的桥：window.__llamaShell({type:"open-console"|"open-chat"})，两个页面都会注入
         shell_actions = {}
 
         def on_shell_message(_ucm, value):
@@ -305,19 +360,15 @@ def main():
             def open_external(uri):
                 """外部 http(s) 链接交系统浏览器；失败只记日志，绝不回落进 WebView。"""
                 try:
-                    Gtk.show_uri(None, uri, Gdk.CURRENT_TIME)
+                    Gtk.show_uri(None, autologin_url(uri, token), Gdk.CURRENT_TIME)
                     return True
                 except Exception as exc:
                     log("交给系统浏览器失败: %r" % (exc,))
                     return False
 
             def on_create(_view, action):
-                """window.open / target=_blank：只有面板自身 URL 才在 WebView 开新窗。
-
-                外站 http(s) 交系统浏览器；file:/data:/javascript:/blob: 等一律
-                拒绝 —— 不能把外部/本地文件加载进 WebView（S-10）。新窗口用
-                make_view() 创建，因此继承同一套导航/新窗口过滤。
-                """
+                """window.open / target=_blank：仅面板 URL 在 WebView 开新窗；外站 http(s)
+                交系统浏览器，其它 scheme 拒绝；面板 URL 经 autologin_url 补一次性登录参数。"""
                 try:
                     req = action.get_request()
                     uri = req.get_uri() if req else ""
@@ -327,16 +378,16 @@ def main():
                     return None
                 verdict = uri_action(uri)
                 if verdict == "external":
-                    log("新窗口外链交给系统浏览器: " + uri)
+                    log("新窗口外链交给系统浏览器: " + redact_uri(uri))
                     open_external(uri)
                     return None
                 if verdict != "allow":
-                    log("拒绝在 WebView 打开非面板 URL: " + uri)
+                    log("拒绝在 WebView 打开非面板 URL: " + redact_uri(uri))
                     return None
-                log("新窗口打开面板 URL: " + uri)
+                log("新窗口打开面板 URL: " + redact_uri(uri))
                 try:
                     new_view = make_view()
-                    new_view.load_uri(uri)
+                    new_view.load_uri(autologin_url(uri, token))
                     win = Gtk.Window(title=TITLE)
                     win.set_default_size(1000, 800)
                     win.add(new_view)
@@ -355,22 +406,16 @@ def main():
                 return None
 
             def on_fail(_view, _evt, uri, error):
-                log("加载失败 %s: %s" % (uri, getattr(error, "message", error)))
-                # 面板可能比外壳晚几秒才起来：自动重试，别留一个死掉的错误页。
-                # 桌面入口现在会先起面板，但手动启动/重启面板时也会走到这里。
+                log("加载失败 %s: %s" % (redact_uri(uri), getattr(error, "message", error)))
+                # 面板可能比外壳晚几秒才起来：自动重试，别留死掉的错误页；手动重启面板也会走到这里。
                 fail_tries["n"] += 1
                 if fail_tries["n"] <= 20:
                     GLib.timeout_add_seconds(
                         2, lambda: (_view.load_uri(uri), False)[1])
 
             def on_decide(view, decision, decision_type):
-                """主框架导航白名单：只允许面板自身 URL 与 about:blank（S-10）。
-
-                严格用 urlsplit 校验 scheme/host/port（见 is_panel_url/uri_action），
-                不再用 ``http://127.0.0.1`` 字符串前缀匹配。外部 http(s) 交系统
-                浏览器；file:/data:/javascript:/blob: 等其它 scheme 一律 ignore。
-                聊天页是单页应用：任何外部导航都会把界面顶掉且无法返回。
-                """
+                """主框架导航白名单：只允许面板自身 URL 与 about:blank（严格 urlsplit 校验
+                scheme/host/port）；外部 http(s) 交系统浏览器，其它 scheme ignore，防顶掉单页界面。"""
                 try:
                     if decision_type != WebKit.PolicyDecisionType.NAVIGATION_ACTION:
                         return False
@@ -384,10 +429,10 @@ def main():
                         return False
                     decision.ignore()
                     if verdict == "external":
-                        log("外部导航交给系统浏览器: " + uri)
+                        log("外部导航交给系统浏览器: " + redact_uri(uri))
                         open_external(uri)
                     else:
-                        log("拦截非白名单导航: " + uri)
+                        log("拦截非白名单导航: " + redact_uri(uri))
                     return True
                 except Exception as exc:
                     log("decide-policy 异常: %r" % (exc,))
@@ -403,7 +448,7 @@ def main():
             return v
 
         chat = make_view()
-        chat.load_uri(CHAT_URL + "?t=" + str(int(time.time())))
+        chat.load_uri(login_url(CHAT_URL + "?t=" + str(int(time.time())), token))
         console = make_view()
         console_state = {"loaded": False}
 
@@ -414,17 +459,11 @@ def main():
         nb.append_page(console, Gtk.Label(label="控制台"))
 
         def ensure_console_loaded():
-            """控制台页首次真正需要时才 load_uri（省内存）。
-
-            以前只在 switch-page 里加载：启动后不点「控制台」直接点「浮出」，
-            浮出去的 WebView 是空白页；浮出状态下点「刷新」也只会刷聊天页（F-06 / GTK-01）。
-            切页 / 浮出 / 浮出状态刷新都先走这里；已加载过就什么都不做，避免重复 load
-            把控制台的页面状态刷掉。
-            """
+            """控制台页首次真正需要时才 load（省内存）；切页/浮出/浮出刷新都走这里，已加载不重复 load。"""
             if console_state["loaded"]:
                 return
             console_state["loaded"] = True
-            console.load_uri(CONSOLE_URL)
+            console.load_uri(login_url(CONSOLE_URL, token))
             log("加载控制台")
 
         def on_switch(_nb, _page, idx):

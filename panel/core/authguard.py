@@ -4,10 +4,11 @@
 白名单。这一层针对的是「同一台机器上的其它账户/进程」，不是公网访问：
 面板只监听 127.0.0.1，远程请用 SSH 端口转发。
 
-配了 `[panel] token = ...` 之后：
+配了 `[panel] token = ...` 之后（L1 请求/生效时由 `core.l1auth` 自动生成）：
 
-* 浏览器：访问 `http://127.0.0.1:8090/?token=<口令>` 一次，服务端种一个
-  HttpOnly cookie，之后正常用；口令不会再出现在后续 URL 里。
+* 浏览器：访问 `http://127.0.0.1:8090/?token=<口令>&next=<站内路径>` 一次，页面
+  路由校验通过后回 303 + HttpOnly cookie 并跳到 `safe_next` 白名单内的路径，口令
+  不会留在地址栏里；启动器用 `login_url()` 构造这个自动登录地址。
 * 脚本：带 `X-Panel-Token: <口令>` 或 `Authorization: Bearer <口令>`。
 
 **明确边界**：这是「共享主机上不让人随手调 API」，不是面向公网的认证方案
@@ -18,6 +19,8 @@ from __future__ import annotations
 import hmac
 import html
 import os
+import secrets
+import threading
 import urllib.parse
 from pathlib import Path
 
@@ -27,6 +30,12 @@ COOKIE_NAME = "llama_panel_token"
 COOKIE_MAX_AGE = 7 * 24 * 3600
 
 _TOKEN_CACHE = {"key": None, "token": ""}
+_ENSURE_LOCK = threading.Lock()
+_SAFE_NEXT_PATHS = frozenset({"/", "/chat", "/chat.html", "/index.html"})
+
+
+class TokenError(RuntimeError):
+    """访问口令自动生成/写入失败；消息里不含口令本体。"""
 
 
 def token_of(values: dict) -> str:
@@ -51,6 +60,46 @@ def panel_token() -> str:
             _TOKEN_CACHE["token"] = ""
         _TOKEN_CACHE["key"] = key
     return _TOKEN_CACHE["token"]
+
+
+def _err_text(exc: BaseException, secret: str = "") -> str:
+    """错误摘要：去掉可能夹带的口令本体，并限制长度。"""
+    text = str(exc) or type(exc).__name__
+    if secret:
+        text = text.replace(secret, "***")
+    return text[:300]
+
+
+def ensure_token(token_factory=None) -> str:
+    """返回现有的 [panel] token；没有就自动生成、写入配置并复读校验。
+
+    已有口令（显式配置或之前自动生成）永不覆盖。生成/写入/复读失败一律抛
+    TokenError，消息不含口令本体。串行执行，避免并发切换各自生成出不同口令。
+    """
+    with _ENSURE_LOCK:
+        existing = panel_token()
+        if existing:
+            return existing
+        factory = token_factory or (lambda: secrets.token_urlsafe(32))
+        try:
+            candidate = str(factory() or "").strip()
+        except Exception as exc:  # noqa: BLE001
+            raise TokenError(f"无法自动生成访问口令（[panel] token）：{_err_text(exc)}") from None
+        if not candidate:
+            raise TokenError("无法自动生成访问口令（[panel] token）：生成结果为空")
+        try:
+            from config import update_conf
+            update_conf({"panel": {"token": candidate}})
+            # 强制丢弃旧缓存再读回：mtime+size 可能因文件系统精度而不变。
+            _TOKEN_CACHE["key"] = None
+            _TOKEN_CACHE["token"] = ""
+            reread = panel_token()
+        except Exception as exc:  # noqa: BLE001
+            raise TokenError(
+                f"无法自动生成访问口令（[panel] token）：{_err_text(exc, candidate)}") from None
+        if reread != candidate:
+            raise TokenError("无法自动生成访问口令（[panel] token）：写入后读回不一致")
+        return reread
 
 
 def _lower_headers(headers) -> dict:
@@ -114,6 +163,24 @@ def check(token: str, headers, query=None) -> bool:
 
 def cookie_header(token: str) -> str:
     return f"{COOKIE_NAME}={urllib.parse.quote(token)}; Path=/; Max-Age={COOKIE_MAX_AGE}; HttpOnly; SameSite=Lax"
+
+
+def safe_next(raw) -> str:
+    """登录后跳转目标：只认站内精确白名单路径，缺省/其它一律回根页面。"""
+    if isinstance(raw, (list, tuple)):
+        raw = raw[0] if raw else ""
+    return raw if isinstance(raw, str) and raw in _SAFE_NEXT_PATHS else "/"
+
+
+def login_url(base_url: str, next: str = "/") -> str:  # noqa: A002 - 参数名与 next 路由字段一致
+    """构造浏览器自动登录地址：有 token 带一次性 query，无 token 只回站内路径。"""
+    base = str(base_url or "").rstrip("/")
+    target = safe_next(next)
+    token = panel_token()
+    if not token:
+        return base + target
+    query = urllib.parse.urlencode({"token": token, "next": target})
+    return f"{base}/?{query}"
 
 
 def _home_roots() -> list[str]:
