@@ -225,8 +225,11 @@ class TemplateToolTest(unittest.TestCase):
         return dest, out
 
     def _run_generated_tests(self, dest):
+        # CI 的 Windows 默认 stdout 编码是 cp1252：模板的问候语含中文，用 UTF-8 子进程环境避免误报。
+        env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
         done = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "tests"],
-                              cwd=str(dest), capture_output=True, text=True, timeout=30)
+                              cwd=str(dest), capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=30, env=env)
         self.assertEqual(done.returncode, 0, done.stderr[-800:])
 
     def test_create_python_cli(self):
