@@ -127,6 +127,37 @@ export async function runSelectionMode(session, args) {
     strong: !!document.querySelector("#thread strong"),
     busy: !!(window.activeConvBusy && window.activeConvBusy()),
     selLen: String(window.getSelection() || "").length }))()`);
+  // ---------- E：选中等待状态（Prefill 标签+百分比）→ 首 token 改状态标签/进度 ----------
+  await beginTurn("选区测试四：等待状态");
+  await waitFor(`(() => { const b = document.querySelectorAll("#thread .row.assistant .bub");
+    const last = b[b.length - 1]; const p = last && last.querySelector(".turn-pending");
+    return !!(p && /正在处理上下文（Prefill）/.test(p.textContent || "")); })()`, 9000);
+  out.pendingSelected = await js(`(() => {
+    const b = document.querySelectorAll("#thread .row.assistant .bub");
+    const p = b[b.length - 1].querySelector(".turn-pending");
+    const r = document.createRange(); r.selectNodeContents(p);
+    const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
+    return { text: sel.toString(), rawLen: p.textContent.length };
+  })()`);
+  await sleep(200);
+  out.pendingDuring = await selState();
+  await waitFor(`(() => { const ms = (window.conv().messages || []).filter((m) => m.role === "assistant");
+    const last = ms[ms.length - 1] || {};
+    return !(window.activeConvBusy && window.activeConvBusy()) && /STREAM-D-END/.test(String(last.content || "")); })()`, 30000);
+  await sleep(800);
+  out.pendingAfterEnd = await selState();
+  await sleep(1500);
+  out.pendingAfterIdle = await selState();
+  await ev(`(() => { const s = window.getSelection(); if (s) s.removeAllRanges(); return true; })()`);
+  await sleep(900);
+  out.pendingAfterCollapse = await js(`(() => {
+    const b = document.querySelectorAll("#thread .row.assistant .bub");
+    const last = b[b.length - 1];
+    const p = last ? last.querySelector(".turn-pending") : null;
+    return { pendingText: p ? p.textContent : "", hasPending: !!p,
+      selLen: String(window.getSelection() || "").length,
+      busy: !!(window.activeConvBusy && window.activeConvBusy()) };
+  })()`);
   out.clientErrors = clientErrors.slice(0, 8);
   console.log(JSON.stringify(out));
   return 0;

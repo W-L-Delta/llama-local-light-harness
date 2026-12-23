@@ -44,7 +44,9 @@ def _markdown_chunks():
 
 class BrowserChatSelectionCase(BrowserSmokeBase):
     def test_selected_chat_text_survives_stream_end_and_rerender(self):
-        self._reset(scripts=[_chunks("A"), _chunks("B"), _markdown_chunks()], delay=0.2)
+        # 每个回合首 token 前停 0.8s：既让场景 E 能选到等待状态，也不影响其它场景（都在等首字）。
+        self._reset(scripts=[_chunks("A"), _chunks("B"), _markdown_chunks(), _chunks("D")],
+                    delay=0.2, delay_before=0.8)
         # 预置一条历史提问 + 一条历史回答（供场景 A 在流式输出中选中），并设置会话标题。
         ws = str(self.ws).replace("\\", "/")
         index = {"v": 1, "settings": {}, "activeWs": "w1", "activeConv": "c1",
@@ -61,7 +63,7 @@ class BrowserChatSelectionCase(BrowserSmokeBase):
         (self.data / "session-messages" / "c1.json").write_text(
             json.dumps(msgs, ensure_ascii=False), encoding="utf-8")
 
-        payload = self._run_smoke("selection", "/chat")
+        payload = self._run_smoke("selection", "/chat", extra=("--timeout", "70000"))
         self.assertEqual(payload.get("clientErrors"), [], payload.get("clientErrors"))
 
         # ---- 场景 A：流式过程中选旧回答 ----
@@ -123,6 +125,27 @@ class BrowserChatSelectionCase(BrowserSmokeBase):
                          "选区收起后不应还停在原始 markdown: %r" % (after_collapse,))
         self.assertEqual(after_collapse.get("selLen"), 0, after_collapse)
         self.assertFalse(after_collapse.get("busy"), after_collapse)
+
+        # ---- 场景 E：选中「正在处理上下文（Prefill）…」等待状态 → 首 token 时 status 改标签/进度 ----
+        pending_selected = (payload.get("pendingSelected") or {}).get("text") or ""
+        pending_selected = pending_selected.strip()
+        self.assertIn("正在处理上下文（Prefill）", pending_selected,
+                      "应选中等待状态文字: %r" % (payload.get("pendingSelected"),))
+        self.assertEqual(((payload.get("pendingDuring") or {}).get("text") or "").strip(), pending_selected,
+                         "等待状态选中后立刻丢了: %r" % (payload.get("pendingDuring"),))
+        pending_after = payload.get("pendingAfterEnd") or {}
+        # 后面追加了流式内容，selectNodeContents 的 Range.toString() 可能多一个块尾换行；
+        # 比较 strip 后内容仍一致即选区文字保持（节点未丢失）。
+        self.assertEqual((pending_after.get("text") or "").strip(), pending_selected,
+                         "首 token/回合结束把等待状态选区清掉了: %r" % (pending_after,))
+        self.assertTrue(pending_after.get("connected") and pending_after.get("inThread"), pending_after)
+        self.assertEqual(((payload.get("pendingAfterIdle") or {}).get("text") or "").strip(), pending_selected,
+                         "等待状态选区空闲后丢了: %r" % (payload.get("pendingAfterIdle"),))
+        pending_after_collapse = payload.get("pendingAfterCollapse") or {}
+        self.assertEqual(pending_after_collapse.get("selLen"), 0, pending_after_collapse)
+        self.assertNotIn("正在处理上下文（Prefill）",
+                         (pending_after_collapse.get("pendingText") or ""),
+                         "选区收起后等待状态应已切到最新内容或移除: %r" % (pending_after_collapse,))
 
 
 if __name__ == "__main__":
