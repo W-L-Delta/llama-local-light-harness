@@ -49,7 +49,7 @@ from config import (
     update_conf,
     resolve_path,
 )
-from core import approval, authguard, modellook, sandbox, shellguard
+from core import approval, authguard, l1auth, modellook, sandbox, shellguard
 from core.panelpaths import (
     SCRIPTS,
     LOGS,
@@ -182,6 +182,7 @@ BODY_LIMITS = {
 }
 PANEL_PORT = 8090
 SERVER: ThreadingHTTPServer | None = None
+PAGE_PATHS = frozenset({"/", "/index.html", "/chat", "/chat.html"})
 
 
 def vendor_file(rel: str) -> Path:
@@ -256,18 +257,23 @@ class Handler(OpsMixin, PanelHTTPBase):
         path = parsed.path
         query = urllib.parse.parse_qs(parsed.query)
 
-        # 浏览器一次性引导：/?token=xxx 校验通过后种 cookie，之后口令不再出现在 URL 里
-        extra: list[tuple[str, str]] = []
-        token = authguard.panel_token()
-        if token and query.get("token") and authguard.check(token, {}, query):
-            extra.append(("Set-Cookie", authguard.cookie_header(token)))
+        # 自动登录引导：页面路由带有效 ?token= 时，只回 303 + Set-Cookie 跳到白名单
+        # 内的站内路径（口令不再留在地址栏/历史记录），不再带 token 继续渲染页面。
+        # API 与静态资源带 query token 仍由 _guard 放行后正常返回。
+        if path in PAGE_PATHS:
+            token = authguard.panel_token()
+            if token and query.get("token") and authguard.check(token, {}, query):
+                return self._send(303, b"", "text/plain; charset=utf-8", [
+                    ("Set-Cookie", authguard.cookie_header(token)),
+                    ("Location", authguard.safe_next(query.get("next"))),
+                ])
 
         if path in ("/", "/index.html"):
             try:
                 body = UI_FILE.read_bytes()
             except OSError:
                 return self._error("ui.html 缺失", 500)
-            return self._send(200, body, "text/html; charset=utf-8", extra)
+            return self._send(200, body, "text/html; charset=utf-8")
         if path in ("/chat", "/chat.html"):
             try:
                 body = (ROOT / "web" / "chat.html").read_bytes()
@@ -387,11 +393,18 @@ def main():
     if not LAUNCHER.exists():
         log(f"警告: 找不到 {LAUNCHER}，启动/重启会失败")
 
+    # L1 保留网络：请求/实际生效为 L1 时自动准备访问口令；失败只告警不阻断启动
+    # （工具守卫会拒绝未带 token 的 L1 工具，此间可改回 L2/L3 或修好配置后重试）。
+    try:
+        l1auth.ensure_for_current()
+    except (authguard.TokenError, l1auth.L1AuthError) as exc:
+        log("警告: " + str(exc))
+
     # 单实例：已经有一个面板在跑，就只把浏览器叫出来。
     if panel_running(args.host, PANEL_PORT):
         log(f"面板已在运行: {url}")
         if args.open:
-            open_browser(url)
+            open_browser(authguard.login_url(url, "/"))
         return 0
 
     try:
@@ -420,14 +433,14 @@ def main():
     log(f"配置: {CONF}")
     log(f"服务: {url}")
     if authguard.panel_token():
-        log("鉴权: 已启用 [panel] token（浏览器首次用 /?token=... 进入）")
+        log("鉴权: 已启用 [panel] token（浏览器自动登录；也可 /?token=... 进入）")
     else:
         _auth_warn = authguard.warning()
         if _auth_warn:
             log("提示: " + _auth_warn)
     log("Ctrl+C 停止")
     if args.open:
-        threading.Timer(0.6, lambda: open_browser(url)).start()
+        threading.Timer(0.6, lambda: open_browser(authguard.login_url(url, "/"))).start()
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

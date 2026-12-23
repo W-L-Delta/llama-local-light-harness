@@ -4,6 +4,7 @@ from __future__ import annotations
 import ctypes
 import json
 import os
+import re
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -12,6 +13,12 @@ from core.panelpaths import IS_WIN, log
 from core.systemd import systemd_scope, unit_state  # noqa: F401  （兼容旧导入）
 
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+_TOKEN_QUERY_RE = re.compile(r"(?i)([?&]token=)[^&#]*")
+
+
+def redact_url(url: str) -> str:
+    """日志脱敏：URL query 里的 token 值替换为 ***（不改真正打开的地址）。"""
+    return _TOKEN_QUERY_RE.sub(r"\1***", str(url or ""))
 
 def panel_running(host: str, port: int) -> bool:
     """面板是否在跑。
@@ -35,9 +42,9 @@ def open_browser(url: str) -> None:
     try:
         import webbrowser
         webbrowser.open(url)
-        log(f"已请求浏览器打开: {url}")
+        log(f"已请求浏览器打开: {redact_url(url)}")
     except Exception as exc:  # noqa: BLE001
-        log(f"打开浏览器失败: {exc}")
+        log(f"打开浏览器失败: {redact_url(str(exc))}")
 
 
 def http_json(url: str, timeout: float = 2.0, payload=None):

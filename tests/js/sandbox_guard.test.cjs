@@ -1,17 +1,19 @@
 // sandbox_guard.test.cjs —— 控制台沙箱状态行为：L1 完整风险链与 Linux seccomp 架构提示
 //
 // 用 node + vm + 最小 DOM stub 跑真实 sandbox.js：
-//   - L1 状态行与降级确认框带完整链条（127.0.0.1:8090 / 默认无 token 等于控制面 / L2-L3 / token）
+//   - L1 状态行与降级确认框带新边界（仍不隔离网络 / 127.0.0.1:8090 / 自动生成 token + 自动登录 /
+//     沙箱内读不到 / L2-L3 / 共享主机），旧「未设 token 等同控制面」不再出现
 //   - 非 x86_64 Linux 的状态行显示 seccomp 架构警告（关沙箱也显示）；x86_64 与 Windows 不显示
-//   - aarch64 请求 L2 降级 L1 时：架构警告 + L1 风险链 + probe 原因同时出现
+//   - aarch64 请求 L2 降级 L1 时：架构警告 + L1 自动口令提示 + probe 原因同时出现
 "use strict";
 
 const {
   test, ok, makeEnv, consoleSandbox, load, report,
 } = require("../_audit_console_env.cjs");
 
-const L1_NEEDLES = ["不隔离网络", "127.0.0.1:8090", "控制面", "自行批准待审批操作",
-  "L2/L3", "[panel] token"];
+const L1_NEEDLES = ["不隔离网络", "127.0.0.1:8090", "自动生成", "自动登录",
+  "沙箱内读不到", "L2/L3", "共享主机", "[panel] token"];
+const L1_OLD = ["等同于控制面", "默认无 token", "自行批准待审批操作", "改配置/会话"];
 const ARCH_NEEDLES = ["seccomp 系统调用表", "x86_64", "L2/L3", "setsid/setpgid", "Landlock"];
 
 function makeSandboxEnv(extra) {
@@ -50,6 +52,12 @@ function assertContains(text, needles, label) {
   }
 }
 
+function assertAbsent(text, needles, label) {
+  for (const s of needles) {
+    ok(!text.includes(s), label + " 不应残留旧表述：" + s + "；实际：" + text);
+  }
+}
+
 (async () => {
   await test("L1 状态行显示完整风险链", async () => {
     const { env, ctx } = makeSandboxEnv();
@@ -57,7 +65,9 @@ function assertContains(text, needles, label) {
     const box = env.get("sandboxReasons");
     ok(box.style.display === "", "L1 提醒行应可见");
     assertContains(box.textContent, L1_NEEDLES, "L1 状态行");
+    assertAbsent(box.textContent, L1_OLD, "L1 状态行");
     ok(box.textContent.includes("L1"), "应说明 L1 的 shell");
+    ok(box.textContent.includes("仍可访问本机回环"), "应说明 L1 仍可访问本机回环");
   });
 
   await test("x86_64 Linux 无架构警告；非 x86_64 Linux 关闭沙箱时也显示架构警告", async () => {
@@ -91,6 +101,7 @@ function assertContains(text, needles, label) {
     await ctx.sandboxAcceptRisk();
     ok(seen.length === 1, "sandboxAcceptRisk 应弹一次确认，实际：" + seen.length);
     assertContains(seen[0], L1_NEEDLES, "降级确认框");
+    assertAbsent(seen[0], L1_OLD, "降级确认框");
   });
 
   await test("Windows 状态（无 details.arch）不显示架构警告", async () => {

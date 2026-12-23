@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
 """P2 前端安全文案 / 初值 / 动态接管守卫（S-04 / S-05=F-10 / F-01 / F-05）。
 
-- S-04：控制台必须明确「L1 只做文件隔离、不隔离网络；Linux L1 的 shell 可访问本机面板 API」，
-  但**不改变 L1 语义**（只加提示，不改后端/沙箱级别）；
+- S-04：控制台必须明确「L1 只做文件隔离、仍不隔离网络；Linux L1 的 shell 仍可访问本机回环 API；
+  L1 生效时自动生成 [panel] token 并自动登录，沙箱内读不到该口令，要网络隔离用 L2/L3」；
+  L1 的级别名仍是「文件隔离」，旧「默认未设 token 等同控制面」的说明不再出现；
 - S-05/F-10：聊天页 never 文案对齐 C 方案（工作区内写/删/shell 不问；仅越界路径+超限强制确认），
   聊天 UI ↔ i18n 词表 ↔ 硬编码 ALLOW ↔ 后端注释一致，旧 B 文案不再出现；
 - F-01：动态节点打上 `data-i18n-dynamic`，避免 I18N.apply 覆盖；
@@ -31,9 +32,15 @@ APPROVAL_PY = (ROOT / "panel" / "core" / "approval.py").read_text(encoding="utf-
 SHELLGUARD_PY = (ROOT / "panel" / "core" / "shellguard.py").read_text(encoding="utf-8")
 
 L1_WARNING = (
-    "文件隔离仅限制文件访问、不隔离网络；Linux 下 L1 的 shell 可访问本机面板 API"
-    "（127.0.0.1:8090）：默认未设 [panel] token 时等同于控制面，可改配置/会话或自行批准"
-    "待审批操作；需要网络隔离请用 L2/L3，共享主机请设置 [panel] token。"
+    "L1 只做文件隔离、不隔离网络：Linux 下 L1 的 shell 仍可访问本机回环（含面板 API "
+    "127.0.0.1:8090）。L1 生效时面板会自动生成访问口令 [panel] token（已有显式值则保留）"
+    "并让浏览器自动登录；沙箱内读不到该口令，L1 调面板 API 需要凭据。需要网络隔离仍请用 "
+    "L2/L3，共享主机仍建议自设 [panel] token。"
+)
+# 旧「未设 token 等同控制面」表述的识别片段；新提示与文档里都不应再出现。
+OLD_L1_PHRASES = (
+    "等同于控制面", "默认未设 [panel] token", "默认无 token 时等于控制面",
+    "默认未设 token", "自行批准待审批操作",
 )
 ARCH_WARNING = (
     "当前 Linux 架构 {arch} 没有 seccomp 系统调用表：L2/L3 不可用（会报「seccomp 不支持当前架构」），"
@@ -90,7 +97,7 @@ class NeverCopyTest(unittest.TestCase):
 
 
 class SandboxRiskCopyTest(unittest.TestCase):
-    """S-04：控制台明确 L1 风险（仅文件隔离、不隔离网络；Linux L1 shell 可达面板 API 且默认无 token 等于控制面）。"""
+    """S-04：控制台明确 L1 边界（仅文件隔离、仍不隔离网络；自动生成 token + 自动登录，沙箱读不到，要隔离用 L2/L3）。"""
 
     def test_console_html_shows_l1_warning(self):
         # 控制台改版把静态风险说明收进问号圈的 title；data-i18n-title 负责语言切换。
@@ -100,12 +107,20 @@ class SandboxRiskCopyTest(unittest.TestCase):
         m = re.search(r'"%s"\s*:\s*"([^"]+)"' % re.escape(L1_WARNING), I18N_EN)
         self.assertIsNotNone(m, "缺 L1 风险提示英文词条")
         en = m.group(1)
-        for needle in ("not the network", "panel API", "127.0.0.1:8090", "control plane",
-                       "approve", "L2/L3", "[panel] token"):
+        self.assertNotRegex(en, r"[\u4e00-\u9fff]", "英文词条不能残留中文")
+        for needle in ("does not isolate the network", "panel API", "127.0.0.1:8090",
+                       "auto-generates", "access token", "auto-login", "sandbox cannot read",
+                       "L2/L3", "[panel] token", "shared hosts"):
             self.assertIn(needle, en)
-        for needle in ("127.0.0.1:8090", "控制面", "自行批准待审批操作", "L2/L3", "共享主机",
-                       "[panel] token"):
+        for needle in ("不隔离网络", "127.0.0.1:8090", "自动生成", "自动登录",
+                       "沙箱内读不到", "L2/L3", "共享主机", "[panel] token"):
             self.assertIn(needle, L1_WARNING)
+        for old in OLD_L1_PHRASES:
+            self.assertNotIn(old, L1_WARNING, "中文 L1 提示仍残留旧表述：" + old)
+            self.assertNotIn(old, en, "英文词条不应带旧中文表述：" + old)
+        # 旧英文「未设 token 等同控制面」的说法不能留
+        self.assertNotIn("equivalent to the control plane", en)
+        self.assertNotIn("control plane", en)
 
     def test_sandbox_js_repeats_warning_in_status_and_accept_confirm(self):
         self.assertIn(L1_WARNING, SANDBOX_JS)
@@ -115,17 +130,26 @@ class SandboxRiskCopyTest(unittest.TestCase):
         self.assertGreaterEqual(SANDBOX_JS.count("T(L1_WARNING)"), 2)
 
     def test_l1_semantics_unchanged_in_level_table(self):
-        # L1 仍是「文件隔离」级别，不改成 L2/网络隔离（S-04 只改提示，不改语义）
+        # L1 仍是「文件隔离」级别，不改成 L2/网络隔离（只改提示与自动口令，不改级别语义）
         self.assertIn('L1: "文件隔离"', SANDBOX_JS)
         self.assertIn('"文件隔离": "File isolation"', I18N_EN)
         self.assertIn('data-i18n="文件隔离"', UI_HTML)
         self.assertIn('<option value="L1"', UI_HTML)
 
     def test_old_l1_warning_replaced_everywhere(self):
-        old = "默认无 token 时等于控制面）。"
+        docs = [ROOT / "docs" / "CONFIG.md", ROOT / "docs" / "USAGE.md",
+                ROOT / "docs" / "TOOLS.md", ROOT / "docs" / "ARCHITECTURE.md",
+                ROOT / "scripts" / "llama.conf.example.ini"]
+        targets = [("sandbox.js", SANDBOX_JS), ("ui.html", UI_HTML),
+                   ("i18n-en-console.js", I18N_EN)]
+        for path in docs:
+            targets.append((path.name, path.read_text(encoding="utf-8")))
+        for name, text in targets:
+            for old in OLD_L1_PHRASES:
+                self.assertNotIn(old, text, f"{name} 仍残留旧 L1 提示：{old}")
         for name, text in (("sandbox.js", SANDBOX_JS), ("ui.html", UI_HTML),
                            ("i18n-en-console.js", I18N_EN)):
-            self.assertNotIn(old, text, f"{name} 仍残留旧 L1 提示")
+            self.assertIn(L1_WARNING, text, f"{name} 缺新 L1 提示")
 
     def test_arch_warning_key_and_english_table(self):
         """L5：非 x86_64 Linux 的 seccomp 架构警告必须与英文词条完全一致。"""

@@ -19,7 +19,7 @@ using System.Windows.Forms;
 
 namespace LlamaChat
 {
-    internal static class Program
+    internal static partial class Program
     {
         // 项目根目录：从 exe 所在目录向上找，直到发现 panel/app.py
         internal static string FindRoot()
@@ -36,6 +36,10 @@ namespace LlamaChat
         internal static readonly string PanelRoot = Path.Combine(Root, "panel");
         internal const string ChatUrl = "http://127.0.0.1:8090/chat";
         internal const string ConsoleUrl = "http://127.0.0.1:8090";
+        // WebView2 导航用：每次现读 token 拼自动登录地址（token 为空时就是基础 URL，行为不变）。
+        // ChatUrl / ConsoleUrl 继续保持基础常量，供 /api/exit 等 API 拼接与探活使用。
+        internal static string ChatNavUrl { get { return LoginUrlFor(ChatUrl, ConfToken()); } }
+        internal static string ConsoleNavUrl { get { return LoginUrlFor(ConsoleUrl, ConfToken()); } }
         // 探活用轻量接口：/api/state 要跑 nvidia-smi、读模型头，冷启动可能超过 1.2s 超时
         internal const string PingUrl = "http://127.0.0.1:8090/api/ping";
         internal const string HealthUrl = "http://127.0.0.1:8080/health";
@@ -338,6 +342,10 @@ namespace LlamaChat
         internal static void OpenExternal(string url)
         {
             if (string.IsNullOrWhiteSpace(url)) return;
+            // 系统浏览器没有 WebView2 的登录 cookie：面板链接在 token 非空时先换成自动登录地址，
+            // 仍要经过下面的 scheme 白名单；非面板链接/无 token 原样不动。
+            string token = ConfToken();
+            if (token.Length > 0) url = LoginUrlFor(url, token);
             Uri uri;
             if (!Uri.TryCreate(url, UriKind.Absolute, out uri)) return;
             string scheme = uri.Scheme.ToLowerInvariant();
@@ -468,14 +476,7 @@ namespace LlamaChat
         {
             if (string.IsNullOrEmpty(uri)) return false;
             if (string.Equals(uri, "about:blank", StringComparison.OrdinalIgnoreCase)) return true;
-            try
-            {
-                var u = new Uri(uri);
-                if (u.Scheme != Uri.UriSchemeHttp) return false;
-                if (u.Port != 8090) return false;
-                string host = u.Host.ToLowerInvariant();
-                return host == "127.0.0.1" || host == "localhost" || host == "::1";
-            }
+            try { return IsPanelHttpUri(new Uri(uri)); }
             catch { return false; }
         }
 

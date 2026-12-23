@@ -4,6 +4,7 @@ import sys
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 try:  # `-m unittest tests.x`（包模式）与 `discover -s tests`（tests 目录在 sys.path）两种入口都可用
     from tests._console import console_en
@@ -83,7 +84,10 @@ class SandboxApiTest(unittest.TestCase):
         from api import post_sys
         calls = []
         class H:
-            def _json(self, obj, status=200):
+            def __init__(self):
+                self.extras = []
+            def _json(self, obj, status=200, extra=None):
+                self.extras.append(extra)
                 return obj
             def _error(self, msg, status=400):
                 self.err = (msg, status)
@@ -92,10 +96,15 @@ class SandboxApiTest(unittest.TestCase):
             set_requested_level=lambda level: calls.append(("set", level)) or {"requested": level},
             accept_downgrade=lambda: calls.append(("accept", None)) or {"effective": "L2"},
         ))
-        self.assertEqual(post_sys.post_14b_sandbox_config(H(), "/api/sandbox", {"level": "L2"}, fake),
-                         {"requested": "L2"})
-        self.assertEqual(post_sys.post_14c_sandbox_accept(H(), "/api/sandbox/accept", {}, fake),
-                         {"effective": "L2"})
+        # 路由只测转发：口令准备走真实配置/能力探测会随环境变化，这里固定为空。
+        with mock.patch.object(post_sys.l1auth, "ensure_for_level", return_value=""), \
+                mock.patch.object(post_sys.l1auth, "ensure_for_current", return_value=""):
+            self.assertEqual(
+                post_sys.post_14b_sandbox_config(H(), "/api/sandbox", {"level": "L2"}, fake),
+                {"requested": "L2"})
+            self.assertEqual(
+                post_sys.post_14c_sandbox_accept(H(), "/api/sandbox/accept", {}, fake),
+                {"effective": "L2"})
         self.assertEqual(calls, [("set", "L2"), ("accept", None)])
 
 

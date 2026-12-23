@@ -1,7 +1,7 @@
 """系统/工程类接口：启动、会话、池外配置、工具、信任、保活、退出。"""
 from __future__ import annotations
 
-from core import asks
+from core import asks, authguard, l1auth
 from .post_session_authority import post_session_perm, post_workspaces
 from .post_sys_files import (
     _inside_any,
@@ -140,22 +140,43 @@ def post_14_tools_config(h, path, payload, A):
         return h._error(str(exc), 400)
 
 
+def _l1_token_error(exc: BaseException) -> str:
+    return f"无法为 L1 自动生成访问口令：{exc}；请检查配置写入权限，或改用 L2/L3"
+
+
+def _cookie_extra(token: str):
+    return [("Set-Cookie", authguard.cookie_header(token))] if token else None
+
+
 def post_14b_sandbox_config(h, path, payload, A):
     if not isinstance(payload, dict) or "level" not in payload:
         return h._error("需要 {level: off|L1|L2|L3}", 400)
+    # 切到 L1 前先生成口令并写盘：失败就不改级别，避免出现「L1 生效却无口令」。
     try:
-        return h._json(A.sandbox.set_requested_level(payload.get("level")))
+        l1auth.ensure_for_level(payload.get("level"))
+    except (authguard.TokenError, l1auth.L1AuthError) as exc:
+        return h._error(_l1_token_error(exc), 400)
+    try:
+        out = A.sandbox.set_requested_level(payload.get("level"))
     except ValueError as exc:
         return h._error(str(exc), 400)
     except Exception as exc:  # noqa: BLE001
         return h._error(f"沙箱状态探测失败：{exc}", 500)
+    # 同一响应给当前浏览器种 cookie：切到 L1 后无需手动登录。
+    return h._json(out, extra=_cookie_extra(authguard.panel_token()))
 
 
 def post_14c_sandbox_accept(h, path, payload, A):
     try:
-        return h._json(A.sandbox.accept_downgrade())
+        out = A.sandbox.accept_downgrade()
     except Exception as exc:  # noqa: BLE001
         return h._error(f"沙箱风险确认失败：{exc}", 500)
+    # 确认降级后实际级别可能变成 L1（保留网络）：此时自动生成口令并种 cookie。
+    try:
+        token = l1auth.ensure_for_current()
+    except (authguard.TokenError, l1auth.L1AuthError) as exc:
+        return h._error(_l1_token_error(exc), 400)
+    return h._json(out, extra=_cookie_extra(token))
 
 
 def post_16_recommend(h, path, payload, A):
