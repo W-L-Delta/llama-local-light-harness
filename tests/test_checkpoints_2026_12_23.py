@@ -305,6 +305,25 @@ class AutoSnapshotUndoTest(_Base):
         self.assertIn(r1["id"], out2)
         self.assertEqual((self.ws / "a.txt").read_text(encoding="utf-8"), "v1")
 
+    def test_same_timestamp_snapshots_latest_is_newest(self):
+        # 快 Linux/CI 上两次快照可能同毫秒；created_at 必须严格递增，latest 才是后一份（不能靠随机 id 破平局）。
+        self.make("a.txt", "v1")
+        base = round(time.time(), 3)
+        old_last = checkpoints._LAST_CREATED_AT
+        try:
+            checkpoints._LAST_CREATED_AT = 0.0
+            with mock.patch.object(checkpoints.time, "time", return_value=base):
+                r1 = self.snap("write_file", {"path": "a.txt"})
+                tools_fs._tool_write_file({"path": "a.txt", "content": "v2"}, str(self.ws), "write")
+                r2 = self.snap("write_file", {"path": "a.txt"})
+        finally:
+            checkpoints._LAST_CREATED_AT = old_last
+        self.assertGreater(r2["created_at"], r1["created_at"])
+        self.assertEqual(checkpoints.list_checkpoints(str(self.ws), "conv-a")[0]["id"], r2["id"])
+        out = self.undo("latest")
+        self.assertIn(r2["id"], out)
+        self.assertEqual((self.ws / "a.txt").read_text(encoding="utf-8"), "v2")
+
     def test_binary_content_restored_byte_exact(self):
         raw = bytes(range(256)) * 4
         self.make("blob.bin", raw)
@@ -534,6 +553,7 @@ class ListCheckpointToolTest(_Base):
         self.make("a.txt", "12345")
         self.make("dir/b.txt", "1234567")
         first = self.snap("write_file", {"path": "a.txt"})
+        time.sleep(0.02)  # manifest created_at 只到毫秒；Linux 快机上两次同毫秒时列表顺序由随机 id 决定（会 flaky）
         second = self.snap("delete_file", {"path": "dir/b.txt"})
         text = self.list_tool()
         for expected in (first["id"], second["id"], "write_file", "delete_file", "a.txt",

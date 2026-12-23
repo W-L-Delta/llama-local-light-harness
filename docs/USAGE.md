@@ -30,7 +30,7 @@
 - **新工具（2026-12-23，能力工具 23 → 34）**：
   - `download_file`：让模型把公网 http(s) 文件下到工作区（只 GET、无自定义 header/Cookie/登录；SSRF 防护同 `web_fetch`，流式写盘不进上下文；默认单次 50MB，硬上限在控制台右栏「harness 功能（全局）」→「下载大小上限（全局）」改，默认 512MB、可设 1–4096；目标已存在默认拒绝，`overwrite=true` 才原子覆盖；返回路径/字节/SHA256）。控制台保存后下一条消息生效。
   - `list_checkpoints` / `undo`：`write_file`、`edit_file`、`apply_patch`、`delete_file`、`move_file` 改文件前自动留快照（每会话 20 份、14 天）；`list_checkpoints` 只读列出，`undo`（需批准）只还原快照里原本已存在的文件，**不删除快照后新建的文件**。
-  - `search_codebase`（增强 grep：多关键词/上下文/相关度排序，无 embedding）、`diff_view`（补丁/两文件只读 diff 预览）、`env_info`（python/node/git 等版本探测）、`run_tests`（自动识别 pytest/unittest/npm/cargo/go 或显式命令，沙箱内跑并返回结构化 pass/fail，需批准）、`watch`（最多等 30s 看文件变更）、`template`（本地模板 python-cli/python-lib/static-web 生成，需批准，目标非空拒绝）、`notify`（应用内 toast + 系统通知，限频）、`schedule`（登记定时固定命令：add 每次必须你确认，之后只执行原样命令、不再弹审批；`interval_sec` 30–86400 秒；列表/暂停/恢复/删除）。
+  - `search_codebase`（增强 grep：多关键词按空白拆词且**同一行全部命中**、上下文、相关度排序，无 embedding）、`diff_view`（补丁/两文件只读 diff 预览）、`env_info`（python/node/git 等版本探测）、`run_tests`（自动识别 pytest/unittest/npm/cargo/go 或显式命令，沙箱内跑并返回结构化 pass/fail，需批准）、`watch`（最多等 30s，只看**调用期间**发生的文件变更，不回看之前已改的；要观察自己触发的改动需后台并发写）、`template`（本地模板 python-cli/python-lib/static-web 生成，需批准，目标非空拒绝）、`notify`（应用内 toast + 系统通知，限频）、`schedule`（登记定时固定命令：add 每次必须你确认，之后只执行原样命令、不再弹审批；`interval_sec` 30–86400 秒；列表/暂停/恢复/删除）。
   - 档位：档 1 加 `list_checkpoints`、`undo`（11 个）；档 2 再加 `download_file`、`search_codebase`、`run_tests`、`diff_view`、`env_info`（21 个）；档 3 全部 34 个（`watch`、`template`、`notify`、`schedule` 仅档 3 / 自定义）。次数/权限/审批见 `docs/TOOLS.md` 的「新工具」表和 `docs/CONFIG.md`。
 - 模型下拉列出**所有配置过的模型**：已载入的可以直接切；未载入的会提示先去控制台切换
 - 会话与模型绑定：同一会话换模型会弹确认；服务端被动换模型时标题会提示「≠ 原用 xxx」

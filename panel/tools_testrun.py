@@ -7,6 +7,8 @@
 from __future__ import annotations
 
 import json
+import ntpath
+import os
 import re
 import shlex
 import sys
@@ -19,9 +21,24 @@ MAX_TIMEOUT = 600
 MIN_TIMEOUT = 5
 
 
-def _py_cmd(args: str) -> str:
-    """用当前 Python 解释器（沙箱 worker 自身）拼一条跨平台命令。"""
+def _console_python() -> str:
+    """面板用 pythonw.exe 启动时优先切到同目录 python.exe。
+
+    pythonw 是 GUI 子系统：经 PowerShell `& pythonw.exe -m unittest ...` 运行时拿不到
+    测试输出（exit 0 但 passed/excerpt 全空，2026-12-24 live 实测）。同目录 python.exe
+    可正常附着管道、输出被 _run_shell 捕获；非 Windows / 找不到兄弟可执行文件则不变。
+    """
     exe = sys.executable or "python"
+    if _facade().IS_WIN and exe.lower().endswith("pythonw.exe"):
+        candidate = ntpath.join(ntpath.dirname(exe), "python.exe")
+        if os.path.isfile(candidate):
+            return candidate
+    return exe
+
+
+def _py_cmd(args: str) -> str:
+    """用当前 Python 解释器（沙箱 worker 自身；pythonw 时切 python.exe）拼一条跨平台命令。"""
+    exe = _console_python()
     if _facade().IS_WIN:
         return '& "' + exe.replace('"', '`"') + '" ' + args
     return shlex.quote(exe) + " " + args
