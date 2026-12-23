@@ -248,9 +248,17 @@ def _workspace_allowed(folder: str, index: Mapping[str, Any],
     settings = index.get("settings") if isinstance(index.get("settings"), Mapping) else {}
     root = str(settings.get("rootWorkspace") or "").strip()
     default_ws = str(tool_state.get("workspace") or "").strip()
-    if legacy or wsr.under_any(folder, (default_ws, root)):
+    if legacy or not root:
         return True
-    return not root
+    if not wsr.under_any_resolved(folder, (default_ws, root)):
+        return False
+    # 目录已存在时再核对真实路径：总工作区里的符号链接不能把边界带到外面（短路径写法按解析后比较）。
+    if wsr.existing_dir(folder):
+        rf = wsr.real_path(folder)
+        roots = [wsr.real_path(r) for r in (default_ws, root) if r]
+        if rf and not any(r and wsr.is_under(rf, r) for r in roots):
+            return False
+    return True
 
 
 def _find_conv(index: Mapping[str, Any], conv_id: str):

@@ -42,6 +42,24 @@ def _default_workspace() -> str:
         return ""
 
 
+def _new_folder_allowed(folder, root: str, default_ws: str) -> bool:
+    """新工作区目录：词法在总工作区/默认工作区内；目录已存在时还要真实路径也在里面。
+
+    真实路径这道检查挡住「总工作区里的符号链接指向外部」；不存在的假路径（单测用）只做
+    词法判断。短路径/符号链接写法差异由 `is_under_resolved` 兜底。
+    """
+    if not (wsr.is_under_resolved(folder, root) or wsr.is_under_resolved(folder, default_ws)):
+        return False
+    if wsr.existing_dir(folder):
+        rf = wsr.real_path(folder)
+        roots = [wsr.real_path(root)] if root else []
+        if default_ws:
+            roots.append(wsr.real_path(default_ws))
+        if rf and not any(r and wsr.is_under(rf, r) for r in roots if r):
+            return False
+    return True
+
+
 def _merge_settings(payload: dict, disk_settings: dict) -> None:
     """settings 合并：磁盘兜底 + 客户端覆盖；但 rootWorkspace 只能由专用接口改。"""
     incoming = payload.get("settings")
@@ -130,7 +148,7 @@ def merge_ui_state(payload: dict) -> dict:
                 continue
             if not default_ws:
                 default_ws = _default_workspace()
-            if not (wsr.is_under(folder, root) or wsr.is_under(folder, default_ws)):
+            if not _new_folder_allowed(folder, root, default_ws):
                 continue
         out.append(workspace)
     payload["workspaces"] = out
@@ -236,9 +254,9 @@ def apply_workspaces(payload: dict) -> dict:
                 raise ValueError(f"工作区目录必须是绝对路径：{folder}")
             old = disk_ws.get(wid)
             old_folder = str((old or {}).get("folder") or "").strip()
-            same = bool(old is not None and wsr.same_path(folder, old_folder))
-            in_root = wsr.is_under(folder, eff_root)
-            in_default = wsr.is_under(folder, default_ws)
+            same = bool(old is not None and wsr.same_path_resolved(folder, old_folder))
+            in_root = wsr.is_under_resolved(folder, eff_root)
+            in_default = wsr.is_under_resolved(folder, default_ws)
             if same:
                 legacy = bool(item.get("legacy")) if (in_root or in_default) else True
             else:
@@ -276,8 +294,8 @@ def apply_workspaces(payload: dict) -> dict:
                 if wid in touched:
                     continue
                 folder = str(workspace.get("folder") or "").strip()
-                if folder and not (wsr.is_under(folder, new_root)
-                                   or wsr.is_under(folder, default_ws)):
+                if folder and not (wsr.is_under_resolved(folder, new_root)
+                                   or wsr.is_under_resolved(folder, default_ws)):
                     workspace["legacy"] = True
             settings["rootWorkspace"] = new_root
         ps._atomic_write(ps.SESS_FILE, json.dumps(index, ensure_ascii=False, indent=1))
@@ -344,16 +362,17 @@ def sanitize_sessions_payload(payload: dict) -> dict:
             if not default_ws:
                 default_ws = _default_workspace()
             if not (folder and wsr.is_abs_path(folder)
-                    and (wsr.is_under(folder, root) or wsr.is_under(folder, default_ws))):
+                    and _new_folder_allowed(folder, root, default_ws)):
                 continue
             out.append(workspace)
             continue
         old_folder = str(old_ws.get("folder") or "").strip()
-        same = wsr.same_path(folder, old_folder) or (not folder and not old_folder)
+        same = (wsr.same_path_resolved(folder, old_folder)
+                if folder and old_folder else (not folder and not old_folder))
         if not default_ws:
             default_ws = _default_workspace()
-        allowed = bool(folder) and wsr.is_abs_path(folder) and (
-            wsr.is_under(folder, root) or wsr.is_under(folder, default_ws))
+        allowed = bool(folder) and wsr.is_abs_path(folder) and _new_folder_allowed(
+            folder, root, default_ws)
         moved = (not same) and allowed
         if same or not allowed:
             if "folder" in old_ws:
@@ -364,7 +383,8 @@ def sanitize_sessions_payload(payload: dict) -> dict:
         else:
             workspace["folder"] = folder
             final = folder
-        in_roots = bool(final) and (wsr.is_under(final, root) or wsr.is_under(final, default_ws))
+        in_roots = bool(final) and (
+            wsr.is_under_resolved(final, root) or wsr.is_under_resolved(final, default_ws))
         if final and not in_roots:
             workspace["legacy"] = True
         elif moved and "legacy" in workspace:
