@@ -413,6 +413,10 @@ def _prepare(payload, *, interactive: bool = True, persist_user: bool = True) ->
     # 流式端点会先把长连接额度拿到手（persist_user=False），成功后才写，
     # 避免 503 留下“只有提问、没有回答”的孤儿轮。
     sink = _make_session(view.conv, _title_for(prompt) if not regen else "")
+    if sink is not None and not regen:
+        # 提交提问时顺带清掉与这次提问一致的旧草稿（见 sessions.append_many）；regen
+        # 不写新提问，不动草稿；流式端点稍后由 _commit_start 调 sink.append。
+        sink.draft_text = prompt
     if persist_user and not regen and sink is not None:
         sink.append(user_message)
 

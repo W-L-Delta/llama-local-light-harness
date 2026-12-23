@@ -34,6 +34,12 @@ class CodeCopyLayoutTest(unittest.TestCase):
     def test_enhance_is_idempotent(self):
         self.assertIn('classList.contains("code-wrap")', _enhance_block())
 
+    def test_empty_code_blocks_also_get_the_header(self):
+        """空围栏也套标题行/复制按钮，不能只剩 27px 空白条（只按 code 是否存在跳过）。"""
+        block = _enhance_block()
+        self.assertIn("if (!code) return;", block)
+        self.assertNotIn("!code.textContent.trim()", block)
+
     def test_pre_has_a_visible_horizontal_scrollbar(self):
         self.assertIn("overflow-x:auto", CSS)
         self.assertIn(".bub pre{scrollbar-width:thin}", CSS)

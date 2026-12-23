@@ -26,13 +26,18 @@ class SessionSink:
         self.conv = conv
         self.title = title
         self.written = 0
+        # 本次提交的提问文本（由 _prepare 设置）：首条 user 消息落库时若旧草稿与之一致
+        # 就清掉草稿；其他消息/不匹配的新草稿不动。None 表示不清理（regen/CLI 等）。
+        self.draft_text: str | None = None
 
     def append(self, message: dict) -> None:
         from agent import sessions
 
         # 标题只跟着第一条消息写一次，之后留空（否则每轮都会覆盖改过的标题）
         title = self.title if self.written == 0 else None
-        sessions.append(self.conv, message, title=title)
+        clear_draft = (self.draft_text if self.written == 0
+                       and str(message.get("role") or "") == "user" else None)
+        sessions.append(self.conv, message, title=title, clear_draft_if=clear_draft)
         self.written += 1
         if message.get("interrupted") or message.get("failed"):
             # 中断 / 失败都要让提问能「删除这一轮」：旧路径失败时也会给提问打这个标记

@@ -82,5 +82,44 @@ check("tables: colon alignment applies to header and body cells", () => {
   assert.ok(out.includes('<td style="text-align:right">高</td>'), out);
 });
 
+check("quotes: fenced code inside a blockquote strips the > prefixes", () => {
+  const out = md("> 引用里嵌代码：\n> ```python\n> x = 1\n> ```");
+  assert.ok(out.includes("<blockquote>"), out);
+  assert.ok(out.includes("<pre><code>x = 1</code></pre>"), out);
+  assert.ok(!out.includes("&gt; x"), "代码里不能带 > 前缀：" + out);
+  assert.ok(!out.includes("&gt; </code>"), "末尾不能多一行 >：" + out);
+  assert.ok(!out.includes("```"), "围栏标记不能残留：" + out);
+  // 普通（非引用）围栏与引用纯文本行为不变
+  assert.ok(md("```python\nx = 1\n```").includes("<pre><code>x = 1</code></pre>"));
+  assert.ok(md("> 第一行\n> 第二行").includes("<blockquote>第一行<br>第二行</blockquote>"));
+  // 嵌套深度的引用围栏也剥对应层数
+  const deep = md(">> 嵌套引用\n>> ```bash\n>> echo ok\n>> ```");
+  assert.ok(deep.includes("<blockquote><blockquote>"), deep);
+  assert.ok(deep.includes("echo ok"), deep);
+  assert.ok(!deep.includes("&gt; echo"), deep);
+});
+
+check("links: bare http(s) URLs are autolinked, with surrounding punctuation kept outside", () => {
+  const out = md("自动链接：https://github.com 和 http://example.com/a?x=1&y=2。");
+  assert.ok(out.includes('<a href="https://github.com" target="_blank" rel="noopener noreferrer">https://github.com</a>'), out);
+  assert.ok(out.includes('<a href="http://example.com/a?x=1&amp;y=2" target="_blank" rel="noopener noreferrer">http://example.com/a?x=1&amp;y=2</a>'), out);
+  assert.ok(out.includes("</a>。</p>"), "句号不能进链接：" + out);
+  const both = md("[显式](https://a.example) 和 https://b.example/path");
+  assert.strictEqual((both.match(/<a /g) || []).length, 2, both);
+  assert.ok(both.includes('href="https://a.example"') && both.includes('href="https://b.example/path"'), both);
+  // 行内代码里的 URL 不能被变成链接；非 http(s) scheme 不变锚点
+  assert.ok(!md("`https://example.com`").includes("<a "));
+  assert.ok(!md("javascript:alert(1)").includes("<a "));
+  assert.ok(!md("data:text/html,hi").includes("<a "));
+  // 括号平衡：URL 自带的 ) 保留，句子包起来的 ) 留在链接外
+  const paren = md("(见 https://en.wikipedia.org/wiki/Test_(example))");
+  assert.ok(paren.includes('href="https://en.wikipedia.org/wiki/Test_(example)"'), paren);
+});
+
+check("code fences: empty fenced block still renders as an empty pre", () => {
+  const out = md("```\n```");
+  assert.ok(out.includes("<pre><code></code></pre>"), out);
+});
+
 if (process.exitCode) console.error(`\n有断言失败（通过 ${passed} 项）`);
 else console.log(`markdown render: ${passed} 项断言全部通过`);
