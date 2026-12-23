@@ -11,15 +11,65 @@
     return "";
   }
 
+  function selectionOn(el) {
+    return typeof window.selectionTouches === "function" && window.selectionTouches(el);
+  }
+
+  // 把「等待状态」的标签/百分比/阶段统一切换为最新值（不改节点本身，文本节点会被替换）。
+  function applyTurnPending(el, kind, name, progress) {
+    const label = turnPendingLabel(kind, name);
+    const wasContext = el.dataset.kind === "context";
+    el.dataset.kind = kind;
+    const text = el.querySelector(".turn-pending-text");
+    if (text) text.textContent = label;
+    const wrap = el.querySelector(".turn-pending-progress");
+    if (!wrap) return;
+    const isContext = kind === "context";
+    wrap.hidden = !isContext;
+    if (!isContext) return;
+    // 只有真正收到上游 prompt_progress 才显示百分比；进入 prefill 但上游还没报时从 0% 起，
+    // 之后每次进度事件更新同一节点的宽度与数字（不重建气泡、不抢焦点）。
+    let value = wasContext ? Number(el.dataset.progress) || 0 : 0;
+    if (progress && Number(progress.total) > 0) {
+      value = (Number(progress.processed) || 0) / Number(progress.total) * 100;
+    }
+    value = Math.max(0, Math.min(100, value));
+    const rounded = Math.round(value);
+    el.dataset.progress = String(value);
+    const fill = el.querySelector(".turn-pending-bar > i");
+    if (fill) fill.style.width = value.toFixed(1) + "%";
+    const pct = el.querySelector(".turn-pending-pct");
+    if (pct) pct.textContent = rounded + "%";
+    const bar = el.querySelector(".turn-pending-bar");
+    if (bar) {
+      bar.setAttribute("aria-valuenow", String(rounded));
+      bar.setAttribute("aria-valuetext", rounded + "%");
+    }
+  }
+
+  // 选区还压在等待状态上（标签 / 百分比 / 整段）时，任何 dataset / 文本 / 宽度的修改都会
+  // 换掉选中的文本节点或让选区失效：先记下最新状态，等选区收起后一次性补到最新值。
+  function schedulePendingReconcile(el) {
+    if (el.__tlhQueued) return;
+    el.__tlhQueued = true;
+    window.deferSelectionAction(el, () => {
+      el.__tlhQueued = false;
+      if (!el.isConnected) return;
+      if (el.__tlhRemove) { el.remove(); return; }
+      const a = el.__tlhPendingArgs;
+      el.__tlhPendingArgs = null;
+      if (a) applyTurnPending(el, a.kind, a.name, a.progress);
+    });
+  }
+
   function clearTurnPending(bubble) {
     if (!bubble || !bubble.querySelector) return;
     const old = bubble.querySelector(".turn-pending");
     if (!old) return;
-    // 用户正选中等待状态文字时，先别删这个节点；等选区收起再移除（否则选区被清）。
-    if (typeof window.deferSelectionAction === "function"
-        && typeof window.selectionTouches === "function"
-        && window.selectionTouches(old)) {
-      window.deferSelectionAction(old, () => old.remove());
+    if (selectionOn(old) && typeof window.deferSelectionAction === "function") {
+      old.__tlhRemove = true;
+      old.__tlhPendingArgs = null;
+      schedulePendingReconcile(old);
       return;
     }
     old.remove();
@@ -63,33 +113,15 @@
       el.appendChild(wrap);
       bubble.appendChild(el);
     }
-    const wasContext = el.dataset.kind === "context";
-    el.dataset.kind = kind;
-    const text = el.querySelector(".turn-pending-text");
-    if (text) text.textContent = label;
-    const wrap = el.querySelector(".turn-pending-progress");
-    if (!wrap) return;
-    const isContext = kind === "context";
-    wrap.hidden = !isContext;
-    if (!isContext) return;
-    // 只有真正收到上游 prompt_progress 才显示百分比；进入 prefill 但上游还没报时从 0% 起，
-    // 之后每次进度事件更新同一节点的宽度与数字（不重建气泡、不抢焦点）。
-    let value = wasContext ? Number(el.dataset.progress) || 0 : 0;
-    if (progress && Number(progress.total) > 0) {
-      value = (Number(progress.processed) || 0) / Number(progress.total) * 100;
+    if (selectionOn(el) && typeof window.deferSelectionAction === "function") {
+      el.__tlhRemove = false;
+      el.__tlhPendingArgs = { kind: kind, name: name || "", progress: progress || null };
+      schedulePendingReconcile(el);
+      return;
     }
-    value = Math.max(0, Math.min(100, value));
-    const rounded = Math.round(value);
-    el.dataset.progress = String(value);
-    const fill = el.querySelector(".turn-pending-bar > i");
-    if (fill) fill.style.width = value.toFixed(1) + "%";
-    const pct = el.querySelector(".turn-pending-pct");
-    if (pct) pct.textContent = rounded + "%";
-    const bar = el.querySelector(".turn-pending-bar");
-    if (bar) {
-      bar.setAttribute("aria-valuenow", String(rounded));
-      bar.setAttribute("aria-valuetext", rounded + "%");
-    }
+    el.__tlhRemove = false;
+    el.__tlhPendingArgs = null;
+    applyTurnPending(el, kind, name, progress);
   }
 
   // ---- 显式导出：classic script 之间只通过这份清单通信 ----

@@ -23,11 +23,12 @@ WEB = ROOT / "web"
 # 聊天页 = `assets/chat/` 前缀。上限 = 当前实测 + 小余量：超了要么瘦身，要么显式上调并
 # 说明理由；逐次调整记录留在提交历史与交接里，这里只记当前值。
 #
-# 当前实测：web **622,965 B** / 聊天页 **504,430 B**（上限 TOTAL_BUDGET=629,000 /
-# CHAT_BUDGET=510,000，余量约 6,035 B / 5,570 B，约 0.97% / 1.10%）。
-# 本次增量来自：聊天文字选区跨整线程重绘/流式定稿保留（render-msg.js 选区快照+恢复+
-# 选区未收起时延迟重绘、agent-render.js finalizeRound 延迟定稿、agent-status.js 延迟清
-# 等待状态；约 +4.4KB）。之前增量：引用内围栏 + 裸 URL 自动链接、草稿保留、空代码块头。
+# 当前实测：web **628,745 B** / 聊天页 **510,210 B**（上限 TOTAL_BUDGET=634,000 /
+# CHAT_BUDGET=515,000，余量约 5,255 B / 4,790 B，约 0.83% / 0.93%）。
+# 本次增量来自：等待状态标签/Prefill 百分比/进度条更新在选区未收起时延迟（agent-status.js
+# 约 +2.2KB）+ 拖放文字/网页图片/本地图片文本文件（events-input.js 约 +3.4KB）+ 真根因
+# 修复：refreshBusyUI 有非折叠选区时不再 focus 输入框（send.js，约 +0.5KB）。上一批：
+# 选区延迟定稿/重绘 +4.4KB；更早：引用内围栏 + 裸 URL 自动链接、草稿保留、空代码块头。
 # 最初基线是 web 362,252 B / 聊天页 317,139 B；之后随视觉刷新、Markdown 补齐、
 # 后台回合续传、工具等级、宽度拖柄/轮次条、设置四栏、prefill 进度条与聊天页拆分等
 # 功能增长逐步上调，每次只留约 1% 余量，避免悄悄长胖。
@@ -56,8 +57,8 @@ WEB = ROOT / "web"
 #   均低于 MAX_SINGLE_FILE=40,000；拆出的聊天模块 events-settings.js 26,291 B、context-panel.js
 #   24,282 B、agent-render.js 22,993 B 也都低于上限。
 # 后续新增体积仍需说明理由；优先拆模块/复用，不要堆进单个文件。
-TOTAL_BUDGET = 629_000
-CHAT_BUDGET = 510_000
+TOTAL_BUDGET = 634_000
+CHAT_BUDGET = 515_000
 MAX_SINGLE_FILE = 40_000        # 单个文件上限（现在最大是 assets/chat.css 约 39.4KB）
 
 SOURCE_SUFFIXES = {".js", ".css", ".html"}
