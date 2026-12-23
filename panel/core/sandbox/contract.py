@@ -40,6 +40,7 @@ LEVEL_LABELS: dict[str, str] = {
 HOST_TOOLS: frozenset[str] = frozenset({
     "list_dir", "read_file", "glob", "grep", "write_file", "edit_file",
     "apply_patch", "delete_file", "move_file", "run_command", "run_python",
+    "run_tests", "template",
     "run_command_bg",   # 内部：run_in_background 的后台线程用，不暴露给模型
 })
 

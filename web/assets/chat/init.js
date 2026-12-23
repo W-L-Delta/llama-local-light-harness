@@ -62,7 +62,23 @@
     loadModelLook();
   }
   window.refreshPeripheral = refreshPeripheral;
-  window.addEventListener("focus", refreshPeripheral);
+  // notify 工具写入 panel/data/notifications.json；聊天页每 4s 取一次当前会话的待展示提醒并弹应用内 toast。
+  let notifyPollBusy = false;
+  async function pollNotifications() {
+    if (notifyPollBusy || document.visibilityState === "hidden") return;
+    if (!state || !state.activeConv || typeof apiGet !== "function") return;
+    notifyPollBusy = true;
+    try {
+      const j = await apiGet("/api/notifications?conv=" + encodeURIComponent(state.activeConv));
+      const items = (j && Array.isArray(j.items)) ? j.items : [];
+      items.forEach((it) => {
+        try { if (typeof window.toast === "function") window.toast(String((it && it.message) || "")); } catch (e) {}
+      });
+    } catch (e) { /* 面板暂时不可达：下一拍再取 */ }
+    finally { notifyPollBusy = false; }
+  }
+  window.pollNotifications = pollNotifications;
+  window.addEventListener("focus", () => { refreshPeripheral(); pollNotifications(); });
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") refreshPeripheral();
   });
@@ -84,6 +100,8 @@
       // 信任等级/卡设置改了要尽快生效：20s 轮询 + 切回标签页时立刻刷新。
       // 隐藏时不再空转。
       setInterval(() => { if (document.visibilityState !== "hidden") refreshPeripheral(); }, 20000);
+      pollNotifications();
+      setInterval(pollNotifications, 4000);
       // 配置色在 WebView2 里不一定触发 focus：保留一条很轻的 5 秒兜底
       setInterval(() => { if (document.visibilityState !== "hidden") loadModelLook(); }, 5000);
       $("input").focus();

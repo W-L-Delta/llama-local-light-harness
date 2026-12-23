@@ -21,6 +21,9 @@ TOOL_LIMITS = {
         "list_jobs": 5, "view_image": 4,
         "web_search": 1, "web_fetch": 1, "http_request": 0,
         "system_info": 2, "get_time": 3, "ask_user": 1,
+        "download_file": 0, "list_checkpoints": 2, "undo": 1,
+        "search_codebase": 2, "run_tests": 0, "diff_view": 2, "env_info": 2,
+        "watch": 1, "template": 1, "notify": 2, "schedule": 0,
         "recall_context": 12,
     },
     "standard": {
@@ -31,6 +34,9 @@ TOOL_LIMITS = {
         "list_jobs": 15, "view_image": 8,
         "web_search": 4, "web_fetch": 5, "http_request": 4,
         "system_info": 4, "get_time": 6, "ask_user": 3,
+        "download_file": 2, "list_checkpoints": 5, "undo": 2,
+        "search_codebase": 6, "run_tests": 2, "diff_view": 4, "env_info": 4,
+        "watch": 2, "template": 2, "notify": 4, "schedule": 1,
         "recall_context": 12,
     },
     "lenient": {
@@ -41,6 +47,9 @@ TOOL_LIMITS = {
         "list_jobs": 30, "view_image": 12,
         "web_search": 10, "web_fetch": 15, "http_request": 10,
         "system_info": 8, "get_time": 12, "ask_user": 5,
+        "download_file": 5, "list_checkpoints": 10, "undo": 4,
+        "search_codebase": 12, "run_tests": 5, "diff_view": 8, "env_info": 8,
+        "watch": 4, "template": 4, "notify": 8, "schedule": 2,
         "recall_context": 12,
     },
 }

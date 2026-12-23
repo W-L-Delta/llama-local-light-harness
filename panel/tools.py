@@ -86,6 +86,12 @@ from tools_exec import (
     _tool_web_fetch,
     _tool_web_search,
 )
+from tools_download import _tool_download_file
+from tools_testrun import _tool_run_tests
+from tools_checkpoint import _tool_list_checkpoints, _tool_undo
+from tools_devread import _tool_diff_view, _tool_env_info, _tool_search_codebase
+from tools_extras import _tool_notify, _tool_template, _tool_watch
+from tools_schedule import _tool_schedule
 from tools_fs import (
     _is_sandbox_tmp,
     _resolve,
@@ -119,6 +125,11 @@ HANDLERS = {
     "view_image": _tool_view_image,
     "system_info": _tool_system_info, "get_time": _tool_get_time,
     "ask_user": _tool_ask_user, "http_request": _tool_http_request,
+    "download_file": _tool_download_file, "run_tests": _tool_run_tests,
+    "list_checkpoints": _tool_list_checkpoints, "undo": _tool_undo,
+    "search_codebase": _tool_search_codebase, "diff_view": _tool_diff_view,
+    "env_info": _tool_env_info, "watch": _tool_watch, "template": _tool_template,
+    "notify": _tool_notify, "schedule": _tool_schedule,
     "recall_context": _tool_recall_context,
 }
 
@@ -147,7 +158,7 @@ def run(name: str, args: dict, level: str, workspace: str, web_ok: bool | None =
     try:
         if handler is None:
             return _err(name, f"未实现：{name}")
-        if callable(should_stop) and name in ("run_command", "run_python"):
+        if callable(should_stop) and name in ("run_command", "run_python", "run_tests", "watch"):
             result = handler(args, workspace, level, web_ok, should_stop=should_stop)
         else:
             result = handler(args, workspace, level, web_ok)
