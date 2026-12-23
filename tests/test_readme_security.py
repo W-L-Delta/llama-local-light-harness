@@ -46,5 +46,17 @@ class SecuritySectionTest(unittest.TestCase):
         self.assertNotIn("![", self.zh)
 
 
+class ReadmeContextDocsTest(unittest.TestCase):
+    """README 的工具计数/上下文说明：能力工具 23 + 1 个 meta 工具，不能只写旧口径。"""
+
+    def test_readmes_show_capability_plus_meta_tools_and_context_panel(self):
+        self.assertIn("23 个能力工具", README_ZH)
+        self.assertIn("`recall_context`", README_ZH)
+        self.assertIn("上下文", README_ZH)
+        self.assertIn("23 capability tools", README_EN)
+        self.assertIn("`recall_context`", README_EN)
+        self.assertIn("Context panel", README_EN)
+
+
 if __name__ == "__main__":
     unittest.main()

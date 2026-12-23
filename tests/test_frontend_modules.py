@@ -79,7 +79,7 @@ EXPORT_DEFINE = re.compile(r'^  Object\.defineProperty\(window,\s*"([A-Za-z_$][\
 
 # 这些文件本身就是一个完整闭包（主题引擎 / 词条表 / 启动脚本 / 首屏配色），不需要再包
 # theme-boot.js 还要在 <head> 里同步跑完，也不能等别的模块，所以不套统一的 IIFE + 导出清单
-SELF_ISOLATED = {"skins.js", "i18n.js", "init.js", "theme-boot.js"}
+SELF_ISOLATED = {"skins.js", "i18n.js", "i18n-context.js", "init.js", "theme-boot.js"}
 # main.js 是唯一的 ES module 入口（只有 import 语句，见 test_chat_entry_is_explicit_es_module_graph），不套 IIFE
 MODULE_ENTRIES = {"main.js"}
 
@@ -202,6 +202,7 @@ class ChatGlobalsTest(unittest.TestCase):
         order = loaded_urls(ROOT / "web" / "chat.html")
         for before, after in (
             ("/assets/i18n.js", "/assets/chat/i18n.js"),
+            ("/assets/chat/i18n.js", "/assets/chat/i18n-context.js"),
             ("/assets/chat/pure.js", "/assets/chat/core.js"),
             ("/assets/chat/core.js", "/assets/chat/markdown.js"),
             ("/assets/chat/markdown.js", "/assets/chat/render-msg.js"),
@@ -210,6 +211,10 @@ class ChatGlobalsTest(unittest.TestCase):
             ("/assets/chat/render-ctx.js", "/assets/chat/render-meta.js"),
             ("/assets/chat/render-meta.js", "/assets/chat/render-msg.js"),
             ("/assets/chat/settings-markup.js", "/assets/chat/events-settings.js"),
+            ("/assets/chat/dialogs.js", "/assets/chat/context-view.js"),
+            ("/assets/chat/context-view.js", "/assets/chat/context-panel.js"),
+            ("/assets/chat/render-ctx.js", "/assets/chat/context-panel.js"),
+            ("/assets/chat/context-panel.js", "/assets/chat/init.js"),
             ("/assets/chat/render.js", "/assets/chat/init.js"),
             ("/assets/chat/init.js", "/assets/chat/skins.js"),
             ("/assets/chat/core.js", "/assets/chat/events.js"),
@@ -228,6 +233,8 @@ class ChatGlobalsTest(unittest.TestCase):
                                "appendInterruptedMark", "failureNote", "appendFailureMark",
                                "enhanceCode", "toApiMessage"),
             "settings-markup.js": ("SETTINGS_MARKUP",),
+            "context-view.js": ("ContextView",),
+            "context-panel.js": ("ContextPanel",),
         }
         for fname, names in expected.items():
             text = (chat / fname).read_text(encoding="utf-8")

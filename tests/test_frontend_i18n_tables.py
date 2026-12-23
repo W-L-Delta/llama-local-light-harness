@@ -22,7 +22,11 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-CHAT_DICT = ROOT / "web" / "assets" / "chat" / "i18n.js"
+# 聊天页词表：i18n.js 为主表，上下文面板词条单放 i18n-context.js（避免主表超过单文件 40KB）。
+CHAT_DICTS = [
+    ROOT / "web" / "assets" / "chat" / "i18n.js",
+    ROOT / "web" / "assets" / "chat" / "i18n-context.js",
+]
 # 控制台词表按主题拆分：i18n-en.js（界面/外壳/模型卡/参数）→ i18n-en-console.js
 # （推荐/信任/沙箱/状态/日志/精调/改版）→ i18n-advice.js（动作/提示长句），
 # 由 ui/i18n.js 依次注册到同一份 EN；重复键/死键/表驱动检查必须覆盖全部文件。
@@ -140,7 +144,7 @@ def trust_meta_values(src: str):
 
 class DictionaryDuplicateTest(unittest.TestCase):
     def test_chat_dictionary_has_no_duplicate_keys(self):
-        rows = parse_dict([CHAT_DICT])
+        rows = parse_dict(CHAT_DICTS)
         seen, dups = {}, []
         for key, fname, no in rows:
             if key in seen:
@@ -163,14 +167,15 @@ class DictionaryDuplicateTest(unittest.TestCase):
 
 class DeadKeyTest(unittest.TestCase):
     def test_chat_dictionary_has_no_dead_keys(self):
-        rows = parse_dict([CHAT_DICT])
+        rows = parse_dict(CHAT_DICTS)
         corpus = read_corpus(
             [ROOT / "web" / "chat.html", ROOT / "web" / "assets" / "i18n.js",
              ROOT / "panel" / "assets" / "ui" / "pick-file.js"]
             + sorted((ROOT / "web" / "assets" / "chat").glob("*.js"))
         )
-        # 排除词表本身
-        corpus = corpus.replace(CHAT_DICT.read_text(encoding="utf-8"), "")
+        # 排除词表本身（i18n.js 与拆出的 i18n-context.js）
+        for dictionary in CHAT_DICTS:
+            corpus = corpus.replace(dictionary.read_text(encoding="utf-8"), "")
         dead = []
         seen = set()
         for key, fname, no in rows:
@@ -246,7 +251,7 @@ class TableDrivenKeyTest(unittest.TestCase):
     """F-02：表驱动文案（值经变量传给 T()）必须全部有英文词条。"""
 
     def test_chat_label_tables_have_entries(self):
-        rows = set(k for k, _, _ in parse_dict([CHAT_DICT]))
+        rows = set(k for k, _, _ in parse_dict(CHAT_DICTS))
         policy = (ROOT / "web" / "assets" / "chat" / "tools-policy.js").read_text(encoding="utf-8")
         missing = []
         for name in ("KIND_LABEL", "RISK_LABEL", "TRUST_LABEL", "ASK_LABEL", "PERM_LABEL"):

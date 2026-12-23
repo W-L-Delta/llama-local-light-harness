@@ -15,6 +15,11 @@
    （总额 20000、单条 8000，超出加固定尾注）。这段文本就是写进会话、被模型看到的内容，
    所以渲染必须和旧路径一样，否则 golden transcript 对不上。
 
+启用归档时（默认开，`[chat] context_archive`），达到 `ARCHIVE_MIN_CHARS` 的输出会在
+`_clip` 前替换成「短预览 + ref」；归档失败或关闭开关时保留原文走原裁剪路径。
+`recall_context` 是上下文维护 meta 工具：只读本会话归档，不走审批/沙箱/审计，
+不占本轮工具预算，也不参与归档。
+
 工具**通过注入的 runner 执行**（默认 `ctl.exec_tool`）：这样既复用了既有的三道闸门
 （卡上限 / 工具等级 / 票据核销）与审计，又能在单测里完全离线。
 不要直接调 `tools.run()`——那会绕过审批与 shell 审计（交接文档 §5.4）。
@@ -26,6 +31,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Sequence
 
+from agent import context_archive, context_recall
 from agent.cancel import CancelSignal
 from agent.view import SessionView
 from core import asks
@@ -59,6 +65,8 @@ class ToolOutcome:
     # 工具返回的图片附件 id（view_image）；loop 会把它挂到 tool 结果消息上，
     # 下一次模型请求由 image_resolver 还原成 image_url（会话只存 id，不存 base64）。
     images: tuple[str, ...] = ()
+    # 已归档时对应的 ref（正文已被预览替换）；不改变事件协议，文本首行已带 ref。
+    archive_ref: str = ""
 
 
 class Executor:
@@ -80,6 +88,7 @@ class Executor:
         ask_waiter: Callable[..., Mapping[str, Any]] | None = None,
         interactive: bool = False,
         lang: str = "zh",
+        context_archive_enabled: bool = True,
     ) -> None:
         self.view = view
         self.headless = bool(headless)
@@ -87,6 +96,8 @@ class Executor:
         self.allow_full = bool(allow_full)
         self.interactive = bool(interactive)
         self.lang = str(lang or "zh")
+        # 大工具输出是否归档为「短预览 + ref」；关闭时行为与旧路径完全一致。
+        self.context_archive_enabled = bool(context_archive_enabled)
         self._runner = runner
         self._precheck = precheck
         self._refuser = refuser
@@ -154,6 +165,12 @@ class Executor:
                 error=f"工具 {tool} 不在当前模型工具档位中",
                 hint="到控制台左栏「信任与权限」→「工具等级」调整档位或自定义工具清单",
             )
+
+        if tool == "recall_context":
+            # 上下文维护 meta 工具：只读本会话归档，直接在这里处理；不走审批/沙箱/
+            # 票据/审计，也不占本轮工具预算、不参与归档。可用性仍受权限与工具档位约束。
+            # force_confirm 只表示本轮调用次数已达上限：直接失败（与 ask_user 同层）。
+            return self._recall(args, force_confirm)
 
         if tool == "ask_user":
             # ask_user 是交互原语：不计入审批，也不经过 ctl.exec_tool。
@@ -236,6 +253,29 @@ class Executor:
                             hint="需要的话重新发起提问；票据是一次性的")
 
     # -- 内部 ----------------------------------------------------------
+
+    def _recall(self, args: Mapping[str, Any], force_confirm: str = "") -> ToolOutcome:
+        """``recall_context``：参数校验与分页回读都在 ``context_recall``；不计预算。
+
+        ``force_confirm`` 非空只表示达到了本轮调用上限：直接失败，不走审批/票据/审计。
+        """
+        if force_confirm:
+            limit = _int_or((self.view.tool_limits or {}).get("recall_context"), 0)
+            return self._render(
+                "recall_context",
+                ok=False,
+                error=f"本轮 recall_context 次数已用完（上限 {limit}）",
+                hint=("recall_context 是上下文维护 meta 工具；需要更多回读可让操作者在控制台调高"
+                      "该工具的每轮限额，或结束本轮后重新开始"),
+                count_budget=False,
+            )
+        ok, text = context_recall.handle(self.view.conv, args)
+        if ok:
+            return ToolOutcome(ok=True, output=text, truncated=False)
+        prefix = context_recall.ERROR_PREFIX
+        error = text[len(prefix):] if text.startswith(prefix) else text
+        return self._render("recall_context", ok=False, error=error or "未知错误",
+                            count_budget=False)
 
     def _execute(self, tool: str, args: Mapping[str, Any], *, ticket: str = "",
                  signal: CancelSignal | None = None) -> ToolOutcome:
@@ -413,6 +453,7 @@ class Executor:
         error: str = "",
         hint: str = "",
         images: Sequence[str] = (),
+        count_budget: bool = True,
     ) -> ToolOutcome:
         if ok:
             text = output
@@ -420,9 +461,33 @@ class Executor:
             text = FAIL_TEMPLATE.format(name=name, error=error or "未知错误")
             if hint:
                 text += HINT_TEMPLATE.format(hint=hint)
-        text, truncated = self._clip(text)
+        archive_ref = self._archive_output(name, text)
+        if archive_ref:
+            try:
+                preview = context_archive.preview_block(name, archive_ref, text)
+            except Exception:  # noqa: BLE001 - 预览生成失败保留原文
+                preview = ""
+            if preview:
+                text = preview
+            else:
+                archive_ref = ""
+        if count_budget:
+            text, truncated = self._clip(text)
+        else:
+            truncated = False
         return ToolOutcome(ok=ok, output=text, truncated=truncated,
-                           images=tuple(images) if ok else ())
+                           images=tuple(images) if ok else (),
+                           archive_ref=archive_ref)
+
+    def _archive_output(self, name: str, text: str) -> str:
+        """在 ``_clip`` 前归档大输出；不满足条件/失败/异常返回空串（走原路径）。"""
+        if (not self.context_archive_enabled or name == "recall_context"
+                or len(text) < context_archive.ARCHIVE_MIN_CHARS):
+            return ""
+        try:
+            return str(context_archive.archive_text(self.view.conv, name, text) or "")
+        except Exception:  # noqa: BLE001 - 归档失败不替换原文
+            return ""
 
     def _clip(self, text: str) -> tuple[str, bool]:
         cap = min(TOOL_CAP, max(0, self._budget))

@@ -71,10 +71,13 @@ def chat_cfg(values: dict) -> dict:
     except ValueError:
         th = 0.75
     th = min(0.95, max(0.1, th))
+    archive_raw = str(cfg_get(values, "chat", "context_archive", "true") or "").strip().lower()
     return {
         "summarize": cfg_get(values, "chat", "summarize", "true").strip().lower() in ("true", "1", "yes", "on"),
         "sum_threshold": th,
         "sum_keep": max(1, min(50, as_int(cfg_get(values, "chat", "sum_keep", "4"), 4))),
+        # 大工具输出归档开关：默认开；0/false/off/no/disabled 关闭，其它值按开处理。
+        "context_archive": archive_raw not in ("0", "false", "off", "no", "disabled"),
     }
 
 

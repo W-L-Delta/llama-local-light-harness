@@ -17,12 +17,14 @@
 from __future__ import annotations
 
 import functools
+import secrets
 import threading
 import time
 from typing import Any, Mapping, Sequence
 
 MAX_ATTEMPTS = 3
 RETRY_DELAY = 0.05
+SUMMARY_HISTORY_MAX = 8     # summaryHistory 保留条数（新的在前，含摘要全文）
 
 # 进程内串行化「读整包 → 改 → 写回」。CAS 保护的是**别的进程/别的窗口**，
 # 但它自己的重试成本很高：同一进程里两个线程同时写，一个必然白跑一轮。
@@ -43,6 +45,10 @@ def _serialized(fn):
 
 class SessionWriteError(RuntimeError):
     """会话写不进去（不存在 / 反复冲突 / 消息文件损坏拒绝覆盖）。"""
+
+
+class SessionNotFound(SessionWriteError):
+    """目标会话不存在；回滚入口据此把「不存在」与写入失败区分开。"""
 
 
 def _save(panelsess, payload) -> int:
@@ -124,8 +130,24 @@ def append_many(conv_id: str, messages: Sequence[Mapping[str, Any]], *,
     raise SessionWriteError(f"会话在别处被反复修改，写入失败（{last_error or '冲突'}）")
 
 
+def _summary_meta(conv: Mapping[str, Any]) -> dict[str, Any] | None:
+    """当前摘要记录（`summaryMeta`）；缺失/形状不对按 None。"""
+    meta = conv.get("summaryMeta")
+    return dict(meta) if isinstance(meta, Mapping) else None
+
+
+def _summary_history(conv: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """历史摘要（新的在前、含摘要全文）；坏条目与超量历史在这里收口。"""
+    raw = conv.get("summaryHistory")
+    out: list[dict[str, Any]] = []
+    for item in raw if isinstance(raw, list) else []:
+        if isinstance(item, Mapping) and isinstance(item.get("summary"), str) and item.get("summary"):
+            out.append(dict(item))
+    return out[:SUMMARY_HISTORY_MAX]
+
+
 def read_meta(conv_id: str) -> dict[str, Any]:
-    """读会话的元数据（摘要、裁剪点、上下文占用）；会话不存在时返回空字典。"""
+    """读会话的元数据（摘要、裁剪点、占用、摘要记录/历史）；会话不存在返回空字典。"""
     from core import panelsess
 
     data = panelsess.load_sessions()
@@ -139,13 +161,22 @@ def read_meta(conv_id: str) -> dict[str, Any]:
         "summary_up_to": int(conv.get("summaryUpTo") or 0),
         "ctx_used": int(conv.get("ctxUsed") or 0),
         "title": str(conv.get("title") or ""),
+        "summary_meta": _summary_meta(conv),
+        "summary_history": _summary_history(conv),
     }
 
 
 @_serialized
 def set_summary(conv_id: str, summary: str, summary_up_to: int, *,
+                meta: Mapping[str, Any] | None = None,
                 attempts: int = MAX_ATTEMPTS) -> dict[str, Any]:
-    """写回摘要与裁剪点（同样走 CAS）。摘要属于会话级元数据，消息不动。"""
+    """写回摘要与裁剪点（CAS）。摘要属于会话级元数据，消息数组不动。
+
+    `meta` 为空保持旧行为：只改 summary/summaryUpTo/ctxUsed=0，不追加历史。
+    传入 `meta` 时写入 `summaryMeta`，并把旧 current 放到 `summaryHistory` 最前
+    （最多 `SUMMARY_HISTORY_MAX` 条；旧 current 与本次 id 相同则不重复记）。
+    `summary`/`upto`/`chars` 以本次写入值为准；写入失败不改变旧值。
+    """
     from core import panelsess
 
     conv_key = str(conv_id or "").strip()
@@ -159,9 +190,30 @@ def set_summary(conv_id: str, summary: str, summary_up_to: int, *,
         conv = find_conv(data, conv_key)
         if conv is None:
             raise SessionWriteError(f"会话不存在：{conv_key}")
-        conv["summary"] = str(summary or "")
-        conv["summaryUpTo"] = max(0, int(summary_up_to or 0))
+        text = str(summary or "")
+        upto = max(0, int(summary_up_to or 0))
+        record: dict[str, Any] | None = None
+        history: list[dict[str, Any]] | None = None
+        if meta is not None:
+            record = dict(meta)
+            record["summary"] = text
+            record["upto"] = upto
+            record["chars"] = len(text)
+            if not str(record.get("id") or "").strip():
+                record["id"] = "sum_" + secrets.token_hex(6)
+            old_current = _summary_meta(conv)
+            old_history = _summary_history(conv)
+            carried: list[dict[str, Any]] = []
+            if old_current and old_current.get("summary") \
+                    and str(old_current.get("id") or "") != str(record["id"]):
+                carried.append(old_current)
+            history = (carried + old_history)[:SUMMARY_HISTORY_MAX]
+        conv["summary"] = text
+        conv["summaryUpTo"] = upto
         conv["ctxUsed"] = 0                      # 让占用环按裁剪后的历史重算
+        if record is not None:
+            conv["summaryMeta"] = record
+            conv["summaryHistory"] = history
         payload = dict(data)
         payload["baseUpdatedAt"] = int(data.get("updatedAt") or 0)
         payload["updatedAt"] = int(time.time() * 1000)
@@ -172,7 +224,82 @@ def set_summary(conv_id: str, summary: str, summary_up_to: int, *,
             if attempt < attempts:
                 time.sleep(RETRY_DELAY * attempt)
             continue
-        return {"ok": True, "attempts": attempt, "bytes": int(size or 0)}
+        result: dict[str, Any] = {"ok": True, "attempts": attempt, "bytes": int(size or 0)}
+        if record is not None:
+            result["summaryMeta"] = dict(record)
+            result["summaryHistory"] = [dict(item) for item in (history or [])]
+        return result
+    raise SessionWriteError(f"会话在别处被反复修改，写入失败（{last_error or '冲突'}）")
+
+
+@_serialized
+def rollback_summary(conv_id: str, target_id: str | None = None, *,
+                     attempts: int = MAX_ATTEMPTS) -> dict[str, Any]:
+    """把当前摘要回滚到 `summaryHistory` 里的一条旧记录（CAS 写，消息数组不动）。
+
+    `target_id` 为空取 `summaryHistory[0]`（最近一条旧摘要）；等于当前
+    `summaryMeta.id` 视为幂等 no-op（不写盘，返回当前状态）。回滚后 target 成为
+    current，history 只剩 target 之后的更旧记录。无历史/找不到 target 抛
+    `ValueError`，会话不存在抛 `SessionNotFound`，写失败抛 `SessionWriteError`。
+    """
+    from core import panelsess
+
+    conv_key = str(conv_id or "").strip()
+    if not conv_key:
+        raise ValueError("缺少会话 id")
+    wanted = str(target_id or "").strip()
+    last_error = ""
+    for attempt in range(1, max(1, int(attempts)) + 1):
+        data = panelsess.load_sessions()
+        if not isinstance(data, dict):
+            raise SessionWriteError("会话存储为空：先在前端建一个会话")
+        conv = find_conv(data, conv_key)
+        if conv is None:
+            raise SessionNotFound(f"会话不存在：{conv_key}")
+        current = _summary_meta(conv)
+        history = _summary_history(conv)
+        if wanted:
+            if current is not None and str(current.get("id") or "") == wanted:
+                return {"ok": True, "attempts": 0, "bytes": 0, "conv": conv_key,
+                        "summary": str(conv.get("summary") or ""),
+                        "summaryUpTo": max(0, int(conv.get("summaryUpTo") or 0)),
+                        "summaryMeta": current,
+                        "summaryHistory": [dict(item) for item in history]}
+            index = next((i for i, item in enumerate(history)
+                          if str(item.get("id") or "") == wanted), -1)
+            if index < 0:
+                raise ValueError("没有可回滚的历史摘要")
+        else:
+            if not history:
+                raise ValueError("没有可回滚的历史摘要")
+            index = 0
+        target = dict(history[index])
+        text = str(target.get("summary") or "")
+        try:
+            upto = max(0, int(target.get("upto") or 0))
+        except (TypeError, ValueError):
+            upto = 0
+        target["summary"] = text
+        target["upto"] = upto
+        tail = [dict(item) for item in history[index + 1:]]
+        conv["summary"] = text
+        conv["summaryUpTo"] = upto
+        conv["ctxUsed"] = 0
+        conv["summaryMeta"] = target
+        conv["summaryHistory"] = tail
+        payload = dict(data)
+        payload["baseUpdatedAt"] = int(data.get("updatedAt") or 0)
+        payload["updatedAt"] = int(time.time() * 1000)
+        try:
+            size = _save(panelsess, payload)
+        except panelsess.SessionConflict as exc:
+            last_error = str(exc) or "会话冲突"
+            if attempt < attempts:
+                time.sleep(RETRY_DELAY * attempt)
+            continue
+        return {"ok": True, "attempts": attempt, "bytes": int(size or 0), "conv": conv_key,
+                "summary": text, "summaryUpTo": upto, "summaryMeta": dict(target),
+                "summaryHistory": [dict(item) for item in tail]}
     raise SessionWriteError(f"会话在别处被反复修改，写入失败（{last_error or '冲突'}）")
 
 

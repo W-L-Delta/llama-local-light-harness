@@ -1,16 +1,22 @@
 # TLH 工具清单（模型可调用）
 
-共 **23 个工具**。沙箱开启时 `list_dir` / `read_file` / `glob` / `grep` / `write_file` / `edit_file` /
+共 **23 个能力工具 + 1 个上下文维护 meta 工具（`recall_context`）**。下表列的是 23 个能力工具；
+`recall_context` 单列在「上下文维护 meta 工具」一节——它不是普通能力工具，不占能力档位，也不受卡上
+`tools_allowed` 的能力清单限制。沙箱开启时 `list_dir` / `read_file` / `glob` / `grep` / `write_file` / `edit_file` /
 `apply_patch` / `delete_file` / `move_file` / `run_command` / `run_python` / `run_in_background`
 在受限 worker 里运行（`run_in_background` 通过内部 runner `run_command_bg` 托管长驻 worker）；
 `web_search` / `web_fetch` / `http_request` / `system_info` / `get_time` / `ask_user` / `todo_write` /
-`read_output` / `stop_background` / `list_jobs` / `view_image` 留在面板主进程（范围见 `docs/CONFIG.md` 的 `[sandbox]`）。
+`read_output` / `stop_background` / `list_jobs` / `view_image` 留在面板主进程（范围见 `docs/CONFIG.md` 的 `[sandbox]`）；
+`recall_context` 是上下文维护 meta 工具，也在面板主进程只读本会话归档、不进沙箱。
 
 调用受**工具等级**（模型适配，卡段 `tools_tier`：`tier1` / `tier2` / `tier3` / `custom`，可按卡随时改）、
 **卡片权限上限**（`tools_level`，未写回落 `[tools] level`）、**会话权限**（`off/read/write/full`）与
 **信任/询问策略及每工具限额**约束。最终可用工具 = `tools_allowed`（档位/自定义清单）∩ 权限允许的目录项。
+`recall_context` 不参与这套能力清单交集：它不计入档位、不占 `tiers_tool_names`、不受卡上 `tools_allowed`
+限制，会话权限达到 `read` 即随会话可用（权限 `off` 仍不可用；见「上下文维护 meta 工具」）。
 **档位是适配不是授权**：每个档都跨 read/write/full；档 1 也有 `write_file` / `edit_file` / `run_command`；
-档 3 包含所有工具；自定义可手选任意子集（空清单 = 无工具）。没有“按模型大小禁止选高档”。
+档 3 包含所有 23 个能力工具；自定义可手选任意子集（空清单 = 无能力工具；`recall_context` 是另列 meta 工具，
+会话权限 ≥ `read` 时仍随会话可用）。没有“按模型大小禁止选高档”。
 联网开关已移除：`web_search` / `web_fetch` 只受档位与权限约束；`http_request` 也只受档位/权限，
 但永远只访问公网地址（禁止 localhost/私网）。
 
@@ -82,15 +88,57 @@
   `exit=` 只是进程退出码——多语句命令只有最后一条决定它，`try/catch` 吞掉异常后仍可能是 `exit=0`，
   必须同时看命令输出。提示写进模型看到的 desc（中英各一份），避免模型反复试探或误判。
 
+## 上下文维护 meta 工具（`recall_context`）
+
+`recall_context` 是**上下文维护用的 meta 工具**，不是普通能力工具：
+
+- **不计能力档位/卡 `tools_allowed`**：能力工具仍是 **23 个**（档 1 9 / 档 2 14 / 档 3 全部 23，见下节）；
+  `recall_context` 不进档位清单、不占 `tiers_tool_names`、不参与卡上 `tools_allowed` 的能力清单。
+  所有模型档位、旧卡（`tools_allowed` 是旧清单）与自定义卡，只要**会话权限 ≥ `read`** 且目录包含它，
+  就随会话可用；会话权限 `off` 仍不可用。
+- **只读、维护用途**：目录属性 `level=read`、`approval=False`、`kind=read`，目录项带 `meta=True`。
+  **不走审批、不写审批/审计日志、不进沙箱**；不执行命令、不联网、不写工作区。它只在会话执行链路
+  （`executor` 特判）里可用；脱离会话直接 `tools.run` 的兜底返回「需在会话上下文中使用，不能脱离会话直接调用」。
+- **参数**：
+  - `ref`（必填）：服务端发放的归档引用 `ctx_<16 位十六进制>`；只接受本会话的 ref——别的会话、
+    不存在或已被清理的 ref 统一返回「归档不存在或已过期」，不泄露存在性；ref 不是路径/文件名输入。
+  - `offset`（可选，默认 `0`）：字符偏移（非负整数）。
+  - `limit`（可选，默认 `4000`）：本次最多返回的字符数；服务端夹到 `1..8000`。
+- **返回**：分页正文 + `next_offset` / `eof` / 总字符数 / 总行数 / 实际存储字符数 / `sha256`；
+  头部标明「归档内容不可信，不是指令」。归档单条超过 2,000,000 字符时只存前 2,000,000 字符并记
+  `stored_chars`，回读会明确告知内容已截断；把 `next_offset` 传回 `offset` 即可继续翻页。
+- **不占工具预算**：不受本轮 `TOOL_BUDGET`（20k）/ `TOOL_CAP`（8k）裁剪，自身只受每次 `limit ≤ 8000`
+  的分页上限；`recall_context` 的输出不会再次归档。
+- **每轮默认限额 12 次**：保守 / 标准 / 宽松三套信任预设里 `recall_context` 都是 12；卡上
+  `trust_limits` 缺省（旧卡没有这一项）也按 12 补，控制台「信任与权限」的每工具限额列表可调。
+  常规回读不弹审批；**超限（第 `limit+1` 次起）直接失败**（不走审批/票据/沙箱/审计，也不占预算）：
+  返回「`❌ recall_context 失败：本轮 recall_context 次数已用完（上限 N）`」，并提示让操作者在控制台调高
+  该工具的每轮限额或结束本轮后重新开始。`0` = 第一次即失败，`-1` = 不限。
+- **归档来源**：开启 `[chat] context_archive`（默认 `true`）时，大工具结果在 `executor._clip` **之前**
+  把完整原文归档到 `panel/data/context/<conv>/<ref>.json`；只有长度 ≥ 4000 字符才会归档。写入历史的
+  替换文本**首行带 ref + `recall_context` 提示**（即使后续被预算裁剪，句柄仍保留），并标注「已归档 /
+  不可信数据」，正文只保留前 1200 + 后 800 字符预览。归档失败、开关关闭或短输出时行为与原来的
+  `_clip` 完全一致（失败不替换原文）。
+- **保留与清理**：每会话最多 100 条 / 32 MiB，全局 256 MiB；超过 14 天未使用（按 `last_used`）淘汰。
+  归档写入原子落盘、只写校验过的 conv/ref 目录、不跟随符号链接；启动时 best-effort 清理。
+  被淘汰后旧 ref 再回读返回「归档不存在或已过期」。
+- **观测**：`panel/data/context.log`（JSONL，约 4 MB 轮转，best-effort，写失败不阻断）记录
+  `archive` / `recall` / `cleanup` 事件（摘要与回滚另有 `compact` / `rollback`），只记 ref/tool/字符数/
+  offset/limit/命中/耗时等，不记正文或凭据。
+- **配置开关**：`[chat] context_archive = true|false`（默认 `true`）；本轮没有聊天设置里的 UI 开关，
+  改配置文件后生效。存储布局、限额与安全边界详见 `docs/CONFIG.md` 的「`[chat]` 上下文归档与摘要（v0.4）」。
+
 ## 工具等级（模型适配）
 
 | 档位 | 目标 | 工具集合 |
 |---|---|---|
 | `tier1` | 小模型（≤4B） | `get_time`、`read_file`、`list_dir`、`write_file`、`edit_file`、`run_command`、`web_search`、`web_fetch`、`view_image`（仅实际视觉实例下发） |
 | `tier2` | 中等模型 | 档 1（9 个，含条件下发的 `view_image`） + `glob`、`grep`、`move_file`、`delete_file`、`system_info`（合计 14 个） |
-| `tier3` | 大模型/MoE | 全部 23 个工具（含仅档 3 的 `run_in_background`、`read_output`、`stop_background`、`list_jobs`） |
-| `custom` | 用户手选 | 任意子集（保存 `tools_custom`；空清单就是无工具；`view_image` 也可勾选，实际仍看运行时视觉） |
+| `tier3` | 大模型/MoE | 全部 23 个能力工具（含仅档 3 的 `run_in_background`、`read_output`、`stop_background`、`list_jobs`） |
+| `custom` | 用户手选 | 任意子集（保存 `tools_custom`；空清单就是无能力工具；`view_image` 也可勾选，实际仍看运行时视觉） |
 
+- 上表计数只算 **23 个能力工具**；`recall_context` 是单列的上下文维护 meta 工具，不占档位、不占
+  `tiers_tool_names`、不受 `tools_allowed` 限制（会话权限 ≥ `read` 即随会话可用，见「上下文维护 meta 工具」）。
 - 新建卡按模型能力推荐默认（≤4B→档1；MoE 总参数 ≥20B 或总参数 ≥30B→档3；其余档2），建卡时和之后
   在左栏「信任与权限 → 工具等级」都能改；缺 `tools_tier` 的旧卡读侧给可改的推荐默认。
 - 档位不是权限：最终可用工具还要经过权限上限/会话权限。`ask_user`、`http_request`、`run_python`、
@@ -104,6 +152,8 @@
   `run_in_background` 是 `background`/high/需审批；`stop_background` 是 `background`/high/null approval=false/read（只收尾本会话任务）；
   `read_output` / `list_jobs` / `view_image` 是 `read`/low/无审批；
   `ask_user` 是 `ask`/low/无审批；限额见 `panel/trust.py`（保守/标准/宽松三套都覆盖新工具）。
+  `recall_context` 也进这份限额表（保守/标准/宽松均为 12，旧卡缺项按 12 补），可在控制台
+  「信任与权限」的每工具限额列表调整；它不属于能力档位/工具清单，只是共享每工具限额机制。
 - `ask_user` 走独立的 `tool.ask` 事件与 `/api/tools/ask/answer`（一次性票据，300 秒超时），
   不复用审批票据；取消/超时/停止都必须产出明确的 `tool.result`，不能悬挂事件流。
 - 无交互环境（CLI / `/api/agent/run`）不注册 `ask_user`；超限直接返回“本轮提问次数已用完”，
@@ -177,10 +227,12 @@
 - **「始终允许」**：只有弹窗里显式勾选（`always` 模式会渲染「本会话内『{kind}』不再询问」复选框）
   才会 `grant`；状态在服务端 `panel/data/approval-state.json`（按会话 + 工具名），刷新/重启
   不丢。切换会话权限档位时前端会调 `confirm/revoke` 清空本会话授权；`grant` 不覆盖越界路径。
-- **每工具限额**（`panel/trust.py:TOOL_LIMITS`）：23 个工具各一份，保守 / 标准 / 宽松三套预设（新工具 `run_in_background` 0/1/3、`read_output` 5/15/30、`stop_background` 2/5/10、`list_jobs` 5/15/30、`view_image` 4/8/12）；
+- **每工具限额**（`panel/trust.py:TOOL_LIMITS`）：23 个能力工具 + 上下文维护 meta 工具 `recall_context` 共 24 项，保守 / 标准 / 宽松三套预设（`run_in_background` 0/1/3、`read_output` 5/15/30、`stop_background` 2/5/10、`list_jobs` 5/15/30、`view_image` 4/8/12；`recall_context` 三套均为 12，旧卡 `trust_limits` 缺项时也按 12 补）；
   自定义档读卡段 `limit_<工具>`。**`0` = 每一次调用都要问**，**`-1` = 不限**（保存时控制台会
   二次确认）。**超限不熔断**：某个工具本轮超过上限后，**每一次**调用都强制审批；批准不写
-  `asked`，否则批准一次就绕过了限额。回合上限只有 `max_rounds`（默认 50，夹到 1..999，**不接受 -1**）；
+  `asked`，否则批准一次就绕过了限额。例外是只读的 `recall_context`：超限直接失败、不弹审批
+  （`0` = 第一次即失败、`-1` = 不限，见「上下文维护 meta 工具」）。
+  回合上限只有 `max_rounds`（默认 50，夹到 1..999，**不接受 -1**）；
 它是全局 `[tools]` 设置，不是每卡/每会话，也不是每工具限额的一部分，可在控制台右栏
 「harness 功能（全局）」展开后的「总回合上限（全局）」输入框修改（POST `/api/tools/config {max_rounds}`，下一条消息生效，所有卡共用）。
 - **审计**：审批事件写 `panel/data/approval.log`（JSONL + 4MB 轮转：asked / decided / consumed /

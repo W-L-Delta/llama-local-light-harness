@@ -328,11 +328,13 @@ class ActiveTurnMutationTest(AuditStoreCase):
         agent_runs.finish(job)
         h3 = FakeHandler()
         with mock.patch.object(api_agent.runtime, "chat_cfg",
-                               lambda: {"sum_keep": 2, "summarize": True}):
+                               lambda: {"sum_keep": 2, "summarize": True}), \
+                mock.patch("agent.context_log.log_event", lambda *a, **k: True):
             api_agent.post_3_agent_summarize(h3, "/api/agent/summarize", {"conv": "c1"}, None)
         self.assertEqual(h3.status, 200, h3.payload)
         self.assertTrue(h3.payload["ok"])
         self.assertEqual(sessions.read_meta("c1")["summary"], "新摘要")
+        self.assertEqual(sessions.read_meta("c1")["summary_meta"]["reason"], "manual")
 
         h4 = FakeHandler()
         api_agent.post_4_agent_delete(h4, "/api/agent/delete", {"conv": "c1"}, None)

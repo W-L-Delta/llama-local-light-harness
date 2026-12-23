@@ -10,7 +10,7 @@
   1. 服务端/历史数据的哨兵与翻译键表（不能翻译，否则会破坏语义）；
   2. 纯技术文案（协议匹配 / 系统提示 / 调试日志，不直接显示成 UI 文案）。
 
-新增中文 UI 文案请用 I18N.t("原中文") 并在 web/assets/chat/i18n.js 补英文。
+新增中文 UI 文案请用 I18N.t("原中文") 并在 web/assets/chat/i18n.js（或按主题拆出的 i18n-context.js）补英文。
 """
 import re
 import unittest
@@ -26,6 +26,8 @@ CHAT = ROOT / "web" / "assets" / "chat"
 CHAT_HTML = ROOT / "web" / "chat.html"
 
 CJK = re.compile(r"[\u3400-\u9fff\u3000-\u303f\uff01-\uff60]")
+# 词表本身（i18n.js 与按主题拆出的 i18n-context.js）保存中文源文键，不是界面文案。
+CHAT_DICTS = {"i18n.js", "i18n-context.js"}
 I18N_CALL = re.compile(r"\b(?:I18N\.t|T)\(")
 DATA_I18N = re.compile(r"data-i18n(?:-title|-placeholder)?=")
 HTML_COMMENT = re.compile(r"<!--.*?-->", re.S)
@@ -153,7 +155,7 @@ class ChatHardcodedChineseTest(unittest.TestCase):
     def test_no_new_hardcoded_chinese(self):
         offenders = []
         for path in sorted(CHAT.glob("*.js")):
-            if path.name == "i18n.js":
+            if path.name in CHAT_DICTS:
                 continue
             text = path.read_text(encoding="utf-8", errors="replace")
             for no, line in hardcoded_chinese_lines(path.name, text):

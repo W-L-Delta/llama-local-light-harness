@@ -20,7 +20,8 @@
                        "web_search", "web_fetch", "run_command", "run_python",
                        "run_in_background", "read_output", "stop_background",
                        "list_jobs", "view_image",
-                       "system_info", "get_time", "ask_user", "http_request"];
+                       "system_info", "get_time", "ask_user", "http_request",
+                       "recall_context"];
   const STANDARD_LIMITS = {"list_dir": 10, "read_file": 15, "glob": 6, "grep": 8,
                            "write_file": 4, "edit_file": 5, "apply_patch": 3,
                            "delete_file": 2, "move_file": 2, "todo_write": 8,
@@ -28,7 +29,8 @@
                            "run_python": 2, "run_in_background": 1, "read_output": 15,
                            "stop_background": 5, "list_jobs": 15,
                            "view_image": 8, "system_info": 4, "get_time": 6,
-                           "ask_user": 3, "http_request": 4};
+                           "ask_user": 3, "http_request": 4,
+                           "recall_context": 12};
   const TIER_META = {
     tier1: { label: "档 1", desc: "极简通才：少而通用，适合小模型" },
     tier2: { label: "档 2", desc: "标准：补上搜索、文件管理、系统信息" },
@@ -138,7 +140,8 @@
 
   function allToolNames() {
     const rows = (state.data && state.data.tools) || [];
-    return rows.map((x) => String((x && x.name) || "")).filter(Boolean);
+    // 上下文维护 meta 工具（recall_context）不进能力档位/自定义勾选，视图层单独放行。
+    return rows.filter((x) => x && !x.meta).map((x) => String(x.name || "")).filter(Boolean);
   }
 
   function renderTierCheckboxes(selected) {

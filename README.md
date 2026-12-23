@@ -24,7 +24,7 @@
 ### 日常体验
 
 - **开箱即用**：一条命令检查环境、下载 llama.cpp、生成配置；也可以手动准备 llama.cpp 和 GGUF。
-- **不只是聊天**：流式回复与思考过程、Markdown / 代码高亮 / KaTeX、图片和文本附件、长对话摘要、工作区和会话管理。
+- **不只是聊天**：流式回复与思考过程、Markdown / 代码高亮 / KaTeX、图片和文本附件、大工具结果归档回读、可回滚的长对话摘要、工作区和会话管理。
 - **每张模型卡一套参数**：GPU 层数、上下文、KV 量化、并发、采样、视觉、工具权限都可以单独调；支持一键推荐、实测自动精调和对话测速。
 - **真的能干活**：内置文件、shell、联网工具；有审批、每工具限额、信任等级、审计和平台沙箱。
 - **本地优先**：面板和 llama-server 默认只监听 `127.0.0.1`；会话、配置和模型都在本机。
@@ -78,7 +78,8 @@ Linux 默认没有 WinForms 外壳：`open-panel.sh` 会打开浏览器界面。
 - 流式回复，可折叠的思考过程
 - Markdown、代码高亮与复制、KaTeX 公式
 - 图片输入、文本/代码附件
-- 上下文占用环；长对话自动摘要
+- 上下文占用环与「上下文」面板：查看当前摘要、摘要历史并回滚、分页查看已归档的工具原文
+- 长对话自动摘要（工具输出短预览与 `ref`、结构化槽位、输出语言跟随界面）；大工具结果归档后可用 `recall_context` 回读，摘要可回滚
 - 按工作区管理会话；模型与会话绑定
 - 每条回答可复制 / 重新生成 / 删除本轮，并显示 token 数、tok/s 和完成时间
 - 支持同模型多会话并发（受该模型的并发槽数限制）
@@ -95,7 +96,8 @@ Linux 默认没有 WinForms 外壳：`open-panel.sh` 会打开浏览器界面。
 
 ### 工具、权限与安全
 
-- 23 个工具：`list_dir` / `read_file` / `write_file` / `edit_file` / `move_file` / `delete_file` / `run_command` / `run_python` / `run_in_background` / `read_output` / `stop_background` / `list_jobs` / `view_image`（需实际视觉能力）/ `web_search` / `web_fetch` / `http_request` / `system_info` / `get_time` / `todo_write` / `ask_user` 等
+- 23 个能力工具：`list_dir` / `read_file` / `write_file` / `edit_file` / `move_file` / `delete_file` / `run_command` / `run_python` / `run_in_background` / `read_output` / `stop_background` / `list_jobs` / `view_image`（需实际视觉能力）/ `web_search` / `web_fetch` / `http_request` / `system_info` / `get_time` / `todo_write` / `ask_user` 等
+- 另加 1 个上下文维护 meta 工具 `recall_context`：回读本会话已归档的大工具结果；不计入能力档位/卡工具清单，默认每轮 12 次
 - 四层控制：工具等级（按模型能力适配工具面，可调/自定义）→ 模型卡权限上限 → 会话权限 → 信任等级
 - 带风险提示的审批、每工具限额、一次性审批票据和审计日志
 - 路径越界检查、SSRF 防护、子进程沙箱（平台原生隔离）

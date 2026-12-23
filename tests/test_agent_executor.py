@@ -355,15 +355,18 @@ class RenderCase(unittest.TestCase):
 
 
 class BudgetCase(unittest.TestCase):
+    # 归档会把 ≥4000 字符的长输出换成短预览；这里只测旧的 8000/20000 裁剪语义，显式关闭归档。
     def test_single_output_capped_at_8000(self):
-        e = ex.Executor(make_view(), runner=lambda p: {"ok": True, "output": "x" * 9000})
+        e = ex.Executor(make_view(), runner=lambda p: {"ok": True, "output": "x" * 9000},
+                        context_archive_enabled=False)
         out = e.run("read_file", {})
         self.assertTrue(out.truncated)
         self.assertEqual(out.output, "x" * 8000 + ex.TRUNCATE_NOTE)
         self.assertEqual(e._budget, ex.TOOL_BUDGET - 8000)
 
     def test_budget_shrinks_and_then_caps_at_zero(self):
-        e = ex.Executor(make_view(), runner=lambda p: {"ok": True, "output": "y" * 8000})
+        e = ex.Executor(make_view(), runner=lambda p: {"ok": True, "output": "y" * 8000},
+                        context_archive_enabled=False)
         first = e.run("read_file", {})
         second = e.run("read_file", {})
         third = e.run("read_file", {})
