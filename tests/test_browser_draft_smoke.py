@@ -50,6 +50,7 @@ class BrowserDraftSmokeCase(BrowserSmokeBase):
         self.assertEqual(after_turn.get("msgs"), 2, after_turn)
 
         after_del = payload.get("afterDeleteOther") or {}
+        self.assertTrue(payload.get("deleteSettled"), "删除另一个会话应在超时内落盘")
         self.assertEqual(after_del.get("convs"), ["c1"], after_del)
         self.assertEqual(after_del.get("input"), "", "删别的会话后旧文本不能回到输入框")
         self.assertEqual(after_del.get("convDraft"), "", after_del)

@@ -42,7 +42,15 @@ export async function runDraftMode(session, args) {
   await ev(`(() => { const els = Array.from(document.querySelectorAll("#convList .conv"));
     const c2 = els.find((el) => (el.querySelector(".tt") || {}).textContent === "另一个会话");
     if (c2) c2.querySelector(".del").click(); return true; })()`);
-  await sleep(500);
+  // 删除走 save() 的 500ms 防抖 + 服务端 CAS，慢机/CI 上固定 sleep 可能还没落盘：轮询等 c2 消失
+  let deleteSettled = false;
+  for (let k = 0; k < 40; k += 1) {
+    await sleep(200);
+    const cur = await snap();
+    if (cur.convs.join(",") === "c1" && cur.input === "") { deleteSettled = true; break; }
+  }
+  await sleep(150);
+  out.deleteSettled = deleteSettled;
   out.afterDeleteOther = await snap();
 
   // 3) 硬重载（等价于重启）：草稿不能复活
