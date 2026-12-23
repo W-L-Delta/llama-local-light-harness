@@ -595,8 +595,8 @@
         <span class="hint" id="sandboxLevelHint"></span>
       </div>
     </div>
-    <!-- L1 只做文件隔离、不隔离网络；Linux L1 的 shell 能访问本机面板 API（默认未设 token 时等同于控制面） -->
-    <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="文件隔离仅限制文件访问、不隔离网络；Linux 下 L1 的 shell 可访问本机面板 API（127.0.0.1:8090）：默认未设 [panel] token 时等同于控制面，可改配置/会话或自行批准待审批操作；需要网络隔离请用 L2/L3，共享主机请设置 [panel] token。" data-i18n-title="文件隔离仅限制文件访问、不隔离网络；Linux 下 L1 的 shell 可访问本机面板 API（127.0.0.1:8090）：默认未设 [panel] token 时等同于控制面，可改配置/会话或自行批准待审批操作；需要网络隔离请用 L2/L3，共享主机请设置 [panel] token。">?</span>
+    <!-- L1 只做文件隔离、仍不隔离网络：Linux L1 的 shell 仍可访问本机回环（含面板 API）；L1 生效时自动生成 [panel] token 并自动登录，沙箱内读不到该口令 -->
+    <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="L1 只做文件隔离、不隔离网络：Linux 下 L1 的 shell 仍可访问本机回环（含面板 API 127.0.0.1:8090）。L1 生效时面板会自动生成访问口令 [panel] token（已有显式值则保留）并让浏览器自动登录；沙箱内读不到该口令，L1 调面板 API 需要凭据。需要网络隔离仍请用 L2/L3，共享主机仍建议自设 [panel] token。" data-i18n-title="L1 只做文件隔离、不隔离网络：Linux 下 L1 的 shell 仍可访问本机回环（含面板 API 127.0.0.1:8090）。L1 生效时面板会自动生成访问口令 [panel] token（已有显式值则保留）并让浏览器自动登录；沙箱内读不到该口令，L1 调面板 API 需要凭据。需要网络隔离仍请用 L2/L3，共享主机仍建议自设 [panel] token。">?</span>
     <div class="trust-line" id="sandboxStatus">—</div>
     <div class="trust-line" id="sandboxReasons" style="display:none"></div>
     <div class="trust-tools" id="sandboxAcceptRow" style="display:none">

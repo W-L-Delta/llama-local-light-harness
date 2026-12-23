@@ -10,9 +10,9 @@
     fs_isolation: "文件隔离", net_isolation: "网络隔离",
     privilege_hardening: "权限/系统调用加固",
   };
-  // L1 只做文件隔离、不隔离网络；Linux L1 的 shell 可访问本机面板 API（默认未设 token 时等同于控制面）。
-  // 不改 L1 语义/后端，只把完整风险链显式写在级别状态与降级确认里。
-  const L1_WARNING = "文件隔离仅限制文件访问、不隔离网络；Linux 下 L1 的 shell 可访问本机面板 API（127.0.0.1:8090）：默认未设 [panel] token 时等同于控制面，可改配置/会话或自行批准待审批操作；需要网络隔离请用 L2/L3，共享主机请设置 [panel] token。";
+  // L1 只做文件隔离、仍不隔离网络：Linux L1 的 shell 仍可访问本机回环（含面板 API 127.0.0.1:8090）。
+  // L1 生效时面板自动生成 [panel] token 并让浏览器自动登录；沙箱内读不到该口令。风险链在级别状态与降级确认里重复显示。
+  const L1_WARNING = "L1 只做文件隔离、不隔离网络：Linux 下 L1 的 shell 仍可访问本机回环（含面板 API 127.0.0.1:8090）。L1 生效时面板会自动生成访问口令 [panel] token（已有显式值则保留）并让浏览器自动登录；沙箱内读不到该口令，L1 调面板 API 需要凭据。需要网络隔离仍请用 L2/L3，共享主机仍建议自设 [panel] token。";
   // Linux seccomp 系统调用表只覆盖 x86_64；其他架构上 L2/L3 不可用，L1 也没有 setsid/setpgid 过滤。
   const SANDBOX_ARCH_WARNING = "当前 Linux 架构 {arch} 没有 seccomp 系统调用表：L2/L3 不可用（会报「seccomp 不支持当前架构」），L1 也无法安装 setsid/setpgid 过滤，仅剩 Landlock 文件隔离；需要网络隔离或系统调用加固请使用 x86_64 Linux。";
 

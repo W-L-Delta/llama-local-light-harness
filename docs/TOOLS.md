@@ -61,10 +61,13 @@
   `run_python` 的审计记录截断并脱敏的 `code`、exit/ok/elapsed/level/role/workspace/risks（risks 扫 `code`）；
   审计写不进去时拒绝执行。
 - **沙箱**：`L2/L3` 的 shell / `run_python` / `http_request` 无网络或被隔离；`http_request` 永远只连公网
-  并钉住已校验 IP（禁止 localhost、回环、私网、链路本地、云元数据）。Linux L1 下 `run_command` 不隔离网络，
-  可访问本机面板 API（`127.0.0.1:8090`）：默认未设 `[panel] token` 时等同于控制面（可改配置 / 会话、自行
-  批准待审批操作），L1 沙箱进程也没有 token 凭据保护，不要把 L1 当默认（缺省为 `L2`，显式 `off` 才关闭）；
-  需要网络隔离请用 `L2`/`L3`，共享主机请设置 `[panel] token`。Linux 的 seccomp 系统调用表只覆盖 x86_64：aarch64/arm64 等架构下
+  并钉住已校验 IP（禁止 localhost、回环、私网、链路本地、云元数据）。Linux L1 下 `run_command` 仍不隔离网络，
+  可访问本机回环（包括面板 API `127.0.0.1:8090`）；启用 L1（请求或降级后实际为 L1）时面板会自动生成访问口令 `[panel] token`（已有
+  显式值保留）并让浏览器自动登录，沙箱内读不到该 token（Linux Landlock 不授权 `scripts/` 配置、Windows
+  AppContainer 不授权 `scripts/`、worker 环境不注入），L1 调面板 API 需要凭据（401）、不能访问控制面；
+  残余：同 OS 用户下未沙箱的其他进程仍可读配置 / 数据，L1 的 shell 仍可访问回环其它端口 / 外网。需要网络
+  隔离仍请用 `L2`/`L3`，共享主机仍建议自设 `[panel] token`；不要把 L1 当默认（缺省为 `L2`，显式 `off`
+  才关闭）。Linux 的 seccomp 系统调用表只覆盖 x86_64：aarch64/arm64 等架构下
   `L2`/`L3` 不可用（会报「seccomp 不支持当前架构」），`L1` 也无法安装 `setsid`/`setpgid` 过滤，仅剩
   Landlock 文件隔离。
 - **Windows 命令 shell**（2026-12-22）：`run_command` 优先用已安装的 PowerShell 7（`pwsh`，支持 `&&`），

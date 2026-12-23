@@ -159,6 +159,55 @@ internal static class MiniJsonTests
             path => false, root => new string[0]);
         Check("py.none", py == null);
 
+        // 面板 URL 判定（IsPanelUrl 与自动登录共用）：只认回环 8090 的 http
+        Check("panel.http-ipv4", Program.IsPanelHttpUri(new Uri("http://127.0.0.1:8090/chat")));
+        Check("panel.http-localhost", Program.IsPanelHttpUri(new Uri("http://localhost:8090")));
+        Check("panel.reject-https", !Program.IsPanelHttpUri(new Uri("https://127.0.0.1:8090/chat")));
+        Check("panel.reject-port", !Program.IsPanelHttpUri(new Uri("http://127.0.0.1:8091/chat")));
+        Check("panel.reject-host", !Program.IsPanelHttpUri(new Uri("http://example.com:8090/chat")));
+        Check("panel.null", !Program.IsPanelHttpUri(null));
+
+        // L1 自动登录：面板页 URL → /?token=...&next=...（纯函数，不读配置）
+        // token 为空或目标不是面板 URL 时原样返回；token 与 next 都必须 URL 编码。
+        Eq("login.no-token-chat", Program.LoginUrlFor("http://127.0.0.1:8090/chat", ""),
+           "http://127.0.0.1:8090/chat");
+        Eq("login.no-token-root", Program.LoginUrlFor("http://127.0.0.1:8090", ""), "http://127.0.0.1:8090");
+        Eq("login.no-token-null", Program.LoginUrlFor(null, ""), null);
+        Eq("login.plain-chat", Program.LoginUrlFor("http://127.0.0.1:8090/chat", "secret"),
+           "http://127.0.0.1:8090/?token=secret&next=%2Fchat");
+        Eq("login.plain-root", Program.LoginUrlFor("http://127.0.0.1:8090", "secret"),
+           "http://127.0.0.1:8090/?token=secret&next=%2F");
+        Eq("login.root-slash", Program.LoginUrlFor("http://127.0.0.1:8090/", "secret"),
+           "http://127.0.0.1:8090/?token=secret&next=%2F");
+        Eq("login.localhost", Program.LoginUrlFor("http://localhost:8090/chat", "secret"),
+           "http://127.0.0.1:8090/?token=secret&next=%2Fchat");
+        Eq("login.chat-html", Program.LoginUrlFor("http://127.0.0.1:8090/chat.html", "secret"),
+           "http://127.0.0.1:8090/?token=secret&next=%2Fchat.html");
+        Eq("login.index-html", Program.LoginUrlFor("http://127.0.0.1:8090/index.html", "secret"),
+           "http://127.0.0.1:8090/?token=secret&next=%2Findex.html");
+        Eq("login.encode-token", Program.LoginUrlFor("http://127.0.0.1:8090/chat", "a+b/c=%& x"),
+           "http://127.0.0.1:8090/?token=a%2Bb%2Fc%3D%25%26%20x&next=%2Fchat");
+        string loginQuery = Program.LoginUrlFor("http://127.0.0.1:8090/chat?x=1&next=/evil", "secret");
+        Eq("login.drop-query", loginQuery, "http://127.0.0.1:8090/?token=secret&next=%2Fchat");
+        Check("login.single-question-mark", loginQuery.Split('?').Length == 2);
+        // next 只认白名单路径：尾斜杠/未知路径回落 "/"（与面板 safe_next 精确一致），不接受任意外部目标
+        Eq("login.trailing-slash", Program.LoginUrlFor("http://127.0.0.1:8090/chat/", "secret"),
+           "http://127.0.0.1:8090/?token=secret&next=%2F");
+        Eq("login.unknown-path", Program.LoginUrlFor("http://127.0.0.1:8090/other?x=1", "secret"),
+           "http://127.0.0.1:8090/?token=secret&next=%2F");
+        Eq("login.double-slash-path", Program.LoginUrlFor("http://127.0.0.1:8090//evil.example/chat", "secret"),
+           "http://127.0.0.1:8090/?token=secret&next=%2F");
+        Eq("login.not-panel-host", Program.LoginUrlFor("http://example.com:8090/chat", "secret"),
+           "http://example.com:8090/chat");
+        Eq("login.not-panel-port", Program.LoginUrlFor("http://127.0.0.1:18090/chat", "secret"),
+           "http://127.0.0.1:18090/chat");
+        Eq("login.https", Program.LoginUrlFor("https://127.0.0.1:8090/chat", "secret"),
+           "https://127.0.0.1:8090/chat");
+        Eq("login.about-blank", Program.LoginUrlFor("about:blank", "secret"), "about:blank");
+        Eq("login.bad-scheme", Program.LoginUrlFor("javascript:alert(1)", "secret"), "javascript:alert(1)");
+        Eq("login.not-a-url", Program.LoginUrlFor("not a url", "secret"), "not a url");
+        Eq("login.no-token-not-panel", Program.LoginUrlFor("https://example.com/x", ""), "https://example.com/x");
+
         if (failed == 0)
         {
             Console.WriteLine("MiniJson: all checks passed");

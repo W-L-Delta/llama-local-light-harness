@@ -112,7 +112,7 @@ namespace LlamaChat
                     {
                         await Program.RetryConsoleNavigateAsync(delegate
                         {
-                            view.CoreWebView2.Navigate(Program.ConsoleUrl);
+                            view.CoreWebView2.Navigate(Program.ConsoleNavUrl);
                         });
                     }
                     finally
@@ -134,7 +134,7 @@ namespace LlamaChat
                     await WaitForPanelAsync();
                     return;
                 }
-                view.CoreWebView2.Navigate(Program.ConsoleUrl);
+                view.CoreWebView2.Navigate(Program.ConsoleNavUrl);
             }
             catch (Exception ex)
             {
@@ -150,7 +150,7 @@ namespace LlamaChat
             while (!IsDisposed)
             {
                 bool navigated = await Program.RetryConsoleNavigateAsync(
-                    delegate { view.CoreWebView2.Navigate(Program.ConsoleUrl); },
+                    delegate { view.CoreWebView2.Navigate(Program.ConsoleNavUrl); },
                     delegate { return !IsDisposed; });
                 if (navigated) return;
             }
