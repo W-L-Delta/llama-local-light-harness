@@ -270,10 +270,17 @@
       if (!roundAnswer && !roundReasoning) return;
       const text = typeof window.sanitizeAnswer === "function"
         ? window.sanitizeAnswer(roundAnswer) : roundAnswer;
+      // 定稿会整块替换气泡 innerHTML：先记下选区（可能跨气泡，故相对整个 #thread），替换后还原。
+      const selRoot = (bubble.closest && bubble.closest("#thread")) || bubble;
+      const keepSel = typeof window.captureSelection === "function"
+        ? window.captureSelection(selRoot) : null;
       bubble.innerHTML = (roundReasoning && typeof window.buildThink === "function"
         ? window.buildThink(roundReasoning) : "")
         + (typeof window.md === "function" ? window.md(text) : "");
       if (typeof window.enhanceCode === "function") window.enhanceCode(bubble);
+      if (keepSel && typeof window.restoreSelection === "function") {
+        window.restoreSelection(selRoot, keepSel);
+      }
       think = null; thinkBody = null; thinkText = null;
       answerSpan = null;
     };

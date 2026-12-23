@@ -31,7 +31,7 @@
 | `web_search` | read | 否 | 联网搜索 |
 | `web_fetch` | read | 否 | 抓网页/PDF 正文 |
 | `todo_write` | read | 否 | 本会话待办清单（不写工作区） |
-| `write_file` | write | 是 | 覆盖/追加写文件；返回行数与字节数 |
+| `write_file` | write | 是 | 覆盖/追加写文件；`append=true` 时若原文件末尾无换行符（含中文/emoji 结尾）会先补一个换行再追加，返回行数与字节数 |
 | `edit_file` | write | 是 | 按唯一片段替换（需要批准） |
 | `apply_patch` | write | 是 | 按 unified diff 原子改多处 |
 | `delete_file` | write | 是 | 删除工作区内文件/空目录（`full` 也不许越界） |

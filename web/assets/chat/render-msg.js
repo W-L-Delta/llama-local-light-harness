@@ -40,6 +40,100 @@
     return html;
   }
 
+  // ---- 重绘/定稿时保留聊天文字选区 ----
+  // 回答结束 reloadAfterTurn → renderChat() 会整线程重建；流式气泡 finalizeRound() 也会
+  // 整块替换 innerHTML。DOM 被替换后浏览器会清空用户选区（选中文字复制时来不及复制）。
+  // 这里在替换前记下选区在 root 文本里的偏移 + 选中文字，替换后按文本位置恢复。
+  function _selectionOffset(root, node, offset) {
+    try {
+      const doc = root.ownerDocument || document;
+      if (node && node.nodeType === 3) {
+        const walker = doc.createTreeWalker(root, 4);
+        let total = 0, t;
+        while ((t = walker.nextNode())) {
+          if (t === node) return total + Math.min(offset, (t.nodeValue || "").length);
+          total += (t.nodeValue || "").length;
+        }
+        return null;
+      }
+      // 元素/文档边界（如 selectNodeContents / 三击整段）：用 Range 取边界前的文本长度
+      const r = doc.createRange();
+      r.setStart(root, 0);
+      r.setEnd(node, offset);
+      return String(r.cloneContents().textContent || "").length;
+    } catch (e) { return null; }
+  }
+
+  function _selectionPointAt(root, target, forEnd) {
+    try {
+      const doc = root.ownerDocument || document;
+      const walker = doc.createTreeWalker(root, 4);
+      let total = 0, t, last = null;
+      while ((t = walker.nextNode())) {
+        const len = (t.nodeValue || "").length;
+        const end = total + len;
+        if (target < end) return { node: t, offset: Math.max(0, target - total) };
+        // 边界落在两个文本节点之间：起点尽量放进后一个节点，终点留在前一个节点末尾。
+        // 否则跨块选区（如整段 selectNodeContents）恢复后 Range.toString() 会多出块间换行。
+        if (target === end && forEnd) return { node: t, offset: len };
+        total = end;
+        last = t;
+      }
+      return last ? { node: last, offset: (last.nodeValue || "").length } : null;
+    } catch (e) { return null; }
+  }
+
+  function captureSelection(root) {
+    try {
+      if (!root) return null;
+      const doc = root.ownerDocument || document;
+      const win = doc.defaultView || window;
+      const sel = win.getSelection ? win.getSelection() : null;
+      if (!sel || !sel.rangeCount || sel.isCollapsed) return null;
+      const range = sel.getRangeAt(0);
+      if (!root.contains(range.startContainer) || !root.contains(range.endContainer)) return null;
+      const start = _selectionOffset(root, range.startContainer, range.startOffset);
+      const end = _selectionOffset(root, range.endContainer, range.endOffset);
+      if (start == null || end == null || end <= start) return null;
+      const text = String(root.textContent || "").slice(start, end);
+      return text ? { start, end, text } : null;
+    } catch (e) { return null; }
+  }
+
+  function restoreSelection(root, snap) {
+    try {
+      if (!root || !snap || !snap.text) return false;
+      const all = String(root.textContent || "");
+      let start = -1;
+      // 首选原偏移（回答追加在选区之后时完全精确）；内容被 markdown 重排则找最近的选中文字。
+      if (all.substr(snap.start, snap.text.length) === snap.text) {
+        start = snap.start;
+      } else {
+        let idx = all.indexOf(snap.text, 0), best = -1, dist = Infinity;
+        while (idx >= 0) {
+          const d = Math.abs(idx - snap.start);
+          if (d < dist) { dist = d; best = idx; }
+          idx = all.indexOf(snap.text, idx + 1);
+        }
+        start = best;
+      }
+      if (start < 0) return false;
+      const a = _selectionPointAt(root, start, false);
+      const b = _selectionPointAt(root, start + snap.text.length, true);
+      if (!a || !b) return false;
+      const doc = root.ownerDocument || document;
+      const win = doc.defaultView || window;
+      const sel = win.getSelection ? win.getSelection() : null;
+      if (!sel) return false;
+      const range = doc.createRange();
+      range.setStart(a.node, a.offset);
+      range.setEnd(b.node, b.offset);
+      sel.removeAllRanges();
+      sel.addRange(range);
+      return true;
+    } catch (e) { return false; }
+  }
+
   function addRow(role, text, images, files, reasoning, model, opts) {
     // 新会话首条消息到达时，先把「开始新的对话」空态清掉。以前 streamingConv 守卫
     // 让 renderChat() 直接返回，占位会一直悬在对话上方。
@@ -268,6 +362,9 @@
       renderedConv = activeId;
       return;
     }
+    // 同一会话重绘时，旧 DOM 里的选区在清空后会被浏览器丢弃：先记下，建完新 DOM 再还原。
+    const keepSel = (renderedConv && String(renderedConv) === String(activeId))
+      ? captureSelection(box) : null;
     box.innerHTML = "";
     const c = conv();
     if (!c.messages.length) {
@@ -326,6 +423,7 @@
     });
     box.appendChild(frag);
     renderedConv = activeId;
+    if (keepSel) restoreSelection(box, keepSel);
     syncWelcomeState();
     if (!(opts && opts.noScroll) && !isConvBusy(activeId)) scrollBottom();
   }
@@ -364,6 +462,8 @@
   window.regenerateAnswer = regenerateAnswer;
   window.deleteRound = deleteRound;
   window.renderChat = renderChat;
+  window.captureSelection = captureSelection;
+  window.restoreSelection = restoreSelection;
   window.syncWelcomeState = syncWelcomeState;
   // 回答结束后滚到哪：设置里可选「回答最底部」（默认）或「回答开头」。
   function scrollAfterReply(convId, allowScroll) {
