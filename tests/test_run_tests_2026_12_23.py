@@ -147,6 +147,28 @@ class RunTestsTest(unittest.TestCase):
                 mock.patch.object(tools_testrun.os.path, "isfile", return_value=False):
             self.assertIn("pythonw.exe", tools_testrun._py_cmd("-V"))
 
+    def test_pytest_missing_hint_explicit_command(self):
+        body = "C:\\Python314\\python.exe: No module named pytest"
+        with mock.patch.object(tools, "_run_shell", return_value=(1, body, False)):
+            data = self.payload(self.run_tests(command="python -m pytest tests -v", cwd="."))
+        self.assertFalse(data["ok"])
+        self.assertIn("pytest 未安装", data.get("hint", ""))
+        self.assertIn("unittest", data.get("hint", ""))
+
+    def test_pytest_missing_hint_auto_detected_config(self):
+        self.write("pytest.ini", "[pytest]\n")
+        self.write("test_x.py", "def test_a():\n    assert 1 == 1\n")
+        with mock.patch.object(tools, "_run_shell", return_value=(1, "No module named pytest", False)):
+            data = self.payload(self.run_tests())
+        self.assertEqual(data["framework"], "pytest")
+        self.assertIn("pytest 未安装", data.get("hint", ""))
+
+    def test_other_failure_has_no_pytest_hint(self):
+        with mock.patch.object(tools, "_run_shell", return_value=(1, "AssertionError: 1 != 2", False)):
+            data = self.payload(self.run_tests(command="python -m unittest", cwd="."))
+        self.assertFalse(data["ok"])
+        self.assertNotIn("hint", data)
+
     def test_parse_counts_pytest_cargo_npm_go(self):
         p = tools_testrun._parse_counts(
             "=== 3 passed, 1 failed, 1 skipped in 0.12s ===\nFAILED tests/test_x.py::test_y\n"
