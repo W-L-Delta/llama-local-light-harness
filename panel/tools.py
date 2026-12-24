@@ -150,7 +150,7 @@ def run(name: str, args: dict, level: str, workspace: str, web_ok: bool | None =
         return _err(name, f"未知工具：{name}", "可用工具见系统提示词里的 tools 列表")
     if level_of(meta["level"]) > level_of(level):
         return _err(name, f"权限不足：{name} 需要 {meta['level']} 级别，当前 {level}",
-                    f"请用户把控制台的工具权限调到「{meta['level']}」或更高；只读需求用 list_dir/read_file/grep 就够")
+                    f"请操作者把控制台的工具权限调到「{meta['level']}」或更高；只读需求用 list_dir/read_file/grep 就够")
 
     args = args or {}
     t0 = time.time()

@@ -9,7 +9,23 @@
 
 Everything runs locally. No account, no cloud service.
 
-**Current version: v0.3.0**
+**Current version: v0.3.1** (toolset v0.5, 34 capability tools + `recall_context`)
+
+## Screenshots
+
+### Chat
+
+![English · Chat interface](docs/screenshots/en/chat.png)
+
+### Console
+
+![English · Console](docs/screenshots/en/console.png)
+
+### Context and summaries
+
+![English · Context panel](docs/screenshots/en/context.png)
+
+> Screenshots use clean demo data and the default appearance. The UI ships in Simplified Chinese and English (see [README.md](README.md) for the Chinese set).
 
 ## Why TLH
 
@@ -35,7 +51,7 @@ Local model clients broadly fall into a few camps: all-in-one platforms such as 
 
 Prerequisites: Python 3.10+, WebView2 Runtime (usually included in Windows 10/11), and a GGUF model.
 
-Download `TLH-v0.3.0-win.zip` (Windows source package) from [Releases](https://github.com/W-L-Delta/llama-local-light-harness/releases), extract it, and run inside that directory:
+Download `TLH-v0.3.1-win.zip` (Windows source package) from [Releases](https://github.com/W-L-Delta/llama-local-light-harness/releases), extract it, and run inside that directory:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File setup.ps1
@@ -47,9 +63,9 @@ powershell -ExecutionPolicy Bypass -File scripts\start-llama.ps1
 
 ### Linux (`linux` branch)
 
-Prerequisites: x86_64 Linux, Python 3.10+, a browser, preferably a systemd user session.
+Prerequisites: x86_64 Linux, Python 3.10+, a browser, preferably a systemd `--user` session.
 
-Download `TLH-v0.3.0-linux.zip` from the [v0.3.0 Release](https://github.com/W-L-Delta/llama-local-light-harness/releases/tag/v0.3.0), or clone directly:
+Download `TLH-v0.3.1-linux.zip` from the [v0.3.1 Release](https://github.com/W-L-Delta/llama-local-light-harness/releases/tag/v0.3.1), or clone directly:
 
 ```bash
 git clone -b linux --depth 1 https://github.com/W-L-Delta/llama-local-light-harness.git ~/llama-local-light-harness
@@ -113,7 +129,7 @@ Linux has no WinForms shell by default: `open-panel.sh` opens the browser UI. Th
 
 | Document | Contents |
 |---|---|
-| [docs/README.md](docs/README.md) | Documentation index: user guides and maintainer docs |
+| [docs/README.md](docs/README.md) | Documentation index: usage guides and maintainer docs |
 | [docs/INSTALL.md](docs/INSTALL.md) | Windows / Linux setup, release packages, prerequisites, mirrors, manual steps |
 | [docs/USAGE.md](docs/USAGE.md) | Detailed features, web search strategy, multi-model residency, shortcuts, security details, appearance, known limitations |
 | [docs/CONFIG.md](docs/CONFIG.md) | Config sections and keys, sampling, MoE / MTP / Engram, model pool, auto-tuning, environment variables |
@@ -121,6 +137,18 @@ Linux has no WinForms shell by default: `open-panel.sh` opens the browser UI. Th
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Architecture, data flow, server-side control plane, front-end and security design |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | Repository layout, tests, and engineering notes |
 | [docs/RELEASING.md](docs/RELEASING.md) | Release asset naming, build and release checklist (maintainers) |
+| [docs/release-notes-v0.3.1.md](docs/release-notes-v0.3.1.md) | v0.3.1 release notes |
+| [ACKNOWLEDGEMENTS.md](ACKNOWLEDGEMENTS.md) | Acknowledgements and referenced projects |
+
+## Acknowledgements
+
+TLH's design and implementation drew on many excellent projects (ideas and mechanisms only; no code copied — see [ACKNOWLEDGEMENTS.md](ACKNOWLEDGEMENTS.md)):
+
+- **[llama.cpp](https://github.com/ggml-org/llama.cpp)**: the inference backend — model loading, sampling, KV cache, vision, MoE, and parallel requests.
+- **[Strata](https://github.com/Niko1221/Strata)**: inspiration for MoE expert placement and VRAM-first budgeting, and for incremental streaming fades.
+- **DeepSeek Harness (DSH)**: design reference for tiered tool permissions, the approval seam, chat width drag handles, and the turn navigator.
+- **[Tranquillitatis-Lab/dsh-live-compact](https://github.com/Tranquillitatis-Lab/dsh-live-compact)**: mechanism reference for context archive, recall, and rollbackable summaries (MIT; portions involving Apache-2.0 / Penro).
+- **[KaTeX](https://katex.org/)**: math formula rendering (MIT; `LICENSE` under `web/vendor/katex/`).
 
 ## Notes
 

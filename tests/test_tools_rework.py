@@ -364,7 +364,7 @@ class AskUserTest(unittest.TestCase):
         self.assertEqual(seen, [("c1", "选哪个？", ["A", "B"])])
         out = e.resume_ask(pending.pending)
         self.assertTrue(out.ok)
-        self.assertEqual(out.output, "用户回答：A")
+        self.assertEqual(out.output, "操作者回答：A")
 
         over = e.run("ask_user", {"question": "Q?"}, force_confirm="over")
         self.assertIsNone(over.pending)
@@ -380,7 +380,7 @@ class AskUserTest(unittest.TestCase):
         p = e.run("ask_user", {"question": "Q?"})
         out = e.resume_ask(p.pending)
         self.assertFalse(out.ok)
-        self.assertIn("用户取消了回答", out.output)
+        self.assertIn("操作者取消了回答", out.output)
 
     def test_loop_emits_tool_ask_and_resumes_with_answer(self):
         class Transport:
@@ -414,7 +414,7 @@ class AskUserTest(unittest.TestCase):
         self.assertIn("tool.ask", types)
         result = next(e for e in events if e.type == "tool.result")
         self.assertTrue(result.ok)
-        self.assertEqual(result.output, "用户回答：B")
+        self.assertEqual(result.output, "操作者回答：B")
         self.assertEqual(types[-1], "turn.finished")
 
     def test_tool_ask_event_protocol(self):
@@ -425,7 +425,7 @@ class AskUserTest(unittest.TestCase):
         events.append(b.tool_ask("c1", "Q?", ["A", "B"], ticket="t", expires_in=300))
         with self.assertRaises(E.ProtocolError):
             b.tool_ask("c1", "again")
-        events.append(b.tool_result("c1", True, "用户回答：A"))
+        events.append(b.tool_result("c1", True, "操作者回答：A"))
         events.append(b.finished("t1", "stop", {"role": "assistant", "content": "ok"}))
         E.validate(events)
         self.assertEqual(E.encode(events[2])["type"], "tool.ask")

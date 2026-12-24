@@ -156,7 +156,7 @@ class WindowsBackendMatrixTest(unittest.TestCase):
         # 现在提示里出现的每个 -Backend <值> 都必须是脚本真正接受的后端。
         allowed = self._validate_set()
         mentioned = set(re.findall(r"-Backend\s+([a-z][a-z0-9]*)", self.ps1))
-        self.assertTrue(mentioned, "setup.ps1 里应该保留给用户的 -Backend 提示")
+        self.assertTrue(mentioned, "setup.ps1 里应该保留给操作者的 -Backend 提示")
         bad = sorted(mentioned - allowed)
         self.assertEqual(bad, [], f"提示里推荐了不可用的后端：{bad}")
         self.assertIn("cpu", mentioned, "自检/告警应给出可用的 CPU 兜底提示")

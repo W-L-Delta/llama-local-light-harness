@@ -105,11 +105,11 @@ class ToolRoundCase(unittest.TestCase):
             [StreamEnd(finish_reason="tool_calls", tool_calls=[call(name="write_file")])],
             [delta("没写成"), StreamEnd(finish_reason="stop")],
         ])
-        ex = FakeExecutor([ToolOutcome(ok=False, output="❌ write_file 失败：用户拒绝执行")])
+        ex = FakeExecutor([ToolOutcome(ok=False, output="❌ write_file 失败：操作者拒绝执行")])
         events, _, _ = run(t, executor=ex, tools=TOOLS)
         result = [e for e in events if e.type == "tool.result"][0]
         self.assertFalse(result.ok)
-        self.assertEqual(result.output, "❌ write_file 失败：用户拒绝执行")
+        self.assertEqual(result.output, "❌ write_file 失败：操作者拒绝执行")
 
     def test_bad_arguments_become_empty_dict(self):
         t = FakeTransport([

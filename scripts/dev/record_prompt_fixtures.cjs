@@ -343,7 +343,7 @@ function buildMessageSuite() {
     },
     {
       name: "messages/summary-prefix",
-      input: { system: "你是助手。", summary: "用户问过天气。", perm_note: "", history: hist, summary_up_to: 0, turn_msgs: [] },
+      input: { system: "你是助手。", summary: "问过天气。", perm_note: "", history: hist, summary_up_to: 0, turn_msgs: [] },
     },
     {
       name: "messages/perm-note",
@@ -351,7 +351,7 @@ function buildMessageSuite() {
     },
     {
       name: "messages/summary-and-note",
-      input: { system: "你是助手。", summary: "用户问过天气。", perm_note: "（系统提示：本会话工具权限已提升为「可写」。）", history: hist, summary_up_to: 0, turn_msgs: [] },
+      input: { system: "你是助手。", summary: "问过天气。", perm_note: "（系统提示：本会话工具权限已提升为「可写」。）", history: hist, summary_up_to: 0, turn_msgs: [] },
     },
     {
       name: "messages/cut-skips-old",
@@ -370,7 +370,7 @@ function buildMessageSuite() {
       input: {
         system: "你是助手。", summary: "", perm_note: "", summary_up_to: 0,
         history: [{ role: "user", content: "搜一下" }],
-        turn_msgs: [{ role: "user", content: "【系统提醒】已经检索到足够资料。请直接根据上面的搜索结果回答用户，不要再调用搜索工具；信息不足就说明不足。" }],
+        turn_msgs: [{ role: "user", content: "【系统提醒】已经检索到足够资料。请直接根据上面的搜索结果回答操作者，不要再调用搜索工具；信息不足就说明不足。" }],
       },
     },
   ];

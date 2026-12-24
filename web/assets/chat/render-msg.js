@@ -42,7 +42,7 @@
 
   // ---- 重绘/定稿时保留聊天文字选区 ----
   // 回答结束 reloadAfterTurn → renderChat() 会整线程重建；流式气泡 finalizeRound() 也会
-  // 整块替换 innerHTML。DOM 被替换后浏览器会清空用户选区（选中文字复制时来不及复制）。
+  // 整块替换 innerHTML。DOM 被替换后浏览器会清空选区（选中文字复制时来不及复制）。
   // 这里在替换前记下选区在 root 文本里的偏移 + 选中文字，替换后按文本位置恢复。
   function _selectionOffset(root, node, offset) {
     try {
@@ -128,7 +128,7 @@
 
   // 选区还压着某块 DOM 时，先别替换/删除它（保留原始节点供复制），等选区收起再执行。
   // 这是「含 markdown 标记的流式原文」的关键：定稿会去掉 ** / ` 等标记，任何按文字恢复
-  // 都找不回原选区；只有延迟定稿、等用户复制完/点别处再替换才无损。
+  // 都找不回原选区；只有延迟定稿、等复制完/点别处再替换才无损。
   const _selectionDeferred = [];
 
   function deferSelectionAction(node, fn) {
@@ -243,7 +243,7 @@
   // 删除确认期间冻结线程重绘：停止后的异步 reload / 409 冲突都可能正好在确认窗口
   // 打开时调用 renderChat，把正在确认的那一轮（含删除入口）重建成另一版 DOM。
   let pendingTurnDelete = false;
-  // 用户正选中聊天文字时，renderChat 先不重建；等选区收起（复制完/点别处）再补一次重绘。
+  // 操作者正选中聊天文字时，renderChat 先不重建；等选区收起（复制完/点别处）再补一次重绘。
   let pendingChatRender = false;
 
   function flushDeferredChatRender() {
@@ -430,7 +430,7 @@
       renderedConv = activeId;
       return;
     }
-    // 同一会话且用户正选中聊天文字：先别重建 DOM（markdown 定稿会去掉 ** 等标记，按文字
+    // 同一会话且操作者正选中聊天文字：先别重建 DOM（markdown 定稿会去掉 ** 等标记，按文字
     // 恢复找不回原文）；等选区收起后由 flushDeferredChatRender 用最新 state 重绘。
     if (renderedConv && String(renderedConv) === String(activeId) && _selectionInRoot(box)) {
       pendingChatRender = true;

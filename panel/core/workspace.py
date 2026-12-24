@@ -23,8 +23,8 @@ def normalize_workspace(raw: str, root: Path, is_win: bool) -> tuple[str, str]:
         # POSIX 下 `~不存在的账户` 会让 Path.expanduser() 抛 RuntimeError
         # （getpwnam 找不到账户）；不能让它把 /api/tools 打成 500，回退默认工作区并提示。
         fallback = root / "workspace"
-        return str(fallback), (f"工作区路径无法展开用户目录（{text}）："
-                               f"当前系统没有这个用户，已回退到默认工作区 {fallback}")
+        return str(fallback), (f"工作区路径无法展开主目录（{text}）："
+                               f"当前系统没有这个账号，已回退到默认工作区 {fallback}")
     if not p.is_absolute():
         p = root / p
     try:

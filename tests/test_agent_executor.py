@@ -389,7 +389,7 @@ class BudgetCase(unittest.TestCase):
 class CancelCase(unittest.TestCase):
     def test_aborted_signal_stops_before_running(self):
         signal = CancelSignal()
-        signal.abort("用户停止")
+        signal.abort("操作者停止")
         called = []
         e = ex.Executor(make_view(), runner=lambda p: called.append(p) or {"ok": True, "output": "x"})
         with self.assertRaises(ex.ExecutionCancelled):

@@ -100,7 +100,7 @@ class ContextDocsTest(unittest.TestCase):
 
     def test_architecture_documents_data_flow_modules_and_acknowledgement(self):
         for needle in (
-            "## 上下文归档、回读与摘要（v0.4）",
+            "## 上下文归档、回读与摘要",
             "context_archive.py", "context_recall.py", "context_compact.py",
             "context_log.py", "api/agent_context.py", "context-panel.js", "context-view.js",
             "i18n-context.js", "chat-context.css",
@@ -114,7 +114,7 @@ class ContextDocsTest(unittest.TestCase):
 
     def test_usage_documents_context_panel_rollback_viewer_and_meta_tool(self):
         for needle in (
-            "### 上下文归档、回读与摘要（v0.4）",
+            "### 上下文归档、回读与摘要",
             "`#btnCtx`", "`#ctxPanelOpen`", "摘要与归档…",
             "回滚到此条", "只恢复这条摘要与裁剪点，不会删除聊天记录；下一轮生效。",
             "只恢复摘要/裁剪点，不删改聊天消息",

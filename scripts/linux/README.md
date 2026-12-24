@@ -1,7 +1,7 @@
 # Linux 开发 / 自检脚本说明
 
 Linux 的安装与日常使用入口是 `scripts/install-linux.sh`、`scripts/setup-linux.sh`、`scripts/open-panel.sh`、
-`scripts/start-llama.sh` 和 systemd 用户单元（`tlh-server` / `tlh-keepalive.timer`），见
+`scripts/start-llama.sh` 和 systemd `--user` 单元（`tlh-server` / `tlh-keepalive.timer`），见
 [docs/INSTALL.md](../../docs/INSTALL.md)。本目录只放开发 / 排障用的辅助脚本，**不是安装或更新入口**。
 
 ## 当前文件
@@ -38,11 +38,11 @@ bash scripts/linux/run.sh 06-check-server.sh
 - `step-report.txt`：最新一次运行
 - `step-report-<步骤名>.txt`：按步骤各存一份，不会被其它步骤覆盖（如 `step-report-06-check-server.txt`）
 
-报告只在本机用户状态目录，不再写共享盘根目录（如 `D:\step-report*.txt`），也不依赖 `~/WinD`、`~/llama-ui`
+报告只在本机账号状态目录，不再写共享盘根目录（如 `D:\step-report*.txt`），也不依赖 `~/WinD`、`~/llama-ui`
 这类旧布局。
 
 ## 注意
 
 - `run.sh` 只在步骤脚本带 CRLF 时尝试修正（可写则原地修）或改用临时副本执行，仓库/安装目录保持干净。
-- 不要用这些脚本启动或停止服务：服务由 systemd 用户单元 `tlh-server` 与 `tlh-keepalive.timer` 管着，
+- 不要用这些脚本启动或停止服务：服务由 systemd `--user` 单元 `tlh-server` 与 `tlh-keepalive.timer` 管着，
   换模型请用控制台「应用并重启」或 `systemctl --user restart tlh-server`。

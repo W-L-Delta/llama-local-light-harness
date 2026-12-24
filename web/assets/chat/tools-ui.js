@@ -243,7 +243,7 @@
     if (!st) return;
     const text = String(output || "");
     // 后端 tool.result 的中文协议前缀；用 Unicode 转义避免把协议哨兵当成界面文案。
-    const ansPrefix = "\u7528\u6237\u56de\u7b54\uff1a";
+    const ansPrefix = "\u64cd\u4f5c\u8005\u56de\u7b54\uff1a";
     const m = text.indexOf(ansPrefix) === 0 ? [text, text.slice(ansPrefix.length)] : null;
     st.textContent = m ? I18N.t("你的回答：") + m[1] : text;
     st.style.color = m ? "var(--dim)" : "var(--amber)";

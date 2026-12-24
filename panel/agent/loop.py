@@ -79,10 +79,10 @@ from agent.loop_messages import (
 # 达到每工具上限后不熔断，改为"每一次调用都要问"（既定）。
 LIMIT_ASK = "本轮 {tool} 已调用 {n} 次（上限 {limit}），继续执行需要你确认"
 LIMIT_ASK_ZERO = "本轮 {tool} 每调用一次都需要确认（上限 0）"
-CANCEL_NOTE = "（已取消：用户停止）"
+CANCEL_NOTE = "（已取消：操作者停止）"
 
 FINAL_WARNING = ("【系统提醒】本轮工具回合已达上限，这一轮不允许再调用工具。"
-                 "请直接用已经拿到的信息回答用户；信息不足就明说。")
+                 "请直接用已经拿到的信息回答操作者；信息不足就明说。")
 FINAL_WARNING_EN = ("[System reminder] This turn's tool-round limit has been reached; no more tools may be called. "
                     "Answer the user using the information already available; say so if it is insufficient.")
 

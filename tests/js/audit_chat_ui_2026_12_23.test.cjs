@@ -396,7 +396,7 @@ async function fe17Tests() {
     env.showAskQuestion(bubble2, action);
     assert.strictEqual(thread.querySelectorAll(".ask-card").length, 1, "同一 call_id 重放不重复");
     // tool.result → settle 用 thread 找到卡片，就地禁用并显示回答
-    const settled = env.settleAskUser(bubble2, { callId: "call-1", ok: true, output: "用户回答：继续" });
+    const settled = env.settleAskUser(bubble2, { callId: "call-1", ok: true, output: "操作者回答：继续" });
     assert.strictEqual(settled, true);
     const card = thread.querySelector(".ask-card");
     assert.ok(card.querySelector(".ask-status").textContent.includes("你的回答：继续"));
@@ -404,7 +404,7 @@ async function fe17Tests() {
     // 结束重载：线程重建 + 历史 renderTrace 只渲染一张卡片（不重复）
     thread.innerHTML = "";
     const tc = { id: "call-1", function: { name: "ask_user", arguments: JSON.stringify({ question: "继续吗？", options: ["继续", "停止"] }) } };
-    env.renderTrace(null, tc, "用户回答：继续", thread);
+    env.renderTrace(null, tc, "操作者回答：继续", thread);
     assert.strictEqual(thread.querySelectorAll(".ask-card").length, 1, "历史重载只出现一张卡片");
     assert.strictEqual(thread.querySelectorAll(".ask-option").length, 2);
   });

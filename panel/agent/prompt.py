@@ -52,7 +52,7 @@ CHAPTER_HINT_EN = (
     "Content already written to files is not kept in the conversation context; to quote earlier chapters, "
     "use read_file to read them back."
 )
-INTERRUPTED_NOTE = "（用户中断了这一轮，上面的回答没有写完）"
+INTERRUPTED_NOTE = "（操作者中断了这一轮，上面的回答没有写完）"
 INTERRUPTED_NOTE_EN = "(The user interrupted this turn; the answer above was not finished)"
 FAILED_NOTE_PREFIX = "（上一次生成请求失败："
 FAILED_NOTE_PREFIX_EN = "(The previous generation request failed: "

@@ -108,7 +108,7 @@ const { check, finish } = createChecker();
   dom.activeElement.dispatchEvent(tab);
   check(!st.menu.classList.contains("show"), "Tab 应关闭菜单");
   check(dom.activeElement === st.btn, "Tab 后焦点应回到按钮（默认 Tab 从按钮继续）");
-  check(!tab.defaultPrevented, "Tab 不能 preventDefault，否则用户要按两次");
+  check(!tab.defaultPrevented, "Tab 不能 preventDefault，否则要按两次");
 }
 
 // ---- 3) 鼠标：按钮开关、选项点击、点外面关闭 ----

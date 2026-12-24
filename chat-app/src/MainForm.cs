@@ -384,7 +384,7 @@ namespace LlamaChat
         {
             if (floatItem == null) return;
             // 状态切换（浮出 / 收回 / 切回聊天）也会走到这里：必须跟随当前语言，
-            // 否则英文模式下点一次「浮出控制台」就被改回中文（实测反馈）。
+            // 否则英文模式下点一次「浮出控制台」就被改回中文（实测）。
             if (langEn)
             {
                 floatItem.Text = Program.ConsoleFloated ? "Dock console" : "Float console";

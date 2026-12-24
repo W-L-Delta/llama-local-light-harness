@@ -164,7 +164,7 @@ class KeepaliveLinuxUiTest(unittest.TestCase):
 
     def test_linux_uses_generic_enabled_labels(self):
         self.assertIn('ka.enabled ? T("已启用") : T("已关闭")', RENDER)
-        self.assertNotIn("systemd 用户单元 tlh-server 未安装", RENDER)
+        self.assertNotIn("systemd --user 单元 tlh-server 未安装", RENDER)
 
     def test_missing_timer_switch_is_installable(self):
         self.assertIn("ka.installable !== true", RENDER)

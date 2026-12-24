@@ -257,7 +257,7 @@ class CopyChainGuardTest(unittest.TestCase):
         text = _plain(CONFIG)
         for needle in ("不隔离网络", "仍可访问", "127.0.0.1:8090", "自动生成", "自动登录",
                        "沙箱内读不到 token", "401", "不能访问控制面", "L2/L3",
-                       "共享主机仍建议自设 [panel] token", "同 OS 用户下未沙箱",
+                       "共享主机仍建议自设 [panel] token", "同 OS 账号下未沙箱",
                        "写不进去", "不静默降级"):
             self.assertIn(_plain(needle), text, "CONFIG [sandbox] L1 风险链缺：" + needle)
         for needle in ("seccomp 系统调用表只覆盖 x86_64", "aarch64/arm64", "setsid/setpgid",
@@ -271,16 +271,16 @@ class CopyChainGuardTest(unittest.TestCase):
                        "secrets.token_urlsafe(32)", "已有显式 token 保留、不覆盖",
                        "清空后重启或重新选 L1 会重新生成", "写不进去时", "默认 L2 / off 不生成 token",
                        "7 天 HttpOnly cookie", "303", "Set-Cookie", "地址栏不再留 token",
-                       "X-Panel-Token", "Authorization: Bearer", "同 OS 用户下未沙箱",
+                       "X-Panel-Token", "Authorization: Bearer", "同 OS 账号下未沙箱",
                        "共享主机", "[panel] token", "chmod 700 panel/data", "chmod 600",
-                       "umask", "755", "644", "Windows 依赖用户目录 ACL"):
+                       "umask", "755", "644", "Windows 依赖账号主目录 ACL"):
             self.assertIn(_plain(needle), text, "CONFIG [panel] 缺：" + needle)
 
     def test_usage_and_tools_warn_l1_chain_and_arch(self):
         for name, text in (("USAGE.md", _plain(USAGE)), ("TOOLS.md", _plain(TOOLS))):
             for needle in ("不隔离网络", "127.0.0.1:8090", "自动生成", "自动登录",
                            "沙箱内读不到", "401", "L2/L3", "[panel] token",
-                           "同 OS 用户下未沙箱", "x86_64", "aarch64/arm64",
+                           "同 OS 账号下未沙箱", "x86_64", "aarch64/arm64",
                            "seccomp 不支持当前架构", "setsid/setpgid"):
                 self.assertIn(_plain(needle), text, f"{name} 缺：{needle}")
 
@@ -289,7 +289,7 @@ class CopyChainGuardTest(unittest.TestCase):
         for needle in ("不隔离网络", "自动生成", "自动登录", "沙箱内读不到 token",
                        "L1 自动口令与自动登录", "secrets.token_urlsafe(32)", "Set-Cookie",
                        "303", "HttpOnly", "不能访问控制面", "401", "显式 [panel] token",
-                       "同 OS 用户下未沙箱", "未启用 L1 且未显式设置时默认免登录",
+                       "同 OS 账号下未沙箱", "未启用 L1 且未显式设置时默认免登录",
                        "未加 aarch64 表", "共享主机仍建议自设 [panel] token",
                        "seccomp 系统调用表只覆盖 x86_64", "aarch64/arm64", "setsid/setpgid"):
             self.assertIn(_plain(needle), text, "ARCHITECTURE L1 段缺：" + needle)
@@ -298,7 +298,7 @@ class CopyChainGuardTest(unittest.TestCase):
         text = _plain(EXAMPLE)
         for needle in ("不隔离网络", "127.0.0.1:8090", "自动生成", "自动登录",
                        "沙箱内读不到", "L1 调面板 API 需要凭据（401）", "L2/L3",
-                       "共享主机仍建议自设 [panel] token", "同 OS 用户下未沙箱",
+                       "共享主机仍建议自设 [panel] token", "同 OS 账号下未沙箱",
                        "未启用 L1 且未显式设置时默认免登录", "共享主机应设置 [panel] token",
                        "seccomp 系统调用表只覆盖 x86_64", "aarch64/arm64", "setsid/setpgid",
                        "seccomp 不支持当前架构", "chmod 700 panel/data", "chmod 600", "755/644"):

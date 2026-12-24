@@ -243,7 +243,7 @@ class InterruptedTurnTest(unittest.TestCase):
 
     def test_api_marks_interrupted_answer(self):
         js = (ROOT / "web/assets/chat/render-meta.js").read_text(encoding="utf-8")
-        self.assertIn("用户中断了这一轮，上面的回答没有写完", js)
+        self.assertIn("操作者中断了这一轮，上面的回答没有写完", js)
 
     def test_delete_tooltip_explains_context(self):
         js = (ROOT / "web/assets/chat/render-meta.js").read_text(encoding="utf-8")

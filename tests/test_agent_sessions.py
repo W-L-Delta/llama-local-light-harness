@@ -64,7 +64,7 @@ class SessionsCase(unittest.TestCase):
         sessions.append("c1", {"role": "user", "content": "一"}, title="一")
         self.assertEqual(self._conv()["title"], "一")
         sessions.append("c1", {"role": "user", "content": "二"}, title="二")
-        self.assertEqual(self._conv()["title"], "一", "用户改过的标题不能被下一条消息冲掉")
+        self.assertEqual(self._conv()["title"], "一", "操作者改过的标题不能被下一条消息冲掉")
 
     def test_ctx_used_follows_the_last_real_usage(self):
         """上下文占用要写回真实 usage（旧路径 tools.js:406），否则占用环退回字符估算。"""
@@ -150,7 +150,7 @@ class SessionsCase(unittest.TestCase):
         before = panelsess.load_index()["workspaces"][0]["convs"][0]["title"]
         sessions.append("c1", {"role": "assistant", "content": "y"})
         after = panelsess.load_index()["workspaces"][0]["convs"][0]["title"]
-        self.assertEqual(after, before, "不传 title 时不能覆盖用户改过的标题")
+        self.assertEqual(after, before, "不传 title 时不能覆盖操作者改过的标题")
 
     def test_delete_last_turn_and_adjust_summary_cut(self):
         sessions.append_many("c1", [

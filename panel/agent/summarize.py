@@ -33,7 +33,7 @@ PREV_PREFIX = "已有摘要（其中的事实与结论必须保留）：\n"
 NEW_HEADER = "新增对话：\n"
 PREV_PREFIX_EN = "Previous summary (its facts and conclusions must be preserved):\n"
 NEW_HEADER_EN = "New conversation:\n"
-ROLE_PREFIX = {"user": "用户：", "assistant": "助手："}
+ROLE_PREFIX = {"user": "操作者：", "assistant": "助手："}
 ROLE_PREFIX_EN = {"user": "User: ", "assistant": "Assistant: "}
 
 # 工具输出预览：每条截多少、总计预算多少；预算按实际预览正文计，标题/省略提示不算。
