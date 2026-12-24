@@ -96,14 +96,16 @@ def post_2_reveal(h, path, payload, A):
     if not raw:
         return h._error("缺少 path", 400)
     target = A.Path(raw)
-    if not target.is_file():
-        return h._error("文件不存在：" + raw, 404)
+    # 先做允许根/边界校验再检查文件是否存在：越界路径无论存在与否都只回 403，
+    # 不把工作区外的文件存在性泄露给调用方。
     roots, error = _reveal_roots(A, payload, h)
     if error is not None:
         return error
     resolved = _resolved(target, A)
     if resolved is None or not _inside_any(resolved, roots or []):
         return h._error("只允许打开工作区内的文件", 403)
+    if not target.is_file():
+        return h._error("文件不存在：" + raw, 404)
     try:
         if A.IS_WIN:
             A.subprocess.Popen(["explorer.exe", "/select," + str(target)], close_fds=True)

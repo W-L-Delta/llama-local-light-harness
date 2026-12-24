@@ -73,7 +73,7 @@
 - **复杂命令引号提示**（2026-12-22）：`run_command` / `run_in_background` 的中文与英文描述都明确提醒——复杂脚本、多行代码或嵌套引号先用 `write_file` 写临时 `.py/.ps1` 脚本再执行，别在 `python -c` 里叠多层引号（PowerShell 转义规则不同，容易把引号吃掉）。这是模型提示，不是执行器改写命令或更换 shell。
 - **`run_command` 白名单**：仍受可选 `[shell] allow_commands` / `allow_cwd` 约束（只限程序名/工作目录，
   **不是沙箱**，见 `docs/CONFIG.md`）。`run_python` 同属 exec 类：配置了 `allow_commands` 时直接拒绝
-  （Python 代码不是「程序名 + 参数」，白名单无法约束）；`allow_cwd` 仍校验其工作区。
+  （Python 代码不是「程序名 + 参数」，白名单无法约束）；`allow_cwd` 仍校验其工作区。`schedule` 的固定命令同样受 `allow_commands` / `allow_cwd` 约束：`add` 时按当前白名单准入（不允许则拒绝登记、不占配额），每次执行前再复核当前白名单（收紧后存量任务被拒，写 `schedule-refused` 审计、不调用执行器）；两项留空 = 不限制。
 - **exec 审计 fail-closed**：`run_command` / `run_python` 执行前写 `tool-start`、执行后写 `shell-run`；
   `run_python` 的审计记录截断并脱敏的 `code`、exit/ok/elapsed/level/role/workspace/risks（risks 扫 `code`）；
   审计写不进去时拒绝执行。
@@ -105,7 +105,7 @@
 
 | 新工具 | 档位 | 权限 / 审批 / kind | 保守 / 标准 / 宽松 | 说明 |
 |---|---|---|---|---|
-| `download_file` | 2 | write / 是 / `write`（中危） | 0 / 2 / 5 | 只 GET 公网 http(s)；目标工作区内（full 才可越界，越界每次确认）；默认上限 50MB，控制台硬上限默认 512MB（1–4096 可调）；不覆盖已有文件（`overwrite=true` 才原子替换） |
+| `download_file` | 2 | write / 是 / `write`（中危） | 0 / 2 / 5 | 只 GET 公网 http(s)；目标工作区内（full 才可越界，越界每次确认）；默认上限 50MB，控制台硬上限默认 512MB（1–4096 可调）；不覆盖已有文件（`overwrite=true` 才原子替换；覆盖已有文件前自动快照，可用 undo 还原） |
 | `list_checkpoints` | 1 | read / 否 / `read` | 2 / 5 / 10 | 只读列本会话快照 |
 | `undo` | 1 | write / 是 / `write`（中危） | 1 / 2 / 4 | 只还原快照里原本已存在的文件；不删新建文件 |
 | `search_codebase` | 2 | read / 否 / `read` | 2 / 6 / 12 | 先做词法增强 grep，不依赖 embedding |
@@ -120,11 +120,11 @@
 - **档位**：档 1 增加 `list_checkpoints`、`undo`（9 → 11）；档 2 增加 `download_file`、`search_codebase`、`run_tests`、`diff_view`、`env_info`（14 → 21）；档 3 自动包含全部 34 个能力工具（其中 `watch`、`template`、`notify`、`schedule` 仅档 3 / 自定义可勾）。
 - **次数**：上面的保守 / 标准 / 宽松是每轮每工具上限；`0`=每次审批、`-1`=不限；自定义默认沿用标准档值，旧卡缺项也会自动补上新工具的标准值（`DEFAULT_LIMITS`）。
 - **`download_file`**：凭 `write` 权限只写工作区（`full` 才可越界，且越界每次确认）；`kind=write` 中危 → 标准档同类首次问、宽松档自动（受 5 次上限；第 6 次起强制审批）、保守每次问。SSRF 规则与 `web_fetch`/`http_request` 同源：只公网、直连钉已校验 IP、重定向最多 5 跳逐跳复核、禁止跳到本机/内网/云元数据；无自定义 header/Cookie/登录/POST；总时限 600 秒；失败/超时/超限清理 `.part`、不覆盖既有目标。控制台 **harness 功能（全局）→「下载大小上限（全局）」**（`[tools] download_max_mb`，默认 512，范围 1–4096）改的是硬上限；调用参数 `max_size_mb` 默认 50、会被硬上限夹住。下载是宿主侧工具（同 web_fetch/http_request），不经过沙箱 worker。
-- **checkpoint / undo**：`ctl.exec_tool` 在 `write_file`（覆盖/追加）、`edit_file`、`apply_patch`（已存在文件）、`delete_file`、`move_file` 执行前自动快照工作区内**已存在**文件（每文件 ≤16MB；不阻断原工具；full 越界路径不快照）；存 `panel/data/checkpoints/<id>/manifest.json + files/<sha256>`。每会话最多 20 份、整个目录 ≤128MB、14 天清理。`undo(checkpoint_id|latest)` 只恢复快照里的已有文件（被删除/移动的会重建），**不删除快照后新建的文件**；跨会话/跨工作区不可见；manifest 路径逃出工作区会被拒绝。`list_checkpoints` 只读。
+- **checkpoint / undo**：`ctl.exec_tool` 在 `write_file`（覆盖/追加）、`edit_file`、`apply_patch`（已存在文件）、`delete_file`、`move_file`、`download_file`（仅 `overwrite=true` 且目标已存在时）执行前自动快照工作区内**已存在**文件（每文件 ≤16MB；不阻断原工具；full 越界路径不快照）；存 `panel/data/checkpoints/<id>/manifest.json + files/<sha256>`。每会话最多 20 份、整个目录 ≤128MB、14 天清理。`undo(checkpoint_id|latest)` 只恢复快照里的已有文件（被删除/移动的会重建），**不删除快照后新建的文件**；跨会话/跨工作区不可见；manifest 路径逃出工作区会被拒绝。`list_checkpoints` 只读。
 - **`run_tests`**：宿主侧先确定 cwd（工作区内）与命令（显式 `command` 或自动识别：pytest → npm test → cargo → go → unittest），再做沙箱/白名单/审计；worker 里用同一命令、cwd 运行，输出解析成 JSON：`{ok,framework,command,cwd,exit_code,timed_out,duration_sec,passed,failed,errors,skipped,failures,output_excerpt}`。`exit≠0`/超时/解析到失败时 JSON 的 `ok=false`，但工具调用本身仍返回文本（模型能读结构化失败）；`run_tests` 归 `exec` 高危，标准/宽松/保守按上表；白名单（`[shell] allow_commands/allow_cwd`）与 `run_command` 相同，审计写 `tool-start` + `shell-run`（framework 一起记）。若输出显示 pytest 未安装（显式 `python -m pytest` 或带 pytest 配置的自动识别），JSON 带 `hint`：可安装 pytest，或显式 `command="python -m unittest discover -s tests"`（仅适用 unittest 风格；普通 `tests/` 无 pytest 配置时自动识别本来就选 unittest）。**不会自动替换测试框架**（避免 pytest 专有写法在 unittest 下误报）。
 - **`watch` / `template`**：`watch` 只在**调用期间**最多等 30s（`timeout_ms` 默认 5000、夹 0..30000；`poll_ms` 50..2000），以**调用时刻**为基线轮询对比（mtime_ns+size），只返回等待窗口内的新增/删除/修改；不建常驻 watcher，**不回看调用前已发生的改动**（模型顺序调用其他工具改完文件再 watch 会得到“无变化”；要观察自己触发的改动，需先在 `run_in_background` 里延迟写，再 watch；或用外部进程并发修改）；`timeout_ms=0` 只取基线立即返回。`template` 只内置 `python-cli` / `python-lib` / `static-web`；`create` 要求目标不存在或为空目录且无同名文件，绝不覆盖；模板文件路径固定，`dest` 用 `_resolve_inside` 限定（**即使 full 也只写工作区内**，与 delete/move 同边界）；不联网/不安装依赖；它在沙箱 worker 内写文件（与 write_file 同隔离）。
 - **`notify`**：写入 `panel/data/notifications.json` 待展示队列（每会话最多 50 条），聊天页轮询 `/api/notifications?conv=…` 取出后弹应用内 toast；同时 daemon 线程 best-effort 系统通知（Windows PowerShell NotifyIcon / Linux `notify-send` / macOS `osascript`，失败静默）。每会话限频（约 10 秒 1 条、每分钟 ≤4 条），message 1–500 字、title ≤80；不改工作区、不联网。
-- **`schedule`**：`add` 在 `approval.check` 中**强制每次确认**（连 `ask=never`/「始终允许」也不能跳过），登记 `{name,command,interval_sec,max_runs,workspace,conv}`；调度线程到期用已登记的原样命令无人值守执行（不弹审批、不可改命令；要改只能 remove 后重新 add→重新审批），使用与 `run_command` 同源的沙箱执行器（由面板注入；沙箱启动失败不回落宿主 shell）并写 `shellguard.audit`（`schedule-add`/`schedule-run`/`schedule-error`）。`interval_sec` 30–86400；`max_runs` 0=不限；每会话最多 10 个、全局最多 20 个；只执行本会话/本 workspace 的 job；`list/remove/pause/resume` 按信任策略走普通审批。持久化 `panel/data/scheduler.json`。
+- **`schedule`**：`add` 在 `approval.check` 中**强制每次确认**（连 `ask=never`/「始终允许」也不能跳过），登记 `{name,command,interval_sec,max_runs,workspace,conv}`；调度线程到期用已登记的原样命令无人值守执行（不弹审批、不可改命令；要改只能 remove 后重新 add→重新审批），使用与 `run_command` 同源的沙箱执行器（由面板注入；沙箱启动失败不回落宿主 shell）并写 `shellguard.audit`（`schedule-start`/`schedule-run`/`schedule-error`/`schedule-refused`）。受 `[shell] allow_commands`/`allow_cwd` 约束：`add` 时准入 + 每次执行前复核当前白名单（收紧后存量任务被拒，写 `schedule-refused`、不调用执行器）。`interval_sec` 30–86400；`max_runs` 0=不限；每会话最多 10 个、全局最多 20 个；只执行本会话/本 workspace 的 job；`list/remove/pause/resume` 按信任策略走普通审批。持久化 `panel/data/scheduler.json`。
 - **新工具沙箱归属**：`run_tests`、`template` 在宿主工具沙箱 worker 里运行（同 write_file/run_command）；`download_file`、`env_info`、`search_codebase`、`diff_view`、`watch`、`notify`、`list_checkpoints`、`undo`、`schedule` 在面板主进程（下载只写经 `_resolve` 的目标；undo 需读 `panel/data/checkpoints`；env_info 只读固定探测）。
 
 ## 上下文维护 meta 工具（`recall_context`）
@@ -255,7 +255,7 @@
   | `risk` | 宽松 | 删除与 shell 每次都问；工作区内写 / 改 / 打补丁不问 | 每次问 |
   | `never` | 自定义（或任意档单独选） | 不问（C 方案；连高危也不问） | 每次问 |
 
-- **越界路径**（`write_file` / `edit_file` / `apply_patch` 的参数路径解析后在工作区外）：
+- **越界路径**（`write_file` / `edit_file` / `apply_patch` 的参数路径、`download_file.dest_path`、`template.dest` 解析后在工作区外）：
   每次确认一次，且**不受「始终允许」豁免**——`grant` 按工具名记，无法表达「只允许工作区内」，
   而越界目标是这次调用决定的。`delete_file` / `move_file` 永远只允许工作区内（`full` 也拒绝）；
   `run_command` / `run_python` 由命令与工作区 cwd 决定，不在此列；`http_request` 永远只允许公网。

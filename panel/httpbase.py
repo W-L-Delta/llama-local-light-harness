@@ -382,9 +382,16 @@ class PanelHTTPBase(BaseHTTPRequestHandler):
         if token:
             parsed = urllib.parse.urlparse(self.path)
             if parsed.path != "/api/ping":
+                # P2-3：?token= 只允许登录入口（GET / 或 GET /index.html）使用——
+                # 由 app.py 的登录路由换成 HttpOnly cookie 后 303。API（/api/*）、
+                # /chat、静态资源和 POST 等一律不把 query 当凭据，只认 header / cookie
+                # （或 GET 登录入口上的 ?token=），避免口令跟任意 URL 扩散到历史/日志。
+                query = urllib.parse.parse_qs(parsed.query)
+                login_entry = authguard.is_login_entry(
+                    getattr(self, "command", ""), parsed.path)
                 try:
                     allowed = authguard.check(token, self.headers,
-                                              urllib.parse.parse_qs(parsed.query))
+                                              query if login_entry else None)
                 except Exception:  # noqa: BLE001  鉴权自身出错时：既不放行，也不能把连接掐断
                     allowed = False
                 if not allowed:

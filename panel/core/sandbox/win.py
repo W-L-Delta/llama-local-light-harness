@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Windows 原生沙箱适配器：AppContainer + 工作区 ACL + 受限 worker。
+r"""Windows 原生沙箱适配器：AppContainer + 工作区 ACL + 受限 worker。
 
 只做原生实现：Windows AppContainer 是安全边界；Job Object 只负责收尸/资源，
 不当作隔离。L3（更严格的 LPAC）待接入前只报告 fs/net 能力，由 core 降级提示。

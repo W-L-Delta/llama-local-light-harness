@@ -353,6 +353,9 @@ def _kill_process_tree(proc: subprocess.Popen) -> None:
         except OSError:
             pass
         return
+    if proc.returncode is not None:
+        # 已被 wait 回收：PID 可能已被复用，不能再按 pid killpg（会误杀新的进程组）。
+        return
     try:
         os.killpg(proc.pid, signal.SIGKILL)
     except OSError:
@@ -459,38 +462,45 @@ def tool_run_command_bg(args: dict, workspace: str, level: str, web_ok: bool | N
         daemon=True,
     )
     pump.start()
-    cancelled = False
-    timed_out = False
+    cancelled = timed_out = False
     code = -1
     deadline = time.monotonic() + max(0.001, timeout)
+    # POSIX 先用 waitid(WNOWAIT) 等 shell 退出但不回收：wait() 前 killpg 收尾残留孙进程，避免 PID 复用。
+    defer_reap = not IS_WIN
+    # POSIX 用 waitid 延后回收；Windows 只借用 wait_code 做取消/超时后的 wait 兜底。
+    from core.sandbox.linux import wait_code, wait_exited_unreaped
+    exited_unreaped = False
     while True:
         if cancel_flag.exists():
             cancelled = True
-            _kill_process_tree(proc)
             break
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             timed_out = True
-            _kill_process_tree(proc)
             break
+        if defer_reap:
+            wait_state = wait_exited_unreaped(proc, min(CANCEL_POLL_SECONDS, remaining))
+            if wait_state is None:
+                break
+            if wait_state:
+                exited_unreaped = True
+                break
+            continue
         try:
             code = proc.wait(timeout=min(CANCEL_POLL_SECONDS, remaining))
             break
         except subprocess.TimeoutExpired:
             continue
     if cancelled or timed_out:
-        try:
-            code = proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            code = -9
         _kill_process_tree(proc)
-    pump.join(1.0 if (cancelled or timed_out) else 5.0)
-    if not IS_WIN:
-        # 正常退出的 shell 也可能留下后台孙进程；runner 自己的会话/进程组一并收尾。
+    elif exited_unreaped:
         try:
             os.killpg(proc.pid, signal.SIGKILL)
         except OSError:
             pass
+    pump.join(1.0 if (cancelled or timed_out) else 5.0)
+    if cancelled or timed_out or defer_reap:
+        code = wait_code(proc)
     if cancelled:
         return {"ok": False, "tool": "run_command_bg", "cancelled": True,
                 "exit_code": code, "error": "已按要求停止后台任务"}

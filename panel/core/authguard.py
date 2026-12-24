@@ -10,6 +10,9 @@
   路由校验通过后回 303 + HttpOnly cookie 并跳到 `safe_next` 白名单内的路径，口令
   不会留在地址栏里；启动器用 `login_url()` 构造这个自动登录地址。
 * 脚本：带 `X-Panel-Token: <口令>` 或 `Authorization: Bearer <口令>`。
+* `?token=` 只允许登录入口（`GET /` 或 `GET /index.html`，见 `is_login_entry`）
+  使用；其它路径（`/api/*`、`/chat`、静态资源等）只认 header 或 cookie，
+  避免口令跟着任意 URL 进浏览器历史、代理日志或 Referer（审计 P2-3）。
 
 **明确边界**：这是「共享主机上不让人随手调 API」，不是面向公网的认证方案
 （没有 TLS、没有限速、没有多账户体系）。
@@ -32,6 +35,9 @@ COOKIE_MAX_AGE = 7 * 24 * 3600
 _TOKEN_CACHE = {"key": None, "token": ""}
 _ENSURE_LOCK = threading.Lock()
 _SAFE_NEXT_PATHS = frozenset({"/", "/chat", "/chat.html", "/index.html"})
+# P2-3：?token= 只允许在登录入口使用（GET / 或 GET /index.html）；登录路由把有效的
+# query token 换成 HttpOnly cookie 后 303。其它路径只认 header / cookie。
+LOGIN_PATHS = frozenset({"/", "/index.html"})
 
 
 class TokenError(RuntimeError):
@@ -129,8 +135,22 @@ def _query_token(query) -> str:
     return str(value or "").strip()
 
 
+def is_login_entry(method, path) -> bool:
+    """是否为可接受 `?token=` 的登录入口：仅 `GET /` 与 `GET /index.html`。
+
+    P2-3：其它方法/路径（`/api/*`、`/chat`、静态资源、POST 等）一律不得把 query
+    token 当凭据；`httpbase.PanelHTTPBase._guard` 只在这里返回 True 时把 query 交给
+    `check()`，登录路由随后用 cookie + 303 换掉地址栏里的口令。
+    """
+    return str(method or "").upper() == "GET" and str(path or "") in LOGIN_PATHS
+
+
 def supplied(headers, query=None) -> str:
-    """按优先级取请求里的口令：Bearer → X-Panel-Token → cookie → 一次性 ?token=。"""
+    """按优先级取请求里的口令：Bearer → X-Panel-Token → cookie → 一次性 ?token=。
+
+    `query` 只由登录入口的调用方传入：HTTP 层由 `_guard` 按 `is_login_entry()` 把关，
+    非登录入口不传 query，于是只认 header / cookie（P2-3）。
+    """
     h = _lower_headers(headers)
     auth = h.get("authorization") or ""
     if auth.lower().startswith("bearer "):
@@ -147,7 +167,11 @@ def supplied(headers, query=None) -> str:
 
 
 def check(token: str, headers, query=None) -> bool:
-    """未配置 token → 永远放行（默认行为不变）。"""
+    """未配置 token → 永远放行（默认行为不变）。
+
+    `?token=` 只在调用方确认是登录入口（`is_login_entry()`）后通过 `query` 传入；
+    其它路径不得把 query 交给本函数（P2-3）。
+    """
     if not token:
         return True
     got = supplied(headers, query)

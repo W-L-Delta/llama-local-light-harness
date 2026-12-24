@@ -43,7 +43,9 @@ from core.tuner_types import (
 
 class Tuner:
     def __init__(self):
-        self._lock = threading.Lock()
+        # 2026-12-24 审计 P0-1：cancel() 曾在持有非可重入 Lock 时调用 snapshot() 自死锁。
+        # 改用 RLock 兜住同线程重入；cancel() 也已把 snapshot() 移到锁外，不再依赖重入。
+        self._lock = threading.RLock()
         self._thread: threading.Thread | None = None
         self._cancel = threading.Event()
         self._session: _ProbeSession | None = None
@@ -154,12 +156,15 @@ class Tuner:
         return self.snapshot()
 
     def cancel(self) -> dict:
+        # 2026-12-24 审计 P0-1：不能在持锁（with self._lock）时调用 snapshot()，它会再次
+        # 获取同一把锁；旧的非可重入 Lock 会让无任务 cancel 永久自死锁并占死并发槽。
         with self._lock:
-            if not self._state.get("running"):
-                return self.snapshot()
-            self._cancel.set()
-            self._state["cancelling"] = True
-            session = self._session
+            if self._state.get("running"):
+                self._cancel.set()
+                self._state["cancelling"] = True
+                session = self._session
+            else:
+                session = None
         if session is not None:
             try:
                 session.kill_current()

@@ -433,7 +433,6 @@ def web_fetch(url: str) -> str:
         tried.append("站点接口：未命中或需要登录")
 
     # 1) 直连（成功且正文够长才用）
-    direct_ok = False
     # 直连是否真的拿到了「2xx + 非空 + 非二进制」的页面：浏览器渲染兜底的准入条件。
     # 直连失败 / 403 / 空响应时为 False —— 不再把错误页面交给独立网络客户端 Edge。
     direct_seen = False
@@ -450,7 +449,6 @@ def web_fetch(url: str) -> str:
             if looks_blocked(text):
                 tried.append("直连：疑似风控/登录页")
             elif len(text.strip()) >= 40:
-                direct_ok = True
                 if mode != "always":
                     return finish(final, ctype, text, "直连")
             else:
