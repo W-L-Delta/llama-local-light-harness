@@ -27,7 +27,7 @@
   // 一轮被中断（点停止 / 模型半路断开）：气泡里补一句，历史里也留了 assistant 占位
   function interruptedNote(msg) {
     if (msg && msg.failure) return I18N.t("（生成中断，回答不完整）");
-    return I18N.t("（用户中断了这一轮）");
+    return I18N.t("（操作者中断了这一轮）");
   }
   function appendInterruptedMark(bub, msg) {
     if (!bub || bub.querySelector(".interrupted-mark")) return;
@@ -102,7 +102,7 @@
   // meta = { p: prompt, c: completion, t: 合计, ms: 本轮耗时, at: 完成时间戳 }
   // 跟 reasoning 一样存进消息对象 → 随会话落盘，刷新/换设备后还在；不会回传给模型
   // canDelete 默认跟 isLast 一致；中断的最后一轮要能删但不能重新生成，
-  // 所以单独给一个开关（实测反馈：中途停止后没有删除入口了）。
+  // 所以单独给一个开关（实测：中途停止后没有删除入口了）。
   function appendMsgMeta(bub, meta, text, isLast, canDelete) {
     if (canDelete === undefined) canDelete = isLast;
     if (!bub || !meta) return;
@@ -203,7 +203,7 @@
     if (m.role === "assistant" && m.interrupted) {
       // 让模型知道这一轮没说完：半截回答后面补一句说明，空回答就只留占位
       const base = String(m.content || "").trim();
-      const note = I18N.t("（用户中断了这一轮，上面的回答没有写完）");
+      const note = I18N.t("（操作者中断了这一轮，上面的回答没有写完）");
       return { role: "assistant", content: base ? base + "\n\n" + note : note };
     }
     if (m.role === "assistant" && m.failed) {

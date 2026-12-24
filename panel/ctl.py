@@ -74,7 +74,7 @@ def apply_tool_config(payload: dict) -> dict:
         try:
             target = Path(ws).expanduser()
         except RuntimeError:
-            raise ValueError(f"无法展开用户目录：{ws}") from None
+            raise ValueError(f"无法展开主目录：{ws}") from None
         if not target.is_absolute():
             raise ValueError(f"工作区必须是绝对路径：{ws}")
         # 受保护目录（系统目录 / 家目录本身及其上级 / 盘符根）无论存不存在都拒绝：
@@ -165,7 +165,7 @@ def exec_tool(payload: dict) -> dict:
         try:
             p = Path(ws_param).expanduser()
         except RuntimeError:
-            return {"ok": False, "tool": name, "error": f"无法展开用户目录：{ws_param}",
+            return {"ok": False, "tool": name, "error": f"无法展开主目录：{ws_param}",
                     "hint": "点聊天顶栏的文件夹重新选一个目录"}
         if not p.is_absolute():
             return {"ok": False, "tool": name, "error": "工作区必须是绝对路径",

@@ -54,7 +54,7 @@ python3 -m unittest discover -s tests -v
 python -m unittest discover -s tests -v
 ```
 
-- **纯逻辑单测**：GGUF 头解析、一键推荐（KV / 显存预算 / 卸载 / tps）、路径与越界、配置读写、模型槽位与命名、信任策略、头像存储、用户资料不进入上下文
+- **纯逻辑单测**：GGUF 头解析、一键推荐（KV / 显存预算 / 卸载 / tps）、路径与越界、配置读写、模型槽位与命名、信任策略、头像存储、个人资料不进入上下文
 - **API 冒烟**：自动起一个临时面板（随机端口 + 临时 conf/data），检查静态页、`state` / `tools` / `skins` / `sessions`、`fs/mkdir` / `fs/move`、已删除的 `tools/exec` 返回 404、未知路由 404；不动真实会话
 - 只依赖 Python 标准库，不需要 pytest、外网或模型文件；部分测试会起**本地回环**服务、短暂子进程（最长 30 秒）和硬件探测桩——都是本机行为，不访问外网（审计 P2-15 后如实描述）
 - **浏览器冒烟**：`tests/test_browser_sse_smoke.py` 启动临时面板 + 假上游 + 无头 Edge，覆盖 module/chat/审批/取消/

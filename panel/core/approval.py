@@ -57,7 +57,7 @@ _KIND_RISK = {"read": "low", "web": "mid", "write": "mid", "delete": "high",
               "http": "high", "ask": "low", "other": "mid"}
 _KIND_LABEL = {"read": "读取", "web": "联网", "write": "写入", "delete": "删除",
                "move": "移动", "exec": "执行命令", "background": "后台执行",
-               "http": "HTTP 请求", "ask": "向用户提问", "other": "其它"}
+               "http": "HTTP 请求", "ask": "向操作者提问", "other": "其它"}
 _RISK_LABEL = {"high": "高危", "mid": "中等风险", "low": "低风险"}
 _ASK_MODES = ("always", "kind", "risk", "never")
 _ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
@@ -574,7 +574,7 @@ def consume(ticket: str, conv: str, name: str, args: dict,
             _TICKETS.pop(tid, None)
             return "审批已过期，已拒绝执行"
         if rec.get("allow") is not True:
-            return "用户没有批准这次操作，已拒绝执行"
+            return "操作者没有批准这次操作，已拒绝执行"
         if str(rec.get("conv") or "") != str(conv or ""):
             return "审批票据属于别的会话，已拒绝执行"
         if str(rec.get("name") or "") != str(name or ""):

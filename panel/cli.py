@@ -46,7 +46,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="python -m panel.cli",
         description="控制面 CLI（无头）。权限与工作区由服务端从会话推导，不接受命令行覆盖。",
     )
-    parser.add_argument("--prompt", required=True, help="本轮用户消息")
+    parser.add_argument("--prompt", required=True, help="本轮提问消息")
     parser.add_argument("--conv", default="", help="会话 id（默认取索引里的 activeConv）")
     parser.add_argument("--base", default="", help="推理服务地址（默认按配置里的端口）")
     parser.add_argument("--timeout", type=float, default=300.0, help="整条流的读超时（秒）")
@@ -142,7 +142,7 @@ def main(argv: list[str] | None = None, *, transport=None, executor=None,
             if event.type == "turn.finished":
                 final = event
     except KeyboardInterrupt:
-        sink.signal.abort("用户中断")
+        sink.signal.abort("操作者中断")
         print("\n已中断", file=sys.stderr)
         return EXIT_ABORT
 
@@ -197,7 +197,7 @@ class _Sink:
         import signal as sigmod
 
         def handler(_signum, _frame):
-            self.signal.abort("用户中断")
+            self.signal.abort("操作者中断")
 
         try:
             sigmod.signal(sigmod.SIGINT, handler)

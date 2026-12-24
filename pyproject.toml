@@ -8,7 +8,7 @@
 
 [project]
 name = "TLH"
-version = "0.3.0"
+version = "0.3.1"
 description = "本地 llama.cpp 对话程序 + 控制面板（Windows 外壳 / Linux 浏览器入口）"
 readme = "README.md"
 requires-python = ">=3.10"

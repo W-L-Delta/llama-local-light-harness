@@ -77,7 +77,7 @@ class SamplingUiTest(unittest.TestCase):
         self.assertIn('"高级采样": "Advanced sampling"', I18N_EN)
 
     def test_number_values_are_uniformly_black(self):
-        # 实测反馈：ClearType 彩边让部分数字发红；独立图层关掉 LCD 文字后统一黑色
+        # 实测：ClearType 彩边让部分数字发红；独立图层关掉 LCD 文字后统一黑色
         self.assertIn("input[type=\"number\"] { width: 92px; font-family: var(--mono); transform: translateZ(0);", CSS)
 
     def test_numeric_defaults_use_the_same_color_as_values(self):

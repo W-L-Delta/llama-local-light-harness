@@ -1,10 +1,10 @@
 # 安装契约（Windows / Linux 共用）
 
-> 两个发行包**仍然分开**（但两者挂在同一个 Release tag `v0.3.0` 下，与 v0.2.5 的习惯一致）。
+> 两个发行包**仍然分开**（但两者挂在同一个 Release tag `v0.3.1` 下，与 v0.2.5 的习惯一致）。
 > v0.3.0 起采用双平台源码发布，资产统一用 `TLH-` 前缀（构建见 [RELEASING.md](RELEASING.md)）：
-> - Windows 资产：`TLH-v0.3.0-win.zip` 是源码包，由 `setup.ps1` 检查环境、准备依赖并编译外壳
+> - Windows 资产：`TLH-v0.3.1-win.zip` 是源码包，由 `setup.ps1` 检查环境、准备依赖并编译外壳
 >   （仍需 Python 3.10+、WebView2 Runtime 和 llama.cpp）；不带 Linux 安装/启动脚本。
-> - Linux 资产：`TLH-v0.3.0-linux.zip`（源码来自 linux 分支的 `v0.3.0-linux` tag，不单独建 Release）是带
+> - Linux 资产：`TLH-v0.3.1-linux.zip`（源码来自 linux 分支的 `v0.3.1-linux` tag，不单独建 Release）是带
 >   `install-linux.sh`、`setup-linux.sh`、`start-llama.sh`、systemd 单元与桌面入口的安装源码包
 >   （仍依赖系统 Python 与 systemd）。
 >
@@ -54,7 +54,7 @@
 |---|---|
 | 1 | 依赖/环境检查：Windows 打印 PowerShell 版本、查 `pythonw`/`python` 是否存在（**不校验 ≥3.10**）、查 `csc.exe`、WebView2 运行时与后端；Linux 查 `python3` / `curl` / `tar` 与 GPU/Vulkan（**不校验 Python 最低版本**） |
 | 2 | 按 `llama-assets.json` 选版本与资产 → 下载 → **校验** → 解包到 `bin/<backend>/`；CUDA 的 `cudart` 运行库包按同 CUDA 版本配对并同样校验 |
-| 3 | 写配置（`scripts/llama.conf.ini`；已存在则保留用户改动；新配置从示例复制，所以 `[sandbox] level` 为示例里的 `L2`） |
+| 3 | 写配置（`scripts/llama.conf.ini`；已存在则保留操作者改动；新配置从示例复制，所以 `[sandbox] level` 为示例里的 `L2`） |
 | 4 | 平台专属装配：Linux 写 systemd user 单元 `tlh-server`、保活单元 `tlh-keepalive.service` + `tlh-keepalive.timer` + 桌面入口（`~/.local/share/applications/tlh.desktop` 与桌面副本），并 `enable --now` 保活 timer（旧版对 `tlh-server` 的 enable 会被取消）；**Windows `setup.ps1` 不注册计划任务**（只编译 `bin\windowless-runner.exe` 并提示运行 `scripts\register-keepalive.ps1`） |
 | 5 | 自检：Windows 有独立的 Step 6（二进制/配置/外壳/WebView2/保活启动器逐项检查）；Linux 没有独立自检步（步骤 2 会跑一次 `llama-server --version`，另可用 `scripts/linux/06-check-server.sh` / `start-llama.sh --status`） |
 
@@ -105,7 +105,7 @@ Linux 会迁移旧单元 `llama-server` → `tlh-server`，清理旧版桌面入
   `-SkipDownload`、`-SkipBuild`、`-DryRun`、`-AllowUnpinned`；环境变量 `TLH_NUGET_INDEX` 可覆盖 NuGet 索引。
 - 已存在 `bin\<backend>\llama-server.exe`、`chat-app\tlh.exe`、`scripts\llama.conf.ini` 时**跳过不覆盖**；
   不比较版本，也没有升级/卸载/迁移流程（R-08，当前未实现）。
-- 保活任务不会自动注册：需要用户运行 `scripts\register-keepalive.ps1`（注册 `tlh-keepalive`，每 3 分钟
+- 保活任务不会自动注册：需要操作者运行 `scripts\register-keepalive.ps1`（注册 `tlh-keepalive`，每 3 分钟
   调 `start-llama.ps1 -EnsureRunning`，任务动作是 `bin\windowless-runner.exe`）。
 
 ## 校验规则（默认 **fail closed**）
@@ -139,7 +139,7 @@ CI 使用固定版本，安装器取 NuGet 最新稳定版）。
 
 - Windows：拉 WebView2 托管库（DLL 做 Authenticode 验签）、用 `csc.exe` 编译 `chat-app\tlh.exe`
   与 `bin\windowless-runner.exe`、提示注册保活计划任务（`register-keepalive.ps1`）
-- Linux：探测 `nvidia-smi` / `lspci` / Vulkan、写 systemd 用户单元（`tlh-server`）与桌面入口、迁移旧单元/旧入口
+- Linux：探测 `nvidia-smi` / `lspci` / Vulkan、写 systemd `--user` 单元（`tlh-server`）与桌面入口、迁移旧单元/旧入口
 
 这些没有共同语义，强行抽公共层只会更难读。
 
@@ -147,7 +147,7 @@ CI 使用固定版本，安装器取 NuGet 最新稳定版）。
 
 - 发行包命名、tag 规则与双平台源码打包已实现（见 [RELEASING.md](RELEASING.md)）；
   代码签名/发布校验仍待后续（R-07）。本文只描述当前安装器/打包脚本行为。
-- 安装/升级/卸载/回滚/旧 git 用户迁移：当前没有完整流程（R-08）；重跑安装器只补齐缺失项，
+- 安装/升级/卸载/回滚/旧 git 安装迁移：当前没有完整流程（R-08）；重跑安装器只补齐缺失项，
   不比较版本、不删除旧文件。干净机/无 Python/无 WebView2 等安装包冒烟未做（R-09）。
 - `sync-install.ps1` / `sync-linux-from-win.sh` 是本地开发同步工具（R-14），不参与安装包制作/安装；
   详见交接/审计文档。

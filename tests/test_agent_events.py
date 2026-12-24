@@ -197,7 +197,7 @@ class ValidateCase(unittest.TestCase):
         ok_seq = [
             _started(),
             E.ToolCall(call_id="c1", name="write"),
-            E.ToolResult(call_id="c1", ok=False, output="❌ write 失败：用户拒绝执行"),
+            E.ToolResult(call_id="c1", ok=False, output="❌ write 失败：操作者拒绝执行"),
             _finished(),
         ]
         E.validate(ok_seq)

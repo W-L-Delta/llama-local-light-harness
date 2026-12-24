@@ -9,7 +9,23 @@
 
 全部在本机运行，不需要账号，也没有云端服务。
 
-**当前版本：v0.3.0**
+**当前版本：v0.3.1**（工具集 v0.5，34 个能力工具 + `recall_context`）
+
+## 界面预览
+
+### 对话
+
+![简体中文 · 对话界面](docs/screenshots/zh/chat.png)
+
+### 控制台
+
+![简体中文 · 控制台](docs/screenshots/zh/console.png)
+
+### 上下文与摘要
+
+![简体中文 · 上下文面板](docs/screenshots/zh/context.png)
+
+> 截图使用干净的演示数据与默认外观；界面支持简体中文与 English（英文截图见 [README.en.md](README.en.md)）。
 
 ## 为什么用 TLH
 
@@ -17,7 +33,7 @@
 
 本地模型客户端大致有几类：以 LM Studio 等为代表的一体化平台、llama.cpp 自带的前端，以及各类通用聊天客户端。TLH 的定位是它们之间的一类**轻量级 llama.cpp 调参工作台**：
 
-- **相比 LM Studio 等一体化平台**：不捆绑模型和大体积运行时，安装更轻，也更接近 llama.cpp 本身，适合希望自己掌控后端和参数的用户。
+- **相比 LM Studio 等一体化平台**：不捆绑模型和大体积运行时，安装更轻，也更接近 llama.cpp 本身，适合希望自己掌控后端和参数的人。
 - **相比 llama.cpp 原生前端**：不只是模型测试页面，还提供完整的会话与工作区、流式渲染、模型管理、工具调用和审批体验。
 - **相比多数通用本地客户端**：可以直接选择和切换 llama.cpp 版本，按模型卡调整启动参数、KV 量化、上下文、并发、MoE 等；不熟悉参数时还有「一键推荐」和实测自动精调。
 
@@ -35,7 +51,7 @@
 
 准备：Python 3.10+、WebView2 Runtime（Windows 10/11 通常已自带）、一个 GGUF 模型。
 
-从 [Releases](https://github.com/W-L-Delta/llama-local-light-harness/releases) 下载 `TLH-v0.3.0-win.zip`（Windows 源码包），解压后在目录运行：
+从 [Releases](https://github.com/W-L-Delta/llama-local-light-harness/releases) 下载 `TLH-v0.3.1-win.zip`（Windows 源码包），解压后在目录运行：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File setup.ps1
@@ -47,9 +63,9 @@ powershell -ExecutionPolicy Bypass -File scripts\start-llama.ps1
 
 ### Linux（`linux` 分支）
 
-准备：x86_64 Linux、Python 3.10+、浏览器，推荐有 systemd 用户会话。
+准备：x86_64 Linux、Python 3.10+、浏览器，推荐有 systemd `--user` 会话。
 
-从 [v0.3.0 Release](https://github.com/W-L-Delta/llama-local-light-harness/releases/tag/v0.3.0) 下载 `TLH-v0.3.0-linux.zip`，或直接 clone：
+从 [v0.3.1 Release](https://github.com/W-L-Delta/llama-local-light-harness/releases/tag/v0.3.1) 下载 `TLH-v0.3.1-linux.zip`，或直接 clone：
 
 ```bash
 git clone -b linux --depth 1 https://github.com/W-L-Delta/llama-local-light-harness.git ~/llama-local-light-harness
@@ -113,7 +129,7 @@ Linux 默认没有 WinForms 外壳：`open-panel.sh` 会打开浏览器界面。
 
 | 文档 | 内容 |
 |---|---|
-| [docs/README.md](docs/README.md) | 文档索引：用户文档与维护文档的分类入口 |
+| [docs/README.md](docs/README.md) | 文档索引：使用文档与维护文档的分类入口 |
 | [docs/INSTALL.md](docs/INSTALL.md) | Windows / Linux 安装、发行包、依赖、镜像与手动步骤 |
 | [docs/USAGE.md](docs/USAGE.md) | 功能详解、联网策略、多模型常驻、快捷键、安全细节、外观与已知限制 |
 | [docs/CONFIG.md](docs/CONFIG.md) | 配置文件各段与键、采样、MoE / MTP / Engram、模型池、自动精调、环境变量 |
@@ -121,6 +137,18 @@ Linux 默认没有 WinForms 外壳：`open-panel.sh` 会打开浏览器界面。
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 架构、数据流、服务端控制面、前端与安全设计 |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | 目录结构、测试与工程说明 |
 | [docs/RELEASING.md](docs/RELEASING.md) | 发布资产命名、构建与发布检查清单（维护者） |
+| [docs/release-notes-v0.3.1.md](docs/release-notes-v0.3.1.md) | v0.3.1 发布说明 |
+| [ACKNOWLEDGEMENTS.md](ACKNOWLEDGEMENTS.md) | 致谢与参考项目 |
+
+## 致谢
+
+TLH 的设计与实现参考了许多优秀项目（仅借鉴思路与机制，未复制其代码；详见 [ACKNOWLEDGEMENTS.md](ACKNOWLEDGEMENTS.md)）：
+
+- **[llama.cpp](https://github.com/ggml-org/llama.cpp)**：推理后端，提供模型加载、采样、KV 缓存、视觉、MoE 与并发等能力。
+- **[Strata](https://github.com/Niko1221/Strata)**：MoE 专家放置与显存优先预算、流式正文增量淡入方面的启发。
+- **DeepSeek Harness（DSH）**：工具权限分级、审批 seam、对话宽度拖柄与轮次选择条等设计参考。
+- **[Tranquillitatis-Lab/dsh-live-compact](https://github.com/Tranquillitatis-Lab/dsh-live-compact)**：上下文归档、回读与可回滚摘要的机制参考（MIT；部分涉及 Apache-2.0 / Penro）。
+- **[KaTeX](https://katex.org/)**：数学公式渲染（MIT，`web/vendor/katex/` 附 LICENSE）。
 
 ## 说明
 

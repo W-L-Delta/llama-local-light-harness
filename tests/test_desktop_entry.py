@@ -58,7 +58,7 @@ class DesktopEntryTest(unittest.TestCase):
         self.assertIn("pgrep -f", self.wrapper)
 
     def test_wrapper_starts_panel_before_shell(self):
-        # 实测反馈：双击图标先弹壳、报“无法连接到网址”，必须开终端才连上。
+        # 实测：双击图标先弹壳、报“无法连接到网址”，必须开终端才连上。
         # 入口要先起面板（--no-open），再开壳；面板起不来才走浏览器。
         self.assertIn('open-panel.sh" --no-open', self.wrapper)
         self.assertIn("panel_up", self.wrapper)
@@ -79,7 +79,7 @@ class DesktopEntryTest(unittest.TestCase):
         self.assertIn('chmod +x "$ROOT/scripts/open-tlh.sh"', SETUP)
 
     def test_icon_is_the_app_icon_not_terminal(self):
-        # 实测反馈：桌面图标显示成终端界面。入口必须用仓库里的 app.png（由 app.ico 转出）
+        # 实测：桌面图标显示成终端界面。入口必须用仓库里的 app.png（由 app.ico 转出）
         self.assertIn("Icon=@ROOT@/web/assets/app.png", self.desktop)
         self.assertNotIn("Icon=utilities-terminal", self.desktop)
         self.assertTrue((ROOT / "web" / "assets" / "app.png").exists(),

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """真浏览器验证：控制台「询问」下拉在自定义档外面，标准档也能改，且只改 ask。
 
-用户反馈：截图里的「询问 [只问高危]」应该放到外面来（之前只有自定义档能调）。
+回归：「询问 [只问高危]」已放到外面来（此前只有自定义档能调）。
 - 初始：临时面板默认为 standard 档；#trustAskRow 可见、值 kind；#trustCustom 隐藏。
 - 真实 select change → POST /api/trust 只带 {model, ask:"risk"} → refresh 后
   trust_ask=risk、trust 仍 standard、下拉停在 risk、自定义限额区仍隐藏。

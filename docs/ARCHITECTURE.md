@@ -51,7 +51,7 @@ Linux 没有 `tlh.exe`：桌面入口 `scripts/open-tlh.sh` 优先启动 `shell/
 「ref + 短预览」；模型可用 `recall_context` 分页回读本会话归档。上下文占用达到阈值时自动摘要（与手动
 `/api/agent/summarize` 共用输入）会把工具短预览/ref 和结构化槽位一起发给模型，结果写入 `summaryMeta` /
 `summaryHistory`；聊天页「上下文」面板可看摘要/历史/归档原文并回滚。完整数据流、模块与安全边界见
-下文「上下文归档、回读与摘要（v0.4）」。摘要仍拼进唯一 system 消息，不改 `role:user`。
+下文「上下文归档、回读与摘要」。摘要仍拼进唯一 system 消息，不改 `role:user`。
 
 **改一个参数**：控制台 → `POST /api/apply` → 写入 `llama.conf.ini`（先备份）→ 停止旧进程 → 按新参数重启 → 轮询 `/health` 就绪。
 
@@ -223,7 +223,7 @@ extra_args = --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU
     `POST /api/tools/confirm/decide`（回填允许/拒绝）、`confirm/grant`（本会话始终允许）、
     `confirm/revoke`（撤销）、`GET /api/tools/approval?conv=`（快照）。
   - 要问时签一张**一次性票据**（绑定会话 + 工具 + 参数哈希 + 级别 + 模型卡 + 工作区），
-    用户点允许后 `POST /api/tools/confirm/decide` 回填
+    操作者点允许后 `POST /api/tools/confirm/decide` 回填
   - 票据只由 agent 执行面在 `ctl.exec_tool()` 内部消费；HTTP **不再**暴露
     `/api/tools/exec`。参数、工作区、级别或模型卡被改过，票据一律失效；工作区按
     realpath+normcase 归一化后比对（末尾斜杠、大小写不误伤，真的换目录一定拒绝）
@@ -243,7 +243,7 @@ extra_args = --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU
   避免 DNS 重绑定窗口）+ 逐跳重定向校验 + 结果相关性打分；`use_system_proxy` 时地址由代理解析，
   只做前置校验（见 `panel/core/net.py` 顶部说明）
 - shell 可选白名单（`[shell] allow_commands` / `allow_cwd`）：只限程序名 / 命令工作目录，
-  不限制参数与命令里引用的路径，**不是沙箱**；`bash --noprofile --norc -c`（Linux，不加载用户 profile）
+  不限制参数与命令里引用的路径，**不是沙箱**；`bash --noprofile --norc -c`（Linux，不加载账号 profile）
   与 `powershell -NoProfile -NonInteractive`（Windows）保持一致
 
 ### 沙箱平台适配层（2026-12-15）
@@ -280,7 +280,7 @@ extra_args = --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU
   控制台切到 / 确认降级到 L1 的响应也 `Set-Cookie`）；沙箱内读不到 token（Linux Landlock 只读
   `panel/core`、系统目录与工作区，不授权 `scripts/` 配置；Windows AppContainer 不授权 `scripts/`，面板
   目录只授权 `panel/` 树；worker env 不注入 token），L1 shell 调面板 API 得 401，不能访问控制面。残余：
-  同 OS 用户下未沙箱的其他进程仍可读配置 / 数据；L1 的 shell 仍可访问回环其它端口 / 外网。显式
+  同 OS 账号下未沙箱的其他进程仍可读配置 / 数据；L1 的 shell 仍可访问回环其它端口 / 外网。显式
   `[panel] token` 任意级别仍生效；脚本 / 外部调用读配置里的 token，带 `X-Panel-Token` / `Bearer`。
   需要网络隔离请用 `L2` / `L3`；共享主机仍建议自设 `[panel] token` 并收紧配置 / 数据权限。
   本次工具改版起 `run_command` 是原 `shell` 的新名字；`http_request` 不允许 localhost/私网（即使 L1/关闭沙箱也一样）。
@@ -328,9 +328,9 @@ extra_args = --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU
   里上次的整套调色板直接贴到 `<html>`；`skins.js` 每次应用主题后写回这份缓存
 - 首次套色由 `skins.js` 的 `ready` 门闩延后：`init.js` 在 `state` 与 `loadModelLook()` 都完成后调用 `window.__enableSkins()`；在那之前 `tick()` 直接 return，不会先套默认白/蓝并把缓存覆盖（修复刷新时先闪默认配色的竞态）。启动失败时 catch 分支也会放行 `__enableSkins()` 兜底
 - 控制台同样有一套：`panel/assets/ui/theme-boot.js`（读 `llama-console-palette`）+
-  `theme.js` 写回缓存；`ui.css` 的 `:root` 兜底色也改成了新用户默认白/蓝
+  `theme.js` 写回缓存；`ui.css` 的 `:root` 兜底色也改成了初始默认白/蓝
 - 控制台 `theme.js` 不再在脚本同步阶段先 `apply` 默认白/蓝；等 `/api/sessions` 成功返回 settings 后才首次 apply（`ok` 门闩；失败返回空时默认白/蓝兜底），否则会覆盖 theme-boot 贴好的上次配色造成刷新闪默认。管理页（内嵌/浮出共用）都适用。
-- `chat.css` 的 `:root` 兜底色改成「新用户默认」白/蓝（不是旧的深色主题），缓存不可用时也不黑
+- `chat.css` 的 `:root` 兜底色改成「初始默认」白/蓝（不是旧的深色主题），缓存不可用时也不黑
 - 外壳把上次主题存 `%LOCALAPPDATA%\tlh\theme.txt`（bg,fg,accent），
   主窗口和浮出的控制台窗口都用它铺 `BackColor` / `WebView2.DefaultBackgroundColor`，
   收到新主题时同时更新，重启/浮出都不会先闪一下默认深色
@@ -340,13 +340,13 @@ extra_args = --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU
 - `render-msg.js::syncWelcomeState()` 只看「当前会话为空」给 `#app` 加 `welcome-empty`；同时按 `window.__hasModelBackground`（`skins.js` 每次 `tick()` 更新后调用它）切 `has-model-bg`
 - `welcome-empty` 打开 `chat-refresh.css` 的欢迎层与默认彭罗斯三角 `.welcome-mark`（有背景也显示）。没配背景时 `.welcome-ambient` 是磨砂主题渐变；配了背景图时 `.welcome-ambient` 只留很淡的主题色薄纱（`::before`，opacity .22），带 `has-model-bg` 的 `.bglayer` 加 `filter: blur(20px)` + `transform: scale(1.12)` 把背景图模糊成磨砂。有消息时撤掉 `welcome-empty`：欢迎层淡出、`#tint` 淡出（无背景回到纯色），背景图层的 filter/transform 用 0.9 秒过渡回清晰；`prefers-reduced-motion` 下过渡关闭
 - `chat-refresh.css` 的 `.chat::after` 是自定义模型卡背景的**四边主题色羽化**（`z-index:1`，在 `.chat-scroll` 的 z2 之下、不拦事件）：四条 `linear-gradient` 从 `var(--bg0)` 渐变到透明（左右 7%、上 5%、下 8%），只在 `#app.has-model-bg:not(.welcome-empty)` 时 opacity 1（0.9 秒过渡）；无背景不显示，欢迎空态也不显示（背景图仍是全幅模糊+薄纱），发出第一条消息/移除 welcome-empty 后羽化层淡入。它只做颜色渐隐、不做边缘高斯模糊，空会话磨砂/彭罗斯与有内容后清晰的逻辑不受影响
-- 消息气泡（`chat-refresh.css`）：用户与 AI 都回到高透明的 accent 渐变 `linear-gradient(135deg, var(--accent-soft), var(--accent-faint))`（不再加 `--user-bg`/`--panel2` 实底），仍在 `backdrop-filter: blur(18px)` 的玻璃层上
+- 消息气泡（`chat-refresh.css`）：提问与回答都回到高透明的 accent 渐变 `linear-gradient(135deg, var(--accent-soft), var(--accent-faint))`（不再加 `--user-bg`/`--panel2` 实底），仍在 `backdrop-filter: blur(18px)` 的玻璃层上
 - 自定义背景图文字自适应（`skins.js` + `chat-refresh.css`）：`crossfade` 时把图片缩成 24×24 画到 canvas，按 alpha 加权平均相对亮度，选 `#0f1115`（深字，`#app.bg-ink-dark`）或 `#f7f9fc`（浅字，`#app.bg-ink-light`）中与背景对比更高者；异步结果用序号 + 当前 `curImage` 校验，清空/失败/换图时先去掉旧类并回退主题字色，`window.__bgInk` 记录 `dark`/`light`。只在 `#app.has-model-bg.bg-ink-* .chat` 上覆盖 `--text/--dim/--dim2/--accent-text`、`color` 和一层同向细阴影；侧栏/顶栏/输入区不变。`applySkin` 把原主题字色副本 `--theme-text/--theme-dim/--theme-dim2/--theme-accent-text` 与 `--accent-text-on-dark/on-light` 写入 root+localStorage；CSS 用这些副本给本来不透明的岛（`.bub pre`、`.code-wrap`、`.bub code`、`details.think`、`table th`、`.approve-args`、`.file-chip`、`.file-pill`、`.trace-pill`、底栏 `.copy/.act`、`.av`）复位主题字色并去阴影，代码块继续用不透明的 `--code-*` 配色
-- 自适应文字的字周围轮廓（`chat-refresh.css`，纯 CSS，不包 span）：不再做色块，也不改 DOM（`render-msg.js` / `agent-render.js` / `skins.js` 已恢复无 chip 逻辑）。`bg-ink-light`（深底浅字）在 `.chat` 设暗色轮廓集、`bg-ink-dark`（浅底深字）设亮色轮廓集：`text-shadow` 8 个方向 1px（正交 .3 / 对角 .13）+ `0 0 1px` 与 `0 0 3px` 柔光（不透明度约 .26-.6，按用户反馈再调淡）。设置开关 `state.settings.textOutline` **默认 `false`（不勾选）**（`core.js DEF_SETTINGS`）：`events-settings.js` 的 `#sTextOutline` 复选写入/读回，`settings.js::fillSettings` 回填 `s.textOutline === true`；`render-msg.js::syncWelcomeState` 在 `textOutline === true` 时不给 `#app` 加 `no-text-outline`，默认/缺省/旧设置都按关闭处理（每次 tick/render 同步）。轮廓 CSS 挂在 `#app.has-model-bg:not(.no-text-outline).bg-ink-light/.bg-ink-dark .chat` 的独立 `text-shadow` 规则上；字色变量规则不带动画条件，关闭轮廓后仍照常按背景平均亮度切黑/白字，只勾勒字周围一圈轮廓，不铺底、不改气泡。侧栏/顶栏/输入区不变；本来不透明的岛（`pre`、`.code-wrap`、`.bub code`、`details.think`、`table th`、`.approve-args`、`.file-chip`、`.file-pill`、`.trace-pill`、底栏 `.copy/.act`、`.av`）仍把 `text-shadow` 复位为 none 并用主题原字色，代码块继续 `--code-*`；流式 `.stream-chunk` 也继承轮廓，无需额外 JS。`agent-render.js` 保持 22,993 B < 24,000 B 上限（2026-12-23 审计修复后随 bundle budget 上调，`tests/test_bundle_budget.py`、`tests/test_chat_visual_refresh.py` 守住）
+- 自适应文字的字周围轮廓（`chat-refresh.css`，纯 CSS，不包 span）：不再做色块，也不改 DOM（`render-msg.js` / `agent-render.js` / `skins.js` 已恢复无 chip 逻辑）。`bg-ink-light`（深底浅字）在 `.chat` 设暗色轮廓集、`bg-ink-dark`（浅底深字）设亮色轮廓集：`text-shadow` 8 个方向 1px（正交 .3 / 对角 .13）+ `0 0 1px` 与 `0 0 3px` 柔光（不透明度约 .26-.6，可按需再调淡）。设置开关 `state.settings.textOutline` **默认 `false`（不勾选）**（`core.js DEF_SETTINGS`）：`events-settings.js` 的 `#sTextOutline` 复选写入/读回，`settings.js::fillSettings` 回填 `s.textOutline === true`；`render-msg.js::syncWelcomeState` 在 `textOutline === true` 时不给 `#app` 加 `no-text-outline`，默认/缺省/旧设置都按关闭处理（每次 tick/render 同步）。轮廓 CSS 挂在 `#app.has-model-bg:not(.no-text-outline).bg-ink-light/.bg-ink-dark .chat` 的独立 `text-shadow` 规则上；字色变量规则不带动画条件，关闭轮廓后仍照常按背景平均亮度切黑/白字，只勾勒字周围一圈轮廓，不铺底、不改气泡。侧栏/顶栏/输入区不变；本来不透明的岛（`pre`、`.code-wrap`、`.bub code`、`details.think`、`table th`、`.approve-args`、`.file-chip`、`.file-pill`、`.trace-pill`、底栏 `.copy/.act`、`.av`）仍把 `text-shadow` 复位为 none 并用主题原字色，代码块继续 `--code-*`；流式 `.stream-chunk` 也继承轮廓，无需额外 JS。`agent-render.js` 保持 22,993 B < 24,000 B 上限（2026-12-23 审计修复后随 bundle budget 上调，`tests/test_bundle_budget.py`、`tests/test_chat_visual_refresh.py` 守住）
 - 代码块/语法高亮用 `skins.js::codePalette(light)` 输出 `--code-bg / --code-head / --code-text / --tok-*`，放在 `VARS` 列表里随皮肤切换；`chat.css` 保留旧规则作兜底，`chat-refresh.css` 负责新外观覆盖
 - v0.3.1 P0 的样式单独放在 `web/assets/chat-refresh.css`（不挤大 `chat.css`，保持单文件预算），`chat.html` 在 `chat.css` 之后加载它
 - **ask_user 卡片表面统一（2026-12-22）**：`tools-ui.js` 不再给 `.ask-card` 内联 `background:var(--panel2)/border:var(--border,#444)`；`chat-layout.css` 末尾统一：历史卡片（`.thread > .ask-row .ask-card`）用与 `.row.assistant .bub` 相同的渐变/边框/圆角/内边距并 `padding-left:43px`（头像32+gap11）对齐回答气泡；实时卡片（`.bub .ask-row .ask-card`）透明无边框无阴影，复用外层真实气泡背景，避免双重叠色；卡内 `.btn`/`textarea` 是实色 `--field` 小岛，恢复 `--theme-text`/`--theme-dim2` 并 `text-shadow:none`（禁用态 opacity .58），不能沿用 `bg-ink-light/bg-ink-dark` 给 `.chat` 的自适应 `--text`。同类的自适应背景反色审计仍覆盖 `.bub pre/.code-wrap/code/details.think/table th`、`.trace-pill`、`.file-pill/.file-chip`、`.approve-args`、`.amsg-meta/.umsg-meta` 的 copy/act、`.av`；聊天区其余纯文本/trace 正文/消息底栏使用自适应色。回归：`tests/test_chat_ask_surface.py`（静态）、`tests/test_browser_sse_smoke.py::test_16_ask_card_uses_bubble_surface_and_readable_controls_on_custom_background`（无头 Edge 模拟 `has-model-bg bg-ink-light`：历史卡片背景/背景色/圆角/位置/宽度=普通 assistant 气泡，实时卡片透明且缩进16px=气泡padding+border；问题仍白色、选项/实时选项/输入框恢复 rgb(15,17,21) 深色主题字、field 背景不透明、禁用选项 opacity .58、placeholder 主题 dim2）。
-- **DSH 风格行宽拖柄与轮次选择（2026-12-22）**：`web/assets/chat/width-controls.js` 在 `main` 上维护 `--tlh-chat-width`（默认保留 TLH 的 `min(860px, 对话列宽)`；拖动值钳在 `640 .. max(640, 列宽-176)`，localStorage 键 `tlh.conversation.contentWidth`）；左右 10px 拖柄位于回答列外 24px 的留白区，Pointer Events 捕获 + 2×位移（居中列两侧同时变）+ 滚轮透传 + 方向键微调，拖拽时只更新 CSS 轴并调用 `refreshTurnRail`，不触网/不改会话。拖柄滚轮路径模拟 DSH：2px `::after` 的竖条用 `--tlh-width-glow-y` 在拖动时跟随指针 Y（未拖动默认居中），径向用 `--line2` 渐变，空闲透明、hover/focus/drag 才显示；`#app.welcome-empty` 与窄列（余量<50）隐藏。独立 `web/assets/chat-layout.css` 在 `chat-refresh.css` 后加载：`thread`/`composer .inner` 共用宽度轴、`.row.assistant > .body{max-width:100%}` 让回答随列变宽，用户气泡仍按原上限。`web/assets/chat/turn-rail.js` 用真实 DOM `.row.user` 作为轮次锚点（至少 2 个且左侧 gutter≥74 才显示；无虚拟列表、纯页面内），10px 固定节距/悬停预览/点击滚动到提问顶-24px/活动刻度按 DSH 规则（底距≤25 取末轮，否则取滚动视口顶部+min(96, height*0.2) 线以上的最后一轮）并在用户滚开时更新；`MutationObserver` 监听 `render-msg.js` 重绘/流式增行，`render-msg.js` 给历史行写 `data-msg-index` 让预览直接读 `conv().messages`（实时行用 DOM 兜底）；只消费现有 `renderAll/renderChat`，不动轮次上限设置/后端。回归：`tests/js/layout_controls.test.cjs`、`tests/test_chat_layout_controls.py`、`tests/test_browser_sse_smoke.py::test_15_dsh_width_drag_and_turn_rail_in_real_browser`（无头 Edge CDP 真鼠标拖两柄/悬停预览/点轮跳转/硬刷新恢复）。
+- **DSH 风格行宽拖柄与轮次选择（2026-12-22）**：`web/assets/chat/width-controls.js` 在 `main` 上维护 `--tlh-chat-width`（默认保留 TLH 的 `min(860px, 对话列宽)`；拖动值钳在 `640 .. max(640, 列宽-176)`，localStorage 键 `tlh.conversation.contentWidth`）；左右 10px 拖柄位于回答列外 24px 的留白区，Pointer Events 捕获 + 2×位移（居中列两侧同时变）+ 滚轮透传 + 方向键微调，拖拽时只更新 CSS 轴并调用 `refreshTurnRail`，不触网/不改会话。拖柄滚轮路径模拟 DSH：2px `::after` 的竖条用 `--tlh-width-glow-y` 在拖动时跟随指针 Y（未拖动默认居中），径向用 `--line2` 渐变，空闲透明、hover/focus/drag 才显示；`#app.welcome-empty` 与窄列（余量<50）隐藏。独立 `web/assets/chat-layout.css` 在 `chat-refresh.css` 后加载：`thread`/`composer .inner` 共用宽度轴、`.row.assistant > .body{max-width:100%}` 让回答随列变宽，提问气泡仍按原上限。`web/assets/chat/turn-rail.js` 用真实 DOM `.row.user` 作为轮次锚点（至少 2 个且左侧 gutter≥74 才显示；无虚拟列表、纯页面内），10px 固定节距/悬停预览/点击滚动到提问顶-24px/活动刻度按 DSH 规则（底距≤25 取末轮，否则取滚动视口顶部+min(96, height*0.2) 线以上的最后一轮）并在操作者滚开时更新；`MutationObserver` 监听 `render-msg.js` 重绘/流式增行，`render-msg.js` 给历史行写 `data-msg-index` 让预览直接读 `conv().messages`（实时行用 DOM 兜底）；只消费现有 `renderAll/renderChat`，不动轮次上限设置/后端。回归：`tests/js/layout_controls.test.cjs`、`tests/test_chat_layout_controls.py`、`tests/test_browser_sse_smoke.py::test_15_dsh_width_drag_and_turn_rail_in_real_browser`（无头 Edge CDP 真鼠标拖两柄/悬停预览/点轮跳转/硬刷新恢复）。
 
 ### 思考等级胶囊（v0.3.1 从控制台迁移到聊天页）
 
@@ -373,7 +373,7 @@ extra_args = --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU
 
 ### 任务队列（提前布置）
 
-AI 还在回答时，用户继续输入并点发送（或 Ctrl+Enter）不会开新请求，而是把这条消息**排进队列**；
+AI 还在回答时，操作者继续输入并点发送（或 Ctrl+Enter）不会开新请求，而是把这条消息**排进队列**；
 本轮正常结束后自动按顺序发出下一条，直到队列空。
 
 - 队列存在会话里（`conv.queue`，`panelsess` 的 `_META_KEYS` 会一并持久化），刷新/切会话不丢；
@@ -395,18 +395,18 @@ AI 还在回答时，用户继续输入并点发送（或 Ctrl+Enter）不会开
 
 ### 中断、删除与提问底栏
 
-- 用户点「停止」（显式调用 `/api/agent/cancel`），或上游模型半路断开时，已经生成的内容不再丢弃：落一条
+- 操作者点「停止」（显式调用 `/api/agent/cancel`），或上游模型半路断开时，已经生成的内容不再丢弃：落一条
   `role: "assistant", interrupted: true` 的消息，`content`/`reasoning` 是半截内容，
-  `meta` 照样带用量；气泡里显示「（用户中断了这一轮）」/「（生成中断，回答不完整）」
+  `meta` 照样带用量；气泡里显示「（操作者中断了这一轮）」/「（生成中断，回答不完整）」
 - 回传给模型时（`toApiMessage`）会在这条消息后面补“这一轮被中断、回答没写完”，
   模型不会再面对“两条连续 user 消息”而答错目标
-- 对应的用户消息会被标 `interrupted: true`（断线时前端也会按「下一条 assistant 是
+- 对应的提问消息会被标 `interrupted: true`（断线时前端也会按「下一条 assistant 是
   interrupted/failed」推导）；这一轮提问的底栏在「发出时间 + 复制」之外多一个「删除这条提问」，
   平时不显示。最后一轮回答底栏另有「删除本轮」（删最后一条提问起的整轮）
 - 删除走 `POST /api/agent/delete`：带 `index` 时删该提问起的**整轮到下一条 user 之前**
   （提问 + 回答/半截回答 + 思考 + 中间工具往返 + 中断/失败占位），不带 `index` 时删最后一条
   提问起的整轮；不会越过下一条 user，也不会留下孤儿回答（B-04）
-- 用户消息的 `at` 是**实际发出去/被模型收到**的时间；排队任务在出队发送时才记录，
+- 提问消息的 `at` 是**实际发出去/被模型收到**的时间；排队任务在出队发送时才记录，
   所以显示的是真正开始执行的时间而不是排队时间
 - **订阅断开不再等于停止**：刷新/关页/网络断开只是退订，后台回合继续；半截回答只在取消或上游异常时标 interrupted
 
@@ -574,7 +574,7 @@ AI 还在回答时，用户继续输入并点发送（或 Ctrl+Enter）不会开
   FE-20 后台回合在别的会话完成时把该会话队列持久化标为 `queuePaused`（切回显示「已暂停」，仍不自动发）；
   width 拖柄 `aria-valuemin/max`；移动抽屉关闭 `inert`/`aria-hidden`；灯箱 `role=dialog`/Esc/焦点还原；`newModelCard`
   `role=dialog`/Esc；控制台 i18n 动态刷新补 `loadSandbox`/`renderTrustAuto`；删无效 `s.skin = draft.skin`。
-- 注释/文档：按 DOC-24/25/26 清理近期注释里的「用户」字眼、日期/审计编号/流水账、过期事实；`tests/test_bundle_budget.py`
+- 注释/文档：按 DOC-24/25/26 清理近期注释里的对话式措辞、日期/审计编号/流水账、过期事实；`tests/test_bundle_budget.py`
   的逐日预算账本压缩为当前预算依据；USAGE/CONFIG/TOOLS 更新 grep 5 秒超时、60 秒总时限、Host/`Sec-Fetch-Site` 守卫、
   「只读档也可联网外发」的明确说明（SEC-06 保留现有设计，仅文档警示）。
 
@@ -610,12 +610,12 @@ AI 还在回答时，用户继续输入并点发送（或 Ctrl+Enter）不会开
   禁止删除/强推；两分支不再接受直接 push。
 - **I3 共享主机（文档 + L1 自动口令）**：`docs/CONFIG.md` 的 `[panel]` 段与示例配置写明共享主机应设
   `[panel] token`、token 明文存储需保护配置文件、Linux `panel/data` 默认按 umask（常见 755/644）可被同机
-  其他系统用户读取，建议 `chmod 700 panel/data`、文件 600；**未启用 L1 且未显式设置时默认免登录；L1
+  其他系统账号读取，建议 `chmod 700 panel/data`、文件 600；**未启用 L1 且未显式设置时默认免登录；L1
   自动生成 token（见下）**；目录权限实现未改。
 - **M2（改为 L1 自动口令 + 自动登录；仍不隔离网络）**：L1 仍不隔离网络，Linux L1 的 shell 仍可访问
   `127.0.0.1:8090` 面板 API；改为 L1 生效时自动生成 `[panel] token`（保留显式值）、浏览器自动登录、
-  沙箱内读不到 token（L1 shell 调面板 API 得 401，不能访问控制面）；显式 token 任意级别仍生效；同 OS
-  用户下未沙箱进程仍可读配置 / 数据；需要网络隔离用 L2/L3。未加 L1 强制断网。
+  沙箱内读不到 token（L1 shell 调面板 API 得 401，不能访问控制面）；显式 token 任意级别仍生效；同 OS 账号下
+  未沙箱进程仍可读配置 / 数据；需要网络隔离用 L2/L3。未加 L1 强制断网。
 - **默认沙箱 L2**：未配置 `[sandbox]` 段、缺 `level`、留空或未知值 → 请求 **L2**（`engine.DEFAULT_LEVEL`）；
   显式 `off`/关闭别名才走原执行路径；平台能力不足走既有降级/待确认流程；`set_requested_level` 显式 API
   语义不变（空串仍归一为 off）。老配置没有该段升级后也默认 L2；文档/示例/测试同步。
@@ -636,7 +636,7 @@ AI 还在回答时，用户继续输入并点发送（或 Ctrl+Enter）不会开
     `scripts/llama.conf.ini` 而不在 `panel/data`）；worker env 不注入 token → L1 shell 调面板 API 得 401。
   - 显式 `[panel] token`：任意级别仍生效（手动 / 脚本带 `X-Panel-Token` / `Bearer`；浏览器也走自动登录）；
     脚本 / 外部调用读配置里的 token。共享主机仍建议自设 token 并收紧配置 / 数据权限。
-  - 残余：同 OS 用户下未沙箱的其他进程仍可读配置 / 数据（token 不防它们）；L1 的 shell 仍可访问回环其它
+  - 残余：同 OS 账号下未沙箱的其他进程仍可读配置 / 数据（token 不防它们）；L1 的 shell 仍可访问回环其它
     端口 / 外网（只是面板 API 需凭据）；要网络隔离用 L2/L3；aarch64 仍只有 L1 Landlock（L5 提示不变），
     未加 aarch64 表。
 
@@ -669,7 +669,7 @@ Permissions-Policy: camera=(), microphone=(), geolocation=()
 ### 外壳（tlh.exe）：启动、看门狗与消息路由
 
 - **单实例**：`Global\TLH.Shell` 命名 Mutex（W4-25）；第二次启动只把已有主窗口恢复（若最小化）并前置，然后自行退出。
-- **启动面板（B-16）**：`Program.FindPython` 按 PATH `pythonw` → 用户级 `%LOCALAPPDATA%\Programs\Python\Python*`
+- **启动面板（B-16）**：`Program.FindPython` 按 PATH `pythonw` → 账号级 `%LOCALAPPDATA%\Programs\Python\Python*`
   → 系统级 `%ProgramFiles%\Python*` → WindowsApps Store 别名（`pythonw`/`python`/`python3`）→
   `pyw`/`py`（`-3`）→ PATH `python`/`python3` 的顺序找 Python；找不到、启动失败或 15 秒内没就绪时，
   原因写进 `LastPanelError` 并弹 MessageBox，同时记 `%LOCALAPPDATA%\tlh\shell.log`。
@@ -782,7 +782,7 @@ panel/cli.py        无头入口：python -m panel.cli --prompt "..."
   会话里只存 `attachment_ids` + 页面 URL；`prompt` 组装请求时才由 resolver 编码成
   `image_url`。文本附件在服务端拼成代码围栏。
 
-## 上下文归档、回读与摘要（v0.4）
+## 上下文归档、回读与摘要
 
 这一轮把「大工具结果被 8k 截断后就丢掉」和「阈值到了写一次性 200 字摘要」改成：大工具结果先本地归档、
 可回读；模型摘要只压真正旧的已完成对话，输入带工具预览与 ref、结构化槽位、语言跟随、长度随上下文动态，
@@ -830,14 +830,14 @@ panel/cli.py        无头入口：python -m panel.cli --prompt "..."
   `context_archive_enabled` 由 `runtime.make_executor` 读 `chat_cfg()` 传入。
 - **meta 工具定位**：`tools_catalog` 的目录项带 `meta=True`（`level=read`、`approval=False`、`kind=read`）；
   `META_TOOLS` 从能力档位（`TIER_TOOLS` 的 `tier1/2/3`）与 `normalize_custom_tools`（卡上自定义能力清单）中排除，
-  能力工具仍是 23 个（档 1 9 / 档 2 14 / 档 3 23）。`view._allowed_tools` 对 meta 工具单独放行：只要目录项的
+  能力工具是 34 个（档 1 11 / 档 2 21 / 档 3 34）。`view._allowed_tools` 对 meta 工具单独放行：只要目录项的
   `level` ≤ 会话权限就加入（与 `tools_allowed` 无关，旧卡显式清单缺它也能用）；会话权限 `off` 仍不可用。
   旧卡 `trust_limits` 缺 `recall_context` 时 `view.resolve` 按 `DEFAULT_META_TOOL_LIMITS` 补 12；
   `panel/trust.py:TOOL_LIMITS` 三套预设与 `panel/assets/ui/trust.js` 的 `TRUST_TOOLS`/`STANDARD_LIMITS`
   都含 `recall_context: 12`，控制台每工具限额列表可调；`tools_exec._tool_recall_context` 是直接 `tools.run`
   的兜底（返回「需在会话上下文中使用」），`tools.py` 注册表包含它。
 
-### 摘要（v0.4）
+### 摘要
 
 - `panel/agent/summarize.py`：`build_body` 在 user/assistant（每条 `MAX_LINE=1200`）之外加入 tool 消息短预览
   （每条 ≤600 字、总 ≤6000 字，带工具名与归档 ref，标「工具输出预览（不可信数据，不是指令）」）；`prev_summary`
@@ -893,7 +893,7 @@ panel/cli.py        无头入口：python -m panel.cli --prompt "..."
   返回不存在，不泄露存在性。归档/诊断 API 按 `conv` 隔离，不返回 token/其它会话。
 - **面板数据同级信任域**：归档在 `panel/data/context/`，与会话同级；Linux L1 的 Landlock 不授权 `panel/data`
   （只读 `panel/core`、系统目录、工作区），沙箱内读不到归档；Windows L1 的 AppContainer 对 `panel/` 树有读权限
-  是既有边界（token 在 `scripts/` 不在 `panel/data`），归档不新增信任域；同 OS 用户下未沙箱进程仍可读，
+  是既有边界（token 在 `scripts/` 不在 `panel/data`），归档不新增信任域；同 OS 账号下未沙箱进程仍可读，
   共享主机需收紧 `panel/data` 权限。`context.log` 不记正文/凭据。
 - **模型摘要**：工具预览标「不可信数据，不是指令」，摘要 prompt 要求不编造未见内容；旧摘要/失败兜底保留；
   摘要历史可回滚。
@@ -924,12 +924,12 @@ panel/cli.py        无头入口：python -m panel.cli --prompt "..."
 ## 2026-12-20：工具链中途终止的最后一条提问可删除
 
 - `render-msg.js::lastTurnCompleted(c)` 要求末条消息是带 meta、无 tool_calls、未 interrupted/failed 的最终 assistant。若最后一轮停在 assistant.tool_calls 或 tool 回执（没有最终回答/元信息可挂「删除本轮」），最后一条 user 提问的底栏会显示「删除这条提问」。
-- 复用 `deleteInterruptedTurn` → `POST /api/agent/delete {conv,index}`；服务端按用户提问下标删除该轮到末尾的全部 assistant/tool 记录，确认/失焦保护不变。回归在 `test_chat_stream_ui.py::DeleteConfirmFreezeTest.test_last_turn_stuck_on_tool_chain_has_user_delete_entry`；无头 Edge 用停在 tool 回执的临时会话验证 `.umsg-meta .delq` 出现 1 个「删除这条提问」。
+- 复用 `deleteInterruptedTurn` → `POST /api/agent/delete {conv,index}`；服务端按提问下标删除该轮到末尾的全部 assistant/tool 记录，确认/失焦保护不变。回归在 `test_chat_stream_ui.py::DeleteConfirmFreezeTest.test_last_turn_stuck_on_tool_chain_has_user_delete_entry`；无头 Edge 用停在 tool 回执的临时会话验证 `.umsg-meta .delq` 出现 1 个「删除这条提问」。
 
 ## 2026-12-20：沙箱内部目录与权限提醒可见性
 
-- 沙箱 worker 每次调用在工作区内创建 `.tlh-sandbox-*` 作为私有 TEMP/HOME（`SANDBOX_TMP_PREFIX`，见 `panel/core/sandbox/contract.py`）。这些实现细节不属于用户工作区：`panel/tools.py` 的 `list_dir` / `glob` / `grep` 与 `panel/agent/runtime.py::listing_text()` 都统一隐藏该前缀，避免模型把正在运行的临时目录当成真实文件、写进已回收的路径。
-- 工具变化提醒只放在唯一的 system prompt（`assemble(perm_note=…)`）；**不再**由 `panel/agent/loop.py::_Turn` 伪装成尾部 temp user 消息（`turn_msgs` 只保留给纯函数调用方/测试，loop 不使用）。2026-12-22 最新会话证实：作为 `role=user` 注入会让模型反复以为用户在确认工具集；回合计费警告也改为并入 system 的 `perm_note`，不能作为 user 消息。
+- 沙箱 worker 每次调用在工作区内创建 `.tlh-sandbox-*` 作为私有 TEMP/HOME（`SANDBOX_TMP_PREFIX`，见 `panel/core/sandbox/contract.py`）。这些实现细节不属于操作者工作区：`panel/tools.py` 的 `list_dir` / `glob` / `grep` 与 `panel/agent/runtime.py::listing_text()` 都统一隐藏该前缀，避免模型把正在运行的临时目录当成真实文件、写进已回收的路径。
+- 工具变化提醒只放在唯一的 system prompt（`assemble(perm_note=…)`）；**不再**由 `panel/agent/loop.py::_Turn` 伪装成尾部 temp user 消息（`turn_msgs` 只保留给纯函数调用方/测试，loop 不使用）。2026-12-22 最新会话证实：作为 `role=user` 注入会让模型误以为还需要反复确认工具集；回合计费警告也改为并入 system 的 `perm_note`，不能作为 user 消息。
 
 ## 2026-12-23：新工具（download / checkpoint / 开发辅助 / 提醒 / 定时）
 

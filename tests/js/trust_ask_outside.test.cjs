@@ -48,11 +48,11 @@ const {
     await env.fire(trustEl, "change");
     await flush(2);
     ok(askEl.value === "risk", "切宽松档应把询问默认同步为只问高危: " + askEl.value);
-    // 用户在预设档单独改 ask：不被自动同步覆盖
+    // 在预设档单独改 ask：不被自动同步覆盖
     askEl.value = "always";
     await env.fire(askEl, "change");
     await flush(2);
-    ok(askEl.value === "always", "预设档应保留用户改的询问策略: " + askEl.value);
+    ok(askEl.value === "always", "预设档应保留改过的询问策略: " + askEl.value);
     // 切到另一预设档：回到该档默认（标准 → 同类问一次）
     trustEl.value = "standard";
     await env.fire(trustEl, "change");

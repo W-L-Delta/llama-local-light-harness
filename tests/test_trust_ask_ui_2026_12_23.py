@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """「询问」下拉不再只在自定义档出现（控制台模型权限卡 + 新建卡弹窗）。
 
-用户反馈：截图里的「询问 [只问高危]」应该放到外面来，现在只有自定义档能调。
+回归：「询问 [只问高危]」已放到外面来（此前只有自定义档能调）。
 - 控制台：下拉移到 #trustCustom 外，任何等级可见；预设档改 ask 走 ask-only 保存。
 - 新建卡弹窗：nmTrustAsk 同样移出 nmTrustCustom，随信任档同步默认/可覆盖。
 - 后端语义（trust_policy / set_trust / /api/models/new）见 test_trust_ask_override_2026_12_23.py。

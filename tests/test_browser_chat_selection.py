@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """真浏览器回归：聊天页选中的文字不能在几秒后（回答结束/流式定稿）被重绘清掉。
 
-用户反馈：选中聊天文字后正常变蓝，但过几秒自动解除，来不及复制。
+回归：选中聊天文字后曾过几秒自动解除，来不及复制。
 根因：回答结束 agent-render 的 reloadAfterTurn → renderChat() 整线程 innerHTML 重建；
 流式气泡 finalizeRound() 也会整块替换 innerHTML。DOM 被替换，选区随之丢失。
 修复：render-msg.js 的选区快照/恢复（文本偏移 + 选中文字就近匹配）包住 renderChat 重建，

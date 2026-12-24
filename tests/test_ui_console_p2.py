@@ -91,7 +91,7 @@ class DropdownKeyboardTest(unittest.TestCase):
         self.assertIn('key === "Tab"', handler)
         tab_branch = handler.split('key === "Tab"')[1].split("close(openSel, true)")[0]
         self.assertNotIn("ev.preventDefault();", tab_branch,
-                         "Tab 分支不能 preventDefault，否则用户要按两次")
+                         "Tab 分支不能 preventDefault，否则要按两次")
 
 
 class DropdownLeakTest(unittest.TestCase):

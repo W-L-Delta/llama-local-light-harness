@@ -196,7 +196,7 @@ class ProcessNamesTest(unittest.TestCase):
 
 
 class RecommendRamReserveUiTest(unittest.TestCase):
-    """推荐询问页的内存预留：默认 3GB，用户可改，结果预算按所选值显示。"""
+    """推荐询问页的内存预留：默认 3GB，操作者可改，结果预算按所选值显示。"""
 
     REC_JS = (ROOT / "panel" / "assets" / "ui" / "recommend.js").read_text(encoding="utf-8")
     EN = console_en()

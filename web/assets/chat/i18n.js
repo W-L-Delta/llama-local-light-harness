@@ -311,7 +311,7 @@ I18N.register({
   "删除这条提问": "Delete this prompt",
   "删掉这条提问、未完成的回答和思考？此操作不可撤销。": "Delete this prompt, the unfinished answer and its reasoning? This cannot be undone.",
   "已删除这条提问": "Prompt deleted",
-  "（用户中断了这一轮）": "(You interrupted this turn)",
+  "（操作者中断了这一轮）": "(You interrupted this turn)",
   "（生成中断，回答不完整）": "(Generation was interrupted; the answer is incomplete)",
   "重新生成": "Regenerate",
   "删除本轮": "Delete this turn",
@@ -436,7 +436,7 @@ I18N.register({
   "（常驻）": " (resident)",
   "（未常驻）": " (not resident)",
   "（没有子文件夹）": "(No subfolders)",
-  "（用户中断了这一轮，上面的回答没有写完）":
+  "（操作者中断了这一轮，上面的回答没有写完）":
     "(The user interrupted this turn; the answer above is incomplete)",
   "上传附件失败": "Failed to upload attachment",
   "图片": "Image",

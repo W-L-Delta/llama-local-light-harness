@@ -146,7 +146,7 @@ def _list(conv: str, workspace: str) -> str:
     now = time.time()
     if not jobs:
         return ("本会话在当前工作区没有定时任务。\n"
-                "提示：action=add 登记固定命令（需用户批准），必填 command 与 interval_sec（30–86400 秒）；"
+                "提示：action=add 登记固定命令（需操作者批准），必填 command 与 interval_sec（30–86400 秒）；"
                 "登记后不会立即执行，首次执行在 interval_sec 秒后。")
     counts = scheduler.job_counts()
     mine = counts.get("by_conv", {}).get(conv, 0)
@@ -199,7 +199,7 @@ def _tool_schedule(args: dict, workspace: str, level: str, web_ok: bool | None =
     del web_ok
     if level_of(level) < LEVELS["full"]:
         return _err(_TOOL, f"权限不足：schedule 需要 full 级别，当前 {level}",
-                    "请用户把控制台的工具权限调到「full」或更高")
+                    "请操作者把控制台的工具权限调到「full」或更高")
     if not isinstance(args, dict):
         args = {}
     action = str(args.get("action") or "").strip().lower()

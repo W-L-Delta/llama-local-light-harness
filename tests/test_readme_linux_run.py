@@ -36,7 +36,7 @@ class ReadmeLinuxRunTest(unittest.TestCase):
         self.assertIn("systemctl --user start tlh-server", block)
         self.assertIn("open-panel.sh", block)
         self.assertNotIn("./scripts/start-llama.sh", block,
-                         "Linux 快速开始不能再教用户手动起服务（会和 tlh-server 单元抢端口）")
+                         "Linux 快速开始不能再引导手动起服务（会和 tlh-server 单元抢端口）")
 
     def test_english_readme_linux_block_uses_systemd(self):
         block = _linux_bash_block(EN)
