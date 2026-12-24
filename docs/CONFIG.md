@@ -22,7 +22,7 @@
 | `[chat]` | 对话程序：`summarize`、`sum_threshold`、`sum_keep`、`context_archive`（大工具结果归档回读，默认开启）；摘要/归档/回读与回滚见「`[chat]` 上下文归档与摘要」 |
 | `[pool]` | **多模型就靠这个**：常驻集合里每张卡各跑一个 llama-server（各自端口），切模型不用重启；`enabled` / `models` / `port_base` / `ports`（`ports` 由面板自动写，读侧会防御坏值） |
 | `[panel]` | 控制台自身：`token`（访问口令，可选；未启用 L1 且留空 = 不启用；L1 会自动生成，显式设置任意级别生效；共享主机应设置，见「`[panel]` 访问口令与共享主机」） |
-| `[shell]` | shell 工具的可选白名单（默认留空 = 不限制，**不是沙箱**）：`allow_commands`（只限程序名） / `allow_cwd`（只限命令工作目录；旧名 `allow_dirs` 兼容） |
+| `[shell]` | shell 工具的可选白名单（默认留空 = 不限制，**不是沙箱**）：`allow_commands`（只限程序名） / `allow_cwd`（只限命令工作目录；旧名 `allow_dirs` 兼容）；`run_command`/`run_python`/`run_tests` 与 `schedule` 定时固定命令都受约束（schedule 在 add 时准入 + 执行前复核） |
 
 > `[tools] ceiling`（本机上限）已于 2026-12-15 删除：旧配置里残留该键会被忽略；
 > 单卡上限写卡段 `tools_level`，未写时回落 `[tools] level`。
@@ -233,8 +233,9 @@
   把级别切到 `L1`（或确认降级到 `L1`）时，该响应会 `Set-Cookie` 自动登录当前浏览器。正常桌面使用无需手动
   输入口令；只有手动在新浏览器 / 清 cookie 后敲裸地址等兜底场景才见登录页（可输入口令，或从启动器重开）。
   显式 `[panel] token` 在任意级别仍生效；手动访问也可用 `/?token=…` 引导一次。
+  **`?token=` 只接受登录入口（`GET /` 与 `GET /index.html`）**：用于换 HttpOnly cookie + 303；`/api/*`、`/chat`、静态资源、POST 等带 `?token=` 一律不认证（401，不下发 cookie），避免口令进浏览器历史/代理日志/Referer。脚本/自动化请改用下面的 header/cookie。
 - **脚本 / 外部调用**：读配置里的 token，带 `X-Panel-Token: …` 或 `Authorization: Bearer …`；也可手动访问
-  `http://127.0.0.1:8090/?token=…` 让浏览器记住。
+  `http://127.0.0.1:8090/?token=…` 让浏览器记住（仅登录入口）。
 - **数据目录权限**：`panel/data` 在 Linux 下按面板进程的 umask 创建（常见 umask 022 时目录约 `755`、
   文件约 `644`），同机其他系统用户可读取其中的会话、审批、审计、测速等文件；面板不会自动收紧权限。
   共享主机建议手动执行 `chmod 700 panel/data`，并把其中已有文件收紧为 `600`（例如
@@ -253,6 +254,7 @@
 - `run_python` 同属 exec 类：`allow_commands` 非空时直接拒绝（Python 代码不是「程序名 + 参数」，白名单无法约束），
   `allow_cwd` 仍校验工作区；`run_command` / `run_python` 执行前写 `tool-start`、执行后写 `shell-run`
   （`run_python` 记录截断并脱敏的 `code`、exit/ok/elapsed/level/role/workspace/risks）；审计不可写时拒绝执行。
+- `schedule` 的固定命令同样受这两项白名单约束：`add` 时按当前白名单准入（cwd=任务 workspace 根；拒绝则登记失败、不占配额）；`scheduler_exec.run_scheduled_command` 每次执行前复核当前白名单（收紧后存量任务被拒 → 写 `schedule-refused` 审计、不调用沙箱/宿主执行器；按一次失败尝试推进 `next_run_at`，不每 tick 重试）；两项留空 = 不限制。
 - 改配置后重启面板生效；面板没有给这两个键做 UI。
 
 ### `[web]` 联网与 SSRF（2026-12-14 审计收口）
@@ -534,8 +536,8 @@ python panel\app.py --port 8091
 
 - **`[tools] download_max_mb`**：`download_file` 的硬上限（MB，整数 1–4096，默认 512）。控制台右栏「harness 功能（全局）」→「下载大小上限（全局）」可改（`POST /api/tools/config {download_max_mb}`，下一条消息生效）；`/api/state` 暴露 `downloadMaxMb`。工具本身默认单次 50MB（参数 `max_size_mb`，1..硬上限），即硬上限被改小时 50 也会被夹到硬上限。只是大小上限，不改写文件/命令权限。下载只写经 `_resolve` 的 `write` 工作区内目标（`full` 才可越界且越界每次确认）；非写权限不可用。
 - **`[tools]` 的其它全局项**：`max_rounds`（1–999，默认 50）、`level`、`workspace` 不变。新工具的档位/每轮次数在 `panel/tools_catalog.py`（+ `tools_catalog_extra.py` 数据）、`panel/trust.py:TOOL_LIMITS`（保守/标准/宽松；custom 默认标准）。
-- **checkpoint / undo**：存 `panel/data/checkpoints/<id>/{manifest.json,files/<sha256>}`（`[panel]` 同级的 `panel/data`；测试可用 `LLAMA_PANEL_DATA` 覆盖）。每会话最多 20 份、整个目录 ≤128MB、14 天清理、单文件 >16MB 跳过；只自动快照上述 5 个写工具执行前工作区内**已存在**的文件（新建文件不备份，undo 不删新建文件）；不超过 20 份/128MB/14 天由 `prune()` 在每次快照时执行。`undo` 自己不再做快照（避免改变 list 顺序）。
-- **schedule**：存 `panel/data/scheduler.json`（`[tools]` 无关；按 `conv + workspace` 归属）。`add` 每次强制审批；登记命令后无人值守按 `interval_sec`（30–86400）原样执行，不弹审批、不可改命令；每会话最多 10 个、全局 20 个；`max_runs` 0=不限（≤1000）；首次执行在 `created_at + interval_sec`，无 `run_now`；`pause/resume/remove/list` 走普通审批策略。执行走 `run_command` 同源沙箱（`core/scheduler_exec.py`；沙箱不可用/失败不回落宿主 shell），写 `shellguard.audit`（`schedule-start`/`schedule-run`/`schedule-error`）；未注入 runner（如极端测试环境）时只记录“未配置执行器”，不执行。退出面板时调度线程停止，正在执行的命令最多等当前 `run_command` 60 秒超时。
+- **checkpoint / undo**：存 `panel/data/checkpoints/<id>/{manifest.json,files/<sha256>}`（`[panel]` 同级的 `panel/data`；测试可用 `LLAMA_PANEL_DATA` 覆盖）。每会话最多 20 份、整个目录 ≤128MB、14 天清理、单文件 >16MB 跳过；只自动快照上述写工具 + `download_file`（仅 `overwrite=true` 且目标已存在时）执行前工作区内**已存在**的文件（新建文件不备份，undo 不删新建文件）；不超过 20 份/128MB/14 天由 `prune()` 在每次快照时执行。`undo` 自己不再做快照（避免改变 list 顺序）。
+- **schedule**：存 `panel/data/scheduler.json`（`[tools]` 无关；按 `conv + workspace` 归属）。`add` 每次强制审批；登记命令后无人值守按 `interval_sec`（30–86400）原样执行，不弹审批、不可改命令；每会话最多 10 个、全局 20 个；`max_runs` 0=不限（≤1000）；首次执行在 `created_at + interval_sec`，无 `run_now`；`pause/resume/remove/list` 走普通审批策略。执行走 `run_command` 同源沙箱（`core/scheduler_exec.py`；沙箱不可用/失败不回落宿主 shell），受 `[shell] allow_commands/allow_cwd` 约束（add 准入 + 执行前复核；拒绝写 `schedule-refused`），写 `shellguard.audit`（`schedule-start`/`schedule-run`/`schedule-error`/`schedule-refused`）；未注入 runner（如极端测试环境）时只记录“未配置执行器”，不执行。退出面板时调度线程停止，正在执行的命令最多等当前 `run_command` 60 秒超时。
 - **notify**：待展示队列 `panel/data/notifications.json`（每会话 ≤50 条、全局 ≤500；`GET /api/notifications?conv=…` 取出并清空，聊天页每 4s 轮询并按当前会话弹应用内 toast）；同时 daemon 线程 best-effort 系统通知（Windows PowerShell NotifyIcon / Linux `notify-send` / macOS `osascript`，失败静默，不阻塞入队）；每会话 10s 最多 1 条、每分钟 ≤4 条；message 1–500 字、title ≤80。只写队列（内部状态），不写工作区、不联网。
 - **`env_info` / `diff_view` / `search_codebase`**：纯只读、宿主进程执行；`env_info` 固定白名单探测外部工具版本（3s/项超时、60s 内存缓存，不跑任意命令）；`diff_view` 只在内存用 `core.patch.apply_unified` 预演，不写盘；`search_codebase` 无索引/无 embedding（跳过忽略目录、>512KB/二进制文件，最多 5000 文件、输出约 9000 字符；普通模式按空白拆词，**同一行全部命中**才匹配，不跨行 OR）；`search_codebase` 的 `regex=true` 在进程内匹配（无 ReDoS 子进程隔离；复杂正则请改普通关键词或拆小）。
 - **`run_tests`**：full 权限、`exec` 高危、需审批；与 `run_command` 同 sandbox worker/白名单/审计（`tool-start`+`shell-run` 带 framework）。cwd 必须在工作区内（`_resolve_inside`），自动识别 pytest/npm/cargo/go/unittest 或显式 `command`，超时 5–600 秒（默认 180）；返回 JSON 结构化结果（exit_code/passed/failed/errors/skipped/failures/output_excerpt）；`exit≠0` 时 JSON `ok=false`，但工具调用本身返回文本让模型读取结构化失败。`[shell] allow_commands` 白名单会按自动识别的同一条命令/ cwd 校验（宿主侧识别与 worker 执行同一命令，避免“识别出的命令绕过白名单”）。pytest 未安装时（显式 pytest 命令或带 pytest 配置的自动识别）JSON 带 `hint`：安装 pytest 或显式改用 unittest；不会静默自动替换框架（pytest 专有写法在 unittest 下可能误报）。

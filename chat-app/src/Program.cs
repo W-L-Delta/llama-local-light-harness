@@ -281,7 +281,10 @@ namespace LlamaChat
             try { consoleForm.Text = en ? "TL Harness Console" : "TL Harness 控制台"; } catch { }
         }
 
-        /// <summary>读 conf 里的 [panel] token；没配就返回空串（默认行为不变）。</summary>
+        /// <summary>读 conf 里的 [panel] token；没配就返回空串（默认行为不变）。
+        /// 规则与 panel/config.py（parse_conf）和 shell/tlh_shell.py（read_panel_token）对齐（审计 P3-7）：
+        /// 普通键支持「空白 + #/;」行内注释（先找空白后的标记；没有时值以 #/; 开头视为整段注释），
+        /// 值里没有空白的 #/; 保留；不剥引号；同一键/重复 [panel] 段以最后一次为准。</summary>
         internal static string ConfToken()
         {
             try
@@ -289,21 +292,40 @@ namespace LlamaChat
                 string path = Path.Combine(Root, "scripts", "llama.conf.ini");
                 if (!File.Exists(path)) return "";
                 bool inPanel = false;
+                string token = "";
                 foreach (string raw in File.ReadAllLines(path))
                 {
                     string line = raw.Trim();
                     if (line.Length == 0 || line[0] == ';' || line[0] == '#') continue;
                     if (line[0] == '[')
                     {
-                        inPanel = line.Trim('[', ']').Trim().Equals("panel", StringComparison.OrdinalIgnoreCase);
+                        // 与面板 HEADER_RE 对齐：整行必须是 [section]；坏行不改变当前段。
+                        int close = line.IndexOf(']');
+                        if (close == line.Length - 1 && close > 1)
+                            inPanel = line.Substring(1, close - 1).Trim().Equals("panel", StringComparison.OrdinalIgnoreCase);
                         continue;
                     }
                     if (!inPanel) continue;
                     int eq = line.IndexOf('=');
                     if (eq <= 0) continue;
-                    if (line.Substring(0, eq).Trim().Equals("token", StringComparison.OrdinalIgnoreCase))
-                        return line.Substring(eq + 1).Trim();
+                    if (!line.Substring(0, eq).Trim().Equals("token", StringComparison.OrdinalIgnoreCase)) continue;
+                    string value = line.Substring(eq + 1);
+                    // 行内注释：先找「空白 + #/;」，没有再认值首的 #/;（与面板 _inline_comment_at 同序）。
+                    int cut = -1;
+                    for (int i = 1; i < value.Length; i++)
+                    {
+                        char c = value[i];
+                        if ((c == '#' || c == ';') && char.IsWhiteSpace(value[i - 1]))
+                        {
+                            cut = i;
+                            break;
+                        }
+                    }
+                    if (cut < 0 && value.Length > 0 && (value[0] == '#' || value[0] == ';')) cut = 0;
+                    if (cut >= 0) value = value.Substring(0, cut);
+                    token = value.Trim();
                 }
+                return token;
             }
             catch { }
             return "";

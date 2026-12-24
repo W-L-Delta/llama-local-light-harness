@@ -136,10 +136,15 @@ def path_for(ident: Any) -> Path | None:
 
 
 def read(ident: Any) -> tuple[bytes, str] | None:
-    target = path_for(ident)
-    if target is None:
+    try:
+        target = path_for(ident)
+        if target is None:
+            return None
+        data = target.read_bytes()
+    except OSError:
+        # path_for() 与 read_bytes() 之间并发 cleanup() 删掉文件（TOCTOU），
+        # 或目录不可读：按「附件不存在」处理，让 API 回 404 而不是 500。
         return None
-    data = target.read_bytes()
     kind = sniff(data)
     if kind is None:
         return None

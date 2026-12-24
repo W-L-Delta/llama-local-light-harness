@@ -20,6 +20,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -436,6 +437,34 @@ def _kill_group(proc: subprocess.Popen) -> None:
         pass
 
 
+def wait_exited_unreaped(proc: subprocess.Popen, timeout: float) -> bool | None:
+    """等子进程退出但暂不回收（waitid + WNOWAIT），让 PID/进程组号在 killpg 前不复用。
+
+    返回 True=已退出且仍未被回收（调用方可先 killpg 再 wait）；False=等待超时；
+    None=已被别处回收（PID 可能已复用，不得再 killpg）。
+    """
+    deadline = time.monotonic() + max(0.0, timeout)
+    while True:
+        try:
+            info = os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+        except ChildProcessError:
+            return None
+        if info is not None:
+            return True
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return False
+        time.sleep(min(remaining, 0.02))
+
+
+def wait_code(proc: subprocess.Popen, timeout: float = 5.0) -> int:
+    """wait 回收子进程并返回退出码；等待超时回 -9（与原调用点的兜底一致）。"""
+    try:
+        return int(proc.wait(timeout=timeout))
+    except subprocess.TimeoutExpired:
+        return -9
+
+
 class LinuxBackend:
     name = "linux_landlock_seccomp"
 
@@ -471,30 +500,39 @@ class LinuxBackend:
         tmp = tempfile.mkdtemp(prefix=SANDBOX_TMP_PREFIX, dir=ws)
         env = _worker_env(tmp, spec)
         proc = None
+        stdio: list[Any] = []
         try:
-            proc = subprocess.Popen(
-                [sys.executable, "-I", "-B", str(WORKER)],
-                cwd=ws, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE, start_new_session=True, close_fds=True,
-            )
             req = json.dumps({
                 "name": spec.tool, "args": dict(spec.args or {}),
                 "permission": spec.permission, "workspace": ws,
             }, ensure_ascii=False).encode("utf-8") + b"\n"
-            try:
-                out, err = proc.communicate(req, timeout=max(1.0, float(spec.timeout)))
-            except subprocess.TimeoutExpired as exc:
+            # stdio 用临时文件而不是 communicate()：communicate 返回前就会 wait 回收 worker，
+            # 之后的 killpg 存在 PID 复用竞态。这里先 waitid(WNOWAIT) 确认 worker 退出
+            # （僵尸仍占着进程组号），killpg 收尾残留孙进程后再 wait 回收；临时文件也
+            # 避免了写大请求 / 读大输出时的管道死锁。
+            for _ in range(3):
+                stdio.append(tempfile.TemporaryFile(dir=tmp))
+            fin, fout, ferr = stdio
+            fin.write(req)
+            fin.seek(0)
+            proc = subprocess.Popen(
+                [sys.executable, "-I", "-B", str(WORKER)],
+                cwd=ws, env=env, stdin=fin, stdout=fout, stderr=ferr,
+                start_new_session=True, close_fds=True,
+            )
+            exited = wait_exited_unreaped(proc, max(1.0, float(spec.timeout)))
+            if exited is False:
                 _kill_group(proc)
-                try:
-                    proc.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                raise SandboxError(f"沙箱执行超时（{spec.timeout:.0f}s）") from exc
-            _kill_group(proc)
-            try:
-                proc.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                proc.kill()
+                wait_code(proc)
+                raise SandboxError(f"沙箱执行超时（{spec.timeout:.0f}s）")
+            if exited is True:
+                # worker 已退出但尚未回收（僵尸仍占着进程组号）：先终止进程组再 wait。
+                _kill_group(proc)
+            wait_code(proc)
+            fout.seek(0)
+            ferr.seek(0)
+            out = fout.read()
+            err = ferr.read()
             parsed = _parse_result(out or b"")
             if parsed is None:
                 raise SandboxError(
@@ -508,15 +546,20 @@ class LinuxBackend:
         except Exception as exc:  # noqa: BLE001
             raise SandboxError(f"Linux 沙箱启动失败：{type(exc).__name__}: {exc}") from exc
         finally:
-            if proc is not None:
-                if proc.poll() is None:
-                    _kill_group(proc)
-                    try:
-                        proc.kill()
-                    except OSError:
-                        pass
+            if proc is not None and proc.returncode is None:
+                # 未回收就还占着 PID/进程组号：先 killpg 再回收（不要先 poll()，它会回收）。
+                _kill_group(proc)
                 try:
-                    proc.communicate(timeout=2)
-                except Exception:  # noqa: BLE001
+                    proc.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    try:
+                        proc.wait(timeout=2)
+                    except subprocess.TimeoutExpired:
+                        pass
+            for fh in stdio:
+                try:
+                    fh.close()
+                except OSError:
                     pass
             shutil.rmtree(tmp, ignore_errors=True)

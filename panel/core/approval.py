@@ -62,7 +62,7 @@ _RISK_LABEL = {"high": "高危", "mid": "中等风险", "low": "低风险"}
 _ASK_MODES = ("always", "kind", "risk", "never")
 _ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _OUTSIDE_KINDS = ("write", "delete", "move")
-_OUTSIDE_KEYS = ("path", "file", "dir", "rel", "source", "destination")
+_OUTSIDE_KEYS = ("path", "file", "dir", "rel", "source", "destination", "dest_path", "dest")
 
 _STATE_LOCK = threading.RLock()   # 授权状态（内存字典 + 文件）
 _TICKET_LOCK = threading.Lock()   # 待审批票据

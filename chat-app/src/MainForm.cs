@@ -311,9 +311,8 @@ namespace LlamaChat
                         if (seq != consoleNavSeq) return;
                         if (recovered)
                         {
-                            // 与 NavigationCompleted 的 recovered 分支一致：导航已发起，成功/失败交回既有事件处理。
-                            consoleLoaded = true;
-                            consoleLoading = false;
+                            // 导航已发起，成功/失败都交回 NavigationCompleted 统一收敛
+                            // consoleLoaded/consoleLoading（审计 P3-1：不能提前把 loaded 置真）。
                             return;
                         }
                     }
