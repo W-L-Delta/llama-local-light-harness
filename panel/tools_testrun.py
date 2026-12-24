@@ -258,4 +258,14 @@ def _tool_run_tests(args: dict, workspace: str, level: str, web_ok: bool | None 
     }
     if timed_out:
         result["hint"] = f"测试超时（{timeout} 秒）：用 timeout_sec 调大（≤600）或缩小测试范围"
+    elif code:
+        low = plain.lower()
+        missing_pytest = ("no module named pytest" in low or "pytest: command not found" in low
+                          or "pytest: not found" in low or "pytest is not recognized" in low
+                          or ("pytest" in low and "无法将" in plain and "项识别" in plain))
+        if missing_pytest:
+            result["hint"] = (
+                "pytest 未安装：可先安装 pytest；若项目是 unittest 风格，可显式传 "
+                "command=\"python -m unittest discover -s tests\"（自动识别仅在项目有 pytest 配置时选 pytest，"
+                "普通 tests/ 目录会直接选 unittest）。不会自动替换测试框架，避免 pytest 专有写法在 unittest 下误报。")
     return json.dumps(result, ensure_ascii=False, indent=2)
