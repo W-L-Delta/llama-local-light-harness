@@ -70,7 +70,7 @@ def request(conv: str, question: str, options: list[str] | None = None) -> dict:
     if error:
         return {"ok": False, "error": error}
     if not conv:
-        return {"ok": False, "error": "缺少会话 id，无法向用户提问"}
+        return {"ok": False, "error": "缺少会话 id，无法向操作者提问"}
     now = time.time()
     with _LOCK:
         _prune_locked(now)

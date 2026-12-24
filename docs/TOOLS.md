@@ -43,7 +43,7 @@
 | `stop_background` | read | 否 | 停止当前会话的 job_id：只管理任务、不执行命令；通知 worker 杀整棵进程树并等最多约 8 秒，幂等返回最终状态；已有日志保留 |
 | `list_jobs` | read | 否 | 列出当前会话的后台任务（最多 20 条，running 优先，含约 1 小时内已结束记录）：job_id/status/exit_code/耗时/命令摘要 |
 | `view_image` | read | 否 | 把工作区图片交给当前模型原生视觉（PNG/JPEG/GIF/WebP，≤8MB）；仅实际加载实例 `/props.modalities.vision` 为真且支持工具调用时下发 |
-| `ask_user` | read | 否 | 向用户提出一个澄清问题（档 3；仅交互式聊天；内嵌卡片） |
+| `ask_user` | read | 否 | 向操作者提出一个澄清问题（档 3；仅交互式聊天；内嵌卡片） |
 | `http_request` | full | 是 | 公网 HTTP GET/POST/PUT/PATCH/DELETE，原始状态/头/正文，`json`/`body` 二选一 |
 | `download_file` | write | 是 | 公网 http/https **GET** 下载到工作区（只接受公网、SSRF 逐跳校验/钉 IP；不带自定义 header/Cookie/登录；流式写 `.part` 后原子替换）；默认 50MB，硬上限由控制台 `[tools] download_max_mb`（默认 512MB）决定；目标已存在默认拒绝（`overwrite=true` 才覆盖）；返回路径/字节/SHA256 |
 | `list_checkpoints` | read | 否 | 列出本会话最近的文件快照（写类工具执行前自动建；最多 20 份/14 天）；只读 |
@@ -82,7 +82,7 @@
   可访问本机回环（包括面板 API `127.0.0.1:8090`）；启用 L1（请求或降级后实际为 L1）时面板会自动生成访问口令 `[panel] token`（已有
   显式值保留）并让浏览器自动登录，沙箱内读不到该 token（Linux Landlock 不授权 `scripts/` 配置、Windows
   AppContainer 不授权 `scripts/`、worker 环境不注入），L1 调面板 API 需要凭据（401）、不能访问控制面；
-  残余：同 OS 用户下未沙箱的其他进程仍可读配置 / 数据，L1 的 shell 仍可访问回环其它端口 / 外网。需要网络
+  残余：同 OS 账号下未沙箱的其他进程仍可读配置 / 数据，L1 的 shell 仍可访问回环其它端口 / 外网。需要网络
   隔离仍请用 `L2`/`L3`，共享主机仍建议自设 `[panel] token`；不要把 L1 当默认（缺省为 `L2`，显式 `off`
   才关闭）。Linux 的 seccomp 系统调用表只覆盖 x86_64：aarch64/arm64 等架构下
   `L2`/`L3` 不可用（会报「seccomp 不支持当前架构」），`L1` 也无法安装 `setsid`/`setpgid` 过滤，仅剩
@@ -131,7 +131,7 @@
 
 `recall_context` 是**上下文维护用的 meta 工具**，不是普通能力工具：
 
-- **不计能力档位/卡 `tools_allowed`**：能力工具仍是 **23 个**（档 1 9 / 档 2 14 / 档 3 全部 23，见下节）；
+- **不计能力档位/卡 `tools_allowed`**：能力工具是 **34 个**（档 1 11 / 档 2 21 / 档 3 全部 34，见下节）；
   `recall_context` 不进档位清单、不占 `tiers_tool_names`、不参与卡上 `tools_allowed` 的能力清单。
   所有模型档位、旧卡（`tools_allowed` 是旧清单）与自定义卡，只要**会话权限 ≥ `read`** 且目录包含它，
   就随会话可用；会话权限 `off` 仍不可用。
@@ -165,7 +165,7 @@
   `archive` / `recall` / `cleanup` 事件（摘要与回滚另有 `compact` / `rollback`），只记 ref/tool/字符数/
   offset/limit/命中/耗时等，不记正文或凭据。
 - **配置开关**：`[chat] context_archive = true|false`（默认 `true`）；本轮没有聊天设置里的 UI 开关，
-  改配置文件后生效。存储布局、限额与安全边界详见 `docs/CONFIG.md` 的「`[chat]` 上下文归档与摘要（v0.4）」。
+  改配置文件后生效。存储布局、限额与安全边界详见 `docs/CONFIG.md` 的「`[chat]` 上下文归档与摘要」。
 
 ## 工具等级（模型适配）
 
@@ -174,7 +174,7 @@
 | `tier1` | 小模型（≤4B） | `get_time`、`read_file`、`list_dir`、`write_file`、`edit_file`、`run_command`、`web_search`、`web_fetch`、`view_image`（仅实际视觉实例下发）、`list_checkpoints`、`undo` |
 | `tier2` | 中等模型 | 档 1（11 个，含条件下发的 `view_image`） + `glob`、`grep`、`move_file`、`delete_file`、`system_info`、`download_file`、`search_codebase`、`run_tests`、`diff_view`、`env_info`（合计 21 个） |
 | `tier3` | 大模型/MoE | 全部 34 个能力工具（含仅档 3 的 `run_in_background`、`read_output`、`stop_background`、`list_jobs`、`watch`、`template`、`notify`、`schedule`） |
-| `custom` | 用户手选 | 任意子集（保存 `tools_custom`；空清单就是无能力工具；`view_image` 也可勾选，实际仍看运行时视觉） |
+| `custom` | 手动勾选 | 任意子集（保存 `tools_custom`；空清单就是无能力工具；`view_image` 也可勾选，实际仍看运行时视觉） |
 
 - 上表计数只算 **34 个能力工具**；`recall_context` 是单列的上下文维护 meta 工具，不占档位、不占
   `tiers_tool_names`、不受 `tools_allowed` 限制（会话权限 ≥ `read` 即随会话可用，见「上下文维护 meta 工具」）。
@@ -239,7 +239,7 @@
 - `view_image({"path": "..."})`：`read` 权限、`read`/low、无需批准；路径按 `_resolve` 规则（read/write 限工作区，full 可读外部），只接受 magic bytes 为 PNG/JPEG/GIF/WebP 且 ≤8MB 的文件。读取后复制到面板 `attachments` 存储（16 位十六进制 id，24h 清理），不把 base64 塞进会话 JSON。
 - 多模态回传：`tools.run` 返回 `{ok, output, images:[attachment_id]}`；`Executor` 的 `ToolOutcome.images` 传给 loop，在 tool 结果消息里只写 `attachment_ids`；下一次模型请求 `prompt.to_api_message` 把 tool 消息 content 变成 `[{type:text},{type:image_url,...}]`，由当前模型原生视觉理解（本机 llama.cpp 已实测接受该格式）。会话历史只存附件 id；附件过期/被清理后退化为纯文本回执。
 - 运行时门控：`SessionView.vision` 由 `runtime.resolve_view → runtime_vision` 查询实际服务实例 `/props.modalities.vision`（+ `chat_template_caps.supports_tools !== false`）。`tools_schema` 在 vision=false 时过滤 `view_image`；`Executor.run` 也二次拒绝过期手动调用。工具目录/UI 选项仍始终存在可编辑，信任限额始终可改：`view_image` 保守 4 / 标准 8 / 宽松 12（对 approval=false 的低危工具，这也是三档各自的实际每回合免审批次数）。切换/重启实例后能力变化会反映到下一轮 schema 与 `toolsSig` 工具变更提醒。
-- 用途不是 OCR：只是让模型按需读取一张磁盘图片并送进自己的视觉上下文（例如查看自己生成的 plot/截图）；用户已在对话里上传的图片模型原生直接可见，不需要这个工具。没有视觉的模型不会收到该工具，旧调用明确报“未启用视觉”。
+- 用途不是 OCR：只是让模型按需读取一张磁盘图片并送进自己的视觉上下文（例如查看自己生成的 plot/截图）；操作者已在对话里上传的图片模型原生直接可见，不需要这个工具。没有视觉的模型不会收到该工具，旧调用明确报“未启用视觉”。
 
 ## 审批与询问策略
 
@@ -259,7 +259,7 @@
   每次确认一次，且**不受「始终允许」豁免**——`grant` 按工具名记，无法表达「只允许工作区内」，
   而越界目标是这次调用决定的。`delete_file` / `move_file` 永远只允许工作区内（`full` 也拒绝）；
   `run_command` / `run_python` 由命令与工作区 cwd 决定，不在此列；`http_request` 永远只允许公网。
-- **`never` / C 方案（用户定稿）**：工作区内的写 / 删 / 执行命令都不再弹窗，连高危也不问；
+- **`never` / C 方案（既定设计）**：工作区内的写 / 删 / 执行命令都不再弹窗，连高危也不问；
   只剩两道底线仍会确认：① 越界路径（上一条）；② 每工具超过本轮限额时的强制审批
   （`executor.force_confirm`，与 `ask` 无关）。选 `never` 需控制台两道确认（第一道列出不再
   弹窗的操作与仍会问的两种情形，第二道最后确认）。
@@ -295,10 +295,10 @@ tools 定义为准。」。内部权限标签（只读/可写/可完全）不再
 - 提醒只在**变化当轮**注入一次（`permission_note_for()` + `tools_notice_for()`）；后续轮次不再
   重复旧 delta/旧语言，因为每轮请求的 `tools` schema 已是最新工具集；`conv.toolsNotice` 只留记录。
 - system prompt、工具描述、工具变更提醒（以及收尾轮的回合上限提示）都跟随请求的 `lang`
-  （中文界面全中文 / 英文界面全英文）；用户自己写的模型提示词不翻译。`PromptInput.lang` 由 API
+  （中文界面全中文 / 英文界面全英文）；操作者自己写的模型提示词不翻译。`PromptInput.lang` 由 API
   `_prepare` 传入，CLI 默认中文。
 - 这些 harness 说明**只放 system**，不插入为 `role=user`；loop 的 `turn_msgs` 不用于权限/工具提醒
-  （否则模型会以为用户在反复确认工具集或用户说回合上限到了）。
+  （否则模型会把它当成操作者刚说的新指令，反复确认工具集或把说明当成新要求）。
 - 签名 `toolsSig` 记在会话元数据上（`conv.toolsSig`，含权限、排序后的工具名、信任等级、
   询问模式与每工具限额）；第一次只记录不提醒；旧版本仅有 `toolsSig` 的会话也**不会**补发/重复
   一份当前工具列表（插件/模型直接看本轮 tools schema）。

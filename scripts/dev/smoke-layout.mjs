@@ -141,7 +141,7 @@ export async function runAskSurfaceMode(session, args) {
     const tc = { id: "hist-ask", type: "function", function: {
       name: "ask_user", arguments: JSON.stringify({ question: "历史询问：选一个", options: ["A", "B"] }),
     } };
-    window.renderTrace(null, tc, "用户回答：A", thread);
+    window.renderTrace(null, tc, "操作者回答：A", thread);
     window.syncWelcomeState();
     app.classList.add("has-model-bg", "bg-ink-light");
     app.classList.remove("bg-ink-dark", "no-text-outline");

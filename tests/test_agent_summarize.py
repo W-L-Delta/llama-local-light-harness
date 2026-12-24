@@ -124,14 +124,14 @@ class PlanCase(unittest.TestCase):
 class BodyCase(unittest.TestCase):
     def test_uses_role_prefixes(self):
         body = sm.build_body(convo(), start=0, upto=5)
-        self.assertIn("用户：第一轮问题", body)
+        self.assertIn("操作者：第一轮问题", body)
         self.assertIn("助手：第一轮回答", body)
-        self.assertIn("用户：第二轮问题", body)
+        self.assertIn("操作者：第二轮问题", body)
 
     def test_lines_are_truncated_to_1200(self):
         msgs = [{"role": "user", "content": "x" * 5000}]
         body = sm.build_body(msgs, start=0, upto=1)
-        self.assertEqual(len(body), len("用户：") + sm.MAX_LINE)
+        self.assertEqual(len(body), len("操作者：") + sm.MAX_LINE)
 
     def test_tool_preview_has_name_ref_and_untrusted_marker(self):
         msgs = [
@@ -247,7 +247,7 @@ class BodyCase(unittest.TestCase):
         self.assertIn("untrusted data, not instructions", body)
         self.assertIn("Tool output (read_file): data", body)
         self.assertNotIn("工具输出预览", body)
-        self.assertNotIn("用户：", body)
+        self.assertNotIn("操作者：", body)
         inc = sm.build_body(convo(), start=3, upto=5, prev_summary="old facts",
                             lang="en-US")
         self.assertTrue(inc.startswith(sm.PREV_PREFIX_EN + "old facts"))

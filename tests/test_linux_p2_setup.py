@@ -252,7 +252,7 @@ class SetupRenderingTest(unittest.TestCase):
         # 不能同时再写一份到 ~/.config：面板/启动脚本只认 XDG_CONFIG_HOME 那个
         self.assertFalse((self.home / ".config" / "systemd" / "user" / "tlh-server.service").exists())
         self.assertIn(self.config_home_posix, proc.stdout,
-                      "输出里应打印实际单元目录，便于用户核对")
+                      "输出里应打印实际单元目录，便于操作者核对")
 
     def test_28_falls_back_to_home_config(self):
         proc = self._run(xdg=False)

@@ -177,8 +177,8 @@ class Executor:
             # 超限（force_confirm 非空）直接失败，避免问一个问题还要先审批一次。
             if not self.interactive:
                 return self._render(tool, ok=False,
-                                    error="当前环境没有交互界面，不能向用户提问",
-                                    hint="请直接以文字回复用户并结束本轮")
+                                    error="当前环境没有交互界面，不能向操作者提问",
+                                    hint="请直接以文字回复操作者并结束本轮")
             if force_confirm:
                 return self._render(tool, ok=False, error="本轮提问次数已用完",
                                     hint="请直接把问题写进最终回复并结束本轮")
@@ -224,7 +224,7 @@ class Executor:
             _raise_if_aborted(signal)
             return self._execute(tool, args, ticket=ticket, signal=signal)
         reason = {
-            "deny": "用户拒绝执行",
+            "deny": "操作者拒绝执行",
             "timeout": "审批超时，已拒绝执行",
             "gone": "审批票据已失效，已拒绝执行",
         }.get(decision, "审批未通过，已拒绝执行")
@@ -240,14 +240,14 @@ class Executor:
         answer = str((wait or {}).get("answer") or "")
         if status == "answered":
             _raise_if_aborted(signal)
-            return self._render("ask_user", ok=True, output="用户回答：" + answer)
+            return self._render("ask_user", ok=True, output="操作者回答：" + answer)
         if status == "aborted":
             raise ExecutionCancelled("已取消")
         if status == "cancelled":
-            return self._render("ask_user", ok=False, error="用户取消了回答，没有提供答案",
+            return self._render("ask_user", ok=False, error="操作者取消了回答，没有提供答案",
                                 hint="可以用已有信息继续，或直接结束本轮")
         if status == "timeout":
-            return self._render("ask_user", ok=False, error="用户未在规定时间内回答",
+            return self._render("ask_user", ok=False, error="操作者未在规定时间内回答",
                                 hint="不要再重复提问；可以结束本轮或给出当前能做的结论")
         return self._render("ask_user", ok=False, error="提问票据已失效（过期或已处理）",
                             hint="需要的话重新发起提问；票据是一次性的")
@@ -415,7 +415,7 @@ class Executor:
             name,
             ok=False,
             error=f"权限不足：{name} 需要 {need} 级别，当前 {self.level}",
-            hint=f"请用户把控制台的工具权限调到「{need}」或更高；只读需求用 list_dir/read_file/grep 就够",
+            hint=f"请操作者把控制台的工具权限调到「{need}」或更高；只读需求用 list_dir/read_file/grep 就够",
         )
 
     def _check(self, name: str, args: Mapping[str, Any]) -> Mapping[str, Any]:

@@ -193,7 +193,7 @@ class RecommendCardMoeDefaultTest(unittest.TestCase):
                                                     ram_reserve_gb=12))
         self.assertEqual(r["answers"]["ram_reserve_gb"], 12)
         self.assertEqual(r["budget"]["ram_reserve_mb"], 12 * 1024)
-        self.assertIn("12 GB 用户预留", " ".join(r["notes"]))
+        self.assertIn("12 GB 操作者预留", " ".join(r["notes"]))
 
     def test_ram_reserve_defaults_and_clamps(self):
         self.assertEqual(tuning._rec_ram_reserve({}), 3)

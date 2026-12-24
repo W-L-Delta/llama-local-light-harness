@@ -279,7 +279,7 @@ def _tool_edit_file(args: dict, workspace: str, level: str, web_ok: bool | None 
             "edit_file",
             f"文件不是 UTF-8 编码（第 {exc.start} 字节：{exc.reason}），"
             "edit_file 已拒绝修改：整份按 UTF-8 重写会把内容变成乱码",
-            "先让用户把文件转成 UTF-8（如 iconv / 编辑器另存为 UTF-8），"
+            "先让操作者把文件转成 UTF-8（如 iconv / 编辑器另存为 UTF-8），"
             "确认编码后再改；不要用 write_file 整篇覆盖非 UTF-8 文件",
         )
     # read 工具会把 CRLF 显示成 LF；模型复制的 old 通常是 LF。匹配时统一成 LF，
@@ -310,7 +310,7 @@ def _tool_delete_file(args: dict, workspace: str, level: str, web_ok: bool | Non
             pass
         else:
             return _err("delete_file", f"目录不是空的，拒绝递归删除：{target}",
-                        "先逐个删除里面的文件，或请用户手动处理")
+                        "先逐个删除里面的文件，或请操作者手动处理")
         target.rmdir()
         return f"已删除空目录 {target}"
     if not target.is_file():

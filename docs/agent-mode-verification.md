@@ -16,7 +16,7 @@ CDP 起不来时自动 skip，耗时与机器有关），第五条由 `tests/tes
    *自动化：`test_2_chat_page_end_to_end`。*
 2. **只读工具**：让它「读一下 README 并总结」→ 工具卡片、第二轮请求里有回执、回答引用文件内容。
    *自动化：`test_1_browser_consumes_the_event_stream` + CLI E2E 的 read 轮。*
-3. **写操作审批**：让它写文件 → 弹审批框；拒绝则文件不存在且模型收到"用户拒绝执行"，
+3. **写操作审批**：让它写文件 → 弹审批框；拒绝则文件不存在且模型收到"操作者拒绝执行"，
    允许则文件写入、回答继续，审计都有记录。
    *自动化：`test_3_approval_allow_writes_the_file` / `test_4_approval_deny_does_not_write`。*
 4. **中断**：长回答中途点停止 → 经显式 `/api/agent/cancel` 取消，半截回答保留；刷新后仍能看到带「中断」标记的这一轮。

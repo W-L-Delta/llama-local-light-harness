@@ -36,7 +36,7 @@ def fs_attach(path_value: str) -> dict:
     try:
         p = Path(raw).expanduser()
     except RuntimeError:
-        raise ValueError(f"无法展开用户目录：{raw}") from None
+        raise ValueError(f"无法展开主目录：{raw}") from None
     if not p.is_absolute():
         raise ValueError("必须是绝对路径")
     # 权限判定必须在 is_file()/stat() 之前（审计 2026-12-19）：否则对任意越界路径
@@ -126,7 +126,7 @@ def fs_list(path_value: str) -> dict:
     try:
         p = Path(raw).expanduser() if raw else Path.home()
     except RuntimeError:
-        raise ValueError(f"无法展开用户目录：{raw}") from None
+        raise ValueError(f"无法展开主目录：{raw}") from None
     fell_back = False
     note = ""
     # Linux 上残留的 Windows 盘符路径（D:\...）：Path 会当成相对路径，
@@ -198,7 +198,7 @@ def _protected_path_reason(target: Path, home: Path | None = None) -> str:
     try:
         p = Path(target).expanduser()
     except RuntimeError:
-        return f"无法展开用户目录：{target}"
+        return f"无法展开主目录：{target}"
     if not p.is_absolute():
         return f"需要绝对路径：{target}"
     try:
@@ -213,7 +213,7 @@ def _protected_path_reason(target: Path, home: Path | None = None) -> str:
     except (RuntimeError, OSError):
         home_path = None
     if home_path is not None and (p == home_path or inside(p, home_path, resolve=False)):
-        return f"不能使用用户家目录或其上级目录：{p}"
+        return f"不能使用账号主目录或其上级目录：{p}"
     bases: list[Path] = []
     if IS_WIN:
         for name in _WIN_SYSTEM_ENV_NAMES:
@@ -248,7 +248,7 @@ def fs_mkdir(path_value: str) -> dict:
     try:
         p = Path(raw).expanduser()
     except RuntimeError:
-        raise ValueError(f"无法展开用户目录：{raw}") from None
+        raise ValueError(f"无法展开主目录：{raw}") from None
     if not p.is_absolute():
         raise ValueError("需要绝对路径")
     reason = _protected_path_reason(p)
@@ -324,7 +324,7 @@ def fs_move(src_value: str, dst_value: str) -> dict:
         src = Path(src_raw).expanduser()
         dst = Path(dst_raw).expanduser()
     except RuntimeError:
-        raise ValueError("路径里的 ~用户 无法解析") from None
+        raise ValueError("路径里的 ~账号 无法解析") from None
     if not src.is_absolute() or not dst.is_absolute():
         raise ValueError("源和目标都必须是绝对路径")
     # 符号链接/junction 的 is_dir() 会跟着真实目录走，直接 move 会搬走真实目标、

@@ -63,7 +63,7 @@ class BrowserSseSmokeCase(BrowserSmokeBase):
         ])
         payload = self._run_smoke("approval-deny", "/chat", conv="c4")
         self.assertFalse((self.ws / "denied.txt").exists(), "点了拒绝不能落盘")
-        self.assertTrue(any("用户拒绝执行" in t for t in payload["tools"]),
+        self.assertTrue(any("操作者拒绝执行" in t for t in payload["tools"]),
                         payload["tools"])
         audit = self.data / "approval.log"
         self.assertTrue(audit.is_file(), "拒绝要写审计")
@@ -76,7 +76,7 @@ class BrowserSseSmokeCase(BrowserSmokeBase):
         payload = self._run_smoke("abort", "/chat", extra=("--abort-after", "1400"))
         self.assertTrue(payload["interrupted"], f"应当是中断轮：{payload}")
         self.assertEqual(payload["roles"][-1], "assistant")
-        # 2026-12-14 实测反馈：停止后没有「删除本轮」入口。页面必须自己等中断占位落库后
+        # 2026-12-14 实测：停止后没有「删除本轮」入口。页面必须自己等中断占位落库后
         # 重绘（不能再像以前那样要手动再 loadState 一次才看得见）。
         self.assertGreaterEqual(payload["deleteButtons"]["question"], 1,
                                 f"中断后提问要有「删除这条提问」入口：{payload}")

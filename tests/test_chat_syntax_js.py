@@ -66,7 +66,7 @@ class ChatSyntaxJsTest(unittest.TestCase):
 
     def test_copy_button_follows_the_theme(self):
         """按钮已经移到代码块**外面**（自己的 `.code-head` 一行），所以要走主题变量，
-        不再用「深色底 + 浅灰字」去凑 #1e1e1e 的代码块（2026-12-13 实测反馈）。"""
+        不再用「深色底 + 浅灰字」去凑 #1e1e1e 的代码块（2026-12-13 实测）。"""
         css = CSS.read_text(encoding="utf-8")
         self.assertIn(".code-head{display:flex;justify-content:flex-end", css)
         self.assertIn("color:var(--dim);background:var(--field)", css)

@@ -236,8 +236,8 @@ def warning(values: dict | None = None) -> str:
         return ""
     count = home_count()
     if count >= 2:
-        return (f"本机有 {count} 个用户目录，面板没有设置 [panel] token："
-                f"同机的其它用户也能调用它的 API。共享主机建议设一个口令。")
+        return (f"本机有 {count} 个账号主目录，面板没有设置 [panel] token："
+                f"同机的其它账号也能调用它的 API。共享主机建议设一个口令。")
     return ""
 
 
@@ -278,5 +278,5 @@ def login_html(message: str = "面板设置了访问口令") -> str:
     <button type="submit">进入</button>
   </form>
   <div class="hint">脚本/其它程序调用请带 <code>X-Panel-Token</code> 或
-     <code>Authorization: Bearer …</code>。这个口令只挡同机的其它用户，不是公网认证。</div>
+     <code>Authorization: Bearer …</code>。这个口令只挡同机的其它账号，不是公网认证。</div>
 </div></body></html>"""

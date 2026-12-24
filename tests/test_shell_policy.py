@@ -94,7 +94,7 @@ class CheckPolicyTest(unittest.TestCase):
         self.assertIn("allow_commands", blocked["hint"])
         blocked = shellguard.check_policy("ls", "C:/outside", [], ["C:/inside"])
         self.assertIn("allow_cwd", blocked["hint"])
-        self.assertIn("allow_dirs", blocked["hint"], "hint 要告诉老用户旧键名仍兼容")
+        self.assertIn("allow_dirs", blocked["hint"], "hint 要提示旧键名仍兼容")
 
 
 class CwdOnlySemanticsTest(unittest.TestCase):

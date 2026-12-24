@@ -198,7 +198,7 @@ def _claim_rate(conv: str, when: float) -> float:
 
 
 def _release_rate(conv: str, when: float) -> None:
-    """入队失败时归还刚占用的额度（避免用户重试还要白等 10 秒）。"""
+    """入队失败时归还刚占用的额度（避免操作者重试还要白等 10 秒）。"""
     with _RATE_LOCK:
         times = _RATE.get(conv)
         if times:

@@ -151,7 +151,7 @@ class ContextCase(unittest.TestCase):
 
 class ExitCodeCase(unittest.TestCase):
     def test_abort_is_130(self):
-        t = FakeTransport([E.MessageDelta("content", "半"), StreamAborted("用户中断", 0)])
+        t = FakeTransport([E.MessageDelta("content", "半"), StreamAborted("操作者中断", 0)])
         code, out, _ = run_cli(["--prompt", "hi"], transport=t)
         self.assertEqual(code, cli.EXIT_ABORT)
         self.assertEqual(out, "半\n")

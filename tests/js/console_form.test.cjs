@@ -109,16 +109,16 @@ function run(sandbox, code) {
     el("ngl").value = "99";
     el("ctx").value = "32768";
     el("sTemp").value = "1.5";
-    el("sModelPrompt").value = "用户正在写的提示词";
-    el("sModelName").value = "用户改的名字";
+    el("sModelPrompt").value = "正在写的提示词";
+    el("sModelName").value = "改过的名字";
     el("extraArgs").value = "--load-mode mmap";
 
     run(sandbox, "renderFormTextsFromState();");
     check(el("ngl").value === "99", "语言切换把 ngl 冲回服务端值了：" + el("ngl").value);
     check(el("ctx").value === "32768", "语言切换把 ctx 冲回服务端值了");
     check(el("sTemp").value === "1.5", "语言切换把采样参数冲掉了");
-    check(el("sModelPrompt").value === "用户正在写的提示词", "语言切换把未保存的提示词冲掉了");
-    check(el("sModelName").value === "用户改的名字", "语言切换把未保存的显示名冲掉了");
+    check(el("sModelPrompt").value === "正在写的提示词", "语言切换把未保存的提示词冲掉了");
+    check(el("sModelName").value === "改过的名字", "语言切换把未保存的显示名冲掉了");
     check(el("extraArgs").value === "--load-mode mmap", "语言切换把额外参数冲掉了");
     // 文案还是要按当前 state 重绘
     check(el("sectHint").textContent === "写入 [gpu] 段", "文案没有重绘：" + el("sectHint").textContent);

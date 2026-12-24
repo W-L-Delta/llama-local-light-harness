@@ -51,7 +51,7 @@ check("英文：旧默认会话标题翻译为 New conversation", () => {
   assert.strictEqual(sandbox.convTitleText({ title: "新会话" }), "New conversation");
 });
 
-check("英文：用户自定义标题原样显示", () => {
+check("英文：自定义标题原样显示", () => {
   sandbox.I18N.setLang("en", { persist: false });
   assert.strictEqual(sandbox.convTitleText({ title: "My notes" }), "My notes");
 });

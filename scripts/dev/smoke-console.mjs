@@ -49,7 +49,7 @@ export async function runConsoleRedesign(session, args) {
       numericParent: document.getElementById("moeNumericField").parentElement.id,
       advancedHidden: document.getElementById("advancedStartup").classList.contains("hidden"),
     };
-    // 开关卡片文字必须完整显示（用户反馈「连续批... / --cont-batc...」被截断）：
+    // 开关卡片文字必须完整显示（回归：「连续批... / --cont-batc...」曾被截断）：
     // 在 MoE 排列（7 个开关，含「专家全放内存」）下量每张卡与 label/flag 的 client/scroll 宽。
     const switchFieldsEl = document.getElementById("switchFields");
     const switchCells = Array.from(document.querySelectorAll("#switchFields .switch-cell")).map((el) => {

@@ -322,8 +322,8 @@ def _tool_get_time(args: dict, workspace: str, level: str, web_ok: bool | None =
 
 
 def _tool_ask_user(args: dict, workspace: str, level: str, web_ok: bool | None = None):
-    return _err("ask_user", "当前环境没有交互界面，不能向用户提问",
-                "请直接以文字回复用户，把问题写进最终回答并结束本轮")
+    return _err("ask_user", "当前环境没有交互界面，不能向操作者提问",
+                "请直接以文字回复操作者，把问题写进最终回答并结束本轮")
 
 
 def _tool_recall_context(args: dict, workspace: str, level: str, web_ok: bool | None = None):

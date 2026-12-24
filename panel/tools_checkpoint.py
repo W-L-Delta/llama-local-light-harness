@@ -57,7 +57,7 @@ def _tool_list_checkpoints(args: dict, workspace: str, level: str, web_ok: bool 
     conv = _conv_of(args)
     if not conv:
         return _err("list_checkpoints", "缺少会话标识（_conv），无法列出检查点",
-                    "该工具只能通过面板会话调用：请让用户在聊天里重试")
+                    "该工具只能通过面板会话调用：请让操作者在聊天里重试")
     raw_limit = args.get("limit")
     try:
         limit = int(DEFAULT_LIST_LIMIT if raw_limit is None else raw_limit)
@@ -97,7 +97,7 @@ def _tool_undo(args: dict, workspace: str, level: str, web_ok: bool | None = Non
     conv = _conv_of(args)
     if not conv:
         return _err("undo", "缺少会话标识（_conv），无法恢复检查点",
-                    "该工具只能通过面板会话调用：请让用户在聊天里重试")
+                    "该工具只能通过面板会话调用：请让操作者在聊天里重试")
     checkpoint_id = str(args.get("checkpoint_id") or "").strip() or "latest"
     try:
         result = checkpoints.undo(workspace, conv, checkpoint_id)

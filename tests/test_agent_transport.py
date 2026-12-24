@@ -303,7 +303,7 @@ class HttpTransportCase(unittest.TestCase):
     def test_abort_before_start(self):
         base = serve(self, [FULL_STREAM])
         signal = CancelSignal()
-        signal.abort("用户点停止")
+        signal.abort("操作者点停止")
         with self.assertRaises(transport.StreamAborted):
             list(transport.HttpTransport(base).stream({"model": "m"}, signal))
 
@@ -318,7 +318,7 @@ class HttpTransportCase(unittest.TestCase):
             for event in client.stream({"model": "m"}, signal):
                 if isinstance(event, MessageDelta):
                     seen.append(event.text)
-                    signal.abort("用户点停止")
+                    signal.abort("操作者点停止")
         self.assertEqual(seen, ["第一段"])
 
     def test_read_error_becomes_stream_interrupted(self):

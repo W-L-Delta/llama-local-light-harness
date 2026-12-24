@@ -312,15 +312,15 @@ TOOLS = [
         "name": "ask_user",
         "level": "read",
         "approval": False,
-        "desc": "只在关键信息缺失且无法从上下文/文件/工具结果中得到时，向用户提出一个简短、具体的问题并等待回答。一次只问一个问题；优先给 2–6 个简短选项。能从文件读到的不要问；不要用它征求执行许可或闲聊。",
+        "desc": "只在关键信息缺失且无法从上下文/文件/工具结果中得到时，向操作者提出一个简短、具体的问题并等待回答。一次只问一个问题；优先给 2–6 个简短选项。能从文件读到的不要问；不要用它征求执行许可或闲聊。",
         "params": {
             "type": "object",
             "properties": {
-                "question": {"type": "string", "description": "要问用户的一个问题，尽量短、具体"},
+                "question": {"type": "string", "description": "要问操作者的一个问题，尽量短、具体"},
                 "options": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "可选：2–6 个简短答案，用户仍可自由回答",
+                    "description": "可选：2–6 个简短答案，操作者仍可自由回答",
                 },
             },
             "required": ["question"],
