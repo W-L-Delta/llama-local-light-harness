@@ -5,6 +5,8 @@
   ``LLAMA_PANEL_DATA``）；结构 ``{"v": 1, "jobs": [...]}``。
 * 命令固定：``command`` 只在 ``add_job`` 登记，``run_due`` 只把原样字符串交给 runner；
   没有改命令的接口（改命令只能 remove 后重新 add -> 重新审批），执行时不弹审批。
+  add 时按当前 [shell] allow_commands/allow_cwd 准入校验；runner 执行前再按当前白名单
+  复核（收紧后存量任务也被拒，见 core.scheduler_exec）。两项留空 = 不限制。
 * runner 注入：``set_runner(fn)``，``fn(command, workspace) -> (exit_code, output_text, ok)``
   或 dict。默认 ``None``：未接线时只记失败 + 推进 next_run_at，**不会**偷跑宿主 shell，
   也不消耗 runs。lead 接线：app 启动 ``set_runner(沙箱 runner)`` -> ``start_scheduler()``，
@@ -31,7 +33,7 @@ from collections import Counter
 from collections.abc import Mapping
 from pathlib import Path
 
-from core import atomicfile, panelpaths
+from core import atomicfile, panelpaths, scheduler_exec
 
 SCHEDULER_VERSION = 1
 SCHEDULER_FILE_NAME = "scheduler.json"
@@ -270,6 +272,7 @@ def add_job(conv, workspace, command, interval_sec=None, max_runs=0, name=None,
     """登记固定命令任务；返回 ``{"ok": True, "job": {...}, "notes": [...]}`` 或错误 dict。
 
     数值越界会夹紧并在 notes 里说明；command 原样保存（只校验非空/长度/无 NUL）。
+    配了 [shell] allow_commands/allow_cwd 时先按当前白名单准入（cwd=任务 workspace 根）。
     """
     cid = _clean_conv(conv)
     if not cid:
@@ -305,6 +308,10 @@ def add_job(conv, workspace, command, interval_sec=None, max_runs=0, name=None,
         max_n = clamped_runs
     clean_name = " ".join(str(name or "").split())[:MAX_NAME_CHARS] or _default_name(command)
     when = _parse_time(now)
+    blocked = scheduler_exec.check_shell_policy(command, ws)
+    if blocked:
+        return _fail(f"定时任务未登记：{blocked.get('error') or '不符合 [shell] 白名单'}",
+                     blocked.get("hint", ""))
     with _LOCK:
         state = _read_state()
         jobs = state["jobs"]

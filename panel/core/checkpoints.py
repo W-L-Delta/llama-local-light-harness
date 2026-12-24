@@ -46,7 +46,7 @@ _STALE_STAGING_SECONDS = 60 * 60
 # 需要自动快照的工具 -> 参数里「可能被改/删/移动的已存在文件」（write_file append 共用 path）
 SNAPSHOT_TARGETS: dict[str, tuple[str, ...]] = {
     "write_file": ("path",), "edit_file": ("path",), "apply_patch": ("path",),
-    "delete_file": ("path",), "move_file": ("path", "destination"),
+    "delete_file": ("path",), "move_file": ("path", "destination"), "download_file": ("dest_path",),
 }
 SNAPSHOT_TOOLS = tuple(SNAPSHOT_TARGETS)
 
@@ -393,6 +393,8 @@ def snapshot_before(tool, args, workspace, level="write", conv="") -> dict | Non
         workspace_text = str(workspace or "").strip()
         if not conv_id or not workspace_text or tool_name not in SNAPSHOT_TARGETS or not isinstance(args, dict):
             return None
+        if tool_name == "download_file" and args.get("overwrite") is not True:
+            return None
         candidates = _snapshot_candidates(tool_name, args, workspace_text)
         if not candidates:
             return None
@@ -413,8 +415,7 @@ def snapshot_before(tool, args, workspace, level="write", conv="") -> dict | Non
             return {"ok": False, "tool": tool_name, "skipped": skipped,
                     "error": f"本次快照 {total} 字节超过总上限 {MAX_TOTAL_BYTES} 字节，已跳过"}
         with _LOCK:
-            # 先四舍五入到 manifest 的毫秒精度再比较：两次 time.time() 递增但落在同一毫秒
-            # （如 .0009 / .0014 → 都 round 成 .001）时也必须递增，否则 latest 仍按随机 id 破平局。
+            # 先按 manifest 毫秒精度四舍五入再比较（.0009/.0014 都 round 成 .001 也必须递增）。
             created = round(time.time(), 3)
             if created <= _LAST_CREATED_AT:
                 created = round(_LAST_CREATED_AT + 0.001, 3)

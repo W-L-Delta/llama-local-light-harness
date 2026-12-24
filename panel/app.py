@@ -260,7 +260,8 @@ class Handler(OpsMixin, PanelHTTPBase):
 
         # 自动登录引导：页面路由带有效 ?token= 时，只回 303 + Set-Cookie 跳到白名单
         # 内的站内路径（口令不再留在地址栏/历史记录），不再带 token 继续渲染页面。
-        # API 与静态资源带 query token 仍由 _guard 放行后正常返回。
+        # P2-3：?token= 只在登录入口（GET / 或 /index.html）由 _guard 接受并在这里换成
+        # cookie + 303；API/静态/其它页面带 query token 不认证（只认 header / cookie）。
         if path in PAGE_PATHS:
             token = authguard.panel_token()
             if token and query.get("token") and authguard.check(token, {}, query):

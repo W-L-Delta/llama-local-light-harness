@@ -97,8 +97,8 @@ def uri_action(uri, *, port=PANEL_PORT):
 
 def read_panel_token(root=None):
     """读 ``<root>/scripts/llama.conf.ini`` 的 ``[panel] token``；缺失/读失败/未设置 → 空串。
-    段名/键名不分大小写；跳过 ``#``/``;`` 注释行；行内注释只在「空白 + #/;」处截断；
-    不剥引号（与面板一致，按配置原文比较）；返回值不落日志。"""
+    规则与面板 ``config.parse_conf`` 对齐（审计 P3-7）：段名/键名不分大小写；跳过 ``#``/``;`` 注释行；
+    普通键支持「空白 + #/;」行内注释；不剥引号；同名键/重复 [panel] 段取最后一次；返回值不落日志。"""
     root = root or os.environ.get("LLAMA_CPP_ROOT") or os.path.dirname(HERE)
     try:
         with open(os.path.join(root, "scripts", "llama.conf.ini"),
@@ -106,24 +106,25 @@ def read_panel_token(root=None):
             lines = fh.read().splitlines()
     except OSError:
         return ""
-    in_panel = False
+    in_panel, token = False, ""
     for raw in lines:
         line = raw.strip()
         if not line or line[0] in "#;":
             continue
-        if line[0] == "[":
-            in_panel = line.strip("[]").strip().lower() == "panel"
+        header = re.match(r"^\[([^\]]+)\]$", line)
+        if header:
+            in_panel = header.group(1).strip().lower() == "panel"
             continue
         if not in_panel or "=" not in line:
             continue
         key, value = line.split("=", 1)
         if key.strip().lower() != "token":
             continue
-        marker = re.search(r"(?<=\s)[#;]", value)
+        marker = re.search(r"(?<=\s)[#;]", value) or re.match(r"[#;]", value)
         if marker is not None:
             value = value[:marker.start()]
-        return "" if value.lstrip()[:1] in ("#", ";") else value.strip()
-    return ""
+        token = value.strip()
+    return token
 
 
 def login_url(target_url, token):
