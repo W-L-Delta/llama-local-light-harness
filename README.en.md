@@ -25,7 +25,15 @@ Everything runs locally. No account, no cloud service.
 
 ![English · Context panel](docs/screenshots/en/context.png)
 
-> Screenshots use clean demo data and the default appearance. The UI ships in Simplified Chinese and English (see [README.md](README.md) for the Chinese set).
+### Settings
+
+![English · Settings](docs/screenshots/en/settings.png)
+
+### Welcome page (black theme, red accent)
+
+![English · Welcome page with a black theme and red accent](docs/screenshots/en/welcome.png)
+
+> Screenshots use clean demo data and the default appearance (the welcome page demonstrates a black theme with a red accent). The UI ships in Simplified Chinese and English (see [README.md](README.md) for the Chinese set).
 
 ## Why TLH
 
