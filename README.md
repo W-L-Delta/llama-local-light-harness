@@ -25,7 +25,15 @@
 
 ![简体中文 · 上下文面板](docs/screenshots/zh/context.png)
 
-> 截图使用干净的演示数据与默认外观；界面支持简体中文与 English（英文截图见 [README.en.md](README.en.md)）。
+### 设置
+
+![简体中文 · 设置](docs/screenshots/zh/settings.png)
+
+### 欢迎页（黑色主题 · 红色强调）
+
+![简体中文 · 黑色主题与红色强调的欢迎页](docs/screenshots/zh/welcome.png)
+
+> 截图使用干净的演示数据与默认外观（欢迎页演示黑色主题 + 红色强调）；界面支持简体中文与 English（英文截图见 [README.en.md](README.en.md)）。
 
 ## 为什么用 TLH
 
