@@ -413,9 +413,11 @@ def snapshot_before(tool, args, workspace, level="write", conv="") -> dict | Non
             return {"ok": False, "tool": tool_name, "skipped": skipped,
                     "error": f"本次快照 {total} 字节超过总上限 {MAX_TOTAL_BYTES} 字节，已跳过"}
         with _LOCK:
-            created = time.time()
+            # 先四舍五入到 manifest 的毫秒精度再比较：两次 time.time() 递增但落在同一毫秒
+            # （如 .0009 / .0014 → 都 round 成 .001）时也必须递增，否则 latest 仍按随机 id 破平局。
+            created = round(time.time(), 3)
             if created <= _LAST_CREATED_AT:
-                created = _LAST_CREATED_AT + 0.001
+                created = round(_LAST_CREATED_AT + 0.001, 3)
             _LAST_CREATED_AT = created
             manifest = _write_snapshot(workspace_text, conv_id, tool_name, pairs, created)
             try:
