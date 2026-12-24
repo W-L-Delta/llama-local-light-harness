@@ -307,17 +307,21 @@ class AutoSnapshotUndoTest(_Base):
 
     def test_same_timestamp_snapshots_latest_is_newest(self):
         # 快 Linux/CI 上两次快照可能同毫秒；created_at 必须严格递增，latest 才是后一份（不能靠随机 id 破平局）。
+        # 关键回归：两次 time.time() 都在递增但四舍五入到毫秒后相同（.0009 / .0014 → 都 round 成 .001）。
         self.make("a.txt", "v1")
-        base = round(time.time(), 3)
+        base = float(int(time.time()))
         old_last = checkpoints._LAST_CREATED_AT
+        current = [base + 0.0009]
         try:
             checkpoints._LAST_CREATED_AT = 0.0
-            with mock.patch.object(checkpoints.time, "time", return_value=base):
+            with mock.patch.object(checkpoints.time, "time", side_effect=lambda: current[0]):
                 r1 = self.snap("write_file", {"path": "a.txt"})
                 tools_fs._tool_write_file({"path": "a.txt", "content": "v2"}, str(self.ws), "write")
+                current[0] = base + 0.0014
                 r2 = self.snap("write_file", {"path": "a.txt"})
         finally:
             checkpoints._LAST_CREATED_AT = old_last
+        self.assertEqual(r1["created_at"], round(base + 0.0009, 3))
         self.assertGreater(r2["created_at"], r1["created_at"])
         self.assertEqual(checkpoints.list_checkpoints(str(self.ws), "conv-a")[0]["id"], r2["id"])
         out = self.undo("latest")
