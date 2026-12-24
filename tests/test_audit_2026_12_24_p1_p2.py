@@ -47,7 +47,8 @@ class OutsidePathApprovalTest(_ApprovalBase):
         self.assertTrue(v["outside"], v)
         self.assertEqual(v["risk"], "high", v)
         self.assertTrue(v["needs_confirm"], v)
-        self.assertIn(str(self.outside), " ".join(v.get("outside_paths") or []))
+        self.assertEqual([Path(p).resolve() for p in (v.get("outside_paths") or [])],
+                         [self.outside.resolve()])
         # 「始终允许」不豁免越界：grant 后仍要每次确认
         approval.grant("c1", "download_file")
         v2 = self.check("download_file", args)
