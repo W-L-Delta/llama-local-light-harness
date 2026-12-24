@@ -65,14 +65,14 @@ class ReleaseCopyTest(unittest.TestCase):
     def test_readme_screenshots_are_bilingual_and_exist(self):
         zh_links = re.findall(r"!\[[^\]]*\]\((docs/screenshots/zh/[^)]+)\)", README_ZH)
         en_links = re.findall(r"!\[[^\]]*\]\((docs/screenshots/en/[^)]+)\)", README_EN)
-        self.assertGreaterEqual(len(zh_links), 2, zh_links)
-        self.assertGreaterEqual(len(en_links), 2, en_links)
+        self.assertGreaterEqual(len(zh_links), 5, zh_links)
+        self.assertGreaterEqual(len(en_links), 5, en_links)
         for rel in zh_links + en_links:
             path = ROOT / rel
             self.assertTrue(path.is_file(), "截图缺失：" + rel)
             self.assertGreater(path.stat().st_size, 10000, "截图过小：" + rel)
             self.assertLess(path.stat().st_size, 900000, "截图过大：" + rel)
-        for base in ("chat.png", "console.png"):
+        for base in ("chat.png", "console.png", "context.png", "settings.png", "welcome.png"):
             self.assertTrue((ROOT / "docs" / "screenshots" / "zh" / base).is_file(), base)
             self.assertTrue((ROOT / "docs" / "screenshots" / "en" / base).is_file(), base)
 
