@@ -2,9 +2,10 @@
 """L1 自动口令 + 自动登录：真起面板的 HTTP 集成测试。
 
 L1 启动自动写入 43 字符 token（保留其它配置）；无凭据 401 / ping 200；
-页面 ?token= → 303 + Set-Cookie + 白名单 Location；无效 next 回落 /；
-错误 token 401；API ?token= 仍返回 JSON；off → 切 L1 同响应种 cookie 并写 token，
-L1 → L2/off 保留 token。
+登录入口（GET / 或 /index.html）的 ?token= → 303 + Set-Cookie + 白名单 Location；
+无效 next 回落 /；错误 token 401；P2-3：其它路径（/api/*、/chat、静态）带 ?token=
+不再认证（API 401 JSON / 页面 401 登录页），只认 X-Panel-Token / Bearer / cookie；
+off → 切 L1 同响应种 cookie 并写 token，L1 → L2/off 保留 token。
 """
 import http.client
 import json
@@ -215,14 +216,19 @@ class StartupL1PanelTest(_SpawnCase):
             self.assertEqual(status, 303, page)
             self.assertEqual(headers.get("Location"), page)
             self.assertIn(authguard.COOKIE_NAME + "=", headers.get("Set-Cookie", ""))
+        # GET /index.html 本身也是登录入口。
         status, _raw, headers = _raw_http(
-            self.port, "GET", f"/chat?token={self.token}&next=%2Fchat")
+            self.port, "GET", f"/index.html?token={self.token}")
         self.assertEqual(status, 303)
-        self.assertEqual(headers.get("Location"), "/chat")
-        status2, _raw2, headers2 = _raw_http(
-            self.port, "GET", f"/chat?token={self.token}")
-        self.assertEqual(status2, 303)
-        self.assertEqual(headers2.get("Location"), "/")
+        self.assertEqual(headers.get("Location"), "/")
+        self.assertIn(authguard.COOKIE_NAME + "=", headers.get("Set-Cookie", ""))
+        # P2-3：/chat 不是登录入口；?token= 不能再换 cookie 或渲染页面。
+        for path in (f"/chat?token={self.token}&next=%2Fchat",
+                     f"/chat?token={self.token}", f"/chat.html?token={self.token}"):
+            status, raw, headers = _raw_http(self.port, "GET", path)
+            self.assertEqual(status, 401, path)
+            self.assertEqual(headers.get("Set-Cookie", ""), "", path)
+            self.assertIn("访问口令", raw.decode("utf-8", "replace"), path)
 
     def test_invalid_next_falls_back_to_root(self):
         for bad in ("//evil.example", "http://evil.example/", "/api/state", "/chat/",
@@ -235,20 +241,30 @@ class StartupL1PanelTest(_SpawnCase):
             self.assertEqual(headers.get("Set-Cookie", "").count(authguard.COOKIE_NAME), 1)
 
     def test_wrong_token_is_401_and_sets_no_cookie(self):
-        for path in ("/?token=wrong", "/chat?token=wrong"):
+        for path in ("/?token=wrong", "/index.html?token=wrong", "/chat?token=wrong"):
             status, raw, headers = _raw_http(self.port, "GET", path)
             self.assertEqual(status, 401, path)
             self.assertEqual(headers.get("Set-Cookie", ""), "")
             self.assertIn("访问口令", raw.decode("utf-8", "replace"))
 
-    def test_api_query_token_still_returns_json(self):
-        # 只有页面路由做 303 引导；API 带 query token 仍按 _guard 放行后正常返回 JSON。
-        status, raw, _h = _raw_http(self.port, "GET", f"/api/state?token={self.token}")
-        self.assertEqual(status, 200)
-        self.assertIn("auth", json.loads(raw.decode("utf-8")))
+    def test_api_query_token_is_rejected(self):
+        # P2-3：API 只认 X-Panel-Token / Authorization Bearer / cookie；?token= → 401 JSON。
+        status, raw, headers = _raw_http(self.port, "GET", f"/api/state?token={self.token}")
+        self.assertEqual(status, 401)
+        self.assertEqual(headers.get("Set-Cookie", ""), "")
+        payload = json.loads(raw.decode("utf-8"))
+        self.assertIn("访问口令", payload.get("error", ""))
+        self.assertNotIn("auth", payload)
+        # /api/ping 仍是免 token 的存活探测（不由 query token 认证）。
         status2, raw2, _h2 = _raw_http(self.port, "GET", f"/api/ping?token={self.token}")
         self.assertEqual(status2, 200)
         self.assertTrue(json.loads(raw2.decode("utf-8"))["ok"])
+        # header 认证仍正常（即便 URL 里还带着 ?token=）。
+        status3, raw3, _h3 = _raw_http(
+            self.port, "GET", f"/api/state?token={self.token}",
+            headers={"X-Panel-Token": self.token})
+        self.assertEqual(status3, 200)
+        self.assertIn("auth", json.loads(raw3.decode("utf-8")))
 
     def test_token_never_appears_in_panel_log(self):
         app_log = self.tmp / "panel-app.log"

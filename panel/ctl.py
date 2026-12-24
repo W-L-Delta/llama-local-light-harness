@@ -293,7 +293,8 @@ def exec_tool(payload: dict) -> dict:
     if name == "run_tests" and shell_command:
         args = dict(args, _resolved_command=shell_command, _framework=run_tests_framework)
     # checkpoint/undo：写类工具执行前自动快照（失败不阻断；只备份已存在文件）。
-    if name in ("write_file", "edit_file", "apply_patch", "delete_file", "move_file"):
+    # download_file 仅在 overwrite=true 且目标已存在时由 snapshot_before 自行判定。
+    if name in ("write_file", "edit_file", "apply_patch", "delete_file", "move_file", "download_file"):
         try:
             from core import checkpoints as _checkpoints
             _checkpoints.snapshot_before(name, args, workspace, level, conv)

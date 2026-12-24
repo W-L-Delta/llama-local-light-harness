@@ -35,6 +35,7 @@ class _FakeGuardHandler:
 
     panel_port = 8090
     bind_host = "127.0.0.1"
+    command = "GET"
 
     def __init__(self, path, headers=None):
         self.path = path
@@ -93,6 +94,36 @@ class PingExemptionTest(unittest.TestCase):
 
     def test_no_token_configured_allows_everything(self):
         ok, _handler = self._guard("/api/state", token="")
+        self.assertTrue(ok)
+
+    def test_query_token_only_allowed_at_login_entry(self):
+        # P2-3：?token= 只在 GET / 或 GET /index.html（登录入口）参与鉴权；
+        # API、页面（/chat 等）、静态资源上的 query token 一律不算凭据。
+        for path in (f"/api/state?token={TOKEN}", f"/api/agent/context?token={TOKEN}",
+                     f"/chat?token={TOKEN}", f"/assets/chat/main.js?token={TOKEN}",
+                     f"/favicon.ico?token={TOKEN}"):
+            ok, handler = self._guard(path)
+            self.assertFalse(ok, path)
+            self.assertEqual(handler.replies[0][0], 401, path)
+        for path in (f"/?token={TOKEN}", f"/index.html?token={TOKEN}"):
+            ok, handler = self._guard(path)
+            self.assertTrue(ok, (path, handler.replies))
+        # POST 不是登录入口（登录交换只走 GET）。
+        handler = _FakeGuardHandler(f"/?token={TOKEN}")
+        handler.command = "POST"
+        with mock.patch.object(authguard, "panel_token", return_value=TOKEN):
+            ok = PanelHTTPBase._guard(handler)
+        self.assertFalse(ok)
+        self.assertEqual(handler.replies[0][0], 401)
+
+    def test_query_token_works_with_header_or_cookie_on_api(self):
+        # query token 被忽略，但 header / cookie 仍然照常认证 API。
+        ok, _handler = self._guard(f"/api/state?token={TOKEN}",
+                                   {"Host": "127.0.0.1:8090", "X-Panel-Token": TOKEN})
+        self.assertTrue(ok)
+        ok, _handler = self._guard(
+            f"/api/state?token={TOKEN}",
+            {"Host": "127.0.0.1:8090", "Cookie": f"llama_panel_token={TOKEN}"})
         self.assertTrue(ok)
 
 
@@ -172,6 +203,23 @@ class CheckTest(unittest.TestCase):
         self.assertIn("SameSite=Lax", header)
         name_value = header.split(";")[0]
         self.assertTrue(authguard.check(TOKEN, {"Cookie": name_value}, {}))
+
+
+class LoginEntryTest(unittest.TestCase):
+    """P2-3：只有 GET / 与 GET /index.html 是登录入口。"""
+
+    def test_login_entries(self):
+        for method, path in (("GET", "/"), ("get", "/index.html")):
+            self.assertTrue(authguard.is_login_entry(method, path), (method, path))
+
+    def test_other_methods_and_paths_are_not_login_entries(self):
+        for method, path in (
+                ("POST", "/"), ("POST", "/index.html"), ("GET", "/chat"),
+                ("GET", "/chat.html"), ("GET", "/api/state"), ("GET", "/api/ping"),
+                ("GET", "/assets/chat/main.js"), ("GET", "/ui-assets/ui/actions.js"),
+                ("GET", "//"), ("GET", "/index.html/"), ("GET", "/?x=1"),
+                ("GET", ""), ("HEAD", "/")):
+            self.assertFalse(authguard.is_login_entry(method, path), (method, path))
 
 
 class WarningTest(unittest.TestCase):
@@ -365,9 +413,11 @@ class PanelAuthIntegrationTest(unittest.TestCase):
         name_value = cookie.split(";")[0]
         status2, _b2, _h2 = self._get("/api/state", {"Cookie": name_value})
         self.assertEqual(status2, 200, "cookie 引导之后应该不用再带 token")
+        status3, _b3, _h3 = self._get("/chat", {"Cookie": name_value})
+        self.assertEqual(status3, 200, "cookie 对页面同样有效（不需要在 URL 带 token）")
 
     def test_bootstrap_next_whitelist(self):
-        status, _body, headers = self._raw_get(f"/chat?token={TOKEN}&next=%2Fchat")
+        status, _body, headers = self._raw_get(f"/?token={TOKEN}&next=%2Fchat")
         self.assertEqual(status, 303)
         self.assertEqual(headers.get("Location"), "/chat")
         self.assertIn("Set-Cookie", headers)
@@ -378,11 +428,46 @@ class PanelAuthIntegrationTest(unittest.TestCase):
             self.assertEqual(headers.get("Location"), "/", bad)
             self.assertEqual(headers.get("Set-Cookie", "").count(authguard.COOKIE_NAME), 1)
 
-    def test_api_query_token_still_returns_json(self):
-        # 只有页面路由做 303 引导；API 带 query token 仍按 _guard 放行后正常返回。
-        status, body, _h = self._get(f"/api/state?token={TOKEN}")
-        self.assertEqual(status, 200)
-        self.assertIn("auth", json.loads(body.decode("utf-8")))
+    def test_index_html_is_also_a_login_entry(self):
+        status, body, headers = self._raw_get(f"/index.html?token={TOKEN}")
+        self.assertEqual(status, 303)
+        self.assertEqual(body, b"")
+        self.assertEqual(headers.get("Location"), "/")
+        self.assertIn(authguard.COOKIE_NAME + "=", headers.get("Set-Cookie", ""))
+
+    def test_chat_query_token_is_not_a_login_entry(self):
+        # P2-3：/chat 只认 header / cookie；?token= 不再换 cookie，也不渲染页面。
+        for path in (f"/chat?token={TOKEN}", f"/chat?token={TOKEN}&next=%2Fchat",
+                     f"/chat.html?token={TOKEN}"):
+            status, body, headers = self._raw_get(path)
+            self.assertEqual(status, 401, path)
+            self.assertEqual(headers.get("Set-Cookie", ""), "", path)
+            self.assertIn("访问口令", body.decode("utf-8", "replace"), path)
+
+    def test_static_query_token_is_rejected(self):
+        for path in (f"/assets/chat/main.js?token={TOKEN}",
+                     f"/ui-assets/ui/actions.js?token={TOKEN}",
+                     f"/favicon.ico?token={TOKEN}"):
+            status, body, headers = self._raw_get(path)
+            self.assertEqual(status, 401, path)
+            self.assertEqual(headers.get("Set-Cookie", ""), "", path)
+            self.assertIn("访问口令", body.decode("utf-8", "replace"), path)
+
+    def test_api_query_token_is_rejected(self):
+        # P2-3：API 只认 X-Panel-Token / Authorization Bearer / cookie；query token 401。
+        status, body, headers = self._get(f"/api/state?token={TOKEN}")
+        self.assertEqual(status, 401)
+        self.assertEqual(headers.get("Set-Cookie", ""), "")
+        payload = json.loads(body.decode("utf-8"))
+        self.assertIn("token", payload.get("error", ""))
+        self.assertNotIn("auth", payload)
+        # header / cookie 仍可用（即使 URL 里还带着 query token）。
+        status2, _b2, _h2 = self._get(f"/api/state?token={TOKEN}",
+                                      {"X-Panel-Token": TOKEN})
+        self.assertEqual(status2, 200)
+        status3, _b3, _h3 = self._get(f"/api/state?token={TOKEN}",
+                                      {"Authorization": f"Bearer {TOKEN}"})
+        self.assertEqual(status3, 200)
 
     def test_wrong_query_token_does_not_set_cookie(self):
         status, _body, headers = self._get("/?token=wrong")

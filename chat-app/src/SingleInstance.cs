@@ -22,30 +22,14 @@ namespace LlamaChat
         {
             try
             {
-                bool created;
-                Mutex m = new Mutex(true, MutexName, out created);
-                if (created)
-                {
-                    held = m;
-                    return true;
-                }
-                m.Dispose();
-                return false;
+                return Acquire(MutexName);
             }
             catch (UnauthorizedAccessException)
             {
                 // 极少数受策略限制的账户不能建 Global 对象：会话内 Local 仍能防重复。
                 try
                 {
-                    bool created;
-                    Mutex m = new Mutex(true, LocalMutexName, out created);
-                    if (created)
-                    {
-                        held = m;
-                        return true;
-                    }
-                    m.Dispose();
-                    return false;
+                    return Acquire(LocalMutexName);
                 }
                 catch
                 {
@@ -55,6 +39,46 @@ namespace LlamaChat
             catch
             {
                 return true;
+            }
+        }
+
+        // 用「不请求初始所有权的构造 + WaitOne(0)」抢占，而不是 new Mutex(true, ...)：
+        //   * 新对象或空闲 → WaitOne 返回 true，保存 held；
+        //   * 已有实例在跑 → WaitOne(0) 返回 false，后启动者唤醒旧窗口后退出；
+        //   * 上一个持有者没 Release 就退出（abandoned）→ WaitOne 抛 AbandonedMutexException，
+        //     但所有权此时已归当前线程；必须接住并保存句柄，退出时 Release 才能生效（审计 P3-8）。
+        private static bool Acquire(string name)
+        {
+            Mutex m = null;
+            try
+            {
+                bool created;
+                m = new Mutex(false, name, out created);
+                bool owned;
+                try
+                {
+                    owned = m.WaitOne(0);
+                }
+                catch (AbandonedMutexException)
+                {
+                    // WaitOne 抛异常时本线程已经拿到所有权：照常保存 held，退出时 Release。
+                    owned = true;
+                }
+                if (!owned)
+                {
+                    m.Dispose();
+                    return false;
+                }
+                held = m;
+                return true;
+            }
+            catch
+            {
+                if (m != null)
+                {
+                    try { m.Dispose(); } catch { }
+                }
+                throw;
             }
         }
 
