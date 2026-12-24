@@ -143,9 +143,9 @@ class ExecutorPendingCase(unittest.TestCase):
         pending = e.run("write_file", {"path": "a.md", "content": "x"}).pending
         out = e.resume(pending)
         self.assertFalse(out.ok)
-        self.assertIn("用户拒绝执行", out.output)
+        self.assertIn("操作者拒绝执行", out.output)
         self.assertEqual(calls, [])
-        self.assertEqual(self.refused, [("write_file", "用户拒绝执行")])
+        self.assertEqual(self.refused, [("write_file", "操作者拒绝执行")])
 
     def test_resume_timeout(self):
         e = self._executor("timeout")
@@ -191,7 +191,7 @@ class LoopApprovalCase(unittest.TestCase):
             self.resumed.append(pending["ticket"])
             if self.allow:
                 return ToolOutcome(ok=True, output="写好了")
-            return ToolOutcome(ok=False, output="❌ write 失败：用户拒绝执行")
+            return ToolOutcome(ok=False, output="❌ write 失败：操作者拒绝执行")
 
     class _Transport:
         def __init__(self):
@@ -229,7 +229,7 @@ class LoopApprovalCase(unittest.TestCase):
         events, _ = self._run(False)
         self.assertEqual([e.type for e in events][2], "tool.approval")
         self.assertFalse(events[3].ok)
-        self.assertIn("用户拒绝执行", events[3].output)
+        self.assertIn("操作者拒绝执行", events[3].output)
 
 
 class _ForcedApprovalBase(unittest.TestCase):

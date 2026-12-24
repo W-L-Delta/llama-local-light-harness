@@ -375,7 +375,7 @@ def main():
             "原因：面板只靠回环 + Host/Origin 校验；把网卡 IP 放开会引入 DNS rebinding 风险。\n"
             "需要从别的机器访问请用 SSH 端口转发（也可以用 [panel] token 加一道口令，\n"
             "但那只是防同机/同网的随手调用，不是公网认证方案）：\n"
-            f"  ssh -L {args.port}:127.0.0.1:{args.port} 用户名@这台机器"
+            f"  ssh -L {args.port}:127.0.0.1:{args.port} 账号@这台机器"
         )
         log("错误: " + message.replace("\n", " | "))
         try:

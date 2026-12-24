@@ -125,7 +125,7 @@ ok(R.__agentFallbacks === undefined, "__agentFallbacks 计数已删除");
   R.approveTool = async () => ({ ok: true, remember: true });
   calls.length = 0;
   ok(await R.handleAgentApproval({ name: "write", arguments: {}, ticket: "tk2" }) === true,
-    "用户允许");
+    "允许");
   eq(calls, [["/api/tools/confirm/decide",
               { ticket: "tk2", allow: true, remember: true }]], "允许也回传");
 

@@ -46,9 +46,9 @@ class StartLlamaTest(unittest.TestCase):
         body = self.text[start:self.text.index("\n}", start)]
         user_at = body.find("systemctl --user is-active")
         system_at = body.find('systemctl is-active "$UNIT_NAME"')
-        self.assertNotEqual(user_at, -1, "应先查用户级单元")
+        self.assertNotEqual(user_at, -1, "应先查 --user 级单元")
         self.assertNotEqual(system_at, -1)
-        self.assertLess(user_at, system_at, "用户级必须排在系统级前面")
+        self.assertLess(user_at, system_at, "--user 级必须排在系统级前面")
 
     def test_activating_has_timeout(self):
         self.assertRegex(self.text, r"UNIT_START_TIMEOUT=\d+")

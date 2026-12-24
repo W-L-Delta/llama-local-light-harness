@@ -94,7 +94,7 @@ class TuneOverviewTest(unittest.TestCase):
         entry = self._matching_entry()
         out, _ = self._overview(entry)
         self.assertFalse(out["stale"])
-        # 用户把卡上的 n_cpu_moe 从 25 改回 30
+        # 操作者把卡上的 n_cpu_moe 从 25 改回 30
         self.INFO["n_cpu_moe"] = 30
         try:
             out2, _ = self._overview(entry)

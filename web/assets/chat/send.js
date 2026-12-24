@@ -86,7 +86,7 @@
     const sel = $("model");
     if (sel) sel.disabled = active;
     if (!active) {
-      // 用户拖选聊天文字后焦点会落到 body；此时抢焦点回输入框会立刻把选区清掉。
+      // 操作者拖选聊天文字后焦点会落到 body；此时抢焦点回输入框会立刻把选区清掉。
       // agent-runs 的 4s 空闲对账（或 2s 快轮询 / focus）都会走这里 → 表现为“选后约 2 秒消失”。
       let selecting = false;
       try {

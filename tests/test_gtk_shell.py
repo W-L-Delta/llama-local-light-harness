@@ -70,7 +70,7 @@ class GtkShellProxyRuntimeTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {"NO_PROXY": "example.com"}, clear=False):
             _load_shell()          # 导入时就会执行一次 _apply_no_proxy_env()
             hosts = os.environ["NO_PROXY"].split(",")
-            self.assertIn("example.com", hosts, "用户自己的 NO_PROXY 不能被覆盖")
+            self.assertIn("example.com", hosts, "操作者自己的 NO_PROXY 不能被覆盖")
             for host in ("127.0.0.1", "localhost", "::1"):
                 self.assertIn(host, hosts)
 

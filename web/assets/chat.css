@@ -255,7 +255,7 @@
      导致中文 `*斜体*` / `***粗斜体***` 结构正确但外观仍是正体。这里只对 em 放开
      style 合成，weight 仍保持 none，避免 Linux 中文合成粗体的叠画问题。 */
   .bub em{font-synthesis:style}
-  /* 工具审批弹窗里的参数/命令：浅色主题下原来是写死的深色背景，黑底黑字（实测反馈） */
+  /* 工具审批弹窗里的参数/命令：浅色主题下原来是写死的深色背景，黑底黑字（实测） */
   .approve-args{white-space:pre-wrap;word-break:break-all;background:var(--sunken);color:var(--text);
     border:1px solid var(--line);border-radius:8px;padding:10px;margin:8px 0 0;
     font:12px/1.55 ui-monospace,Consolas,"Cascadia Code",monospace;max-height:200px;overflow:auto}
@@ -317,7 +317,7 @@
   .tip[hidden]{display:none}
   .interrupted-mark{margin-top:8px;padding-top:6px;border-top:1px dashed var(--line2);
     color:var(--amber);font-size:11.5px;font-family:ui-monospace,Consolas,"Cascadia Code",monospace}
-  /* 代码块「复制」按钮：放在代码块上方单独一行，不再绝对定位压住第一行文字（实测反馈） */
+  /* 代码块「复制」按钮：放在代码块上方单独一行，不再绝对定位压住第一行文字（实测） */
   .code-wrap{margin:8px 0}
   .code-head{display:flex;justify-content:flex-end;align-items:center;gap:6px;margin-bottom:4px}
   .code-wrap pre{margin:0}
@@ -456,7 +456,7 @@
   .fld .rowline input{flex:1}
   .hintx{font-size:11px;color:var(--dim2);margin-top:5px;line-height:1.5}
 #sLlamaHint{word-break:break-all}
-  /* buildSystem 高级区（设置弹窗）：默认展开后与上下字段拉开距离（实测反馈太挤） */
+  /* buildSystem 高级区（设置弹窗）：默认展开后与上下字段拉开距离（实测太挤） */
   #sSysAdv{margin:8px 0 18px}
   #sSysAdv>summary{margin-bottom:8px}
   #sSysAdv .hintx{margin:0 0 10px}

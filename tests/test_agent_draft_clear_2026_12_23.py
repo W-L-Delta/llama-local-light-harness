@@ -172,7 +172,7 @@ class SessionSinkDraftCase(unittest.TestCase):
         self._load("第一句")
         sink = self._sink("第一句")
         sink.append(self._user("第一句"))
-        # 回合中用户又输入了新内容（内存草稿应留）；模拟服务端此时 draft 已更新
+        # 回合中操作者又输入了新内容（内存草稿应留）；模拟服务端此时 draft 已更新
         data = panelsess.load_sessions()
         data["workspaces"][0]["convs"][0]["draft"] = "下一条"
         panelsess.save_sessions(data)

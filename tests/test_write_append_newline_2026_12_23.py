@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """write_file append=true 在末尾没有换行时先补换行。
 
-2026-12-23 用户会话回传：原文件第三行以「。」结尾、末尾无换行，追加
+2026-12-23 回归：原文件第三行以「。」结尾、末尾无换行，追加
 「追加行：验证 append 功能。」后粘成了 `…存活。追加行：验证 append 功能。`。
 根因：旧实现只读最后 1 字节再 `decode("utf-8", "ignore")`；当末字符是多字节
 （中文句号/emoji）时，截出的末字节解码为空串，`if last and …` 被跳过。修复：
@@ -44,7 +44,7 @@ class WriteAppendNewlineTest(unittest.TestCase):
         return (self.ws / name).read_text(encoding="utf-8")
 
     def test_incident_chinese_period_appends_on_new_line(self):
-        # 复现用户原文件：第 3 行以中文句号结尾且无末尾换行
+        # 复现原文件：第 3 行以中文句号结尾且无末尾换行
         raw = "\n".join(BASE_LINES).encode("utf-8")
         self.assertFalse(raw.endswith(b"\n"))
         self._write_raw("tool_test/hello.txt", raw)

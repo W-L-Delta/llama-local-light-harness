@@ -76,7 +76,7 @@ class BuildSystemOverrideTest(unittest.TestCase):
         self.assertIn('$("sSysOverrideText").value = s.sysOverrideText || "";', FILL)
 
     def test_section_has_breathing_room(self):
-        # 实测反馈：按钮和下面「显示行首缩进」贴太紧；默认展开后要和上下字段分开
+        # 实测：按钮和下面「显示行首缩进」贴太紧；默认展开后要和上下字段分开
         self.assertIn("#sSysAdv{margin:8px 0 18px}", CSS)
         self.assertIn("#sSysAdv .rowline{margin-top:10px}", CSS)
 

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""watch / template / notify 三个扩展工具（v0.4 新工具批次，2026-12-23）。
+"""watch / template / notify 三个扩展工具（TLH v0.3.1 / 工具集 v0.5 新工具批次，2026-12-23）。
 
 由 tools.py 门面注册（HANDLERS: watch / template / notify）；本模块不直接改门面：
 - ``_tool_watch``：有界等待 + 快照 diff（不常驻、不写文件；可传 should_stop 提前结束）。

@@ -75,8 +75,8 @@ class FsMkdirBoundaryTest(unittest.TestCase):
         home.mkdir(parents=True)
         # 用假 home 测纯函数，避免依赖 / 修改真实家目录
         self.assertEqual(app._protected_path_reason(home / "llama-workspaces", home), "")
-        self.assertIn("家目录", app._protected_path_reason(home, home))
-        self.assertIn("家目录", app._protected_path_reason(home.parent, home))
+        self.assertIn("主目录", app._protected_path_reason(home, home))
+        self.assertIn("主目录", app._protected_path_reason(home.parent, home))
 
     def test_system_dirs_rejected(self):
         if os.name == "nt":

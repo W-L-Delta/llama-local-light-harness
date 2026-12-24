@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""watch / template / notify 工具单元测试（v0.4 新工具批次，2026-12-23）。
+"""watch / template / notify 工具单元测试（TLH v0.3.1 / 工具集 v0.5 新工具批次，2026-12-23）。
 
-全部用临时工作区与临时 DATA_DIR；系统通知一律 patch 掉，不真弹窗、不碰用户数据。
+全部用临时工作区与临时 DATA_DIR；系统通知一律 patch 掉，不真弹窗、不碰本机数据。
 """
 import base64
 import json

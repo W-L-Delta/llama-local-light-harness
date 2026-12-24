@@ -474,7 +474,7 @@ def recommend_card(payload: dict) -> dict:
                                  system_room_gb=ram_reserve_gb)
         if moe_ram["ram_total_mb"] and moe_ram["ram_spill_mb"] > 0:
             notes.append(
-                "CPU 侧专家约 %.1f GB，超出内存余量（总内存 − 当前占用 − %g GB 用户预留）约 %.1f GB："
+                "CPU 侧专家约 %.1f GB，超出内存余量（总内存 − 当前占用 − %g GB 操作者预留）约 %.1f GB："
                 "超出部分会走 mmap/SSD 页缓存，速度会明显变慢"
                 % (moe_ram["experts_ram_mb"] / 1024.0, ram_reserve_gb,
                    moe_ram["ram_spill_mb"] / 1024.0))

@@ -282,23 +282,23 @@ class HttpTransport:
             with response:
                 while True:
                     if signal is not None and signal.aborted:
-                        raise StreamAborted("用户取消", 0)
+                        raise StreamAborted("操作者取消", 0)
                     try:
                         chunk = _read_chunk(response, READ_SIZE)
                     except (socket.timeout, TimeoutError) as exc:
                         if signal is not None and signal.aborted:
-                            raise StreamAborted("用户取消", 0) from exc
+                            raise StreamAborted("操作者取消", 0) from exc
                         raise StreamInterrupted("上游读超时", 0) from exc
                     except (ConnectionError, OSError, ValueError,
                             http.client.HTTPException) as exc:
                         # IncompleteRead 属于 HTTPException 而非 OSError（审计 2026-12-19 #3）：
                         # 上游声明了长度却少发字节时也要按断流契约收尾，不能穿透成内部错误。
                         if signal is not None and signal.aborted:
-                            raise StreamAborted("用户取消", 0) from exc
+                            raise StreamAborted("操作者取消", 0) from exc
                         raise StreamInterrupted(f"上游断流：{_reason(exc)}", 0) from exc
                     if not chunk:
                         if signal is not None and signal.aborted:
-                            raise StreamAborted("用户取消", 0)
+                            raise StreamAborted("操作者取消", 0)
                         # HTTPResponse.read1 在 Content-Length 未读满就 EOF 时会返回 b"" 而不是
                         # 抛 IncompleteRead；这里显式检查剩余长度，避免把截断流当成正常完成。
                         remaining = getattr(response, "length", None)

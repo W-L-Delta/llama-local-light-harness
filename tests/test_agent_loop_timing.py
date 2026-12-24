@@ -71,7 +71,7 @@ class TimingCase(unittest.TestCase):
         meta = t.meta(21)
         self.assertAlmostEqual(meta["spd"], 53.8, places=1)
         self.assertEqual(meta["ttft"], 120, "首字延迟也用上游的 prompt_ms")
-        self.assertEqual(meta["ms"], 1000, "ms 仍是本轮墙钟（用户感知的等待）")
+        self.assertEqual(meta["ms"], 1000, "ms 仍是本轮墙钟（操作者感知的等待）")
 
     def test_tool_execution_time_is_not_in_the_round_timing(self):
         """工具执行发生在"上一轮"里，最后一轮计时从新一轮开始算。
@@ -115,7 +115,7 @@ class TimingCase(unittest.TestCase):
 
     def test_abort_still_records_elapsed_time(self):
         session = FakeSession()
-        t = FakeTransport([[delta("半截"), StreamAborted("用户取消", 0)]])
+        t = FakeTransport([[delta("半截"), StreamAborted("操作者取消", 0)]])
         _, _, session = run(t, session=session)
         self.assertEqual(session.messages[-1]["interrupted"], True)
         self.assertGreaterEqual(session.messages[-1]["meta"]["ms"], 1)

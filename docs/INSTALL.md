@@ -1,6 +1,6 @@
 # 安装指南（Windows / Linux）
 
-> 当前版本 v0.3.0。安装器的内部契约（共享资产清单 `scripts/llama-assets.json`、SHA-256 校验规则、
+> 当前版本 v0.3.1。安装器的内部契约（共享资产清单 `scripts/llama-assets.json`、SHA-256 校验规则、
 > 退出码、降级策略）在 [INSTALL-CONTRACT.md](INSTALL-CONTRACT.md)；本文只讲怎么装和怎么用。
 
 ## 发行包与入口
@@ -9,8 +9,8 @@ Windows 与 Linux 发行包**仍然分开**。v0.3.0 起资产统一用 `TLH-` �
 
 | 资产 | 适用 | 说明 |
 |---|---|---|
-| `TLH-v0.3.0-win.zip` | Windows 10/11 x64 | 源码包：按下面步骤让 `setup.ps1` 检查环境、准备依赖并编译外壳；需要 Python 3.10+、WebView2 Runtime 和 llama.cpp |
-| `TLH-v0.3.0-linux.zip` | Linux（`linux` 分支） | 安装源码包：带 `install-linux.sh`、`setup-linux.sh`、systemd 单元与桌面入口；依赖系统 Python 与 systemd |
+| `TLH-v0.3.1-win.zip` | Windows 10/11 x64 | 源码包：按下面步骤让 `setup.ps1` 检查环境、准备依赖并编译外壳；需要 Python 3.10+、WebView2 Runtime 和 llama.cpp |
+| `TLH-v0.3.1-linux.zip` | Linux（`linux` 分支） | 安装源码包：带 `install-linux.sh`、`setup-linux.sh`、systemd 单元与桌面入口；依赖系统 Python 与 systemd |
 
 两个安装器共用 `scripts/llama-assets.json` 的资产选择规则；完整性/下载失败采用**降级**而不是强行崩溃
 （校验失败仍 fail-closed）；完整规则见 [INSTALL-CONTRACT.md](INSTALL-CONTRACT.md)。模型权重不随包发布。
@@ -78,14 +78,14 @@ powershell -ExecutionPolicy Bypass -File scripts\register-keepalive.ps1
 
 ## Linux（`linux` 分支）
 
-Linux 上没有 WinForms 外壳。安装脚本装的是 **浏览器入口 + systemd 用户服务**；仓库里还带一个可选的 GTK 外壳（不会被安装脚本自动启用）：
+Linux 上没有 WinForms 外壳。安装脚本装的是 **浏览器入口 + systemd `--user` 服务**；仓库里还带一个可选的 GTK 外壳（不会被安装脚本自动启用）：
 
 | 组件 | Windows | Linux |
 |---|---|---|
 | 对话界面 | 原生窗口 | 浏览器打开 `127.0.0.1:8090/chat`（或用可选 GTK 外壳） |
 | 控制台 | 程序内双面板，可浮出 | 浏览器新标签；GTK 外壳内是双面板 + 可浮出 |
 | 起服务 | `start-llama.ps1` | `start-llama.sh` |
-| 保活 | 计划任务（3 分钟） | systemd 用户 `tlh-keepalive.timer`（每 3 分钟 `start-llama.sh --ensure`）；`tlh-server` 本身不自动重启 |
+| 保活 | 计划任务（3 分钟） | systemd `--user` `tlh-keepalive.timer`（每 3 分钟 `start-llama.sh --ensure`）；`tlh-server` 本身不自动重启 |
 
 最省事：一条命令完成 clone + setup（参数会透传，例如 `| bash -s -- --backend vulkan`）：
 
@@ -104,7 +104,7 @@ git clone -b linux --depth 1 https://github.com/W-L-Delta/llama-local-light-harn
 ```
 
 `setup-linux.sh` 会检测显卡（NVIDIA / AMD / Vulkan / CPU）→ 下载对应 llama.cpp 预编译包
-（强制校验 SHA-256）→ 生成配置 → 安装 systemd 用户服务与桌面入口。
+（强制校验 SHA-256）→ 生成配置 → 安装 systemd `--user` 服务与桌面入口。
 
 ### 国内网络（GitHub 直连不通）
 
@@ -171,7 +171,7 @@ systemctl --user start tlh-server   # 起推理服务（也可以等 tlh-keepali
 systemctl --user status tlh-server  # 状态；换模型 / 改启动参数后 restart
 ```
 
-> 服务由 systemd 用户单元 `tlh-server` 管着，**不要**再手动跑 `./scripts/start-llama.sh` 起服务：
+> 服务由 systemd `--user` 单元 `tlh-server` 管着，**不要**再手动跑 `./scripts/start-llama.sh` 起服务：
 > 两份进程会抢 8080，`tlh-keepalive.timer` 每 3 分钟 `--ensure` 检查时还会把它拉起来。换模型用控制台的「应用并重启」，
 > 或 `systemctl --user restart tlh-server`；脚本的 `--stop/--switch/--restart` 在单元 active 时
 > 也已经改走 systemd。

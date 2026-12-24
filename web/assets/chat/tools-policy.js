@@ -77,7 +77,7 @@
   // ---------------- 信任等级：问不问 / 每个工具每轮能用几次 ----------------
   // 工具分类只有一份：/api/tools 的 catalog 带 kind，这里不再自己维护映射
   // （两份映射漂移过，前端与后端对同一个工具判成不同类别）。
-  const KIND_LABEL = { read: "读取", write: "写入", delete: "删除", move: "移动", exec: "执行命令", background: "后台任务", web: "联网", http: "HTTP 请求", ask: "向用户提问", other: "其它" };
+  const KIND_LABEL = { read: "读取", write: "写入", delete: "删除", move: "移动", exec: "执行命令", background: "后台任务", web: "联网", http: "HTTP 请求", ask: "向操作者提问", other: "其它" };
   const KIND_RISK = { read: "low", write: "mid", delete: "high", move: "high", exec: "high", background: "high", web: "mid", http: "high", ask: "low", other: "mid" };
   const RISK_LABEL = { high: "高危", mid: "中等风险", low: "低风险" };
   const TRUST_LABEL = { conservative: "保守", standard: "标准", lenient: "宽松", custom: "自定义" };

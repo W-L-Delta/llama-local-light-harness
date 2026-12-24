@@ -503,7 +503,7 @@ def _undo_impl(workspace, conv, checkpoint_id) -> dict:
     conv_id = str(conv or "").strip()
     ws_text = str(workspace or "").strip()
     if not conv_id:
-        return {"ok": False, "error": "缺少会话标识（_conv）", "hint": "该工具只能通过面板会话调用：请让用户在聊天里重试"}
+        return {"ok": False, "error": "缺少会话标识（_conv）", "hint": "该工具只能通过面板会话调用：请让操作者在聊天里重试"}
     if not ws_text:
         return {"ok": False, "error": "缺少工作区", "hint": "请先在聊天顶栏选择工作区"}
     ws_key = _workspace_key(ws_text)

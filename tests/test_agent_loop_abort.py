@@ -52,7 +52,7 @@ class AbortBeforeStartCase(unittest.TestCase):
 class AbortCase(unittest.TestCase):
     def test_abort_keeps_partial_answer(self):
         session = FakeSession()
-        t = FakeTransport([[delta("半截"), StreamAborted("用户取消", 0)]])
+        t = FakeTransport([[delta("半截"), StreamAborted("操作者取消", 0)]])
         events, _, session = run(t, session=session)
         done = events[-1]
         self.assertEqual(done.finish_reason, "abort")
@@ -61,7 +61,7 @@ class AbortCase(unittest.TestCase):
         self.assertTrue(session.messages[-1]["interrupted"])
 
     def test_abort_before_any_content_still_writes_placeholder(self):
-        t = FakeTransport([[StreamAborted("用户取消", 0)]])
+        t = FakeTransport([[StreamAborted("操作者取消", 0)]])
         events, _, _ = run(t)
         done = events[-1]
         self.assertEqual(done.finish_reason, "abort")
@@ -98,7 +98,7 @@ class AbortCase(unittest.TestCase):
     def test_cancelled_execution_gets_placeholders(self):
         t = FakeTransport([[StreamEnd(finish_reason="tool_calls",
                                       tool_calls=[call("c1"), call("c2", args="{}")])]])
-        ex = FakeExecutor([ExecutionCancelled("用户取消")])
+        ex = FakeExecutor([ExecutionCancelled("操作者取消")])
         session = FakeSession()
         events, _, session = run(t, executor=ex, session=session, tools=TOOLS)
         results = [e for e in events if e.type == "tool.result"]
