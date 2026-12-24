@@ -382,7 +382,7 @@ fi
 # --no-service 只跳过 systemd 单元，桌面入口照装；要连入口一起跳过用 --no-desktop。
 # 旧版把两者绑在同一个开关上，`--no-service` 会把桌面图标也跳过，和帮助文案不符。
 if [ "$DRY" = "0" ] && { [ "$INSTALL_SERVICE" = "1" ] || [ "$INSTALL_DESKTOP" = "1" ]; }; then
-  step 4 "安装 systemd 用户服务与桌面入口"
+  step 4 "安装 systemd --user 服务与桌面入口"
 
   if [ "$INSTALL_SERVICE" = "1" ]; then
     # 个人级单元目录与 start-llama.sh、panel/core/systemd.py 用同一规则：XDG_CONFIG_HOME 优先
