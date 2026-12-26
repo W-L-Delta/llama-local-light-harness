@@ -8,7 +8,7 @@
 |---|---|
 | [INSTALL.md](INSTALL.md) | Windows / Linux 安装、发行包、依赖、国内镜像、手动步骤、保活 |
 | [USAGE.md](USAGE.md) | 功能详解、联网策略、多模型常驻、快捷键、隐私与安全、外观、已知限制 |
-| [CONFIG.md](CONFIG.md) | `llama.conf.ini` 各段与键、采样、MoE / MTP / Engram、自动精调、环境变量 |
+| [CONFIG.md](CONFIG.md) | `llama.conf.ini` 各段与键、采样、MoE / 草稿头（MTP / DSpark）/ Engram、自动精调、环境变量 |
 | [TOOLS.md](TOOLS.md) | 模型可调用的工具清单、权限与信任、审批与提醒 |
 | [release-notes-v0.3.1.md](release-notes-v0.3.1.md) | v0.3.1 发布说明 |
 | [release-notes-v0.3.0.md](release-notes-v0.3.0.md) | v0.3.0 发布说明（历史） |

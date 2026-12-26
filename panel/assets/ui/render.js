@@ -128,7 +128,7 @@
       const meta = missing
         ? T("原文件不在磁盘上：{file} · 请改配置里的路径或删除这张卡", { file: esc(String(m.file || "").split(/[\\/]/).pop()) })
         : fmtGB(totalBytes) + " · ctx " + fmtNum(m.ctx) + " · ngl " + m.ngl;
-      // 卡详情四分量（主干 / Engram / MTP / 投影）与合计；只对带附件的卡展开
+      // 卡详情四分量（主干 / Engram / 草稿头 / 投影）与合计；只对带附件的卡展开
       const partLine = (!missing && (m.engram_present || (m.mtp_size || 0) > 0 || (m.mmproj_size || 0) > 0))
         ? `<div class="m-parts">${[
             esc(T("主干 {quant} {gb} GB", {
@@ -138,7 +138,7 @@
             esc(T("Engram {quant} {gb} GB", {
               quant: m.engram_quant || "?", gb: partGB(m.engram_size),
             })),
-            esc(T("MTP {gb} GB", { gb: partGB(m.mtp_size) })),
+            esc(T("草稿头 {gb} GB", { gb: partGB(m.mtp_size) })),
             esc(T("投影 {gb} GB", { gb: partGB(m.mmproj_size) })),
             esc(T("合计 {gb} GB", { gb: partGB(totalBytes) })),
           ].join(" · ")}</div>`

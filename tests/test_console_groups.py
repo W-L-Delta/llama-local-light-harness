@@ -71,16 +71,17 @@ class ConsoleGroupsTest(unittest.TestCase):
             self.assertIn(f'id="{ident}"', advanced)
         self.assertIn("高级采样", g)
 
-    def test_files_card_owns_model_mmproj_mtp_and_engram_in_order(self):
+    def test_files_card_owns_model_mmproj_draft_head_and_engram_in_order(self):
         g = from_id("filesCard", "harnessGroup")
         ids = ["modelFileItem", "mmprojItem", "mtpItem", "engramItem"]
         for ident in ids:
             self.assertIn(f'id="{ident}"', g)
         self.assertEqual([g.index(f'id="{ident}"') for ident in ids],
                          sorted(g.index(f'id="{ident}"') for ident in ids))
-        # MTP 文件 + 全部 MTP 关联参数紧跟 MTP 行，不再散落在普通参数组
+        # 草稿头文件 + 类型选择 + 全部草稿头关联参数紧跟 mtpItem 行，不再散落在普通参数组
         mtp = g[g.index('id="mtpItem"'):g.index('id="engramItem"')]
-        for ident in ("mtpModel", "draftThreads", "draftThreadsBatch", "draftNMax", "draftNMin"):
+        for ident in ("draftType", "draftTypeHint", "mtpModel", "draftThreads",
+                      "draftThreadsBatch", "draftNMax", "draftNMin"):
             self.assertIn(f'id="{ident}"', mtp)
         mm = g[g.index('id="mmprojItem"'):g.index('id="mtpItem"')]
         self.assertIn('id="vision"', mm)

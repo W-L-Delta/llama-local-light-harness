@@ -38,7 +38,7 @@ CUR = {"parallel": 1, "flash_attn": True, "vision": False, "web": False,
        "extra_args": ""}
 
 
-def _info(mtp=False, mtp_size_mb=0, size_mb=MODEL_MB):
+def _info(mtp=False, mtp_size_mb=0, size_mb=MODEL_MB, draft_type="mtp"):
     return {
         "path": "", "label": "Qwen4", "file": "q.gguf", "quant": "Q4_K_M",
         "ngl": LAYERS, "ctx": 8192, "ctk": "q8_0", "ctv": "q8_0",
@@ -46,6 +46,7 @@ def _info(mtp=False, mtp_size_mb=0, size_mb=MODEL_MB):
         "size": int(size_mb * MIB), "weights_size": int(size_mb * MIB),
         "engram_present": False, "engram_size": 0, "engram_mode": "",
         "mtp": bool(mtp), "mtp_size": int(mtp_size_mb * MIB),
+        "draft_type": draft_type,
     }
 
 
@@ -69,6 +70,15 @@ class RecommendCardMtpTest(unittest.TestCase):
                                DRAFT_MB, delta=1)
         self.assertTrue(any("MTP" in n and str(DRAFT_MB) in n for n in on["notes"]),
                         on["notes"])
+
+    def test_dspark_draft_counts_with_dspark_note(self):
+        off = self._rec(_info(False, DRAFT_MB, draft_type="dspark"))
+        on = self._rec(_info(True, DRAFT_MB, draft_type="dspark"))
+        self.assertEqual(off["budget"]["mtp_mb"], 0)
+        self.assertEqual(on["budget"]["mtp_mb"], DRAFT_MB)
+        self.assertTrue(any("DSpark" in n and str(DRAFT_MB) in n
+                            and "已计入推荐预算" in n for n in on["notes"]), on["notes"])
+        self.assertFalse(any("DSpark" in n for n in off["notes"]), off["notes"])
 
     def test_builtin_mtp_head_without_a_file_adds_nothing(self):
         on = self._rec(_info(True, 0))
@@ -124,11 +134,14 @@ class MtpRecommendationUiTest(unittest.TestCase):
         form = (ROOT / "panel" / "assets" / "ui" / "render-form.js").read_text(encoding="utf-8")
         en = console_en()
         rec = (ROOT / "panel" / "assets" / "ui" / "recommend.js").read_text(encoding="utf-8")
+        render = (ROOT / "panel" / "assets" / "ui" / "render.js").read_text(encoding="utf-8")
         doc = (ROOT / "docs" / "ARCHITECTURE.md").read_text(encoding="utf-8")
-        self.assertIn("MTP 开启时一键推荐计入", form)
+        self.assertIn("草稿头开启时一键推荐计入", form)
         self.assertNotIn("一键推荐未计入", form)
-        self.assertIn('"草稿文件额外占约 {gb} GB 显存/内存；MTP 开启时一键推荐计入":', en)
-        self.assertIn('" + MTP {mb}"', en)
+        self.assertIn('"草稿头文件额外占约 {gb} GB 显存/内存；草稿头开启时一键推荐计入":', en)
+        self.assertIn('" + 草稿头 {mb}"', en)
+        self.assertIn('"草稿头 {gb} GB"', en)
+        self.assertIn("草稿头 {gb} GB", render)
         self.assertIn("b.mtp_mb", rec)
         self.assertIn("budget.mtp_mb", doc)
 

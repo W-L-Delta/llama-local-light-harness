@@ -40,6 +40,7 @@ PARAM_APPLIES = {
     "mmproj": RESTART,          # 视觉投影（以及那张卡的 vision 开关）
     "mtp": RESTART,
     "mtp_model": RESTART,
+    "draft_type": RESTART,          # 草稿头类型 mtp | dspark（--spec-type）；改完要重启
     "draft_threads": RESTART,       # W7-06：-td 草稿线程；空 = 跟随
     "draft_threads_batch": RESTART, # W7-06：-tbd 草稿批处理；空 = 跟随草稿线程
     "draft_n_max": RESTART,         # W7-06：--spec-draft-n-max；默认 2

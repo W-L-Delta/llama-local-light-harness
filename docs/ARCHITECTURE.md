@@ -82,7 +82,7 @@ extra_args = --cpu-moe
   `n_gpu_layers` / `ctx_size` / `cache_type_k` / `cache_type_v` / `flash_attn` → `[gpu]`；
   `threads` / `threads_batch` / `batch_size` / `ubatch_size` / `cont_batching` / `parallel` /
   `n_cpu_moe` → `[server]`；采样键 → `[sampling]`；卸载布尔项（`no_kv_offload` 等）→ `[server]`。
-- `mtp` / `mtp_model` / `extra_args` / `reasoning_format` / `draft_*` / `max_tokens` / `engram_*`
+- `mtp` / `mtp_model` / `draft_type` / `extra_args` / `reasoning_format` / `draft_*` / `max_tokens` / `engram_*`
   一律只读各自卡段（base 读 `[gpu]`），**不回落** `[gpu]`。
 - `[vision] enabled` 是视觉投影的全局默认，卡段 `vision` 可覆盖；自建卡即使
   `[vision] enabled=true`，没有自己卡段的 `mmproj` 时也不借用 base 的 `[model] mmproj`。
@@ -141,41 +141,31 @@ llama.cpp 支持把一个大模型拆成 *-00001-of-00002.gguf / *-00002-of-0000
 - Windows 外壳用 `Global\TLH.Shell` 命名 Mutex 做单实例（W4-25）；第二次启动
   只把已有主窗口恢复（若最小化）并前置，然后自行退出
 
-### MTP 与 extra_args（按卡）
+### 草稿头（MTP / DSpark）与 extra_args（按卡）
 
-两样都是「这一个模型卡自己的启动参数」，写在卡段里（base 是 `[gpu]`）：
+两者都是「这一个模型卡自己的启动参数」，写在卡段里（base 是 `[gpu]`）。MTP 与 DSpark 都是草稿头、互斥；TLH 把「文件 + 开关」合并成一套草稿头：**一个开关 `mtp`（历史键名）、一个类型 `draft_type`（`mtp` 默认 / `dspark`）、一个共享草稿头文件 `mtp_model`（历史键名）**——`mtp` / `mtp_model` 现在分别表示「草稿头开关」「草稿头文件」，不再只指 MTP。
 
 ```ini
 [qwen4]
+draft_type = dspark
 mtp = true
-mtp_model = C:\Temp\Qwen4-35B-A3B\mtp-Qwen4-35B-A3B-Q4_K_M.gguf
+mtp_model = D:\Models\Qwen3.5-0.8B-DSpark.gguf
+draft_n_max = 7
 extra_args = --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU
 ```
 
-- `mtp = true` 时启动器追加 `--spec-type draft-mtp --spec-draft-n-max <draft_n_max>`；
-  默认 `draft_n_max = 2`（旧版固定值；填 3 即 llama.cpp 当前默认）。**不带 `mtp_model` 合法
-  （B-06 内置 MTP）**：只发 `--spec-type draft-mtp`，用模型内置 MTP 头；配了 `mtp_model`
-  才再加 `--spec-draft-model <path>`（Qwen4 的独立 MTP 文件）。写了 `mtp_model` 但文件不存在时，
-  启动器跳过 MTP 并在日志里提示（不让服务直接起不来）；新建卡与 `/api/apply` 则会校验草稿文件
-  并直接拒绝。
-- W7-06 草稿参数按卡：`draft_threads` → `--threads-draft`（空 = 跟随 `--threads`）；
-  `draft_threads_batch` → `--threads-batch-draft`（空 = 跟随草稿线程）；
-  `draft_n_min` → `--spec-draft-n-min`（空 = 不传，llama.cpp 默认 0）；`draft_n_max`
-  → `--spec-draft-n-max`（空 = 2）；只在 `mtp = true` 时发出，`extra_args` 仍最后追加并覆盖。
-  `mtp` / `mtp_model` / `draft_*` 都只读各自卡段（base 读 `[gpu]`），自建卡不回落 `[gpu]`（B-02）。
-- `extra_args` 原样拼在命令行末尾（在 `[extra] args` 之后），最后出现的参数生效
-- 控制台右栏「参数」模块里能直接改这些项，保存走 `/api/apply`，会重启该模型；
-  `/api/apply` 对 `mtp` / `mtp_model` / `extra_args` 改为**带键才写**（B-10）：只改 ngl/ctx 的
-  最小请求不会清掉卡上原有 MTP / 草稿文件 / `extra_args`，冲突检测按生效值进行。
-  `build_models` 同时下发 `mtp/mtp_ok/mtp_size` 与 `draft_threads` /
-  `draft_threads_batch` / `draft_n_max` / `draft_n_min`；一键推荐在 `mtp = true` 且配了
-  独立草稿文件时按 `mtp_size` 全额预留显存（`recommend_card` 的 `budget.mtp_mb` /
-  `peak_mb`，底层 `need_mb(..., draft_mb=)`；默认 `--spec-draft-ngl auto` 跟主模型
-  上卡，所以保守按全部上卡算；草稿文件存在但 MTP 未开启则不计）。实例显存粗估也按同一口径计入
-  （「调参参考」卡已从界面删除，`/api/tuning-reference` 后端建议接口仅保留，当前无前端轮询）。
-- 新建卡弹窗把 `mtp-*.gguf` 标记成草稿文件、不进主模型下拉；后端也拒绝把它当主模型。
-  新建卡允许 `mtp_on=true` 且不带草稿文件（内置 MTP，B-06）；没有草稿文件时不再报
-  「请先选择 MTP 草稿文件」
+- 实现集中在 `panel/core/drafthead.py`（`DRAFT_TYPES = ("mtp", "dspark")`、`normalize_draft_type`、`default_draft_n_max`、`looks_like_draft_head_name`、`is_dspark_filename`）；`core/gguf.py::gguf_meta` 增读 `draft_block_size`（`dflash.block_size`，兼容 `dspark.block_size`，读不到 0）；`extra_args.py` 的草稿参数标签统一为「草稿头」。
+- 启动器（`scripts/start-llama.ps1`；Linux 的 `scripts/start-llama.sh` 同逻辑）按生效类型追加 `--spec-type draft-mtp` / `--spec-type draft-dspark`；草稿头文件存在才发 `--spec-draft-model <path>`。
+  - **MTP**：`mtp = true` 不带 `mtp_model` 合法（B-06 内置 MTP 头，只发 `--spec-type draft-mtp`）；指向独立 MTP 文件（Qwen4 的 `mtp-*.gguf`）时发 `--spec-draft-model`，外置覆盖内置。
+  - **DSpark**：必须有 `.gguf` 草稿头文件（如 `*-DSpark.gguf`；建议保留 bf16、不量化），无文件不能启用（可保持关闭状态保存）。开启草稿头时，启动器遇到 `draft_type=dspark` 且文件为空/缺失会警告并跳过整段草稿头参数（不发 `--spec-type`）；新建卡与 `/api/apply` 直接 400 `DSpark 草稿头需要选择草稿头文件（.gguf）`。DSpark 且最终 `draft_n_max == 2` 时只提示按 block size 调整，不拒绝启动。
+- `draft_n_max` 默认按类型：面板读侧与 `/api/apply` 下，MTP 仍为 `2`（旧版固定值；填 3 即 llama.cpp 当前默认）；DSpark 优先读草稿头 GGUF 的 `dflash.block_size`，读不到用 `7`。启动器读配置时，空值 MTP 用 `2`、DSpark 用 `7`（UI 通常已保存具体 block size）。该值应等于草稿头 block size（Qwen3 系常见 7；DeepSeek 等可能 5），新版 llama.cpp 会 clamp 到 block size。新建卡带 DSpark 文件时按读到的 block size 写 `draft_n_max`；控制台切换类型/识别文件时自动带出默认值（手动改过则保留）。
+- 草稿参数按卡（W7-06）：`draft_threads` → `--threads-draft`（空 = 跟随 `--threads`）；`draft_threads_batch` → `--threads-batch-draft`（空 = 跟随草稿线程）；`draft_n_min` → `--spec-draft-n-min`（空 = 不传，llama.cpp 默认 0）；`draft_n_max` → `--spec-draft-n-max`（配置空值：启动器 MTP 2 / DSpark 7；面板默认 MTP 2 / DSpark block size 否则 7）；只在草稿头开启时发出，`extra_args` 仍最后追加并覆盖。`mtp` / `mtp_model` / `draft_type` / `draft_*` 都只读各自卡段（base 读 `[gpu]`），自建卡不回落 `[gpu]`（B-02）。
+- 写了 `mtp_model` 但文件不存在：启动器跳过整段草稿头并在日志里提示（不让服务直接起不来）；面板读侧按未开启处理。新建卡与 `/api/apply` 会校验草稿文件并拒绝，错误统一为 `草稿头文件不存在或不是 .gguf：<path>`；新建卡还会拒绝把投影/Engram 附件当草稿头（`这看起来是投影/Engram 附件，不能当草稿头文件：<rel>`）。
+- `extra_args` 原样拼在命令行末尾（在 `[extra] args` 之后），最后出现的参数生效。
+- 控制台右栏「文件」模块直接改这些项（`#draftType` 选类型 + `#mtp` 开关 + `#mtpModel` 共享文件 + 草稿线程/批处理/token 上下限），保存走 `/api/apply`，会重启该模型。`/api/apply` 的 `mtp` / `mtp_model` / `draft_type` / `extra_args` 为**带键才写**（B-10）：只改 ngl/ctx 的最小请求不会清掉卡上原有草稿头开关 / 类型 / 草稿文件 / `draft_*` / `extra_args`，冲突检测按生效值进行。`draft_type` 只允许 `mtp` / `dspark`，非法返回 400 `草稿头类型只能是 mtp / dspark：<raw>`；生效类型取 payload（带键）否则卡上现值否则 `mtp`；DSpark 开启而无草稿文件返回 400；生效默认 `draft_n_max` 参与 min<=max 校验。
+- `build_models` 同时下发 `mtp/mtp_wanted/mtp_ok/mtp_size`、`draft_type`、`draft_block_size` 与 `draft_threads` / `draft_threads_batch` / `draft_n_max` / `draft_n_min`。`mtp` 是生效状态：MTP = `wanted && (无文件 || 文件存在)`，DSpark = `wanted && 文件存在`；`draft_n_max` 配置为空时按类型给默认（MTP 2；DSpark block/7）。一键推荐在 `mtp = true` 且配了独立草稿文件时按 `mtp_size` 全额预留显存（`recommend_card` 的 `budget.mtp_mb` / `peak_mb`，底层 `need_mb(..., draft_mb=)`；默认 `--spec-draft-ngl auto` 跟主模型上卡，所以保守按全部上卡算；草稿文件存在但草稿头未开启则不计；DSpark 也走 `mtp=true` + `mtp_size`；内置 MTP 头无文件不计）。实例显存粗估也按同一口径计入（「调参参考」卡已从界面删除，`/api/tuning-reference` 后端建议接口仅保留，当前无前端轮询）。调参备注按类型：MTP 保持含「MTP」的说明；DSpark 显示 `DSpark 草稿头约占 <n> MiB 显存（已计入推荐预算）`。
+- 扫描与主模型排除：`modelcards_scan._gguf_entry` 把文件名含 `dspark` 的 `.gguf` 与旧 MTP 规则一样视为草稿头附件（`"mtp": true`，并加 `"dspark": is_dspark`）；主模型下拉过滤 `f.mtp`；新建/更换主模型拒绝草稿头文件（MTP 或 DSpark），错误 `这是草稿头文件，不能当主模型（MTP / DSpark）`。文件选择器标题改为「选择草稿头文件」（kind 仍 `mtp`）。
+- 新建卡弹窗（`render-card.js`）统一用草稿头文案：`草稿头文件（可选，DSpark 需选）`、`启用草稿头`、`不使用草稿头`，新增类型选择 `#nmDraftType`（MTP / DSpark）。`mtp_on=true` 不带草稿文件合法（内置 MTP，B-06）；DSpark 选到文件后才能启用、无文件时提示 `DSpark 需要选择草稿头文件`；自动配对命中 DSpark 文件时自动切到 DSpark；submit payload 带 `draft_type`；`draft_type` 只在带键时写，旧 payload 行为不变。
 
 ### Engram（按卡，B-07）
 
@@ -424,7 +414,7 @@ AI 还在回答时，操作者继续输入并点发送（或 Ctrl+Enter）不会
 
 - **结构**（`panel/ui.html`）：仍保留全部既有控件 id / classic script 绑定 / 保存接口，只重排 DOM 与新增分组边界。左栏 = `modelsCard → statusGroup(statusCard + testCard) → permsGroup(trustCard) → lookCard`；右栏 = `applyBar → paramsCard → filesCard → harnessGroup( requestCard + sandboxCard )`；`diagGroup` 诊断全宽放最后。`lookCard` 现在标题「个性化设置」、不折叠，末尾持有 `sModelPrompt` 表单；`requestCard` 只剩联网/摘要，再加原 `maxRoundsRow`；`sandboxCard` 从旧权限组搬到右下折叠区。`sandbox.js/render-card.js/ctl.py/executor.py/sandbox engine` 里提示旧位置「权限与外观」的文案已改成「信任与权限」或「harness 功能（全局）」。
 - **参数模块**：`paramSwitches`（`.switch-grid` 的 `.switch-cell`：fa/contBatching/noKvOffload/noOpOffload/mlock/noMmap，以及 MoE 的 cpuMoe）、`paramSelects`（ctk/ctv）、`paramNumerics`（ngl/ctx/sThinkMax/threads,parallel,threadsBatch/batchSize,ubatchSize，以及 MoE nCpuMoe/moeCacheMib/moeCacheCpuShare）→ `advancedStartup`（默认装 MoE 字段，非 MoE 模型时显示）→ 分割线 → `paramSampling`（`.sampling-main` 固定 6 项 sTemp/sTopP/sTopK/sMinP/sPres/sRep；其余采样全在同卡后一个 `details.advanced` 里）→ 分割线 → `paramExtra`（extraArgs）。`render-form.js::arrangeModelSpecificFields(m)` 在 `fillFormValues` 末尾按 `m.experts>0` 把 `#moeSwitchField`/`#moeNumericField` 节点在 `#switchFields`/`#numericFields` 与 `#advancedStartupFields` 间移动（同一 DOM 节点，无重复 id），并切换 `#advancedStartup.hidden`。其他模型条件项沿用此模式。
-- **文件模块**：`filesCard` 拥有 `modelFileItem`（模型文件 + 自动发现）、`mmprojItem`（mmprojFile + vision 开关/visionHint + btnAutoMmproj/保存投影）、`mtpItem`（mtp 开关 + mtpModel + mtpHint/mtpVramHint + draftThreads/draftThreadsBatch/draftNMax/draftNMin）、`engramItem`（engramMode/engramPath/清空/保存/engramStatus）。MTP/Engram 的内置优先、外置覆盖语义与启动器代码不变；视觉仅认真实 mmproj，不做内置探测。
+- **文件模块**：`filesCard` 拥有 `modelFileItem`（模型文件 + 自动发现）、`mmprojItem`（mmprojFile + vision 开关/visionHint + btnAutoMmproj/保存投影）、`mtpItem`（草稿头：mtp 开关 + draftType/draftTypeHint + mtpModel + mtpHint/mtpVramHint + draftThreads/draftThreadsBatch/draftNMax/draftNMin）、`engramItem`（engramMode/engramPath/清空/保存/engramStatus）。草稿头合并为一套开关（`mtp`，旧键名）+ 类型（`#draftType` / `draft_type`）+ 共享文件（`mtp_model`，旧键名）：MTP 可留空（内置头）或选独立文件，DSpark 必须选 `.gguf` 草稿头；文件（浏览/自动发现/手填）名字含 `dspark` 时自动切到 DSpark；切换类型/识别文件时，若 `draftNMax` 未被手动改过则自动带出默认（MTP 2；DSpark 读 block size 否则 7），手动改过则保留输入；`mtpHint` / `draftTypeHint` 按当前类型与文件状态更新，`mtpVramHint` 用通用「草稿头」文案。Engram 的内置优先、外置覆盖语义与启动器代码不变；视觉仅认真实 mmproj，不做内置探测。
 - **harness 功能（全局）**：`<details id="harnessGroup">` 默认关闭（无 open），`summary.group-head` 含 `#harnessNet/#harnessSum/#harnessRounds`（`render-form.js::refreshHarnessSummary`，`render.js::refresh` 每次轮询调用）与 `#harnessSandbox`（`sandbox.js::sandboxSummary` 在 `/api/sandbox` 响应里更新）；展开后含 `requestCard`（web/summary/`maxRoundsRow`）与 `sandboxCard`。`trustCard` 不再有 maxRoundsRow。
 - **调参参考**：UI `#tipsCard/#tipsList/#tipsMeta` 全部删除，`renderTips/refreshTips` 是空入口、不再请求 `/api/tuning-reference`。2026-12-23 审计后 `render-status.js` 连不再渲染的 `TIP_TEXT/TIP_META` 旧数据也删除，`i18n-en.js`/`i18n-advice.js` 清理只由它存活的词条；`/api/tuning-reference` 后端接口保留供兼容调用。
 - **think_max_tok 自动保存**：`render-form.js::saveThinkMax(role,rawValue)` 沿用 `POST /api/model/request-params {model,think_max_tok}`，`sThinkMax` input 900ms 防抖 / blur / Enter 触发；成功后只在同一模型仍选中时更新 `#thinkMaxHint` 为「已自动保存 · {time}；应用并重启模型后生效」；值域 0–65536 校验失败提示未保存；无 `sThinkMaxSave` 按钮，`actions.js` 旧 handler 已删。`fillForm()` 不覆盖该自动保存项的值以外的其它草稿（`renderFormTexts` 只重绘文案）。它仍是要 `--reasoning-budget`/应用并重启才生效的启动参数，不自动重启。
@@ -435,7 +425,7 @@ AI 还在回答时，操作者继续输入并点发送（或 Ctrl+Enter）不会
 ### 控制台改版二次细化（2026-12-22）：模型卡去重 / 就地改名 / 问号圈
 
 - `render.js::renderModels` 顶部名称改为 `m.display_name || m.label`（此前只看 `m.label`，改名不改卡面）；重绘签加入 `label/display_name`。删除下方 `.m-alias` 重复行；`复制`（模型 ID）和新增 `改名` 入口移到 `.m-top-actions`，紧挨 quant 徽章；卡片不再出现两遍名字。`actions-pool.js` 委托 `[data-rename]`：`window.prompt(T("给「{label}」改名（留空恢复默认显示名）"), m.display_name||"")` → `POST /api/model-name {role,name}` → toast → `#modelList.dataset.sig=""` + `refresh()`（让 `renderModels` 重建）→ selected 卡同步 `#sModelName`、`renderFormTextsFromState`；`#editModelName` 也改成优先 `display_name`。错误走既有 `保存失败：{msg}` toast。原个性化设置里的 `#sModelName` 自动保存入口保留。
-- **注释收成问号圈**：`panel/ui.html` 把 35 个静态说明 `.hint`/`.trust-note`（卡片/分组说明、参数提示、文件/采样/额外参数/联网备选/沙盒说明/审计说明、maxRounds 解释等）改成 `<span class="help-dot" role="button" tabindex="0" aria-expanded="false" title="完整说明" data-i18n-title="完整说明">?</span>`。`data-i18n-title` 让共享 I18N 在切换语言时翻译浮层文本；`aria-label`/`?` 保持小圆形图标。`trustToolsHint`/`samplingHint` 这类 JS 会写说明的也改成 help-dot：trust.js / render-form.js 改设 `.title`，不再写 textContent。保存结果、autosave 状态、当前模型/运行状态、错误、计算后的 hint 等动态状态仍直接显示（`applyNote/thinkMaxHint/visionHint/mtpHint/engramStatus/promptHint/trustWho/tierLine/...`）。
+- **注释收成问号圈**：`panel/ui.html` 把 35 个静态说明 `.hint`/`.trust-note`（卡片/分组说明、参数提示、文件/采样/额外参数/联网备选/沙盒说明/审计说明、maxRounds 解释等）改成 `<span class="help-dot" role="button" tabindex="0" aria-expanded="false" title="完整说明" data-i18n-title="完整说明">?</span>`。`data-i18n-title` 让共享 I18N 在切换语言时翻译浮层文本；`aria-label`/`?` 保持小圆形图标。`trustToolsHint`/`samplingHint` 这类 JS 会写说明的也改成 help-dot：trust.js / render-form.js 改设 `.title`，不再写 textContent。保存结果、autosave 状态、当前模型/运行状态、错误、计算后的 hint 等动态状态仍直接显示（`applyNote/thinkMaxHint/visionHint/mtpHint/draftTypeHint/engramStatus/promptHint/trustWho/tierLine/...`）。
 - `tooltip.js` 保留原 hover `[title]/[data-tip]` 主题化浮层，并增加点击固定的 `.help-dot`：捕获阶段 click 阻止 summary/label 触发，`togglePinned` 展开/收起，`aria-expanded` 同步；Enter/Space 键盘可开，Esc、点外面或再次点击关闭；hover hide 不关闭 pinned；`busy` 等状态动态文本不受影响。`.tip` 改为可换行（max-width 380px、圆角12、line-height1.65）以显示长说明；`ui-console.css`（拆分前在 ui.css）含 `.help-dot` 小圆及 focus-visible、`.m-rename`/`.m-top-actions`、模型卡键盘焦点环与 `prefers-reduced-motion` 降级。
 - 测试：`tests/test_console_redesign.py` 新增去重/改名/help-dot 守卫；`test_browser_sse_smoke` 的 `console-redesign` 模式新增真实点击问号圈（打开 aria-expanded=true/tip 可见含说明，再点关闭）和真实 `/api/model-name` 改名（临时 base 假卡：旧名字→新名字、`.m-alias` 0、改名/复制入口存在、`sModelName` 同步），继续全绿。
 
@@ -496,7 +486,7 @@ AI 还在回答时，操作者继续输入并点发送（或 Ctrl+Enter）不会
     `i18n-en.js` 后半 → `i18n-en-console.js`（`ui/i18n.js` 注册 `UI_I18N_EN` + `UI_I18N_EN_CONSOLE` 两份词表）。
   - Python 生产：`tools.py` → 门面 + `tools_common`（门面延迟引用）/`tools_fs`（文件类）/`tools_exec`
     （命令·系统·网络类）；`modelcards_build.py` → 门面 + `modelcards_roles`（槽位/角色）/`modelcards_fields`
-    （身份/视觉/MTP/Engram/采样/工具档位字段）；`agent/loop.py` → 编排 + `loop_messages.py`（消息形状/payload）
+    （身份/视觉/草稿头（MTP / DSpark）/Engram/采样/工具档位字段）；`agent/loop.py` → 编排 + `loop_messages.py`（消息形状/payload）
     + 新 `agent/http_support.py`（SSE/订阅/准入后截断/失败收尾）；`core/tuning.py` → `core/tuning_reference.py`
     （参考条目组装）+ `tuning_calc.card_parts_mb`；`core/panelsess.py` → `core/panelsess_io.py`（读重试/损坏备份/
     冲突异常）；新增 `core/webproxy.py`（web_fetch 渲染校验代理）、`core/background_limits.py`（后台任务终态上限/日志打开加固）、
