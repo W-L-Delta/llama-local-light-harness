@@ -14,7 +14,7 @@
 5. P2-5 语言切换只重绘文案/动态选项，不再用 fillForm() 冲掉未保存参数。
 6. P2-6 保存失败回填该控件（摘要 / 联网 / SearXNG / 自定义 API …），不留假值。
 7. P2-7 应用并重启失败/无 job 成功路径都要写 jobLog，不能停在「正在写入配置…」。
-8. P2-8 MTP 草稿文件 placeholder + #sectHint / #tipsMeta 初始中文补 data-i18n。
+8. P2-8 草稿头文件 placeholder + #sectHint / #tipsMeta 初始中文补 data-i18n。
 
 另外 node 运行时测试要求本机有 node；没有就跳过（与 test_ui_console_p1 一致）。
 """
@@ -293,7 +293,7 @@ class ApplyJobLogTest(unittest.TestCase):
 
 
 class I18nPlaceholderTest(unittest.TestCase):
-    """P2-8：MTP 草稿文件 placeholder + #sectHint / #tipsMeta 初始中文也要 i18n。"""
+    """P2-8：草稿头文件 placeholder + #sectHint / #tipsMeta 初始中文也要 i18n。"""
 
     def setUp(self):
         self.html = read(UI_HTML)
@@ -304,13 +304,14 @@ class I18nPlaceholderTest(unittest.TestCase):
         begin = self.html.rindex("<", 0, start)
         return self.html[begin:self.html.index(">", start) + 1]
 
-    def test_mtp_placeholder_has_i18n(self):
+    def test_draft_head_placeholder_has_i18n(self):
         tag = self._tag("mtpModel")
         self.assertIn("placeholder=", tag)
-        self.assertIn("data-i18n-placeholder=", tag, "MTP 草稿文件 placeholder 仍是中文写死")
-        self.assertIn("C:\\Temp\\Qwen4-35B-A3B\\mtp-xxx.gguf", tag)
-        self.assertIn('"C:\\\\Temp\\\\Qwen4-35B-A3B\\\\mtp-xxx.gguf（留空=用模型内置 MTP 头）":',
-                      self.en, "i18n-en.js 缺 MTP placeholder 的英文词条")
+        self.assertIn("data-i18n-placeholder=", tag, "草稿头文件 placeholder 仍是中文写死")
+        self.assertIn("Qwen3.5-0.8B-DSpark.gguf", tag)
+        self.assertIn("MTP 可留空=内置头；DSpark 必选", tag)
+        self.assertIn('Qwen3.5-0.8B-DSpark.gguf（MTP 可留空=内置头；DSpark 必选）":',
+                      self.en, "i18n-en.js 缺草稿头 placeholder 的英文词条")
 
     def test_sect_hint_has_i18n(self):
         tag = self._tag("sectHint")

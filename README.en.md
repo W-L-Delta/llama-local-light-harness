@@ -116,7 +116,8 @@ Linux has no WinForms shell by default: `open-panel.sh` opens the browser UI. Th
 - **Auto-tuning**: finds better parameters with real probes and measured speed
 - Chat speed test, run logs, config backups and rollback
 - Optional **multi-model residency**: each model runs on its own port; switching models needs no reload
-- Advanced options such as MoE expert placement, MTP draft models, and Engram tables
+- **Draft heads (MTP / DSpark)**: one switch / type / shared draft-head file (`mtp` and `mtp_model` are legacy key names; `draft_type=mtp|dspark`) — MTP can leave the file empty to use the model's built-in MTP head or pick a standalone file; DSpark requires a `.gguf` draft head (bf16 recommended), passed with `--spec-type draft-mtp` / `draft-dspark`; `draft_n_max` defaults to 2 for MTP and, for DSpark, to the GGUF `dflash.block_size` (7 if absent; 7 for Qwen3, possibly 5 for DeepSeek); GGUF files whose names contain `dspark` are treated as draft heads and excluded from the main-model dropdown
+- Advanced options such as MoE expert placement, draft heads (MTP / DSpark), and Engram tables
 
 ### Tools, permissions and security
 
@@ -140,7 +141,7 @@ Linux has no WinForms shell by default: `open-panel.sh` opens the browser UI. Th
 | [docs/README.md](docs/README.md) | Documentation index: usage guides and maintainer docs |
 | [docs/INSTALL.md](docs/INSTALL.md) | Windows / Linux setup, release packages, prerequisites, mirrors, manual steps |
 | [docs/USAGE.md](docs/USAGE.md) | Detailed features, web search strategy, multi-model residency, shortcuts, security details, appearance, known limitations |
-| [docs/CONFIG.md](docs/CONFIG.md) | Config sections and keys, sampling, MoE / MTP / Engram, model pool, auto-tuning, environment variables |
+| [docs/CONFIG.md](docs/CONFIG.md) | Config sections and keys, sampling, MoE / draft heads (MTP / DSpark) / Engram, model pool, auto-tuning, environment variables |
 | [docs/TOOLS.md](docs/TOOLS.md) | Tool list, permissions and trust, approvals and reminders |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Architecture, data flow, server-side control plane, front-end and security design |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | Repository layout, tests, and engineering notes |

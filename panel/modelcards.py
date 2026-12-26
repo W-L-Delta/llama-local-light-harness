@@ -4,7 +4,7 @@
 * modelcards_scan —— 磁盘扫描 / GGUF 遍历 / 扫描上限（scan_models、_walk_gguf）；
 * modelcards_build —— 卡构建与设置入口（build_models、card_settings），并 re-export
   槽位/字段 helper；具体实现按域在 modelcards_roles（槽位、可用卡筛选、配置段删除）与
-  modelcards_fields（身份、视觉投影、MTP、按卡策略、Engram、采样参数、工具档位）；
+  modelcards_fields（身份、视觉投影、草稿头（MTP / DSpark）、按卡策略、Engram、采样参数、工具档位）；
 * modelcards_thinking —— 思考能力字段与 /props 兜底。
 
 调用方（app/ctl/ops/api、agent、tests）继续 `from modelcards import ...`，名字逐个

@@ -36,6 +36,8 @@ def _eff(**over):
         "parallel": 1, "threads_batch": "", "batch_size": "", "ubatch_size": "",
         "cont_batching": True, "ctk": "q8_0", "ctv": "q8_0", "fa": True,
         "sampling": {}, "mtp": False, "mtp_model": "", "thinking_budget": 0,
+        "draft_type": "mtp", "draft_block_size": 0, "draft_n_max": "",
+        "draft_n_min": "", "draft_threads": "", "draft_threads_batch": "",
         "no_kv_offload": False, "no_op_offload": False, "mlock": False,
         "no_mmap": False, "cpu_moe": False, "n_cpu_moe": 0,
         "engram_mode": "", "engram_path": "",
@@ -113,6 +115,32 @@ class ConflictTest(unittest.TestCase):
         self.assertIn("--ctx-size", flags)
         self.assertNotIn("--threads-batch", flags)   # 留空 = 不传
         self.assertNotIn("--moe", flags)
+
+    def test_draft_head_flags_are_generic_and_type_aware(self):
+        dspark = _eff(mtp=True, draft_type="dspark",
+                      mtp_model="C:/models/Qwen3.5-0.8B-DSpark.gguf",
+                      draft_threads="4", draft_threads_batch="5",
+                      draft_n_min="1", draft_n_max="7")
+        flags = card_flags(dspark)
+        self.assertEqual(flags["--spec-type"], ("draft-dspark", "草稿头"))
+        self.assertEqual(flags["--spec-draft-model"],
+                         ("C:/models/Qwen3.5-0.8B-DSpark.gguf", "草稿头"))
+        self.assertEqual(flags["--spec-draft-n-max"], ("7", "草稿头"))
+        self.assertEqual(flags["--spec-draft-n-min"], ("1", "草稿头"))
+        self.assertEqual(flags["--threads-draft"], ("4", "草稿头"))
+        self.assertEqual(flags["--threads-batch-draft"], ("5", "草稿头"))
+        # 空 n_max：DSpark 默认 7；MTP 仍默认 2
+        self.assertEqual(card_flags(_eff(mtp=True, draft_type="dspark",
+                                         draft_n_max=""))["--spec-draft-n-max"], ("7", "草稿头"))
+        self.assertEqual(card_flags(_eff(mtp=True, draft_type="mtp",
+                                         draft_n_max=""))["--spec-draft-n-max"], ("2", "草稿头"))
+        # 冲突检测按 --spec-type 的值比较（dspark 卡 vs 手写 draft-mtp）
+        rows = conflicts(dspark, "--spec-type draft-mtp")
+        self.assertEqual([r["flag"] for r in rows], ["--spec-type"])
+        self.assertEqual(rows[0]["label"], "草稿头")
+        self.assertEqual(rows[0]["card"], "draft-dspark")
+        self.assertEqual(rows[0]["extra"], "draft-mtp")
+        self.assertEqual(conflicts(dspark, "--spec-type draft-dspark"), [])
 
 
 class ApplyConflictTest(unittest.TestCase):

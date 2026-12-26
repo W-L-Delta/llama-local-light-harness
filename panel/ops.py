@@ -9,6 +9,8 @@ import os
 import time
 
 from config import backup_conf, cfg_get, parse_conf, resolve_path, update_conf
+from core.drafthead import (DRAFT_TYPES, default_draft_n_max,
+                            normalize_draft_type)
 from core.engram import validate_external
 from core.extra_args import apply_guard
 from core.helpers import as_bool
@@ -20,7 +22,7 @@ from core.panelproc import (CACHE_TYPES, health, http_json, loaded_model,
 from core import tuner_cache
 from core.tuning import hardware_snapshot
 from models import (SAMPLING_KEYS, all_roles, as_int, build_models, card_available,
-                    first_available_role, save_vision)
+                    first_available_role, gguf_meta, save_vision)
 
 
 class OpsMixin:
@@ -209,30 +211,46 @@ class OpsMixin:
             # 写进该模型自己的段，互不影响
             updates.setdefault(section, {}).update(sampling)
 
-        # ---- 模型卡高级项：extra_args / MTP（B-10：只在该键出现时写）----
-        # 老客户端/最小 payload 只改 ngl/ctx 等基础项时，不能把卡上已有的 MTP/extra_args
+        # ---- 模型卡高级项：extra_args / 草稿头（MTP / DSpark）（B-10：只在该键出现时写）----
+        # 老客户端/最小 payload 只改 ngl/ctx 等基础项时，不能把卡上已有的草稿头/extra_args
         # 清空；与同函数里 draft_*/Engram/卸载 flags 的「带键才写」约定保持一致。
         extra_args = " ".join(str(payload.get("extra_args") or "").split())[:600]
         mtp_on = as_bool(payload.get("mtp"))
         mtp_rel = str(payload.get("mtp_model") or "").strip()
         mtp_key = "mtp" in payload
         mtp_model_key = "mtp_model" in payload
+        # 草稿头类型：仅在 payload 带键时写入；只允许 mtp / dspark
+        draft_type_payload = ""
+        if "draft_type" in payload:
+            draft_type_raw = str(
+                payload.get("draft_type") if payload.get("draft_type") is not None else "").strip()
+            if draft_type_raw.lower() not in DRAFT_TYPES:
+                return self._error(f"草稿头类型只能是 mtp / dspark：{draft_type_raw}")
+            draft_type_payload = draft_type_raw.lower()
+        # 生效类型：payload 带键用 payload；否则沿用卡上现值；缺省按 mtp
+        draft_type_eff = (draft_type_payload if "draft_type" in payload
+                          else normalize_draft_type(_info.get("draft_type")))
         # 生效值：带了键用 payload，没带沿用卡上现值（校验与冲突检测都按生效值算）
         mtp_on_eff = mtp_on if mtp_key else bool(_info.get("mtp"))
         mtp_rel_eff = mtp_rel if mtp_model_key else str(_info.get("mtp_model") or "").strip()
         if mtp_rel_eff and (mtp_on_eff or mtp_model_key):
             mtp_path = resolve_path(mtp_rel_eff)
             if not mtp_path.is_file() or mtp_path.suffix.lower() != ".gguf":
-                return self._error("MTP 草稿文件不存在或不是 .gguf：" + mtp_rel_eff)
+                return self._error("草稿头文件不存在或不是 .gguf：" + mtp_rel_eff)
+        # DSpark 必须有独立草稿头文件（.gguf）；MTP 可以留空使用模型内置 MTP 头
+        if draft_type_eff == "dspark" and mtp_on_eff and not mtp_rel_eff:
+            return self._error("DSpark 草稿头需要选择草稿头文件（.gguf）")
         if "extra_args" in payload:
             updates.setdefault(section, {})["extra_args"] = extra_args
+        if "draft_type" in payload:
+            updates[section]["draft_type"] = draft_type_payload
         if mtp_key:
             updates[section]["mtp"] = "true" if mtp_on else "false"
         if mtp_model_key:
             updates[section]["mtp_model"] = mtp_rel.replace("/", os.sep).replace("\\", os.sep)
 
-        # ---- MTP 草稿参数（W7-06）：-td / -tbd / --spec-draft-n-max / --spec-draft-n-min ----
-        # 只在该键出现时写，老客户端不会抹掉手写值；空线程 = 跟随，draft_n_max 空 = 2。
+        # ---- 草稿头（MTP / DSpark）参数（W7-06）：-td / -tbd / --spec-draft-n-max / --spec-draft-n-min ----
+        # 只在该键出现时写，老客户端不会抹掉手写值；空线程 = 跟随；n-max 空 = 按类型默认。
         draft_threads = str(payload.get("draft_threads") or "").strip()
         draft_threads_batch = str(payload.get("draft_threads_batch") or "").strip()
         for label, raw in (("草稿线程", draft_threads), ("草稿批处理线程", draft_threads_batch)):
@@ -248,8 +266,17 @@ class OpsMixin:
                          else str(_info.get("draft_threads") or ""))
         d_threads_batch_eff = (draft_threads_batch if "draft_threads_batch" in payload
                                else str(_info.get("draft_threads_batch") or ""))
-        d_n_max_eff = ((draft_n_max or "2") if "draft_n_max" in payload
-                       else str(_info.get("draft_n_max") or "2"))
+        # 默认 n-max：MTP 2；DSpark 优先草稿头 block size（dflash.block_size），读不到 7
+        draft_block = as_int(_info.get("draft_block_size"), 0)
+        if draft_type_eff == "dspark" and mtp_rel_eff and draft_block <= 0:
+            try:
+                draft_block = as_int(
+                    gguf_meta(str(resolve_path(mtp_rel_eff))).get("draft_block_size"), 0)
+            except Exception:  # noqa: BLE001  读不到元数据就退回默认 7
+                draft_block = 0
+        d_n_max_default = default_draft_n_max(draft_type_eff, draft_block)
+        d_n_max_eff = ((draft_n_max or d_n_max_default) if "draft_n_max" in payload
+                       else str(_info.get("draft_n_max") or d_n_max_default))
         d_n_min_eff = (draft_n_min if "draft_n_min" in payload
                        else str(_info.get("draft_n_min") or ""))
         if as_int(d_n_min_eff, 0) > as_int(d_n_max_eff, 2):
@@ -302,6 +329,7 @@ class OpsMixin:
             "ctk": ctk, "ctv": ctv, "fa": bool(fa),
             "sampling": sampling_eff,
             "mtp": bool(mtp_on_eff), "mtp_model": mtp_rel_eff if mtp_on_eff else "",
+            "draft_type": draft_type_eff, "draft_block_size": draft_block,
             "draft_threads": d_threads_eff,
             "draft_threads_batch": d_threads_batch_eff,
             "draft_n_max": d_n_max_eff,

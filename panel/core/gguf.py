@@ -207,6 +207,8 @@ def gguf_meta(path_str: str) -> dict:
              # Gemma4 的 head_count_kv 是逐层数组（全注意力层常只有 1 个 KV 头，SWA 层是 8）
              "heads_kv_layers": [],
              "embd": 0, "ctx_train": 0, "experts": 0, "experts_used": 0, "file_type": 0, "has_tools": False,
+             # DSpark 草稿头训练 block size（dflash.block_size，兼容 dspark.block_size）；0 = 未提供
+             "draft_block_size": 0,
              # KV 估算用：每头 K/V 维度（有的模型 ≠ embd/heads）、每隔几层才有一个全注意力层
              "key_len": 0, "value_len": 0, "full_attn_interval": 0,
              # Gemma4 等逐层滑动窗口：true = 本地窗口层，false = 全注意力层
@@ -233,7 +235,9 @@ def gguf_meta(path_str: str) -> dict:
     wanted = ("general.architecture", "general.file_type", "general.name",
               "general.basename", "general.size_label", "general.type",
               "clip.vision.projection_dim", "clip.vision.embedding_length",
-              "tokenizer.chat_template")
+              "tokenizer.chat_template",
+              # DSpark 草稿头的 block size（dflash 为规范键，dspark 为兼容旧写法）
+              "dflash.block_size", "dspark.block_size")
     wanted_suffix = (".block_count", ".head_count_kv", ".head_count",
                      ".embedding_length", ".context_length", ".expert_count", ".expert_used_count",
                      ".attention.key_length", ".attention.value_length", ".full_attention_interval",
@@ -288,6 +292,13 @@ def gguf_meta(path_str: str) -> dict:
                     low = val.lower()
                     out["has_tools"] = ("tools" in low) or ("tool_call" in low) or ("tool-call" in low)
                     out.update(thinking_capability(val))
+                elif name == "dflash.block_size":
+                    # DSpark 草稿头训练 block size（Qwen3 系为 7，DeepSeek 等可能 5）
+                    out["draft_block_size"] = int(val or 0)
+                elif name == "dspark.block_size":
+                    # 兼容旧写法；两个元数据键同时存在时优先规范的 dflash.block_size
+                    if not out["draft_block_size"]:
+                        out["draft_block_size"] = int(val or 0)
                 elif name.endswith(".block_count"):
                     out["layers"] = int(val or 0)
                 elif name.endswith(".head_count_kv"):

@@ -10,7 +10,7 @@
 | `[models]` | `active` 指定当前加载哪个槽位，保活也认它 |
 | `[model]` | 各槽位的 gguf 路径；`mmproj` / `think_max_tok` 是旧单模型配置的遗留键，**只有 base 卡**会回落读取（见「键的读取范围与回退」） |
 | `[server]` | host / port / alias / threads / parallel（`threads`、`threads_batch`、`batch_size`、`ubatch_size`、`cont_batching`、`parallel`、`n_cpu_moe` 等可被卡段覆盖，未写回落本段） |
-| `[gpu]` | base 卡（内置卡）的参数段：ngl、ctx、KV 类型、flash-attn、采样、max_tokens、`extra_args`、MTP/Engram/卸载等；其中 `n_gpu_layers`/`ctx_size`/`cache_type_*`/`flash_attn` 也是自建卡可回落的默认（见下） |
+| `[gpu]` | base 卡（内置卡）的参数段：ngl、ctx、KV 类型、flash-attn、采样、max_tokens、`extra_args`、草稿头（MTP / DSpark）/Engram/卸载等；其中 `n_gpu_layers`/`ctx_size`/`cache_type_*`/`flash_attn` 也是自建卡可回落的默认（见下） |
 | `[llama]` | `server_exe`：指定 llama-server 可执行文件；留空按 `[gpu] backend` 自动探测；非空严格使用、不回退；聊天页「设置」可选/扫描/探测并重启 |
 | `[qwen36]` `[deepseek]` 等 | 模型卡段：base 用 `[gpu]`，其余每个槽位一个段；只写与本卡不同的键（哪些键会回落、哪些只读本卡段见下） |
 | `[vision]` | `enabled` 是视觉投影的全局默认；卡段 `vision = true/false` 可覆盖。投影文件按卡配，只有 base 卡回落 `[model] mmproj` |
@@ -339,9 +339,9 @@ args = --reasoning-budget 512 --cache-reuse 256 --keep 256
 控制台保存并重启时如果发现两边值不同，会先弹窗列出冲突，确认后才写入并重启；取消则配置和服务都不动。
 「一键推荐 → 写入本卡」走同一套确认。
 
-**保存不重置未提交的键（B-10）**：`POST /api/apply` 对 `mtp` / `mtp_model` / `extra_args` 改为
-「请求里带了这个键才写」；最小 payload（例如只改 ngl/ctx）不会清掉卡上原有的 MTP / 草稿文件 /
-`extra_args`。冲突检测按**生效值**进行（缺键时用卡上现有值），不会因为没传 `extra_args` 就绕过手写参数检查。
+**保存不重置未提交的键（B-10）**：`POST /api/apply` 对 `mtp` / `mtp_model` / `draft_type` / `extra_args` 改为
+「请求里带了这个键才写」；最小 payload（例如只改 ngl/ctx）不会清掉卡上原有的草稿头开关 / 类型 / 草稿头文件 /
+`draft_*` / `extra_args`。冲突检测按**生效值**进行（缺键时用卡上现有值），不会因为没传 `extra_args` 就绕过手写参数检查。
 
 ## 卸载 / Engram（按卡）
 
@@ -391,28 +391,33 @@ engram_path =           ; 外置 --ple 表；仅 engram_mode 非空时生效
 - 控制台「Engram」卡可以直接选位置、填外置表路径（`POST /api/model/engram`）；外置表在保存时校验
   （存在、是 GGUF、有表、不是主模型/分片；允许替代内置表）。状态行会标「外置表替代内置表」并给出 `--ple` 路径。
 
-## MTP / 草稿参数（按卡，W7-06）
+## 草稿头（MTP / DSpark，按卡，W7-06）
+
+草稿头即投机解码用的 draft 头。TLH 把 MTP 与 DSpark 合并成**一套开关 + 一个类型 + 一个共享草稿头文件**（两者都是草稿头，互斥、不会同时启用）：
+
+- `mtp`：草稿头开关（历史键名，仍表示「开启草稿头」，不是「只开 MTP」）；
+- `draft_type`：草稿头类型，`mtp`（默认；缺省/非法按 `mtp`）或 `dspark`；
+- `mtp_model`：共享草稿头文件路径（历史键名，两种类型共用；相对路径按配置目录解析）。
 
 ```ini
-[qwen4]
-mtp = true
-mtp_model = C:\Temp\Qwen4-35B-A3B\mtp-Qwen4-35B-A3B-Q4_K_M.gguf   ; 可留空 = 内置 MTP
-draft_threads =            ; -td；空 = 跟随 --threads
-draft_threads_batch =      ; -tbd；空 = 跟随草稿线程
-draft_n_max = 2            ; --spec-draft-n-max；空 = 2（保留旧行为；3 是 llama.cpp 默认）
-draft_n_min =              ; --spec-draft-n-min；空 = 不传（默认 0）
+[gpu]                  ; base 卡；自建卡写在自己的 [<role>] 段
+draft_type = dspark    ; mtp | dspark；缺省/非法按 mtp
+mtp = true             ; 草稿头开关（历史键名）
+mtp_model = D:\Models\Qwen3.5-0.8B-DSpark.gguf   ; DSpark 必填；MTP 可留空 = 内置 MTP 头
+draft_threads =        ; -td / --threads-draft；空 = 跟随 --threads
+draft_threads_batch =  ; -tbd / --threads-batch-draft；空 = 跟随草稿线程
+draft_n_max = 7        ; --spec-draft-n-max；空 = MTP 2；DSpark 读草稿头 block size 否则 7
+draft_n_min =          ; --spec-draft-n-min；空 = 不传（llama.cpp 默认 0）
 ```
 
-- **内置 MTP（B-06）**：`mtp = true` 且 **不写** `mtp_model` 合法——启动器只发
-  `--spec-type draft-mtp`（不加 `--spec-draft-model`），使用模型内置 MTP 头。新建卡弹窗同样允许
-  `mtp_on=true` 不带草稿文件。
-- 写了 `mtp_model` 但文件不存在：启动器跳过整个 MTP 并在日志里提示（不会让服务起不来）；面板新建卡 /
-  `/api/apply` 则会直接校验草稿文件并拒绝。
-- 草稿参数只在 `mtp = true` 时传给启动器；`extra_args` 里手写同名 flag 仍按最后出现者生效，
-  控制台保存/推荐时会先做冲突确认。
-- **只读各自卡段**：`mtp` / `mtp_model` / `draft_threads` / `draft_threads_batch` / `draft_n_max` /
-  `draft_n_min` 都只读本卡段（base 读 `[gpu]`）；自建卡不再回落 `[gpu]`。一键推荐在 `mtp = true`
-  且配了独立草稿文件时按 `mtp_size` 全额预留显存；内置 MTP 不计草稿文件显存。
+- **类型差异**：
+  - `draft_type = mtp` → `--spec-type draft-mtp`。`mtp_model` **可留空**（B-06 内置 MTP 头：只发 `--spec-type draft-mtp`，不加 `--spec-draft-model`）；也可以指向独立 MTP 文件（如 `mtp-Qwen4-35B-A3B-Q4_K_M.gguf`），此时额外发 `--spec-draft-model <path>`，外置文件覆盖内置头。
+  - `draft_type = dspark` → `--spec-type draft-dspark`。**必须**选独立草稿头文件（`.gguf`，如 `Qwen3.5-0.8B-DSpark.gguf` / `dspark_qwen3_8b_block7.gguf`），并额外发 `--spec-draft-model <path>`；没有草稿头文件不能启用（可保持关闭状态保存，但开启校验会拒绝）。草稿头建议保留 **bf16**（不量化），量化会降低接受率。
+- **`draft_n_max` 默认与 block size**：配置留空时，面板读侧与 `/api/apply` 按类型给出默认——MTP 按旧兼容默认 `2`；DSpark 优先读草稿头 GGUF 元数据 `dflash.block_size`（兼容 `dspark.block_size`），读不到用 `7`。启动器读配置时，空值 MTP 用 `2`、DSpark 用 `7`（UI 通常已保存具体的 block size）。该值应等于草稿头训练时的 block size：Qwen3 系通常为 `7`，DeepSeek 等可能为 `5`；新版 llama.cpp 会把超出 block size 的值 clamp。控制台可改 `draft_n_max`，提示按草稿头 block size 调整；切换类型、选择/识别到 DSpark 文件时会自动带出对应默认值（手动改过则保留输入）。新建卡带 DSpark 草稿头文件时按读到的 block size 写入 `draft_n_max`（读不到 `7`）。
+- **开启条件与启动器**：草稿头只在开启且文件有效时生效——MTP 允许「无文件 = 内置头」；DSpark 必须有存在的草稿头文件。写了 `mtp_model` 但文件不存在：面板读侧不算开启，启动器跳过整段草稿头参数（不发 `--spec-type`）并在日志里提示，不会让服务起不来。开启草稿头时 `draft_type = dspark` 且没有可用文件：启动器同样警告并跳过整段草稿头参数；新建卡 / `/api/apply` 则直接 400。DSpark 且最终 `draft_n_max == 2` 时启动器只打印「按草稿头 block size 设置」的提示，不拒绝启动。
+- **草稿参数**：只在草稿头开启时传给启动器；`extra_args` 里手写同名 flag 仍按最后出现者生效，控制台保存/推荐时会先做冲突确认。`draft_threads` → `--threads-draft`（空 = 跟随 `--threads`）；`draft_threads_batch` → `--threads-batch-draft`（空 = 跟随草稿线程）；`draft_n_min` → `--spec-draft-n-min`（空 = 不传，默认 0）；`draft_n_max` → `--spec-draft-n-max`（配置空值：启动器 MTP 用 `2`、DSpark 用 `7`；面板 / apply 默认 MTP `2`、DSpark block size 否则 `7`）。
+- **后端写入校验**：`/api/apply` 与 `/api/models/new` 的 payload 支持 `draft_type`；非法值返回 400 `草稿头类型只能是 mtp / dspark：<raw>`。`draft_type` 只在 payload 带该键时写（旧 payload 不带 = 保持现有值，新卡默认 `mtp`；旧 payload 的 MTP 行为不变）。草稿头文件校验统一报 `草稿头文件不存在或不是 .gguf：<path>`；新建卡还会拒绝把投影/Engram 附件当草稿头：`这看起来是投影/Engram 附件，不能当草稿头文件：<rel>`；新建卡 `mtp_on=true` + `draft_type=dspark` 且没有草稿头文件返回 400 `DSpark 草稿头需要选择草稿头文件（.gguf）`。`mtp` / `mtp_model` 仍只带键才写，最小 payload 不会清掉卡上原有 `draft_type` / 草稿头文件 / `draft_*`。
+- **只读各自卡段**：`mtp` / `mtp_model` / `draft_type` / `draft_threads` / `draft_threads_batch` / `draft_n_max` / `draft_n_min` 都只读本卡段（base 读 `[gpu]`）；自建卡不再回落 `[gpu]`。一键推荐在草稿头开启且配了独立草稿文件时按 `mtp_size` 全额预留显存；内置 MTP 头（无文件）不计草稿文件显存；DSpark 同样经 `mtp = true` 与 `mtp_size` 计入（`budget.mtp_mb` / `peak_mb`，实例粗估同口径）。
 
 ## 键的读取范围与回退（2026-12-15）
 
@@ -426,7 +431,7 @@ draft_n_min =              ; --spec-draft-n-min；空 = 不传（默认 0）
 | `n_gpu_layers` / `ctx_size` / `cache_type_k` / `cache_type_v` / `flash_attn` | 卡段 → 内置默认 | 卡段 → 回落 `[gpu]` → 内置默认 |
 | `threads` / `threads_batch` / `batch_size` / `ubatch_size` / `cont_batching` / `parallel` | 卡段 → 回落 `[server]` → 默认 | 卡段 → 回落 `[server]` → 默认 |
 | 采样键（`temp` / `top_p` / `top_k` / …） | 卡段 → 回落 `[sampling]` | 卡段 → 回落 `[sampling]` |
-| `extra_args` / `reasoning_format` / `mtp` / `mtp_model` / `draft_*` / `max_tokens`（请求级） | 只读 `[gpu]` | 只读本卡段；**不回落** `[gpu]` |
+| `extra_args` / `reasoning_format` / `mtp` / `mtp_model` / `draft_type` / `draft_*` / `max_tokens`（请求级） | 只读 `[gpu]` | 只读本卡段；**不回落** `[gpu]` |
 | `engram_mode` / `engram_path` | 只读 `[gpu]` | 只读本卡段；**不回落** `[gpu]` |
 | 卸载 / 内存布尔项（`no_kv_offload` / `no_op_offload` / `mlock` / `no_mmap` / `cpu_moe` / `n_cpu_moe`） | 卡段 → 回落 `[server]` → 默认 | 卡段 → 回落 `[server]` → 默认 |
 | MoE 缓存（`moe_cache_mib` / `moe_cache_cpu_share`）与精调元数据（`tuned_build` / `tuned_at` / `tuned_fp`） | 卡段 → 回落 `[server]` → 默认 | 卡段 → 回落 `[server]` → 默认 |
@@ -435,7 +440,7 @@ draft_n_min =              ; --spec-draft-n-min；空 = 不传（默认 0）
 | `tools_level` / `tools_tier` / `tools_custom` / `trust` | 卡段 → 回落 `[tools] level` / 推荐档 / 空 / 默认 `standard` | 卡段 → 回落 `[tools] level` / 推荐档 / 空 / 默认 `standard` |
 
 - 因此新增自建模型卡时，只需写与本卡不同的键；会回落的是上表列出的那几组，其余卡级参数必须写在自己的段里。
-- 新建卡弹窗只展示分片模型的第一片；非第一片会被后端拒绝。`mtp-*.gguf` 草稿文件不进主模型下拉。
+- 新建卡弹窗只展示分片模型的第一片；非第一片会被后端拒绝。草稿头文件不进主模型下拉：文件名含 `dspark`（不区分大小写）的 `.gguf`，以及沿用旧扫描规则的 MTP 文件名（含 `mtp`，如 `mtp-*.gguf`）都按草稿头附件处理（扫描字段 `mtp: true`；DSpark 另带 `dspark: true`），既不能当主模型，更换主模型也会被拒绝，错误 `这是草稿头文件，不能当主模型（MTP / DSpark）`。
 
 ### 视觉投影（mmproj）校验（B-08，2026-12-17 起只警告）
 

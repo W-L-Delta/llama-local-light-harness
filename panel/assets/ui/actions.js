@@ -90,14 +90,15 @@
   });
   const btnPickMtp = $("#btnPickMtp");
   if (btnPickMtp) btnPickMtp.addEventListener("click", async () => {
-    await pickIntoInput("mtp", T("选择 MTP 草稿文件"), $("#mtpModel"), currentCardDir());
+    const picked = await pickIntoInput("mtp", T("选择草稿头文件"), $("#mtpModel"), currentCardDir());
+    if (picked && typeof syncDraftTypeFromFile === "function") syncDraftTypeFromFile($("#mtpModel").value);
   });
   const btnPickEngram = $("#btnPickEngram");
   if (btnPickEngram) btnPickEngram.addEventListener("click", async () => {
     await pickIntoInput("engram", T("选择 Engram 外置表"), $("#engramPath"), currentCardDir());
   });
 
-  // 编辑卡时也可扫描模型所在目录，回填 Engram / MTP / mmproj（只填表单）
+  // 编辑卡时也可扫描模型所在目录，回填 Engram / 草稿头 / mmproj（只填表单）
   const btnAutoDiscover = $("#btnAutoDiscover");
   if (btnAutoDiscover) btnAutoDiscover.addEventListener("click", async () => {
     if (!promptModel) return;
@@ -127,7 +128,7 @@
       const strip = (name) => String(name || "").replace(/\.gguf$/i, "")
         .replace(/-\d{5}-of-\d{5}$/i, "")
         .replace(/^engram[-_.]?/i, "")
-        .replace(/^mtp[-_.]?/i, "")
+        .replace(/^(?:mtp|dspark)[-_.]?/i, "")
         .replace(/mmproj|projector/gi, "")
         .replace(/[._-]?(I?Q\d[\w]*|F16|F32|BF16|F8|MXFP4)$/i, "")
         .replace(/[-_.]?UD$/i, "");
@@ -153,8 +154,10 @@
       if (mtp && $("#mtpModel")) $("#mtpModel").value = mtp.rel;
       if (ext && $("#engramPath")) $("#engramPath").value = ext.rel;
       if (mm && $("#mmprojFile")) $("#mmprojFile").value = mm.rel;
+      // 自动发现的草稿头也按文件名识别类型（DSpark 文件自动切到 DSpark）
+      if (mtp && typeof syncDraftTypeFromFile === "function") syncDraftTypeFromFile(mtp.rel);
       if (!embedded && !ext && !mtp && !mm) {
-        toast(T("没有发现同目录的 Engram / MTP / 投影"), true);
+        toast(T("没有发现同目录的 Engram / 草稿头 / 投影"), true);
         return;
       }
       let msg = T("已回填同目录附件（不自动保存）");
@@ -250,6 +253,32 @@
   }
 
   $("#mtp").addEventListener("change", () => { $("#mtpLbl").textContent = $("#mtp").checked ? T("开启") : T("关闭"); });
+
+  // ---- 草稿头（MTP / DSpark）：类型切换 + 文件名自动识别的监听 ----
+  // helper（applyDraftNMaxDefault / syncDraftTypeFromFile）与 dirty 标记在 render-form.js。
+  // 手改 #draftType 后文件不再自动改类型；未手改 #draftNMax 时切类型自动套类型默认值。
+  {
+    const draftTypeSelect = $("#draftType");
+    if (draftTypeSelect) draftTypeSelect.addEventListener("change", () => {
+      if (typeof draftTypeDirty !== "undefined") draftTypeDirty = true;
+      if (typeof applyDraftNMaxDefault === "function") applyDraftNMaxDefault();
+      if (typeof renderFormTextsFromState === "function") renderFormTextsFromState();
+    });
+    // #draftNMax 手改（input/change）置脏：fillFormValues 重置，未脏时切类型自动套默认值。
+    const draftNMaxEl = $("#draftNMax");
+    if (draftNMaxEl) {
+      draftNMaxEl.addEventListener("input", () => { draftNMaxDirty = true; });
+      draftNMaxEl.addEventListener("change", () => { draftNMaxDirty = true; });
+    }
+    const mtpModelInput = $("#mtpModel");
+    if (mtpModelInput) {
+      const onDraftFileChanged = () => {
+        if (typeof syncDraftTypeFromFile === "function") syncDraftTypeFromFile(mtpModelInput.value);
+      };
+      mtpModelInput.addEventListener("input", onDraftFileChanged);
+      mtpModelInput.addEventListener("change", onDraftFileChanged);
+    }
+  }
 
   // 思考长度上限改为输入停手自动保存（render-form.js），不再有单独保存按钮。
   // 「对话」：外壳里切回聊天面板；普通浏览器里开新标签（不动当前页）

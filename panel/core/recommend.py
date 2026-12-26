@@ -148,7 +148,7 @@ def need_mb(weights_mb: float, kv_total_mb: float, ngl: int, layers: int, *,
     普通模型部分上卡时，只有上卡的层把 KV 放显存，所以按 ngl/layers 折。
 
     `extra_gpu_mb` 是**不随 ngl 缩放**的常驻占用（W3-05：Engram 表放显存时整张都在）。
-    `draft_mb` 是 MTP/草稿模型等独立常驻权重（W3-17：默认 `--spec-draft-ngl auto`
+    `draft_mb` 是草稿头（MTP / DSpark）等独立常驻权重（W3-17：默认 `--spec-draft-ngl auto`
     跟主模型上卡，先按文件大小全额预留）。
     `moe_cache_mib` 是 `--moe-cache-mib` 在 GPU 上给 CPU 专家留的缓存（CEN-01）：
     它同样占显存、且不随 ngl/专家份额缩放，必须与 KV/缓冲并列计入，否则搜索
@@ -161,11 +161,12 @@ def need_mb(weights_mb: float, kv_total_mb: float, ngl: int, layers: int, *,
 
 
 def mtp_mb(info: dict) -> float:
-    """MTP 草稿模型要预留的显存（MiB）。
+    """草稿头（MTP / DSpark）要预留的显存（MiB）。
 
-    `mtp = true` 且卡上配了独立草稿文件时按文件大小全额计。llama.cpp 的
+    `mtp = true` 且卡上配了独立草稿文件时按文件大小全额计；DSpark 同样走
+    `mtp=true` + `mtp_size`，自动计入预算。llama.cpp 的
     `--spec-draft-ngl` 默认 `auto`（跟主模型上卡），所以保守按全部上卡算；
-    以后 W7-06 让 draft offload 可调后再按实际层数/设备折。没开 MTP、
+    以后 W7-06 让 draft offload 可调后再按实际层数/设备折。没开草稿头、
     或使用模型内置 MTP 头（没有独立文件，`mtp_size=0`）时为 0。
     """
     if not info or not info.get("mtp"):

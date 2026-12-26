@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""模型卡字段计算：身份、视觉投影、MTP、按卡策略、Engram、采样参数与工具档位。
+"""模型卡字段计算：身份、视觉投影、草稿头（MTP / DSpark）、按卡策略、Engram、采样参数与工具档位。
 
 从 modelcards_build 拆出；`build_models` 按原顺序装配这些 helper 的返回值，
 字段名/取值/回落优先级保持逐字不变。`modelcards_build` 与门面 `modelcards` 仍
@@ -14,6 +14,7 @@ from pathlib import Path
 from config import cfg_get, resolve_path
 from trust import trust_policy
 
+from core.drafthead import default_draft_n_max, normalize_draft_type
 from core.engram import engram_info, external_table_info, validate_external
 from tools_catalog import (TOOL_TIERS, normalize_custom_tools, suggest_tool_tier,
                            tier_tool_names)
@@ -116,25 +117,49 @@ def _vision_fields(values: dict, role: str, rel: str, path) -> dict:
 
 
 def _mtp_fields(values: dict, section: str) -> dict:
-    """MTP 投机解码（Qwen4 等）：草稿文件可选；配了但不存在就当作关闭。"""
+    """草稿头（投机解码）：MTP / DSpark 共用开关与草稿文件。
+
+    - 旧键 `mtp` / `mtp_model` 继续表示草稿头开关 / 共享草稿头文件；
+      `draft_type` = mtp（默认）或 dspark。
+    - MTP 可以没有独立文件（使用模型内置 MTP 头）；DSpark 必须有文件，缺文件不能启用。
+    - 配了草稿文件但文件不存在一律当作关闭（沿用旧行为）。
+    """
+    draft_type = normalize_draft_type(cfg_get(values, section, "draft_type", ""))
     mtp_rel = str(cfg_get(values, section, "mtp_model", "") or "").strip()
     mtp_path = resolve_path(mtp_rel) if mtp_rel else None
     mtp_ok = bool(mtp_path and mtp_path.exists())
     mtp_wanted = cfg_get(values, section, "mtp", "").strip().lower() in ("true", "1", "yes", "on")
-    mtp_on = mtp_wanted
-    if mtp_rel and not mtp_ok:
-        mtp_on = False
+    draft_block_size = 0
+    if draft_type == "dspark" and mtp_ok:
+        # DSpark 草稿头的训练 block size（dflash.block_size / dspark.block_size）；读不到 0
+        try:
+            meta = _facade().gguf_meta(str(mtp_path)) or {}
+            draft_block_size = max(0, as_int(meta.get("draft_block_size"), 0))
+        except Exception:  # noqa: BLE001  读不到元数据只影响默认 n-max，不影响出卡
+            draft_block_size = 0
+    if draft_type == "dspark":
+        # DSpark 必须有独立草稿文件才能启用（无文件不能靠内置头）
+        mtp_on = bool(mtp_wanted and mtp_ok)
+    else:
+        # MTP：无文件 = 模型内置 MTP 头，合法；配了文件但不存在才关闭
+        mtp_on = bool(mtp_wanted and (not mtp_rel or mtp_ok))
+    draft_n_max_raw = str(cfg_get(values, section, "draft_n_max", "") or "").strip()
     return {
-        # MTP：开关 + 草稿文件；mtp_size 给前端算显存提示（一键推荐已计入）
-        "mtp": bool(mtp_on),
+        # 草稿头（MTP / DSpark）：开关 + 类型 + 共享草稿文件；
+        # mtp_size 给前端算显存提示/一键推荐计入（mtp=true 即含草稿头占用）
+        "mtp": mtp_on,
         "mtp_wanted": bool(mtp_wanted),
         "mtp_model": mtp_rel,
         "mtp_ok": mtp_ok,
         "mtp_size": image_size(mtp_path) if mtp_ok else 0,
+        "draft_type": draft_type,
+        # DSpark 草稿头 block size（仅 dspark 且草稿文件存在时尝试读取；否则 0）
+        "draft_block_size": draft_block_size,
         # W7-06：按卡的草稿线程 / spec-draft token 参数（空 = 跟随/默认）
         "draft_threads": str(cfg_get(values, section, "draft_threads", "") or "").strip(),
         "draft_threads_batch": str(cfg_get(values, section, "draft_threads_batch", "") or "").strip(),
-        "draft_n_max": str(cfg_get(values, section, "draft_n_max", "2") or "2").strip(),
+        # 配置里有非空值就原样保留；否则按类型给默认（MTP 2；DSpark block size / 7）
+        "draft_n_max": draft_n_max_raw or default_draft_n_max(draft_type, draft_block_size),
         "draft_n_min": str(cfg_get(values, section, "draft_n_min", "") or "").strip(),
     }
 

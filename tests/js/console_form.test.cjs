@@ -65,6 +65,8 @@ function makeFormSandbox() {
           ngl: 33, ctx: 4096, parallel: 2, ctk: "q8_0", ctv: "q8_0",
           flash_attn: true, vision_ok: false, vision: false,
           mtp: false, mtp_model: "", mtp_ok: false, mtp_size: 0,
+          draft_type: "mtp", draft_block_size: 0, draft_threads: "",
+          draft_threads_batch: "", draft_n_max: "2", draft_n_min: "",
           sampling: { temp: "0.7", top_p: "0.9" }, max_tokens: 2048,
           system_prompt: "", display_name: "",
         },
@@ -218,6 +220,56 @@ function run(sandbox, code) {
     el("webRender").value = "always";
     run(sandbox, "revertWebFromState();");
     check(el("webRender").value === "auto", "revertWebFromState 应回填渲染器");
+  }
+
+  // ---- 草稿头（MTP / DSpark）：fillForm 填类型/n_max，文案随 DOM 当前类型立即更新 ----
+  {
+    const { sandbox, el, state } = makeFormSandbox();
+    run(sandbox, "fillForm();");
+    check(el("draftType").value === "mtp", "fillForm 应回填草稿头类型 mtp：" + el("draftType").value);
+    check(el("draftNMax").value === "2", "MTP 默认 n_max 应为 2：" + el("draftNMax").value);
+    check(el("draftTypeHint").textContent.includes("--spec-type draft-mtp"),
+      "MTP 类型提示不对：" + el("draftTypeHint").textContent);
+
+    // 切到 DSpark（未保存）：提示按 DOM 当前值立即变；未勾选且无文件时提示为空
+    el("draftType").value = "dspark";
+    el("mtp").checked = false;
+    run(sandbox, "renderFormTextsFromState();");
+    check(el("draftTypeHint").textContent.includes("--spec-type draft-dspark"),
+      "DSpark 类型提示不对：" + el("draftTypeHint").textContent);
+    check(el("mtpHint").textContent === "", "DSpark 未勾选且无文件时提示应为空：" + el("mtpHint").textContent);
+    el("mtp").checked = true;
+    run(sandbox, "renderFormTextsFromState();");
+    check(el("mtpHint").textContent === "DSpark 需要选择草稿头文件",
+      "DSpark 无文件提示不对：" + el("mtpHint").textContent);
+    check(el("ngl").value === 33, "类型切换文案重绘不应改动 ngl");
+
+    // 有文件但不存在 → 通用「草稿头文件不存在」
+    state.data.models.base.mtp_model = "C:\\models\\nope.gguf";
+    state.data.models.base.mtp_ok = false;
+    run(sandbox, "renderFormTextsFromState();");
+    check(el("mtpHint").textContent === "草稿头文件不存在",
+      "缺失草稿头提示不对：" + el("mtpHint").textContent);
+  }
+
+  // ---- 草稿头：DSpark 卡（带文件 + block size）回填与通用提示 ----
+  {
+    const { sandbox, el, state } = makeFormSandbox();
+    Object.assign(state.data.models.base, {
+      draft_type: "dspark", draft_block_size: 5, draft_n_max: "5",
+      mtp: true, mtp_model: "C:\\models\\Qwen3.5-0.8B-DSpark.gguf", mtp_ok: true,
+      mtp_size: 1024 ** 3,
+    });
+    run(sandbox, "fillForm();");
+    check(el("draftType").value === "dspark", "fillForm 应回填 draft_type=dspark");
+    check(el("draftNMax").value === "5", "fillForm 应回填卡上的 draft_n_max：" + el("draftNMax").value);
+    check(el("mtpHint").textContent === "草稿头文件：Qwen3.5-0.8B-DSpark.gguf",
+      "草稿头文件提示不对：" + el("mtpHint").textContent);
+    check(el("mtpVramHint").textContent.includes("草稿头文件额外占约 1.00 GB 显存/内存；草稿头开启时一键推荐计入"),
+      "草稿头显存提示不对：" + el("mtpVramHint").textContent);
+    check(el("draftTypeHint").textContent.includes("draft_n_max 按草稿头 block size"),
+      "DSpark 类型提示不对：" + el("draftTypeHint").textContent);
+    // 类型切换 / 文件名自动识别 / dirty 标记的行为见 tests/js/draft_head_ui.test.cjs
   }
 
   // ---------------------------------------------------------------- 结果

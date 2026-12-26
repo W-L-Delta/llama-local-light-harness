@@ -10,6 +10,7 @@ from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "panel"))
+from _gguf import build, kv_u32  # noqa: E402
 import modelcards  # noqa: E402
 import models  # noqa: E402
 import modelsidecar  # noqa: E402
@@ -216,8 +217,10 @@ class MtpCardTest(unittest.TestCase):
         self.models_dir.mkdir()
         self.model = self.models_dir / "Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf"
         self.mtp = self.models_dir / "mtp-Qwen4-35B-A3B-Q4_K_M.gguf"
+        self.dspark = self.models_dir / "Qwen3.5-0.8B-DSpark.gguf"
         self.model.write_bytes(b"x" * 100)
         self.mtp.write_bytes(b"y" * 40)
+        self.dspark.write_bytes(build([], [kv_u32("dflash.block_size", 5)]))
         self._saved = {name: getattr(modelsidecar, name) for name in
                        ("PROMPTS_FILE", "NAMES_FILE", "VISION_FILE", "AVATARS_FILE")}
         self._saved_root = modelcards.ROOT
@@ -254,7 +257,36 @@ class MtpCardTest(unittest.TestCase):
         scan = modelcards.scan_models(values)
         by_name = {f["name"]: f for f in scan["files"]}
         self.assertTrue(by_name[self.mtp.name]["mtp"])
+        self.assertFalse(by_name[self.mtp.name]["dspark"])
         self.assertFalse(by_name[self.model.name]["mtp"])
+
+    def test_scan_marks_dspark_file(self):
+        values = {"model": {"model": str(self.model)},
+                  "gpu": {"mtp_model": str(self.dspark)}}
+        scan = modelcards.scan_models(values)
+        by_name = {f["name"]: f for f in scan["files"]}
+        self.assertTrue(by_name[self.dspark.name]["mtp"])
+        self.assertTrue(by_name[self.dspark.name]["dspark"])
+        self.assertFalse(by_name[self.model.name]["dspark"])
+
+    def test_build_models_reads_dspark_type_and_block(self):
+        values = {"model": {"model": str(self.model)},
+                  "gpu": {"draft_type": "dspark", "mtp": "true",
+                          "mtp_model": str(self.dspark)}}
+        info = models.build_models(values)["base"]
+        self.assertEqual(info["draft_type"], "dspark")
+        self.assertTrue(info["mtp"])
+        self.assertTrue(info["mtp_ok"])
+        self.assertEqual(info["draft_block_size"], 5)
+        self.assertEqual(info["draft_n_max"], "5")
+        self.assertEqual(info["mtp_size"], self.dspark.stat().st_size)
+
+    def test_build_models_mtp_defaults_to_type_mtp(self):
+        values = {"model": {"model": str(self.model)}, "gpu": {}}
+        info = models.build_models(values)["base"]
+        self.assertEqual(info["draft_type"], "mtp")
+        self.assertEqual(info["draft_block_size"], 0)
+        self.assertEqual(info["draft_n_max"], "2")
 
 
 class RolesTest(unittest.TestCase):

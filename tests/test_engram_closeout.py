@@ -266,6 +266,8 @@ class NewCardEngramMtpTest(unittest.TestCase):
             all_roles = staticmethod(lambda values: {})
             resolve_path = staticmethod(resolve)
             split_of = staticmethod(models.split_of)
+            gguf_meta = staticmethod(lambda p: gguf.gguf_meta(str(p)))
+            re = re
             trust_from_file = staticmethod(lambda rel: {"level": "standard"})
             backup_conf = staticmethod(lambda: None)
             update_conf = staticmethod(lambda upd: updates.append(upd))
@@ -286,6 +288,8 @@ class NewCardEngramMtpTest(unittest.TestCase):
         self.assertEqual(upd["qwen4"]["engram_mode"], "ssd")
         self.assertEqual(upd["qwen4"]["mtp_model"], str(self.mtp))
         self.assertEqual(upd["qwen4"]["mtp"], "true")
+        # 旧 payload（不带 draft_type）不写类型键，按缺省 mtp 读回
+        self.assertNotIn("draft_type", upd["qwen4"])
 
     def test_new_card_explicit_empty_engram_mode_keeps_it_disabled(self):
         # 显式传 engram_mode="" = 不启用外置表；不套用「未传时默认 ssd」
@@ -369,8 +373,8 @@ class _H:
 class AiGuardTest(unittest.TestCase):
     def test_new_card_ui_has_engram_mtp_discovery(self):
         js = render_card_source()
-        for needle in ("nmEngram", "nmMtp", "nmMtpOn", "embeddedEngramFor",
-                       "sameAttach", "applyScanFiles", "refreshPicks", "mtp_on"):
+        for needle in ("nmEngram", "nmMtp", "nmMtpOn", "nmDraftType", "embeddedEngramFor",
+                       "sameAttach", "applyScanFiles", "refreshPicks", "mtp_on", "draft_type"):
             self.assertIn(needle, js)
         # 内置表存在时不再禁用 Engram 下拉/浏览；选中外置表时提示将替换内置表。
         self.assertNotIn("engSel.disabled = disabled", js)
@@ -380,10 +384,11 @@ class AiGuardTest(unittest.TestCase):
         self.assertIn("if (embedded && engSel.value)", js)
         self.assertIn('T("外置 Engram 表：{file}（将替换内置表）"', js)
         ui = console_en()
-        for key in ("Engram 表（自动发现；不需要外置表时留空）", "MTP 草稿文件（可选）",
-                    "启用 MTP", "内置 Engram 表：{file}（自动随主模型分片加载）",
+        for key in ("Engram 表（自动发现；不需要外置表时留空）",
+                    "草稿头文件（可选，DSpark 需选）", "启用草稿头", "不使用草稿头",
+                    "内置 Engram 表：{file}（自动随主模型分片加载）",
                     "外置 Engram 表：{file}（将替换内置表）", "外置表替代内置表",
-                    "MTP 草稿文件：{file}"):
+                    "草稿头文件：{file}"):
             self.assertIn(key, ui)
 
     def test_edit_card_has_auto_discover_button(self):
@@ -403,9 +408,10 @@ class AiGuardTest(unittest.TestCase):
         self.assertIn("r.parts", recommend)
         self.assertIn("参数约 {n}B", recommend)
         for key in ("主干 {quant} {gb} GB", "Engram {quant} {gb} GB",
-                    "MTP {gb} GB", "投影 {gb} GB", "合计 {gb} GB",
+                    "草稿头 {gb} GB", "投影 {gb} GB", "合计 {gb} GB",
                     "模型构成：主干 {weights} MiB", "参数约 {n}B"):
             self.assertIn(key, ui)
+        self.assertNotIn('"MTP {gb} GB":', ui)
 
 
 if __name__ == "__main__":
