@@ -105,8 +105,8 @@ build_args() {
   fa="$(gvr "$section" gpu flash_attn on)"
   # 与 Windows 启动器一致：这两个值统一小写，避免同一份 conf 产出不同 argv
   ctk="${ctk,,}"; ctv="${ctv,,}"; fa="${fa,,}"
-  # B-02：reasoning_format / extra_args / mtp / mtp_model 只读各自卡段（base 段是 [gpu]）；
-  # 自建卡不再回落 [gpu]，与 Windows 启动器、面板 modelcards_build 保持一致。
+  # B-02：reasoning_format / extra_args / 草稿头（mtp / mtp_model / draft_type）只读各自卡段
+  # （base 段是 [gpu]）；自建卡不再回落 [gpu]，与 Windows 启动器、面板 modelcards_build 保持一致。
   reason="$(gv "$section" reasoning_format '')"
 
   # KV cache 量化必须配 flash-attn：在拼参数之前就把 fa 改好，
@@ -241,9 +241,14 @@ build_args() {
       fi
     fi ;; esac
 
-  # MTP 投机解码：草稿文件可选（Qwen4 用 mtp-*.gguf），文件不存在就跳过
-  local mtp_on mtp_model mtp_path draft_threads draft_threads_batch draft_n_max draft_n_min
+  # 草稿头（投机解码）：MTP / DSpark 共用一套开关 + 共享草稿文件（旧键 mtp / mtp_model）。
+  # MTP 可留空使用模型内置 MTP 头；DSpark 必须提供存在的 .gguf 草稿头文件。
+  # draft_type = mtp（默认）/ dspark；空 draft_n_max：MTP 2、DSpark 7（UI 通常已保存 block size）。
+  local mtp_on mtp_model mtp_path draft_type draft_threads draft_threads_batch draft_n_max draft_n_min
   mtp_on="$(gv "$section" mtp '')"
+  draft_type="$(gv "$section" draft_type 'mtp')"
+  draft_type="$(printf '%s' "$draft_type" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
+  [ "$draft_type" = "dspark" ] || draft_type="mtp"
   case "$mtp_on" in true|1|yes|on)
     mtp_model="$(gv "$section" mtp_model '')"
     mtp_path=""
@@ -252,17 +257,32 @@ build_args() {
         :
       else
         mtp_path=""
-        warn "MTP 草稿文件不存在，已跳过 MTP：$mtp_model（已尝试多种路径）"
+        warn "草稿头文件不存在，已跳过草稿头参数：$mtp_model（已尝试多种路径）"
       fi
     fi
-    if [ -z "$mtp_model" ] || [ -n "$mtp_path" ]; then
-      ARGS+=(--spec-type draft-mtp)
+    # 草稿头段是否发出：MTP 无文件合法（内置头）；DSpark 必须有已解析到的草稿文件。
+    if [ -n "$mtp_model" ] && [ -z "$mtp_path" ]; then
+      :   # 上面已警告，整段跳过
+    elif [ "$draft_type" = "dspark" ] && [ -z "$mtp_path" ]; then
+      warn "DSpark 草稿头需要草稿头文件，已跳过草稿头参数"
+    else
+      if [ "$draft_type" = "dspark" ]; then
+        ARGS+=(--spec-type draft-dspark)
+      else
+        ARGS+=(--spec-type draft-mtp)
+      fi
       [ -n "$mtp_path" ] && ARGS+=(--spec-draft-model "$mtp_path")
       # W7-06：草稿线程（空 = 跟随 threads）、草稿批处理（空 = 跟随草稿线程）
       draft_threads="$(gv "$section" draft_threads '')"
       draft_threads_batch="$(gv "$section" draft_threads_batch '')"
-      draft_n_max="$(gv "$section" draft_n_max '2')"
-      [ -n "$draft_n_max" ] || draft_n_max=2
+      draft_n_max="$(gv "$section" draft_n_max '')"
+      if [ -z "$draft_n_max" ]; then
+        if [ "$draft_type" = "dspark" ]; then draft_n_max=7; else draft_n_max=2; fi
+      fi
+      # DSpark 的 n-max 应等于草稿头 block size（常见 7）；设成 2 只提示、不拒绝启动
+      if [ "$draft_type" = "dspark" ] && [ "$draft_n_max" = "2" ]; then
+        warn "提示: DSpark 草稿头的 draft_n_max=2 可能小于 block size，建议按草稿头 block size 设置（常见 7）"
+      fi
       draft_n_min="$(gv "$section" draft_n_min '')"
       [ -n "$draft_threads" ] && ARGS+=(--threads-draft "$draft_threads")
       [ -n "$draft_threads_batch" ] && ARGS+=(--threads-batch-draft "$draft_threads_batch")
