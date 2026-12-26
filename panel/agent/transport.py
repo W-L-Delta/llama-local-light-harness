@@ -41,6 +41,7 @@ from typing import Any, Iterator, Mapping
 
 from agent.cancel import CancelSignal
 from agent.events import Event, MessageDelta, PromptProgress
+from agent.thinktags import LeadThinkSplitter
 
 CHAT_PATH = "/v1/chat/completions"
 READ_SIZE = 4096
@@ -259,6 +260,7 @@ class HttpTransport:
             raise TransportError(f"连接上游失败：{_reason(exc)}", 0) from exc
 
         parser = SseParser()
+        think = LeadThinkSplitter()
         calls: list[dict[str, Any]] = []
         usage: dict[str, Any] | None = None
         finish: str | None = None
@@ -309,11 +311,14 @@ class HttpTransport:
                     for parsed in parser.feed(chunk):
                         usage, finish = _absorb(parsed, calls, usage, finish)
                         timings = _timings_of(parsed) or timings
-                        yield from _deltas(parsed)
+                        for item in _deltas(parsed):
+                            yield from think.feed(item)
                 for parsed in parser.close():
                     usage, finish = _absorb(parsed, calls, usage, finish)
                     timings = _timings_of(parsed) or timings
-                    yield from _deltas(parsed)
+                    for item in _deltas(parsed):
+                        yield from think.feed(item)
+                yield from think.flush()
         finally:
             done.set()
 
