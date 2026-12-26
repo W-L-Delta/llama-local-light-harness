@@ -144,7 +144,8 @@ export async function runConsoleRedesign(session, args) {
       dot.click();
       const helpClosed = { expanded: dot.getAttribute("aria-expanded"), hidden: !tip || tip.hidden };
 
-      // 模型卡：去掉下方重复的别名行；上方「改名」走真实 /api/model-name。
+      // 模型卡：去掉下方重复的别名行；上方「聊天显示名」走真实 /api/model-name，
+      // 只改聊天页 display_name，卡面 label 不应变化。
       const base = state.data.models[state.selected];
       Object.assign(base, { empty: false, exists: true, label: "旧名字", display_name: "",
         file: base.file || "demo.gguf", size: base.size || 1024, bundle_size: base.bundle_size || 1024,
@@ -156,9 +157,9 @@ export async function runConsoleRedesign(session, args) {
       window.prompt = () => "新名字";
       try { document.querySelector(".model [data-rename]").click(); } finally { window.prompt = oldPrompt; }
       for (let i = 0; i < 25 && ((state.data.models[state.selected] || {}).display_name || "") !== "新名字"; i++) await sleep(100);
-      // 临时 conf 没有真实模型文件：refresh 会把 empty 置回 true，重新标记只为看刷新后的显示名。
+      // 临时 conf 没有真实模型文件：refresh 会把 empty 置回 true；重新标记 label 只为看刷新后的卡面。
       const refreshedBase = state.data.models[state.selected];
-      refreshedBase.empty = false; refreshedBase.exists = true;
+      refreshedBase.empty = false; refreshedBase.exists = true; refreshedBase.label = "旧名字";
       renderModels();
       const rename = { beforeName, afterName: (document.querySelector(".model .m-name") || {}).textContent || "",
         hadAliasRow, renameEntry: !!document.querySelector(".model [data-rename]"),
