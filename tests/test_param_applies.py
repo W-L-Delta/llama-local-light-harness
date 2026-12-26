@@ -19,7 +19,7 @@ class ParamAppliesTest(unittest.TestCase):
     def test_launcher_args_are_restart(self):
         for key in ("n_gpu_layers", "ctx_size", "threads", "parallel",
                     "cache_type_k", "cache_type_v", "flash_attn",
-                    "mmproj", "mtp", "mtp_model", "extra_args"):
+                    "mmproj", "mtp", "mtp_model", "draft_type", "extra_args"):
             self.assertEqual(param_meta.applies_of(key), param_meta.RESTART, key)
 
     def test_sampling_params_are_restart(self):

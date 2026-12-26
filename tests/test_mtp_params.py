@@ -1,8 +1,10 @@
 # -*- coding: utf-8 -*-
-"""W7-06：MTP 草稿参数（-td / -tbd / --spec-draft-n-max / --spec-draft-n-min）。
+"""W7-06：草稿头参数（-td / -tbd / --spec-draft-n-max / --spec-draft-n-min）。
 
-约定：按卡字段（base 是 [gpu]）；线程留空=跟随、draft_n_min 留空=不传，
-draft_n_max 留空仍用旧版固定默认 2（字段可改成 3 等）。
+约定：按卡字段（base 是 [gpu]）；线程留空=跟随、draft_n_min 留空=不传；
+draft_n_max 留空时 MTP 沿用固定默认 2，DSpark 按 GGUF block size（读不到 7）。
+MTP 与 DSpark 共用一套开关/文件/草稿参数；dspark 专项用例见
+tests/test_draft_head_dspark.py。
 """
 import sys
 import tempfile
@@ -16,7 +18,7 @@ except ImportError:
     from _console import actions_source, console_en
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "panel"))
-from _gguf import build  # noqa: E402
+from _gguf import build, kv_u32  # noqa: E402
 from core import extra_args  # noqa: E402
 import models  # noqa: E402
 import ops  # noqa: E402
@@ -64,7 +66,8 @@ class MtpDraftModelTest(unittest.TestCase):
         self.assertEqual(info["draft_n_min"], "1")
 
     def test_param_meta_marks_restart(self):
-        for key in ("draft_threads", "draft_threads_batch", "draft_n_max", "draft_n_min"):
+        for key in ("draft_threads", "draft_threads_batch", "draft_n_max", "draft_n_min",
+                    "draft_type"):
             self.assertEqual(param_meta.applies_of(key), param_meta.RESTART, key)
 
 
@@ -80,26 +83,31 @@ class MtpDraftWiringTest(unittest.TestCase):
                 self.assertIn(needle, text, (name, needle))
 
     def test_console_fields_and_payload(self):
-        for el in ("draftThreads", "draftThreadsBatch", "draftNMax", "draftNMin"):
+        for el in ("draftThreads", "draftThreadsBatch", "draftNMax", "draftNMin",
+                   "draftType", "draftTypeHint"):
             self.assertIn('id="%s"' % el, UI)
         for payload in ('draft_threads: $("#draftThreads").value.trim()',
                         'draft_threads_batch: $("#draftThreadsBatch").value.trim()',
                         'draft_n_max: $("#draftNMax").value.trim()',
-                        'draft_n_min: $("#draftNMin").value.trim()'):
+                        'draft_n_min: $("#draftNMin").value.trim()',
+                        'draft_type: $("#draftType").value'):
             self.assertIn(payload, ACTIONS)
         for field in ("m.draft_threads", "m.draft_threads_batch",
-                      "m.draft_n_max", "m.draft_n_min"):
+                      "m.draft_n_max", "m.draft_n_min", "m.draft_type"):
             self.assertIn(field, FORM)
-        for key in ("MTP 草稿线程", "MTP 草稿 token",
+        for key in ("草稿头线程", "草稿头 token",
                     "草稿线程（留空=跟随）", "草稿批处理（留空=跟随）",
-                    "最多（留空=2）", "最少（留空=0）"):
+                    "最多（留空=2；DSpark 按 block size，常见 7）", "最少（留空=0）"):
             self.assertIn('"%s"' % key, I18N_EN, key)
 
     def test_docs_cover_the_fields(self):
-        for key in ("draft_threads", "draft_threads_batch", "draft_n_max", "draft_n_min"):
+        for key in ("draft_threads", "draft_threads_batch", "draft_n_max", "draft_n_min",
+                    "draft_type"):
             self.assertIn(key, ARCH)
             self.assertIn(key, CONFIG)
         self.assertIn("W7-06", ARCH)
+        self.assertIn("DSpark", ARCH)
+        self.assertIn("DSpark", CONFIG)
 
 
 class MtpDraftApplyTest(unittest.TestCase):
@@ -120,6 +128,13 @@ class MtpDraftApplyTest(unittest.TestCase):
         self.addCleanup(lambda: __import__("shutil").rmtree(self.tmp, ignore_errors=True))
         self.model = self.tmp / "m.gguf"
         self.model.write_bytes(build([]))
+        self.draft = self.tmp / "Qwen3.5-0.8B-DSpark.gguf"
+        self.draft.write_bytes(build([], [kv_u32("dflash.block_size", 5)]))
+        self.info = {"path": str(self.model), "vision_ok": True,
+                     "draft_type": "mtp", "draft_block_size": 0,
+                     "mtp": False, "mtp_model": "", "mtp_ok": False,
+                     "draft_threads": "2", "draft_threads_batch": "",
+                     "draft_n_max": "2", "draft_n_min": ""}
         self.values = {"models": {"active": "base"}, "gpu": {}, "server": {}}
         self.updates = []
         self.h = self._Handler()
@@ -128,9 +143,7 @@ class MtpDraftApplyTest(unittest.TestCase):
             mock.patch.object(ops, "all_roles",
                               lambda v: {"base": {"label": "Base", "switch": "base",
                                                   "file_key": "model", "alias_key": "alias"}}),
-            mock.patch.object(ops, "build_models",
-                              lambda v: {"base": {"path": str(self.model), "vision_ok": True,
-                                                  "draft_threads": "2", "draft_n_max": "2"}}),
+            mock.patch.object(ops, "build_models", lambda v: {"base": self.info}),
             mock.patch.object(ops, "save_vision", lambda *a, **k: None),
             mock.patch.object(ops, "backup_conf", lambda: None),
             mock.patch.object(ops, "update_conf", lambda upd: self.updates.append(upd)),
@@ -227,7 +240,29 @@ class MtpDraftApplyTest(unittest.TestCase):
     def test_missing_draft_file_is_rejected_when_mtp_on(self):
         result = self._apply(mtp=True, mtp_model=str(self.tmp / "nope.gguf"))
         self.assertEqual(result[0], "error", result)
-        self.assertIn("MTP", result[1])
+        self.assertIn("草稿头文件不存在或不是 .gguf", result[1])
+        self.assertEqual(self.updates, [])
+
+    def test_dspark_with_file_defaults_to_block_size_and_writes_type(self):
+        self.info["draft_block_size"] = 5
+        result = self._apply(draft_type="dspark", mtp=True, mtp_model=str(self.draft),
+                             draft_n_max="")
+        self.assertEqual(result[0], "json", result)
+        written = self.updates[0]["gpu"]
+        self.assertEqual(written["draft_type"], "dspark")
+        self.assertEqual(written["mtp"], "true")
+        self.assertEqual(written["draft_n_max"], "5")
+
+    def test_dspark_without_file_is_rejected_when_on(self):
+        result = self._apply(draft_type="dspark", mtp=True, mtp_model="")
+        self.assertEqual(result[0], "error", result)
+        self.assertIn("DSpark 草稿头需要选择草稿头文件（.gguf）", result[1])
+        self.assertEqual(self.updates, [])
+
+    def test_invalid_draft_type_is_rejected(self):
+        result = self._apply(draft_type="bogus")
+        self.assertEqual(result[0], "error", result)
+        self.assertIn("草稿头类型只能是 mtp / dspark：bogus", result[1])
         self.assertEqual(self.updates, [])
 
 

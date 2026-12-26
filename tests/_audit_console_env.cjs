@@ -358,6 +358,8 @@ function model(role, overrides) {
     ngl: 33, ctx: 4096, parallel: 1, ctk: "q8_0", ctv: "q8_0",
     flash_attn: true, vision_ok: false, vision: false, vision_reason: "",
     mtp: false, mtp_model: "", mtp_ok: false, mtp_size: 0,
+    draft_type: "mtp", draft_block_size: 0, draft_threads: "",
+    draft_threads_batch: "", draft_n_max: "2", draft_n_min: "",
     sampling: sampling(), system_prompt: "", display_name: "",
     file: "models/" + role + ".gguf", mmproj: "", mmproj_size: 0,
     layers: 32, experts: 0, engram_present: false, engram_embedded: false,

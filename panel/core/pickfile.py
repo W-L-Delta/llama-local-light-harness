@@ -27,7 +27,7 @@ from core.paths import normalize_raw
 KINDS = ("model", "mtp", "engram", "mmproj", "server")
 TITLES = {
     "model": "选择模型文件",
-    "mtp": "选择 MTP 草稿文件",
+    "mtp": "选择草稿头文件",
     "engram": "选择 Engram 外置表",
     "mmproj": "选择视觉投影",
     "server": "选择 llama-server 可执行文件",

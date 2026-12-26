@@ -366,7 +366,7 @@
       ? '<br><span style="color:var(--dim2)">'
         + esc(T("模型构成：主干 {weights} MiB", { weights: parts.backbone_mb || 0 }))
         + (parts.engram_mb ? esc(T(" + Engram {mb}", { mb: parts.engram_mb })) : "")
-        + (parts.mtp_mb ? esc(T(" + MTP {mb}", { mb: parts.mtp_mb })) : "")
+        + (parts.mtp_mb ? esc(T(" + 草稿头 {mb}", { mb: parts.mtp_mb })) : "")
         + (parts.mmproj_mb ? esc(T(" + 投影 {mb}", { mb: parts.mmproj_mb })) : "")
         + esc(T(" = 合计 {mb} MiB", { mb: parts.total_mb || 0 }))
         + "</span>"
@@ -386,7 +386,7 @@
         weights: b.weights_gpu_mb, weightsAll: b.weights_mb, kv: b.kv_gpu_mb, kvAll: b.kv_mb, buffer: b.buffer_mb,
       })
       + (b.mmproj_mb ? T(" + 投影 {mb}", { mb: b.mmproj_mb }) : "")
-      + (b.mtp_mb ? T(" + MTP {mb}", { mb: b.mtp_mb }) : "")
+      + (b.mtp_mb ? T(" + 草稿头 {mb}", { mb: b.mtp_mb }) : "")
       + (b.moe_cache_mib ? T(" + MoE 缓存 {mb}", { mb: b.moe_cache_mib }) : "")
       + (b.engram_gpu_mb ? T(" + Engram {mb}", { mb: b.engram_gpu_mb }) : "")
       + " = <b>" + b.peak_mb + "</b> MiB → " + fitsTxt

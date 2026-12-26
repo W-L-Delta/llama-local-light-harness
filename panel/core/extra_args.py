@@ -8,6 +8,8 @@
 """
 from __future__ import annotations
 
+from core.drafthead import default_draft_n_max, normalize_draft_type
+
 # 别名 → (规范 flag, 标签, 是否带值)
 _ALIASES: dict[str, tuple[str, str, bool]] = {
     "--ctx-size": ("--ctx-size", "上下文", True), "-c": ("--ctx-size", "上下文", True),
@@ -22,16 +24,16 @@ _ALIASES: dict[str, tuple[str, str, bool]] = {
     "--cache-type-k": ("--cache-type-k", "K 缓存类型", True), "-ctk": ("--cache-type-k", "K 缓存类型", True),
     "--cache-type-v": ("--cache-type-v", "V 缓存类型", True), "-ctv": ("--cache-type-v", "V 缓存类型", True),
     "--no-cont-batching": ("--no-cont-batching", "连续批处理", False),
-    "--reasoning-budget": ("--reasoning-budget", "思考预算", True),    "--spec-type": ("--spec-type", "MTP", True),
-    "--spec-draft-model": ("--spec-draft-model", "MTP", True),
-    "--spec-draft-n-max": ("--spec-draft-n-max", "MTP", True),
-    "--spec-draft-n-min": ("--spec-draft-n-min", "MTP", True),
-    "--threads-draft": ("--threads-draft", "MTP", True),
-    "-td": ("--threads-draft", "MTP", True),
-    "--spec-draft-threads": ("--threads-draft", "MTP", True),
-    "--threads-batch-draft": ("--threads-batch-draft", "MTP", True),
-    "-tbd": ("--threads-batch-draft", "MTP", True),
-    "--spec-draft-threads-batch": ("--threads-batch-draft", "MTP", True),
+    "--reasoning-budget": ("--reasoning-budget", "思考预算", True),    "--spec-type": ("--spec-type", "草稿头", True),
+    "--spec-draft-model": ("--spec-draft-model", "草稿头", True),
+    "--spec-draft-n-max": ("--spec-draft-n-max", "草稿头", True),
+    "--spec-draft-n-min": ("--spec-draft-n-min", "草稿头", True),
+    "--threads-draft": ("--threads-draft", "草稿头", True),
+    "-td": ("--threads-draft", "草稿头", True),
+    "--spec-draft-threads": ("--threads-draft", "草稿头", True),
+    "--threads-batch-draft": ("--threads-batch-draft", "草稿头", True),
+    "-tbd": ("--threads-batch-draft", "草稿头", True),
+    "--spec-draft-threads-batch": ("--threads-batch-draft", "草稿头", True),
     "--no-kv-offload": ("--no-kv-offload", "KV 不进显存", False),
     "--no-op-offload": ("--no-op-offload", "输出层不上卡", False),
     "--mlock": ("--mlock", "锁定内存", False),
@@ -139,18 +141,24 @@ def card_flags(effective: dict) -> dict[str, tuple[str | None, str]]:
         if flag and str(value).strip() != "":
             flags[flag] = (str(value), "采样 " + key)
     if effective.get("mtp"):
-        flags["--spec-type"] = ("draft-mtp", "MTP")
+        # 草稿头（MTP / DSpark）：同一个开关 + 共享草稿文件，--spec-type 按类型区分。
+        draft_type = normalize_draft_type(effective.get("draft_type"))
+        spec_type = "draft-dspark" if draft_type == "dspark" else "draft-mtp"
+        flags["--spec-type"] = (spec_type, "草稿头")
         if str(effective.get("mtp_model") or ""):
-            flags["--spec-draft-model"] = (str(effective["mtp_model"]), "MTP")
-        # W7-06：旧版固定 n-max=2；现在字段默认也是 2，空值兼容旧行为。
-        draft_n_max = str(effective.get("draft_n_max") or "2").strip() or "2"
-        flags["--spec-draft-n-max"] = (draft_n_max, "MTP")
+            flags["--spec-draft-model"] = (str(effective["mtp_model"]), "草稿头")
+        # DSpark 默认跟草稿头 block size（读不到 7）；MTP 保持旧默认 2。
+        draft_n_max = str(effective.get("draft_n_max") or "").strip()
+        if not draft_n_max:
+            draft_n_max = default_draft_n_max(draft_type,
+                                               effective.get("draft_block_size") or 0)
+        flags["--spec-draft-n-max"] = (draft_n_max, "草稿头")
         if str(effective.get("draft_n_min") or ""):
-            flags["--spec-draft-n-min"] = (str(effective["draft_n_min"]), "MTP")
+            flags["--spec-draft-n-min"] = (str(effective["draft_n_min"]), "草稿头")
         if str(effective.get("draft_threads") or ""):
-            flags["--threads-draft"] = (str(effective["draft_threads"]), "MTP")
+            flags["--threads-draft"] = (str(effective["draft_threads"]), "草稿头")
         if str(effective.get("draft_threads_batch") or ""):
-            flags["--threads-batch-draft"] = (str(effective["draft_threads_batch"]), "MTP")
+            flags["--threads-batch-draft"] = (str(effective["draft_threads_batch"]), "草稿头")
     for key, flag, label, on_value in (
         ("no_kv_offload", "--no-kv-offload", "KV 不进显存", None),
         ("no_op_offload", "--no-op-offload", "输出层不上卡", None),

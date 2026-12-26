@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from config import backup_conf, parse_conf, update_conf
+from core.drafthead import default_draft_n_max
 from core.extra_args import apply_guard
 from core.helpers import as_bool
 from core.panelpaths import log
@@ -134,9 +135,14 @@ def apply_recommend(payload: dict) -> dict:
         "sampling": sampling_eff,
         "mtp": bool(info.get("mtp")),
         "mtp_model": str(info.get("mtp_model") or ""),
+        # 草稿头类型与 block size：冲突检测要按 DSpark 生成 draft-dspark / 正确默认 n-max
+        "draft_type": str(info.get("draft_type") or "mtp"),
+        "draft_block_size": as_int(info.get("draft_block_size"), 0),
         "draft_threads": str(info.get("draft_threads") or ""),
         "draft_threads_batch": str(info.get("draft_threads_batch") or ""),
-        "draft_n_max": str(info.get("draft_n_max") or "2"),
+        "draft_n_max": (str(info.get("draft_n_max") or "")
+                        or default_draft_n_max(info.get("draft_type"),
+                                               info.get("draft_block_size") or 0)),
         "draft_n_min": str(info.get("draft_n_min") or ""),
         "thinking_budget": as_int(info.get("think_max_tok"), 0),
         "no_kv_offload": bool(info.get("no_kv_offload")),

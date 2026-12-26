@@ -81,14 +81,20 @@
             </div>
           </label>
           <div class="hint" id="nmEngramHint" style="margin:-4px 0 2px"></div>
-          <label>${esc(T("MTP 草稿文件（可选）"))}
+          <label>${esc(T("草稿头类型"))}
+            <select id="nmDraftType">
+              <option value="mtp">${esc(T("MTP"))}</option>
+              <option value="dspark">${esc(T("DSpark"))}</option>
+            </select>
+          </label>
+          <label>${esc(T("草稿头文件（可选，DSpark 需选）"))}
             <div style="display:flex;gap:8px;margin-top:3px">
               <select id="nmMtp" style="flex:1;min-width:0;margin-top:0"></select>
               <button class="btn ghost" id="nmMtpBrowse" type="button">${esc(T("浏览…"))}</button>
             </div>
           </label>
           <label style="display:flex;align-items:center;gap:6px;margin-top:2px">
-            <input type="checkbox" id="nmMtpOn" style="width:auto;margin:0"> ${esc(T("启用 MTP"))}
+            <input type="checkbox" id="nmMtpOn" style="width:auto;margin:0"> ${esc(T("启用草稿头"))}
           </label>
           <div class="hint" id="nmMtpHint" style="margin:-4px 0 2px"></div>
           <div style="display:flex;gap:10px">
@@ -156,6 +162,7 @@
     const mtpOn = mask.querySelector("#nmMtpOn");
     const mtpHint = mask.querySelector("#nmMtpHint");
     const mtpBrowse = mask.querySelector("#nmMtpBrowse");
+    const draftTypeSel = mask.querySelector("#nmDraftType");
     const cpuMoeEl = mask.querySelector("#nmCpuMoe");
     const nCpuMoeEl = mask.querySelector("#nmNCpuMoe");
     if (cpuMoeEl && nCpuMoeEl) {
@@ -179,13 +186,13 @@
       const i = Math.max(s.lastIndexOf("\\"), s.lastIndexOf("/"));
       return i >= 0 ? s.slice(0, i) : "";
     };
-    // 主模型 / MTP / Engram 的自动配对（去掉量化、分片、UD 和附件前缀后比对）
+    // 主模型 / 草稿头 / Engram 的自动配对（去掉量化、分片、UD 和附件前缀后比对）
     const fileBase = (p) => String(p || "").trim().replace(/^["']|["']$/g, "")
       .split(/[\\/]/).pop();
     const stripAttach = (name) => String(name || "").replace(/\.gguf$/i, "")
       .replace(/-\d{5}-of-\d{5}$/i, "")
       .replace(/^engram[-_.]?/i, "")
-      .replace(/^mtp[-_.]?/i, "")
+      .replace(/^(?:mtp|dspark)[-_.]?/i, "")
       .replace(/[._-]?(I?Q\d[\w]*|F16|F32|BF16|F8|MXFP4)$/i, "")
       .replace(/[-_.]?UD$/i, "");
     const attachIdentity = (name) => nrm(stripAttach(name));
@@ -267,15 +274,21 @@
       }
     };
 
-    // Engram / MTP 候选与预填（同目录扫描结果；主模型变化时重新发现）
+    // Engram / 草稿头（MTP / DSpark）候选与预填（同目录扫描结果；主模型变化时重新发现）
     let mtpTouched = false;
+    // 草稿头类型：默认 mtp；文件名含 dspark 的文件（含浏览手动添加的）自动切 DSpark。
+    const isDsparkName = (name) => /dspark/i.test(String(name || ""));
+    const draftTypeOf = () => ((draftTypeSel && draftTypeSel.value) || "mtp");
+    const syncSelect = (sel) => {
+      if (sel && window.TLSelect && typeof window.TLSelect.sync === "function") window.TLSelect.sync(sel);
+    };
     const rebuildEngramOptions = () => {
       engSel.innerHTML = ['<option value="">' + esc(T("不使用外置 Engram")) + "</option>"]
         .concat(externalEngrams.map((f) =>
           `<option value="${esc(f.rel)}">${esc(f.name)}</option>`)).join("");
     };
     const rebuildMtpOptions = () => {
-      mtpSel.innerHTML = ['<option value="">' + esc(T("不使用 MTP")) + "</option>"]
+      mtpSel.innerHTML = ['<option value="">' + esc(T("不使用草稿头")) + "</option>"]
         .concat(mtps.map((f) =>
           `<option value="${esc(f.rel)}">${esc(f.name)}</option>`)).join("");
     };
@@ -325,10 +338,20 @@
       syncEngramHint();
     };
     const syncMtpHint = () => {
-      mtpHint.textContent = mtpSel.value
-        ? T("MTP 草稿文件：{file}", { file: fileBase(mtpSel.value) })
-        : T("没有发现同目录的 MTP 草稿文件");
-      mtpOn.disabled = !mtpSel.value;
+      const type = draftTypeOf();
+      const picked = mtpSel.value;
+      if (picked) {
+        mtpHint.style.color = "";
+        mtpHint.textContent = T("草稿头文件：{file}", { file: fileBase(picked) });
+      } else if (type === "dspark") {
+        mtpHint.style.color = "var(--amber)";
+        mtpHint.textContent = T("DSpark 需要选择草稿头文件");
+      } else {
+        mtpHint.style.color = "";
+        mtpHint.textContent = mtpOn.checked ? T("使用模型内置 MTP 头") : "";
+      }
+      // MTP 内置头合法 → 无文件也可启用；DSpark 必须有独立草稿头文件才可启用。
+      mtpOn.disabled = type === "dspark" && !picked;
     };
     const autoPickMtp = () => {
       const mf = currentModel();
@@ -337,6 +360,12 @@
         || (pool.length === 1 && !attachIdentity(pool[0].name) ? pool[0] : null))) || null;
       mtpSel.value = hit ? hit.rel : "";
       if (!mtpTouched) mtpOn.checked = !!hit;
+      // 命中 DSpark 草稿头 → 自动切 DSpark；命中 MTP → MTP；没命中保留当前类型选择
+      if (hit && draftTypeSel) {
+        draftTypeSel.value = (hit.dspark || isDsparkName(hit.name)) ? "dspark" : "mtp";
+        syncSelect(draftTypeSel);
+      }
+      syncSelect(mtpSel);
       syncMtpHint();
     };
     const refreshPicks = () => {
@@ -375,9 +404,24 @@
     mtpSel.addEventListener("change", () => {
       mtpTouched = true;
       mtpOn.checked = !!mtpSel.value;
+      // 手动选文件：DSpark 文件名 → 切 DSpark；否则按 MTP（清空选择时不动类型）
+      if (mtpSel.value && draftTypeSel) {
+        const picked = mtps.find((f) => f.rel === mtpSel.value);
+        const name = (picked && picked.name) || fileBase(mtpSel.value);
+        draftTypeSel.value = ((picked && picked.dspark) || isDsparkName(name)) ? "dspark" : "mtp";
+        syncSelect(draftTypeSel);
+      }
+      if (draftTypeOf() === "dspark" && !mtpSel.value) mtpOn.checked = false;
       syncMtpHint();
     });
-    mtpOn.addEventListener("change", () => { mtpTouched = true; });
+    mtpOn.addEventListener("change", () => { mtpTouched = true; syncMtpHint(); });
+    if (draftTypeSel) {
+      draftTypeSel.addEventListener("change", () => {
+        // DSpark 且没选文件：不能勾选启用（即使勾着也清掉）；提示给出原因
+        if (draftTypeOf() === "dspark" && !mtpSel.value) mtpOn.checked = false;
+        syncMtpHint();
+      });
+    }
     // 原生文件选择（外壳里走 C# OpenFileDialog，浏览器里走 /api/pick-file）
     const nmBrowse = mask.querySelector("#nmBrowse");
     if (nmBrowse) {
@@ -407,7 +451,7 @@
         syncMmHint();
       };
     }
-    // 新建卡也可以手动补 Engram / MTP（仍优先自动发现）
+    // 新建卡也可以手动补 Engram / 草稿头（仍优先自动发现）
     if (engBrowse) {
       engBrowse.onclick = async () => {
         if (typeof window.pickFile !== "function") return;
@@ -424,15 +468,21 @@
     if (mtpBrowse) {
       mtpBrowse.onclick = async () => {
         if (typeof window.pickFile !== "function") return;
-        const res = await window.pickFile("mtp", dirOf(currentModel()), T("选择 MTP 草稿文件"));
+        const res = await window.pickFile("mtp", dirOf(currentModel()), T("选择草稿头文件"));
         if (!res.ok) { if (res.error) toast(res.error, true); return; }
+        const pickedName = fileBase(res.path);
         if (!mtps.some((f) => f.rel === res.path)) {
-          mtps.push({ rel: res.path, name: fileBase(res.path) });
+          mtps.push({ rel: res.path, name: pickedName, dspark: isDsparkName(pickedName) });
           rebuildMtpOptions();
         }
         mtpSel.value = res.path;
         mtpOn.checked = true;
         mtpTouched = true;
+        if (draftTypeSel) {
+          draftTypeSel.value = isDsparkName(pickedName) ? "dspark" : "mtp";
+          syncSelect(draftTypeSel);
+        }
+        syncSelect(mtpSel);
         syncMtpHint();
       };
     }
@@ -469,10 +519,14 @@
       hint.style.color = "var(--dim)"; hint.textContent = T("创建中…");
       try {
         const nmCpuCount = Number(mask.querySelector("#nmNCpuMoe").value) || 0;
+        // DSpark 没选草稿头文件时不能启用（即使复选框还勾着）；MTP 无文件 = 内置头，合法。
+        const mtpOnValue = draftTypeSel.value === "dspark"
+          ? (!!mtpSel.value && mtpOn.checked) : mtpOn.checked;
         const r = await fetch("/api/models/new", {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ key, label, file, mmproj: mmSel.value,
-            engram: engSel.value, mtp: mtpSel.value, mtp_on: mtpOn.checked,
+            engram: engSel.value, mtp: mtpSel.value, mtp_on: mtpOnValue,
+            draft_type: draftTypeSel.value,
             cpu_moe: nmCpuCount > 0 ? false : (cpuMoeEl ? cpuMoeEl.checked : true),
             n_cpu_moe: nmCpuCount,
             ctx: Number(mask.querySelector("#nmCtx").value) || 32768,
