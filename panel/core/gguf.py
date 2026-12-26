@@ -197,11 +197,62 @@ def thinking_capability(template: str) -> dict:
              "thinking_both": False, "thinking_off_kwarg": ""}
 
 
+# 有效层数上限：loop 元数据是文件里的 u32，恶意/损坏值不能让我们按它分配超大数组。
+_MAX_LOOP_LAYERS = 4096
+
+
+def _loop_layer_map(physical: int, num_loops: int, loop_start: int,
+                    loop_end: int, loop_count: int) -> list[int]:
+    """loop 模型的「逻辑层 -> 物理块」映射；没有 loop 或布局不合法时返回 []。
+
+    与 llama.cpp 的 hparams.n_layer() / loop_layer() 同口径（b13721 实测）：
+    - Nanbeige 4.2：整个栈重复 `num_loops` 次（22 × 2 = 44 层）；
+    - Inkling-2 Mini：只有 [loop.start, loop.end) 核心段重复 `loop.count` 次
+      （24 + (18-6) × (3-1) = 48 层），不是 block_count × count。
+    两个布局同时出现时以核心段重复为准（llama.cpp 的 looped 布局）。
+    """
+    if physical <= 0 or physical > _MAX_LOOP_LAYERS:
+        return []
+    if loop_count > 1 and 0 <= loop_start < loop_end <= physical:
+        total = physical + (loop_count - 1) * (loop_end - loop_start)
+        if total > _MAX_LOOP_LAYERS:
+            return []
+        mapping = list(range(loop_start))
+        core = list(range(loop_start, loop_end))
+        for _ in range(loop_count):
+            mapping.extend(core)
+        mapping.extend(range(loop_end, physical))
+        return mapping
+    if num_loops > 1:
+        total = physical * num_loops
+        if total > _MAX_LOOP_LAYERS:
+            return []
+        return [i % physical for i in range(total)]
+    return []
+
+
+def _expand_loop_layout(out: dict, num_loops: int, loop_start: int,
+                        loop_end: int, loop_count: int) -> None:
+    """把 loop 的重复访问展开成 llama.cpp 实际使用的逻辑层数与逐层数组。"""
+    physical = int(out.get("layers") or 0)
+    mapping = _loop_layer_map(physical, num_loops, loop_start, loop_end, loop_count)
+    if not mapping or len(mapping) == physical:
+        return
+    # KV 估算按真实访问层数算（llama.cpp 每个 loop 访问各有一份 KV 槽位）：
+    # heads_kv_layers / sliding_window_pattern 若按物理层给出，也要按同一映射展开。
+    for key in ("heads_kv_layers", "sliding_window_pattern"):
+        arr = out.get(key)
+        if isinstance(arr, list) and len(arr) == physical:
+            out[key] = [arr[i] for i in mapping]
+    out["layers"] = len(mapping)
+
+
 def gguf_meta(path_str: str) -> dict:
     """只读 GGUF 头部的 KV 段：层数 / Q 头数 / KV 头数 / 隐层 / 训练上下文 / 专家数。
 
     词表这类字符串数组只跳过不解析（15 万条会把启动拖死），只对需要的键取标量。
-    读失败返回空结构，调用方退回经验公式。
+    读失败返回空结构，调用方退回经验公式。loop 模型（Nanbeige / Inkling）的
+    `layers` 是展开重复访问后的有效层数，逐层数组同样按访问顺序展开。
     """
     empty = {"ok": False, "arch": "", "layers": 0, "heads": 0, "heads_kv": 0,
              # Gemma4 的 head_count_kv 是逐层数组（全注意力层常只有 1 个 KV 头，SWA 层是 8）
@@ -243,11 +294,15 @@ def gguf_meta(path_str: str) -> dict:
                      ".attention.key_length", ".attention.value_length", ".full_attention_interval",
                      ".attention.key_length_swa", ".attention.value_length_swa",
                      ".attention.sliding_window", ".attention.sliding_window_pattern",
-                     ".attention.shared_kv_layers")
+                     ".attention.shared_kv_layers",
+                     # loop 布局（Nanbeige num_loops；Inkling loop.start/end/count）
+                     ".num_loops", ".loop.start", ".loop.end", ".loop.count")
 
     def is_wanted(name: str) -> bool:
         return name in wanted or name.endswith(wanted_suffix)
 
+    # loop 布局元数据：读完整个 KV 段后才能算展开后的逻辑层数（键顺序不固定）
+    loop_num = loop_start = loop_end = loop_count = 0
     src = _metadata_source(path)
     try:
         with open(src, "rb") as fh:
@@ -299,6 +354,14 @@ def gguf_meta(path_str: str) -> dict:
                     # 兼容旧写法；两个元数据键同时存在时优先规范的 dflash.block_size
                     if not out["draft_block_size"]:
                         out["draft_block_size"] = int(val or 0)
+                elif name.endswith(".num_loops"):
+                    loop_num = int(val or 0)
+                elif name.endswith(".loop.start"):
+                    loop_start = int(val or 0)
+                elif name.endswith(".loop.end"):
+                    loop_end = int(val or 0)
+                elif name.endswith(".loop.count"):
+                    loop_count = int(val or 0)
                 elif name.endswith(".block_count"):
                     out["layers"] = int(val or 0)
                 elif name.endswith(".head_count_kv"):
@@ -329,6 +392,7 @@ def gguf_meta(path_str: str) -> dict:
                     out["sliding_window"] = int(val or 0)
                 elif name.endswith(".attention.shared_kv_layers"):
                     out["shared_kv_layers"] = int(val or 0)
+        _expand_loop_layout(out, loop_num, loop_start, loop_end, loop_count)
         out["ok"] = out["layers"] > 0
     except Exception:  # noqa: BLE001
         out = dict(empty)
