@@ -253,7 +253,7 @@ window.UI_I18N_EN = {
   "显示名": "Display name",
   "对话里显示的名字": "Name shown in chat",
   "留空则用模型 id，例如：小南": "Leave empty to use the model id, e.g. Xiaonan",
-  "改完自动保存；对话程序的头像、模型列表、模型列表都会用它": "Saves automatically; used by the chat app's avatars and model lists",
+  "只在聊天页生效；改完自动保存": "Affects the chat page only; saves automatically",
   "对话里显示为「{name}」": "Shown in chat as \"{name}\"",
   "留空则用模型 id（{id}）": "Leave empty to use model id ({id})",
   "无": "None",

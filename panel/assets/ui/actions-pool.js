@@ -125,7 +125,7 @@
       const role = rename.dataset.rename;
       const m = state.data && state.data.models && state.data.models[role];
       if (!m) return;
-      const next = window.prompt(T("给「{label}」改名（留空恢复默认显示名）", { label: m.display_name || m.label || m.alias || role }),
+      const next = window.prompt(T("设置「{label}」在聊天页的显示名（留空恢复默认）", { label: m.label || m.alias || role }),
         m.display_name || "");
       if (next === null) return;
       const name = String(next).trim();
@@ -136,7 +136,7 @@
         });
         const j = await r.json();
         if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
-        toast(T("已改名：{name}", { name: name || m.label || m.alias || role }));
+        toast(T("已保存聊天显示名：{name}", { name: name || m.label || m.alias || role }));
         const box = $("#modelList");
         if (box) box.dataset.sig = "";
         await refresh();

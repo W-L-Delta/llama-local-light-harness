@@ -328,10 +328,10 @@ window.UI_I18N_EN_CONSOLE = {
   "运行状态与测试": "Status & tests",
   "服务、显存内存与对话测速": "Service, GPU/RAM usage, and chat benchmark",
 
-  // ---------------- 模型卡：就地改名 / 复制模型 ID ----------------
-  "改名": "Rename",
-  "修改这张卡的显示名": "Rename this model card",
+  // ---------------- 模型卡：聊天显示名（不改卡面） / 复制模型 ID ----------------
+  "聊天显示名": "Chat name",
+  "设置聊天页里的模型显示名（不改模型卡名字）": "Set the model name shown in chat (the model card name stays unchanged)",
   "复制模型 ID": "Copy model ID",
-  "给「{label}」改名（留空恢复默认显示名）": "Rename “{label}” (leave blank to restore the default display name)",
-  "已改名：{name}": "Renamed to {name}",
+  "设置「{label}」在聊天页的显示名（留空恢复默认）": "Set the display name for “{label}” in chat (leave blank to restore the default)",
+  "已保存聊天显示名：{name}": "Chat display name saved: {name}",
 };
