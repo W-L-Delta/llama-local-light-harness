@@ -290,6 +290,7 @@ class DSparkReplaceModelFileTest(unittest.TestCase):
 # --------------------------------------------------------------------------- 6. 启动器
 
 
+@unittest.skipUnless(bool(_find_powershell()), "需要 PowerShell（Linux CI 没有 PowerShell）")
 class DSparkLauncherPsTest(unittest.TestCase):
     """契约测试 6：PowerShell 启动器的 DSpark / MTP 输出（Linux 启动器存在时另测两端一致）。"""
 
@@ -431,8 +432,8 @@ class DSparkLauncherPsTest(unittest.TestCase):
                            "draft_threads", "draft_n_min"):
                 self.assertIn(needle, text, (name, needle))
 
-    @unittest.skipUnless(bool(_find_bash() and SH_PATH.exists()),
-                         "需要 bash + Linux 启动器（当前分支没有 scripts/start-llama.sh）")
+    @unittest.skipUnless(bool(_find_powershell() and _find_bash() and SH_PATH.exists()),
+                         "需要 PowerShell + bash + Linux 启动器（当前分支没有 scripts/start-llama.sh）")
     def test_dspark_args_match_between_ps_and_sh(self):
         conf = self._conf("dspark-parity", (
             "draft_type = dspark\n"
@@ -449,8 +450,8 @@ class DSparkLauncherPsTest(unittest.TestCase):
             self.assertIn("draft-dspark", tokens)
             self.assertEqual(tokens[tokens.index("--spec-draft-n-max") + 1], "7")
 
-    @unittest.skipUnless(bool(_find_bash() and SH_PATH.exists()),
-                         "需要 bash + Linux 启动器（当前分支没有 scripts/start-llama.sh）")
+    @unittest.skipUnless(bool(_find_powershell() and _find_bash() and SH_PATH.exists()),
+                         "需要 PowerShell + bash + Linux 启动器（当前分支没有 scripts/start-llama.sh）")
     def test_dspark_missing_file_parity(self):
         conf = self._conf("dspark-missing-parity", (
             "draft_type = dspark\n"
@@ -462,6 +463,106 @@ class DSparkLauncherPsTest(unittest.TestCase):
         sh, _ = self._sh(conf)
         self.assertEqual(sh, ps, "缺文件跳过时两端仍须一致")
         self.assertNotIn("draft-dspark", sh)
+
+
+@unittest.skipUnless(bool(_find_bash() and SH_PATH.exists()),
+                     "需要 bash + Linux 启动器（当前分支没有 scripts/start-llama.sh）")
+class DSparkLauncherShTest(unittest.TestCase):
+    """Linux 启动器单独覆盖（Ubuntu CI 没有 PowerShell，不能只靠两端 parity）。"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp(prefix="dspark-sh-"))
+        cls.bash = _find_bash()
+        cls.model = cls.tmp / "m.gguf"
+        cls.model.write_text("not-a-real-model", encoding="ascii")
+        cls.draft = cls.tmp / "Qwen3.5-0.8B-DSpark.gguf"
+        cls.draft.write_text("draft", encoding="ascii")
+        cls.mtp = cls.tmp / "mtp-Qwen3.5-9B.gguf"
+        cls.mtp.write_text("mtp-draft", encoding="ascii")
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def _conf(self, name, gpu_lines):
+        text = CONF.format(model=str(self.model).replace("\\", "/"))
+        text = text.replace("[gpu]\n", "[gpu]\n" + gpu_lines)
+        conf = self.tmp / (name + ".ini")
+        conf.write_text(text, encoding="utf-8")
+        return conf
+
+    def _sh(self, conf):
+        env = dict(os.environ)
+        if self.bash and self.bash.lower().endswith("bash.exe"):
+            env["PATH"] = str(Path(self.bash).parent) + os.pathsep + env.get("PATH", "")
+        proc = subprocess.run([self.bash, "scripts/start-llama.sh",
+                               "--conf", str(conf), "--print-args"],
+                              cwd=str(ROOT), capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", env=env, timeout=120)
+        self.assertEqual(proc.returncode, 0, "命令失败:\nstderr=%s" % proc.stderr[-800:])
+        return proc.stdout.split(), proc.stdout + "\n" + proc.stderr
+
+    def test_dspark_args_and_params(self):
+        conf = self._conf("dspark", (
+            "draft_type = dspark\n"
+            "mtp = true\n"
+            "mtp_model = %s\n"
+            "draft_threads = 4\n"
+            "draft_threads_batch = 5\n"
+            "draft_n_max = 7\n"
+            "draft_n_min = 1\n"
+        ) % str(self.draft).replace("\\", "/"))
+        tokens, text = self._sh(conf)
+        self.assertEqual(tokens[tokens.index("--spec-type") + 1], "draft-dspark", text)
+        self.assertNotIn("draft-mtp", tokens)
+        self.assertEqual(tokens[tokens.index("--spec-draft-model") + 1],
+                         str(self.draft).replace("\\", "/"))
+        self.assertEqual(tokens[tokens.index("--spec-draft-n-max") + 1], "7")
+        self.assertEqual(tokens[tokens.index("--threads-draft") + 1], "4")
+        self.assertEqual(tokens[tokens.index("--threads-batch-draft") + 1], "5")
+        self.assertEqual(tokens[tokens.index("--spec-draft-n-min") + 1], "1")
+
+    def test_dspark_empty_nmax_defaults_to_7(self):
+        conf = self._conf("dspark-default", (
+            "draft_type = dspark\n"
+            "mtp = true\n"
+            "mtp_model = %s\n"
+        ) % str(self.draft).replace("\\", "/"))
+        tokens, text = self._sh(conf)
+        self.assertIn("draft-dspark", tokens, text)
+        self.assertEqual(tokens[tokens.index("--spec-draft-n-max") + 1], "7")
+
+    def test_dspark_missing_file_skips_entire_draft_segment(self):
+        conf = self._conf("dspark-missing", (
+            "draft_type = dspark\n"
+            "mtp = true\n"
+            "mtp_model = %s\n"
+            "draft_n_max = 7\n"
+        ) % str(self.tmp / "nope.gguf").replace("\\", "/"))
+        tokens, text = self._sh(conf)
+        for flag in ("--spec-type", "draft-dspark", "--spec-draft-model", "--spec-draft-n-max"):
+            self.assertNotIn(flag, tokens, text)
+        self.assertIn("草稿头", text)
+
+    def test_dspark_nmax2_warns_but_still_prints_args(self):
+        conf = self._conf("dspark-nmax2", (
+            "draft_type = dspark\n"
+            "mtp = true\n"
+            "mtp_model = %s\n"
+            "draft_n_max = 2\n"
+        ) % str(self.draft).replace("\\", "/"))
+        tokens, text = self._sh(conf)
+        self.assertIn("draft-dspark", tokens, text)
+        self.assertEqual(tokens[tokens.index("--spec-draft-n-max") + 1], "2")
+        self.assertTrue("block size" in text or "草稿头" in text, text)
+
+    def test_mtp_builtin_head_unchanged(self):
+        conf = self._conf("mtp-builtin", "mtp = true\n")
+        tokens, text = self._sh(conf)
+        self.assertIn("draft-mtp", tokens, text)
+        self.assertNotIn("--spec-draft-model", tokens)
+        self.assertEqual(tokens[tokens.index("--spec-draft-n-max") + 1], "2")
 
 
 if __name__ == "__main__":
