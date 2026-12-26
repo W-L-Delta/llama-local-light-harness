@@ -3,7 +3,7 @@
 
 拆分后的实现按域放在：
 * `modelcards_roles.py` —— 槽位、可用卡筛选、按卡段名、配置段删除；
-* `modelcards_fields.py` —— 身份、视觉投影、MTP、按卡策略、Engram、采样参数、工具档位；
+* `modelcards_fields.py` —— 身份、视觉投影、草稿头（MTP / DSpark）、按卡策略、Engram、采样参数、工具档位；
 * `modelcards_thinking.py` —— 思考能力字段与 /props 兜底。
 本文件保留 `build_models` / `card_settings` 入口，并 re-export 上述名字以兼容
 `from modelcards_build import ...` 与 `modelcards_build.X`；门面 `modelcards` 继续
@@ -51,7 +51,7 @@ def build_models(values: dict) -> dict:
         meta = facade.gguf_meta(str(path)) if (path and path.exists()) else {}
         weights_size, engram = _engram_fields(values, section, path, size)
         policy.update(_tools_tier_fields(values, section, meta, weights_size, rel))
-        # W3-08：卡详情四分量（主干 / Engram / MTP / 投影）与合计。
+        # W3-08：卡详情四分量（主干 / Engram / 草稿头 / 投影）与合计。
         # `size` 仍是主模型文件组总量（含内置表），`bundle_size` 才把附件算进来。
         bundle_size = (weights_size + int(engram.get("engram_size") or 0)
                        + int(mtp.get("mtp_size") or 0)

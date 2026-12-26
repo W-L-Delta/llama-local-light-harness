@@ -68,6 +68,29 @@ function fillForm() {
   window.captureFormBaseline = captureFormBaseline;
   window.isFormDirty = isFormDirty;
 
+  // ---- 草稿头（MTP / DSpark）helper：MTP 默认 2；DSpark 用 block size（读不到 7），未手改才随类型 ----
+  let draftTypeDirty = false;
+  let draftNMaxDirty = false;
+  function applyDraftNMaxDefault() {
+    const nMaxEl = $("#draftNMax"), typeEl = $("#draftType");
+    const m = (typeof promptModel !== "undefined" && promptModel)
+      || (typeof state !== "undefined" && state && state.data && state.data.models ? (state.data.models[state.selected] || state.data.models[state.data.active]) : null);
+    const block = Number(m && m.draft_block_size) || 0;
+    if (nMaxEl && !draftNMaxDirty) nMaxEl.value = ((typeEl && typeEl.value) || "mtp") === "dspark" ? String(block > 0 ? block : 7) : "2";
+  }
+  // 文件名（basename）含 dspark → dspark；含 mtp → mtp；无关键字不动；手改过类型不再自动覆盖。
+  function syncDraftTypeFromFile(name) {
+    const typeEl = $("#draftType");
+    if (!typeEl || draftTypeDirty) return;
+    const base = String(name || "").split(/[\\/]/).pop();  // 只看文件名，不看目录
+    const want = /dspark/i.test(base) ? "dspark" : (/mtp/i.test(base) ? "mtp" : "");
+    if (!want || typeEl.value === want) return;
+    typeEl.value = want;
+    if (window.TLSelect && typeof window.TLSelect.sync === "function") window.TLSelect.sync(typeEl);
+    applyDraftNMaxDefault();
+    if (typeof renderFormTextsFromState === "function") renderFormTextsFromState();
+  }
+
   // 语言切换专用入口：只按当前 state 重绘文案，不动任何控件值。
   function renderFormTextsFromState() {
     const ctx = formModel();
@@ -135,20 +158,27 @@ function fillForm() {
     const wantedVision = (m.vision !== undefined) ? !!m.vision
       : ((m.vision_wanted !== undefined) ? !!m.vision_wanted : !!d.settings.vision);
     $("#vision").checked = visionAllowed && wantedVision;
-    // MTP：开关 + 草稿文件 + 额外参数（文案/提示放 renderFormTexts）
+    // 草稿头（MTP / DSpark）：开关 + 类型 + 共享草稿文件 + 额外参数（文案/提示放 renderFormTexts）
     const mtpEl = $("#mtp");
     if (mtpEl) {
       mtpEl.checked = !!m.mtp;
       // 正在输入时不覆盖（这些值只在「应用并重启」时提交）
       if (document.activeElement !== $("#mtpModel")) $("#mtpModel").value = m.mtp_model || "";
       if (document.activeElement !== $("#extraArgs")) $("#extraArgs").value = m.extra_args || "";
-      const dtEl = $("#draftThreads");
+      const draftTypeEl = $("#draftType");
+      if (draftTypeEl && document.activeElement !== draftTypeEl) {
+        draftTypeEl.value = m.draft_type || "mtp";
+        if (window.TLSelect && typeof window.TLSelect.sync === "function") window.TLSelect.sync(draftTypeEl);
+      }
+      draftTypeDirty = draftNMaxDirty = false;      // 重新载入表单 = 回到服务端值
+      const dtEl = $("#draftThreads"), dtbEl = $("#draftThreadsBatch");
+      const dnMaxEl = $("#draftNMax"), dnMinEl = $("#draftNMin");
       if (dtEl && document.activeElement !== dtEl) dtEl.value = m.draft_threads || "";
-      const dtbEl = $("#draftThreadsBatch");
       if (dtbEl && document.activeElement !== dtbEl) dtbEl.value = m.draft_threads_batch || "";
-      const dnMaxEl = $("#draftNMax");
-      if (dnMaxEl && document.activeElement !== dnMaxEl) dnMaxEl.value = m.draft_n_max || "2";
-      const dnMinEl = $("#draftNMin");
+      if (dnMaxEl && document.activeElement !== dnMaxEl) {
+        // DSpark 默认用草稿头 block size（读不到 7）；MTP 默认 2
+        dnMaxEl.value = m.draft_n_max || (m.draft_type === "dspark" ? String((Number(m.draft_block_size) || 0) > 0 ? Number(m.draft_block_size) : 7) : "2");
+      }
       if (dnMinEl && document.activeElement !== dnMinEl) dnMinEl.value = m.draft_n_min || "";
     }
     const s = m.sampling || d.sampling || {};
@@ -230,19 +260,23 @@ function fillForm() {
     $("#visionLbl").textContent = $("#vision").checked ? T("开启") : T("关闭");
     $("#visionHint").textContent = visionReasonText(m.vision_reason) || ($("#vision").disabled ? T("当前模型不可用") : T("可用"));
     $("#visionHint").title = m.mmproj ? T("投影文件：{file}", { file: m.mmproj }) : "";
-    // MTP：开关 + 草稿文件 + 额外占用提示（MTP 开启时一键推荐计入）
+    // 草稿头（MTP / DSpark）：类型文案按 DOM 里 #draftType 当前值（切类型未保存也立刻更新）
     const mtpEl = $("#mtp");
     if (mtpEl) {
+      const draftType = (($("#draftType") || {}).value) || "mtp", typeHintEl = $("#draftTypeHint");
+      if (typeHintEl) typeHintEl.textContent = draftType === "dspark"  // 按 DOM 当前类型
+        ? T("DSpark：需选独立草稿头文件（.gguf）；--spec-type draft-dspark；draft_n_max 按草稿头 block size")
+        : T("MTP：可用模型内置 MTP 头（文件留空）或独立 MTP 文件；--spec-type draft-mtp");
       $("#mtpLbl").textContent = mtpEl.checked ? T("开启") : T("关闭");
       const mtpFile = m.mtp_model || "";
       $("#mtpHint").textContent = mtpFile
-        ? (m.mtp_ok ? T("草稿文件：{file}", { file: mtpFile.split(/[\\/]/).pop() }) : T("草稿文件不存在"))
-        : (mtpEl.checked ? T("使用模型内置 MTP 头") : "");
+        ? (m.mtp_ok ? T("草稿头文件：{file}", { file: mtpFile.split(/[\\/]/).pop() }) : T("草稿头文件不存在"))
+        : (mtpEl.checked ? (draftType === "dspark" ? T("DSpark 需要选择草稿头文件") : T("使用模型内置 MTP 头")) : "");
       $("#mtpHint").title = mtpFile || "";
       const mtpGb = (Number(m.mtp_size) || 0) / 1024 ** 3;
       $("#mtpVramHint").textContent = mtpGb > 0
-        ? T("草稿文件额外占约 {gb} GB 显存/内存；MTP 开启时一键推荐计入", { gb: mtpGb.toFixed(2) })
-        : T("MTP 会额外占显存/内存（草稿文件大小）；MTP 开启时一键推荐计入");
+        ? T("草稿头文件额外占约 {gb} GB 显存/内存；草稿头开启时一键推荐计入", { gb: mtpGb.toFixed(2) })
+        : T("草稿头会额外占显存/内存（草稿头文件大小）；草稿头开启时一键推荐计入");
     }
     // Engram：状态行 = 内置/外置 · 精度 · 体积；外置时给实际 --ple 路径
     const esEl = $("#engramStatus");

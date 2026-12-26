@@ -349,27 +349,28 @@ class NewCardManualPathTest(unittest.TestCase):
 
 
 class MtpUiTest(unittest.TestCase):
-    """模型卡 UI：MTP 开关/草稿文件/extra_args 必须真的接到 apply 上。"""
+    """模型卡 UI：草稿头开关/类型/文件/extra_args 必须真的接到 apply 上。"""
 
     def test_ui_has_controls(self):
         ui = (ROOT / "panel/ui.html").read_text(encoding="utf-8")
-        for needle in ('id="mtp"', 'id="mtpModel"', 'id="extraArgs"', 'id="mtpVramHint"'):
+        for needle in ('id="mtp"', 'id="mtpModel"', 'id="extraArgs"', 'id="mtpVramHint"',
+                       'id="draftType"', 'id="draftTypeHint"'):
             self.assertIn(needle, ui)
+        # 主模型下拉过滤 f.mtp（DSpark 草稿头也带 mtp=true）
+        self.assertIn("!f.mmproj && !f.mtp", render_card_source())
 
     def test_apply_sends_fields(self):
         js = actions_source()
         self.assertIn('extra_args: $("#extraArgs").value.trim()', js)
         self.assertIn('mtp: $("#mtp").checked', js)
         self.assertIn('mtp_model: $("#mtpModel").value.trim()', js)
+        self.assertIn('draft_type: $("#draftType").value', js)
 
     def test_form_fills_fields(self):
         js = (ROOT / "panel/assets/ui/render-form.js").read_text(encoding="utf-8")
-        self.assertIn("mtpEl.checked = !!m.mtp", js)
-        self.assertIn('$("#mtpVramHint").textContent', js)
-
-    def test_scan_hides_mtp_files(self):
-        js = render_card_source()
-        self.assertIn("!f.mmproj && !f.mtp", js)
+        for needle in ("mtpEl.checked = !!m.mtp", '$("#mtpVramHint").textContent',
+                       'draftTypeEl.value = m.draft_type || "mtp"'):
+            self.assertIn(needle, js)
 
 
 class MmprojMetadataGuardTest(unittest.TestCase):

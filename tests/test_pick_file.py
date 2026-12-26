@@ -59,6 +59,11 @@ class PickFileCoreTest(unittest.TestCase):
         self.assertIn("未知文件类型", out["error"])
         run.assert_not_called()
 
+    def test_mtp_kind_title_is_generic_draft_head(self):
+        # kind 名保留 mtp（C# PickFile.cs 已接受，不改 C#/无需重编 exe），仅标题通用
+        self.assertIn("mtp", pickfile.KINDS)
+        self.assertEqual(pickfile.TITLES["mtp"], "选择草稿头文件")
+
     def test_windows_success_passes_title_start_dir_and_filter(self):
         out_path = r"C:\Models\my model.gguf"
         run = SimpleNamespace(returncode=0, stdout=(out_path + "\r\n").encode("utf-8"), stderr=b"")
@@ -263,17 +268,21 @@ class ModelFileEndpointTest(unittest.TestCase):
         self.assertEqual(out[0], "error")
         self.assertIn("没有这个槽位", out[1])
 
-    def test_mmproj_and_mtp_are_not_main_models(self):
+    def test_mmproj_and_draft_head_are_not_main_models(self):
         mm = self.tmp / "mmproj-x.gguf"
         mm.write_bytes(b"")
         mtp = self.tmp / "mtp-x.gguf"
         mtp.write_bytes(b"")
+        dspark = self.tmp / "Qwen3.5-0.8B-DSpark.gguf"
+        dspark.write_bytes(b"")
         out = post_models.post_model_file(self.h, "/api/model/file",
                                           {"role": "base", "file": str(mm)}, self._A())
         self.assertIn("视觉投影", out[1])
-        out = post_models.post_model_file(self.h, "/api/model/file",
-                                          {"role": "base", "file": str(mtp)}, self._A())
-        self.assertIn("MTP", out[1])
+        for draft in (mtp, dspark):
+            out = post_models.post_model_file(self.h, "/api/model/file",
+                                              {"role": "base", "file": str(draft)}, self._A())
+            self.assertIn("这是草稿头文件，不能当主模型（MTP / DSpark）", out[1])
+        self.assertEqual(self.updates, [])
 
     def test_split_part_two_is_rejected(self):
         part = self.tmp / "m-00002-of-00002.gguf"
@@ -398,9 +407,13 @@ class PickFileUiGuardTest(unittest.TestCase):
         for needle in ('window.pickFile("model"', 'window.pickFile("mmproj"'):
             self.assertIn(needle, CARD)
         self.assertIn("/api/pick-file", PICK_JS)
+        # 草稿头文件选择标题通用（MTP / DSpark 共用）
+        self.assertIn('T("选择草稿头文件")', ACTIONS)
+        self.assertIn('T("选择草稿头文件")', CARD)
 
     def test_new_i18n_keys_present(self):
         for key in ("浏览…", "选择模型文件", "保存模型文件", "保存投影",
+                    "选择草稿头文件",
                     "模型文件已更换；点「应用并重启」生效",
                     "投影已保存；点「应用并重启」生效"):
             self.assertIn(key, I18N_EN)

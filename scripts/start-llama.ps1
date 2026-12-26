@@ -279,13 +279,20 @@ try {
     $mmproj = if ($mmprojRel) { Resolve-Rel $mmprojRel } else { '' }
     $extra   = Get-Val $conf 'extra' 'args' ''
     $extraRole = Get-Val $conf $section 'extra_args' ''
-    # MTP 投机解码：草稿文件可选（Qwen4 用 mtp-*.gguf），文件不存在就跳过
+    # 草稿头（投机解码）：MTP / DSpark 共用一套开关 + 共享草稿文件（旧键 mtp / mtp_model）。
+    # MTP 可留空使用模型内置 MTP 头；DSpark 必须提供存在的 .gguf 草稿头文件。
     $mtpFlag = (Get-Val $conf $section 'mtp' 'false').ToLowerInvariant()
     $mtpRel  = Get-Val $conf $section 'mtp_model' ''
     $mtpPath = if ($mtpRel) { Resolve-Rel $mtpRel } else { '' }
     $mtpOn   = $mtpFlag -in @('true', '1', 'yes', 'on')
+    $draftType = (Get-Val $conf $section 'draft_type' 'mtp').Trim().ToLowerInvariant()
+    if ($draftType -ne 'dspark') { $draftType = 'mtp' }
+    if ($mtpOn -and $draftType -eq 'dspark' -and -not $mtpPath) {
+        Say ("提示: DSpark 草稿头需要草稿头文件，已跳过草稿头参数")
+        $mtpOn = $false
+    }
     if ($mtpOn -and $mtpPath -and -not (Test-Path -LiteralPath $mtpPath -PathType Leaf)) {
-        Say ("提示: MTP 草稿文件不存在，已跳过 MTP: " + $mtpPath)
+        Say ("提示: 草稿头文件不存在，已跳过草稿头参数: " + $mtpPath)
         $mtpOn = $false
     }
 
@@ -425,16 +432,26 @@ try {
     if ($jinja -in @('true', '1', 'yes', 'on')) { $argList.Add('--jinja') }
     if ($vision) { $argList.Add('--mmproj'); $argList.Add($mmproj) }
     if ($mtpOn) {
-        $argList.Add('--spec-type');        $argList.Add('draft-mtp')
+        if ($draftType -eq 'dspark') {
+            $argList.Add('--spec-type'); $argList.Add('draft-dspark')
+        } else {
+            $argList.Add('--spec-type'); $argList.Add('draft-mtp')
+        }
         if ($mtpPath) { $argList.Add('--spec-draft-model'); $argList.Add($mtpPath) }
         # W7-06：草稿线程（空 = 跟随 threads）、草稿批处理（空 = 跟随草稿线程）
         $draftThreads = (Get-Val $conf $section 'draft_threads' '').Trim()
         if ($draftThreads -ne '') { $argList.Add('--threads-draft'); $argList.Add($draftThreads) }
         $draftThreadsBatch = (Get-Val $conf $section 'draft_threads_batch' '').Trim()
         if ($draftThreadsBatch -ne '') { $argList.Add('--threads-batch-draft'); $argList.Add($draftThreadsBatch) }
-        # --spec-draft-n-max：旧版固定 2；空值仍按 2（填 3 即 llama.cpp 默认）
-        $draftNMax = (Get-Val $conf $section 'draft_n_max' '2').Trim()
-        if ($draftNMax -eq '') { $draftNMax = '2' }
+        # --spec-draft-n-max：MTP 空值按旧行为 2；DSpark 空值按 7（UI 通常已保存 block size）
+        $draftNMax = (Get-Val $conf $section 'draft_n_max' '').Trim()
+        if ($draftNMax -eq '') {
+            if ($draftType -eq 'dspark') { $draftNMax = '7' } else { $draftNMax = '2' }
+        }
+        # DSpark 的 n-max 应等于草稿头 block size（常见 7）；设成 2 只提示、不拒绝启动
+        if ($draftType -eq 'dspark' -and $draftNMax -eq '2') {
+            Say ("提示: DSpark 草稿头的 draft_n_max=2 可能小于 block size，建议按草稿头 block size 设置（常见 7）")
+        }
         $argList.Add('--spec-draft-n-max'); $argList.Add($draftNMax)
         $draftNMin = (Get-Val $conf $section 'draft_n_min' '').Trim()
         if ($draftNMin -ne '') { $argList.Add('--spec-draft-n-min'); $argList.Add($draftNMin) }

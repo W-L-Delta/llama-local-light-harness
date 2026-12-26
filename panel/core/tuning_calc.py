@@ -11,7 +11,7 @@ MIB = 1024.0 * 1024.0
 
 
 def card_parts_mb(info: dict) -> dict:
-    """W3-08：卡的四分量（主干 / Engram / MTP / 投影）与合计，单位 MiB。
+    """W3-08：卡的四分量（主干 / Engram / 草稿头 / 投影）与合计，单位 MiB。
 
     用 `weights_size` 而不是 `size`：内置 Engram 表不混进主干参数/参数量。
     缺字段时回退到旧口径（`size`）以兼容旧调用/测试。
@@ -130,7 +130,7 @@ def _rec_offload(meta: dict, weights_mb: float, layers: int, experts: int, avail
     kv_total = kv_cache_mb(meta, ctx, ctk, ctv)
 
     def need_mb(ngl: int, nmoe: int) -> float:
-        """GPU 侧占用：权重（按上卡比例）+ 对应层 KV + 计算缓冲 + 投影 + 常驻表 + MTP 草稿 + MoE 缓存。"""
+        """GPU 侧占用：权重（按上卡比例）+ 对应层 KV + 计算缓冲 + 投影 + 常驻表 + 草稿头（MTP / DSpark）+ MoE 缓存。"""
         return gpu_need_mb(weights_mb, kv_total, ngl, layers, nmoe=nmoe,
                            experts=experts, buffer_mb=compute_buffer_mb(ctx),
                            mmproj_mb=mmproj_mb, extra_gpu_mb=engram_gpu_mb,

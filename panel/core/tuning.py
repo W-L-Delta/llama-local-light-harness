@@ -28,6 +28,7 @@ from pathlib import Path
 from config import (ROOT, parse_conf, cfg_get, backup_conf, update_conf,
                      resolve_path)
 from core.bench import load_bench, save_bench  # noqa: F401  re-export：app/ops 仍从 core.tuning 导入
+from core.drafthead import normalize_draft_type
 from core.engram import budget as engram_budget
 from core.extra_args import apply_guard
 from core.gguf import gguf_meta
@@ -412,7 +413,10 @@ def recommend_card(payload: dict) -> dict:
     engram_gpu_mb = split["gpu_mb"]
     draft_mb = mtp_mb(info)
     if draft_mb:
-        notes.append(f"MTP 草稿模型约占 {draft_mb:.0f} MiB 显存（已计入推荐预算）")
+        if normalize_draft_type(info.get("draft_type")) == "dspark":
+            notes.append(f"DSpark 草稿头约占 {draft_mb:.0f} MiB 显存（已计入推荐预算）")
+        else:
+            notes.append(f"MTP 草稿模型约占 {draft_mb:.0f} MiB 显存（已计入推荐预算）")
     mmproj_mb, vision = _rec_vision(info, want_vision, notes)
     # 卡上已有的 MoE GPU cache（CEN-01）：是一等字段，也是显存加项；推荐保留它并计入预算
     moe_cache_mib = max(0, as_int(info.get("moe_cache_mib"), 0))
@@ -527,7 +531,7 @@ def recommend_card(payload: dict) -> dict:
         "budget": budget,
         "estimate": {"tps": tps, "tps_src": tps_src,
                      "params_b": round(pb, 1), "quality_tier": tier},
-        # 卡的四分量（MiB）；UI 用它显示「主干 + Engram + MTP + 投影 = 合计」
+        # 卡的四分量（MiB）；UI 用它显示「主干 + Engram + 草稿头 + 投影 = 合计」
         "parts": {k: round(v) for k, v in parts.items()},
         "reasons": reasons,
         "notes": notes,

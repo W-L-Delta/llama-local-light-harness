@@ -74,6 +74,7 @@
       dry_penalty_last_n: $("#sDryLastN").value,
       extra_args: $("#extraArgs").value.trim(),
       mtp: $("#mtp").checked,
+      draft_type: $("#draftType").value,
       mtp_model: $("#mtpModel").value.trim(),
       draft_threads: $("#draftThreads").value.trim(),
       draft_threads_batch: $("#draftThreadsBatch").value.trim(),

@@ -420,7 +420,7 @@
         <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="更换后点「应用并重启」生效；保存只写配置" data-i18n-title="更换后点「应用并重启」生效；保存只写配置">?</span>
         <div class="ctl file-tools">
           <button class="btn ghost" id="btnAutoDiscover" type="button" data-i18n="自动发现附件">自动发现附件</button>
-          <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="扫描模型所在目录，回填 Engram / MTP / mmproj（只填表单，不自动保存）" data-i18n-title="扫描模型所在目录，回填 Engram / MTP / mmproj（只填表单，不自动保存）">?</span>
+          <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="扫描模型所在目录，回填 Engram / 草稿头 / mmproj（只填表单，不自动保存）" data-i18n-title="扫描模型所在目录，回填 Engram / 草稿头 / mmproj（只填表单，不自动保存）">?</span>
         </div>
       </div>
 
@@ -443,32 +443,42 @@
 
       <div class="file-item" id="mtpItem">
         <div class="file-head">
-          <div class="file-title"><b data-i18n="MTP 投机解码">MTP 投机解码</b><span class="k">--spec-type draft-mtp</span></div>
+          <div class="file-title"><b data-i18n="草稿头（投机解码）">草稿头（投机解码）</b><span class="k">--spec-type draft-mtp | draft-dspark</span></div>
           <div class="file-switch">
             <label class="switch"><input type="checkbox" id="mtp"><span class="track"></span><span class="lbl" id="mtpLbl" data-i18n="关闭">关闭</span></label>
             <span class="hint" id="mtpHint">—</span>
           </div>
         </div>
         <div class="field param-cell">
-          <label><b data-i18n="MTP 草稿文件">MTP 草稿文件</b><span class="k">--spec-draft-model</span></label>
+          <label><b data-i18n="草稿头类型">草稿头类型</b><span class="k" data-i18n="draft_type">draft_type</span></label>
           <div class="ctl">
-            <input id="mtpModel" placeholder="C:\Temp\Qwen4-35B-A3B\mtp-xxx.gguf（留空=用模型内置 MTP 头）" data-i18n-placeholder="C:\Temp\Qwen4-35B-A3B\mtp-xxx.gguf（留空=用模型内置 MTP 头）" style="flex:1">
+            <select id="draftType" style="min-width:140px">
+              <option value="mtp">MTP</option>
+              <option value="dspark">DSpark</option>
+            </select>
+          </div>
+          <div class="hint" id="draftTypeHint" data-i18n="MTP：可用模型内置 MTP 头（文件留空）或独立 MTP 文件；--spec-type draft-mtp">MTP：可用模型内置 MTP 头（文件留空）或独立 MTP 文件；--spec-type draft-mtp</div>
+        </div>
+        <div class="field param-cell">
+          <label><b data-i18n="草稿头文件">草稿头文件</b><span class="k">--spec-draft-model</span></label>
+          <div class="ctl">
+            <input id="mtpModel" placeholder="D:\Temp\Qwen3.5-0.8B-DSpark.gguf（MTP 可留空=内置头；DSpark 必选）" data-i18n-placeholder="D:\Temp\Qwen3.5-0.8B-DSpark.gguf（MTP 可留空=内置头；DSpark 必选）" style="flex:1">
             <button class="btn ghost" id="btnPickMtp" type="button" data-i18n="浏览…">浏览…</button>
           </div>
           <div class="hint" id="mtpVramHint">—</div>
         </div>
         <div class="file-subgrid">
           <div class="field param-cell">
-            <label><b data-i18n="MTP 草稿线程">MTP 草稿线程</b><span class="k">-td / -tbd</span></label>
+            <label><b data-i18n="草稿头线程">草稿头线程</b><span class="k">-td / -tbd</span></label>
             <div class="ctl">
               <input type="number" id="draftThreads" min="1" max="256"><span class="hint" data-i18n="草稿线程（留空=跟随）">草稿线程（留空=跟随）</span>
               <input type="number" id="draftThreadsBatch" min="1" max="256"><span class="hint" data-i18n="草稿批处理（留空=跟随）">草稿批处理（留空=跟随）</span>
             </div>
           </div>
           <div class="field param-cell">
-            <label><b data-i18n="MTP 草稿 token">MTP 草稿 token</b><span class="k">--spec-draft-n-max / --spec-draft-n-min</span></label>
+            <label><b data-i18n="草稿头 token">草稿头 token</b><span class="k">--spec-draft-n-max / --spec-draft-n-min</span></label>
             <div class="ctl">
-              <input type="number" id="draftNMax" min="1" max="256"><span class="hint" data-i18n="最多（留空=2）">最多（留空=2）</span>
+              <input type="number" id="draftNMax" min="1" max="256"><span class="hint" data-i18n="最多（留空=2；DSpark 按 block size，常见 7）">最多（留空=2；DSpark 按 block size，常见 7）</span>
               <input type="number" id="draftNMin" min="0" max="256"><span class="hint" data-i18n="最少（留空=0）">最少（留空=0）</span>
             </div>
           </div>

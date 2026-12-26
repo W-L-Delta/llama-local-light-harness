@@ -116,7 +116,8 @@ Linux 默认没有 WinForms 外壳：`open-panel.sh` 会打开浏览器界面。
 - **自动精调**：用真实探测和实测速度寻找更合适的参数
 - 对话测速、运行日志、配置备份与回滚
 - 可选的**多模型常驻**：多个模型各自使用一个端口，切换模型不用等待重启
-- 支持 MoE 专家放置、MTP 草稿模型、Engram 外置表等进阶选项
+- **草稿头（MTP / DSpark）**：一套开关 / 类型 / 共享草稿头文件（`mtp`、`mtp_model` 为兼容旧键名，`draft_type=mtp|dspark`）——MTP 可留空用内置 MTP 头或选独立文件；DSpark 必须选 `.gguf` 草稿头（建议 bf16），`--spec-type draft-mtp` / `draft-dspark`；`draft_n_max` 默认 MTP 2、DSpark 按 GGUF `dflash.block_size`（读不到 7；Qwen3 7、DeepSeek 可能 5）；文件名含 `dspark` 的 GGUF 扫描为草稿头、不进主模型下拉
+- 支持 MoE 专家放置、草稿头（MTP / DSpark）、Engram 外置表等进阶选项
 
 ### 工具、权限与安全
 
@@ -140,7 +141,7 @@ Linux 默认没有 WinForms 外壳：`open-panel.sh` 会打开浏览器界面。
 | [docs/README.md](docs/README.md) | 文档索引：使用文档与维护文档的分类入口 |
 | [docs/INSTALL.md](docs/INSTALL.md) | Windows / Linux 安装、发行包、依赖、镜像与手动步骤 |
 | [docs/USAGE.md](docs/USAGE.md) | 功能详解、联网策略、多模型常驻、快捷键、安全细节、外观与已知限制 |
-| [docs/CONFIG.md](docs/CONFIG.md) | 配置文件各段与键、采样、MoE / MTP / Engram、模型池、自动精调、环境变量 |
+| [docs/CONFIG.md](docs/CONFIG.md) | 配置文件各段与键、采样、MoE / 草稿头（MTP / DSpark）/ Engram、模型池、自动精调、环境变量 |
 | [docs/TOOLS.md](docs/TOOLS.md) | 工具清单、权限与信任、审批与提醒 |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 架构、数据流、服务端控制面、前端与安全设计 |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | 目录结构、测试与工程说明 |
