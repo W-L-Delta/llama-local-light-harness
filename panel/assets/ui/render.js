@@ -92,7 +92,7 @@
     // 只比 models 字段的话，开常驻、启动实例后卡片不会重建（看起来像没生效）
     const sig = list.map((m) => [
       m.role, m.exists, m.size, m.bundle_size, m.weights_size,
-      m.label,
+      m.label, m.display_name,
       m.engram_quant, m.engram_size, m.mtp_size, m.mmproj_size,
       m.alias, m.ngl, m.ctx,
       d.loaded && d.loaded.id === m.alias,
@@ -123,8 +123,7 @@
       // 空槽已被过滤掉；这里只可能是「配了卡但模型文件不在磁盘上」的坏卡，照样显示，
       // 让操作者能删掉它或改路径，不至于凭空消失
       const missing = !m.exists;
-      // 模型卡用卡自己的名字；display_name 只是聊天页的显示名，不改卡面
-      const name = m.label;
+      const name = m.display_name || m.label;
       const totalBytes = (m.bundle_size != null) ? m.bundle_size : m.size;
       const meta = missing
         ? T("原文件不在磁盘上：{file} · 请改配置里的路径或删除这张卡", { file: esc(String(m.file || "").split(/[\\/]/).pop()) })
@@ -169,7 +168,7 @@
         <div class="m-top">
           <span class="m-name">${(running || resident) ? '<i class="run-dot"></i>' : ""}${esc(name)}</span>
           <span class="m-top-actions">
-            <span class="m-rename" role="button" tabindex="0" data-rename="${esc(m.role)}" title="${esc(T("设置聊天页里的模型显示名（不改模型卡名字）"))}">${esc(T("聊天显示名"))}</span>
+            <span class="m-rename" role="button" tabindex="0" data-rename="${esc(m.role)}" title="${esc(T("修改这张卡的显示名"))}">${esc(T("改名"))}</span>
             <span class="m-copy" role="button" tabindex="0" data-copy="${esc(m.alias)}" title="${esc(T("复制模型 ID"))}">${esc(T("复制"))}</span>
             ${missing ? `<span class="m-slot">${esc(m.role)}</span>` : `<span class="m-badge">${esc(quantOf(m.file))}</span>`}
           </span>
