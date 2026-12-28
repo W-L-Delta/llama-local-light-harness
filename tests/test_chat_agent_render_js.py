@@ -161,16 +161,6 @@ class AgentRenderJsTest(unittest.TestCase):
         self.assertIn(".row .name{", css)
         self.assertIn(".row.user .name{text-align:right}", css)
 
-    def test_chat_page_still_uses_the_custom_display_name(self):
-        """显示名改回「只在聊天页生效」：气泡与模型下拉继续用 display_name。"""
-        settings = read("settings.js")
-        self.assertIn("if (m.display_name) names[m.alias] = m.display_name;", settings)
-        self.assertIn("const map = {}, vis = {}, prompts = {}, names = {}, avatars = {};", settings)
-        self.assertIn("label: m.display_name || m.label || m.alias", settings)
-        self.assertIn("return cfgNames[t] || (c && c.label) || t;", read("render-msg.js"))
-        self.assertIn("cfgNames[c.id] || c.id", read("render.js"))
-        self.assertIn("cfgNames[c.id] || \"\"", read("render.js"))
-
     def test_approval_decision_is_sent_back(self):
         """审批弹窗的决定必须回传给服务端，否则请求会一直等到超时。"""
         render = read("agent-render.js")

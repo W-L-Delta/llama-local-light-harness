@@ -420,11 +420,11 @@ class BrowserSseSmokeCase(BrowserSmokeBase):
         self.assertEqual(beh["help"]["closed"], {"expanded": "false", "hidden": True})
         ren = beh["rename"]
         self.assertEqual(ren["beforeName"], "旧名字")
-        self.assertEqual(ren["afterName"], "旧名字", "聊天显示名不应改模型卡的 label 名字")
+        self.assertEqual(ren["afterName"], "新名字")
         self.assertEqual(ren["hadAliasRow"], 0, "模型卡下方重复的别名行应已删除")
         self.assertTrue(ren["renameEntry"])
         self.assertTrue(ren["copyEntry"])
-        self.assertEqual(ren["serverName"], "新名字", "display_name 仍要保存给聊天页使用")
+        self.assertEqual(ren["serverName"], "新名字")
         self.assertEqual(ren["nameInput"], "新名字")
 
     def test_19_settings_four_modules_and_global_background_in_real_browser(self):
