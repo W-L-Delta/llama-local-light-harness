@@ -9,6 +9,7 @@
   let poolCfg = { enabled: false, models: [], instances: {} };
   let cfgNames = {};      // 模型 id → 控制台里设置的显示名
   let cfgAvatars = {};    // 模型 id → 自定义头像 data URL
+  let panelNamesReady = false; // 已加载过一次模型名/显示名（用于判断后续轮询是否变更）
   let userAvatarDraft = "";
   let modelCatalog = [];  // 所有配置过的模型：[{id, label}]，不区分是否已载入
   let trustSig = "";      // 信任等级签名：变了就清空本会话「已问过」
@@ -19,6 +20,10 @@
       const j = await apiGet("/api/state");
       // 服务端口可能被改过：以面板返回的 server.base 为准，别写死 8080
       if (j && j.server && j.server.base) panelBase = j.server.base;
+      const prevNamesSig = panelNamesReady ? JSON.stringify([
+        cfgNames,
+        (modelCatalog || []).map((c) => [c && c.id, c && c.label]),
+      ]) : "";
       // 多模型常驻：base 由 currentBase() 按当前会话的模型现算，这里只刷新实例信息
       poolCfg = (j && j.pool) || { enabled: false, models: [], instances: {} };
       const map = {}, vis = {}, prompts = {}, names = {}, avatars = {};
@@ -64,6 +69,19 @@
         if (state && state.settings) { state.settings.trustSig = sig; save(); }
       }
       modelCatalog = cat;
+      const namesSig = JSON.stringify([
+        cfgNames,
+        cat.map((c) => [c.id, c.label]),
+      ]);
+      if (panelNamesReady && namesSig !== prevNamesSig) {
+        // 气泡上方名字行 / 模型下拉都用 nameFor() 现算（cfgNames、modelCatalog.label）。
+        // 控制台改「显示名」后，已打开的对话页这里只更新了变量，旧 DOM 还是旧名字；
+        // 只在这两个名字口径真的变了时重绘，并顺手刷新模型下拉与侧栏状态标题。
+        try { if (typeof window.renderChat === "function") window.renderChat({ noScroll: true }); } catch (e) {}
+        try { if (typeof window.renderSideStatus === "function") window.renderSideStatus(); } catch (e) {}
+        try { if (typeof window.connect === "function") void window.connect(); } catch (e) {}
+      }
+      panelNamesReady = true;
       if (typeof window.renderThinkingPill === "function") window.renderThinkingPill();
       updateMaxtokInfo();
       updatePermChip();   // 卡信息（信任/上限/联网）到位后重刷一次
