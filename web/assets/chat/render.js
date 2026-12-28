@@ -20,11 +20,12 @@
 
   // 下拉选项的签名：内容不变时 connect() 不重建 <option>。
   // 8 秒轮询重建会触发共享下拉的 MutationObserver 刷新，把正在浏览的高亮/焦点拉回选中项。
+  // 下拉文本只用模型 id（不读 display_name / cfgNames）：聊天显示名只用于气泡头像旁的名字行。
   function modelListSignature(list) {
     const cat = (modelCatalog || []).map((c) => {
       const inst = (poolCfg.instances || {})[c.role] || null;
       return c.id + ":" + (loadedIds.has(c.id) ? "1" : "0") + ":"
-        + (inst && inst.running ? "r" + (inst.port || "") : "n") + ":" + (cfgNames[c.id] || "");
+        + (inst && inst.running ? "r" + (inst.port || "") : "n");
     }).join(",");
     const extra = (list || []).map((m) => m.id).join(",");
     return (poolCfg.enabled ? "1" : "0") + "|" + cat + "|" + extra;
@@ -62,7 +63,7 @@
           const inst = (poolCfg.instances || {})[c.role] || null;
           const resident = !!(inst && inst.running);
           const poolTag = poolCfg.enabled ? (resident ? I18N.t("（常驻）") : I18N.t("（未常驻）")) : "";
-          o.textContent = (cfgNames[c.id] || c.id) + poolTag + (loaded && !poolCfg.enabled ? "" : (resident ? "" : (poolCfg.enabled ? "" : I18N.t("（未载入）"))));
+          o.textContent = c.id + poolTag + (loaded && !poolCfg.enabled ? "" : (resident ? "" : (poolCfg.enabled ? "" : I18N.t("（未载入）"))));
           o.title = resident ? I18N.t("常驻实例：端口 {port}（切换不用重启）", { port: inst.port })
             : (poolCfg.enabled ? I18N.t("未常驻：{id} —— 去控制台「加载的模型」勾选常驻", { id: c.id })
                : (loaded ? I18N.t("已载入：{id}", { id: c.id }) : I18N.t("未载入：{id} —— 需要先在控制台切换", { id: c.id })));
@@ -131,7 +132,7 @@
             const o = document.createElement("option");
             o.value = c.id;
             const inst = (poolCfg.instances || {})[c.role] || null;
-            o.textContent = (cfgNames[c.id] || c.id) + (inst && inst.running ? I18N.t("（常驻）") : I18N.t("（未常驻）"));
+            o.textContent = c.id + (inst && inst.running ? I18N.t("（常驻）") : I18N.t("（未常驻）"));
             o.dataset.loaded = "0";
             sel.appendChild(o);
           });

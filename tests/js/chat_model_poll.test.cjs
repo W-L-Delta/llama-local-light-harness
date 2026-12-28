@@ -135,10 +135,14 @@ const main = async () => {
     assert.deepStrictEqual(ids(), ["m1", "m2", "m3"]);
   });
 
-  await check("签名覆盖 载入状态 / 常驻 / 显示名 / 常驻开关", async () => {
+  await check("签名覆盖 载入状态 / 常驻 / 常驻开关；显示名不进入下拉签名和选项文本", async () => {
     const base = sandbox.modelListSignature([{ id: "m1" }, { id: "m2" }]);
     sandbox.cfgNames = { m1: "卡一" };
-    assert.notStrictEqual(sandbox.modelListSignature([{ id: "m1" }, { id: "m2" }]), base, "显示名变化要变签名");
+    assert.strictEqual(sandbox.modelListSignature([{ id: "m1" }, { id: "m2" }]), base,
+                       "显示名只改气泡名字行，不该让模型下拉变签名");
+    sel.dataset.sig = "";   // 强制真实重建一轮：选项文本必须是模型 id，不是显示名
+    await sandbox.connect();
+    assert.strictEqual(sel.options[0].textContent, "m1", "模型下拉不应显示 display_name（卡一）");
     sandbox.cfgNames = {};
     sandbox.poolCfg = { enabled: true, instances: { base: { running: true, port: 8081 } } };
     assert.notStrictEqual(sandbox.modelListSignature([{ id: "m1" }, { id: "m2" }]), base, "常驻状态变化要变签名");

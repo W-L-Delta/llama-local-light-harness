@@ -74,12 +74,12 @@
         cat.map((c) => [c.id, c.label]),
       ]);
       if (panelNamesReady && namesSig !== prevNamesSig) {
-        // 气泡上方名字行 / 模型下拉都用 nameFor() 现算（cfgNames、modelCatalog.label）。
+        // 气泡上方头像旁的名字行用 nameFor() 现算（cfgNames、modelCatalog.label）。
         // 控制台改「显示名」后，已打开的对话页这里只更新了变量，旧 DOM 还是旧名字；
-        // 只在这两个名字口径真的变了时重绘，并顺手刷新模型下拉与侧栏状态标题。
+        // 只在名字口径真的变了时重绘气泡名字行与侧栏状态标题。模型下拉显示模型 id，
+        // 不读 display_name / cfgNames，所以不需要为显示名重建下拉。
         try { if (typeof window.renderChat === "function") window.renderChat({ noScroll: true }); } catch (e) {}
         try { if (typeof window.renderSideStatus === "function") window.renderSideStatus(); } catch (e) {}
-        try { if (typeof window.connect === "function") void window.connect(); } catch (e) {}
       }
       panelNamesReady = true;
       if (typeof window.renderThinkingPill === "function") window.renderThinkingPill();
