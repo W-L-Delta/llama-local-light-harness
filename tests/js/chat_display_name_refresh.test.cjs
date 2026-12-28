@@ -1,9 +1,10 @@
 // chat_display_name_refresh.test.cjs —— 控制台改「显示名」后，已打开的对话页要同步名字
 //
-// 气泡上方头像旁的名字行（addRow 的 .name）与模型下拉都用 nameFor() 现算，
-// 依赖 cfgNames / modelCatalog.label。之前 loadPanelDefaults() 只更新了变量，
-// 已画好的 DOM 仍是旧名（要整页刷新才变）。这里用 vm 加载真实 settings.js，
-// 验证只有名字真的变了才重绘聊天、刷新下拉与侧栏标题，且首轮/未变时不额外重绘。
+// 气泡上方头像旁的名字行（addRow 的 .name）用 nameFor() 现算，依赖
+// cfgNames / modelCatalog.label；模型下拉显示模型 id，不读 display_name / cfgNames。
+// 之前 loadPanelDefaults() 只更新了变量，已画好的 DOM 仍是旧名（要整页刷新才变）。
+// 这里用 vm 加载真实 settings.js，验证只有名字真的变了才重绘气泡名与侧栏状态标题，
+// 且不重建模型下拉；首轮/未变时不额外重绘。
 "use strict";
 const assert = require("assert");
 const fs = require("fs");
@@ -69,7 +70,7 @@ const resetCalls = () => {
     assert.strictEqual(calls.renderChat + calls.renderSideStatus + calls.connect, 0);
   });
 
-  await test("显示名改了：聊天气泡名要重绘（noScroll），下拉/侧栏标题也刷新", async () => {
+  await test("显示名改了：气泡名要重绘（noScroll）+ 侧栏标题刷新，不重建模型下拉", async () => {
     response = { models: { m1: makeModel("Qwen", "Model One Long Name") }, server: {}, pool: {}, chat: {} };
     resetCalls();
     await sandbox.loadPanelDefaults();
@@ -78,7 +79,7 @@ const resetCalls = () => {
     assert.strictEqual(calls.renderChat, 1, "应调用 renderChat 以刷新气泡名字行");
     assert.strictEqual(calls.lastRenderOpts && calls.lastRenderOpts.noScroll, true, "重绘不应把正在看的滚动位置拉到底");
     assert.strictEqual(calls.renderSideStatus, 1);
-    assert.strictEqual(calls.connect, 1);
+    assert.strictEqual(calls.connect, 0, "模型下拉显示模型 id，显示名变化不应重建下拉");
   });
 
   await test("同样的显示名轮询多次：不再重绘", async () => {
