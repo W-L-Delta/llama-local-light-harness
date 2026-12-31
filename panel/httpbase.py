@@ -66,7 +66,7 @@ def is_client_disconnect(exc: BaseException) -> bool:
 # tests/test_security_headers.py），注入的 <script>/onerror=/javascript: 一律不执行。
 #
 # style-src 必须放 'unsafe-inline'：chat.html 4 处 + ui.html 27 处内联 style 属性，
-# 登录页还有一段 <style>，否则 #modelWarn / #permMenu 这类靠 display:none 藏着的元素
+# 登录页还有一段 <style>，否则 #permMenu 这类靠 display:none 藏着的元素
 # 会直接露出来。收紧它需要把内联样式改成 class，收益不值，先留着。
 # ---------------------------------------------------------------------------
 CSP = (
@@ -402,4 +402,3 @@ class PanelHTTPBase(BaseHTTPRequestHandler):
                                    "text/html; charset=utf-8")
                     return False
         return True
-

@@ -482,8 +482,10 @@
         frag.appendChild(sep);
       }
       const hasText = !!(m.content && m.content.trim());
+      const rowModel = m.role === "assistant"
+        ? (typeof window.assistantModelFor === "function" ? window.assistantModelFor(c, i) : "") : "";
       const bub = (m.tool_calls && !hasText && !m.reasoning)
-        ? null : addRow(m.role, m.content, m.images, m.files, m.reasoning, m.model || c.model || "",
+        ? null : addRow(m.role, m.content, m.images, m.files, m.reasoning, rowModel,
                         { container: frag, msgIndex: i });
       // 失败原因要显示在用量条上面：刷新后仍能一眼看到「为什么没回答」
       if (bub && m.failed) appendFailureMark(bub, m);

@@ -107,8 +107,6 @@
   .chip svg{flex:0 0 auto;opacity:.85}
   .chip>span{overflow:hidden;text-overflow:ellipsis}
   .chip:hover{color:var(--text);border-color:var(--line2)}
-  .model-warn{font-size:11px;color:#e0a33a;border:1px solid #4a3a1a;background:#241d0e;
-    border-radius:999px;padding:2px 8px;white-space:nowrap;cursor:help}
   .chip.on{color:var(--accent-text);border-color:var(--line2)}
   .spacer{flex:1}
   .dot{width:7px;height:7px;border-radius:50%;background:var(--red);display:inline-block}
