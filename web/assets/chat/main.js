@@ -19,6 +19,7 @@ import "./sidebar-dnd.js";
 import "./render-sidebar.js";
 import "./render-ctx.js";
 import "./render-meta.js";
+import "./model-attribution.js";
 import "./render-msg.js";
 import "./render.js";
 import "./width-controls.js";

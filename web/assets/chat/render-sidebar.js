@@ -479,9 +479,8 @@
     chipFolder.innerHTML = ICON_FOLDER + "<span>" + esc(w.folder || I18N.t("未设置")) + "</span>";
     chipFolder.title = (w.folder || I18N.t("未设置")) + (w.legacy ? I18N.t("（旧路径，可在设置里迁移）") : I18N.t("（只读；总工作区在设置里改）"));
 
-    // 会话绑定的模型 vs 服务端当前模型
+    // 模型下拉优先显示会话绑定的模型（不再显示「原用/当前不同」提示）
     const sel = $("model");
-    const warn = $("modelWarn");
     const bound = c.model || "";
     if (sel && bound) {
       const has = Array.prototype.some.call(sel.options, (o) => o.value === bound);
@@ -491,16 +490,6 @@
         // 导致请求发到 Y、权限/工具上限却按 X 算（8 秒轮询窗口内可越权）。
         if (poolCfg && poolCfg.enabled) window.modelId = bound;
       }
-      if (bound && modelId && bound !== modelId) {
-        warn.setAttribute("data-i18n-dynamic", "1");
-        warn.style.display = "";
-        warn.textContent = I18N.t("≠ 原用 {name}", { name: bound });
-        warn.title = I18N.t("本会话之前用的是「{prev}」，当前服务端加载的是「{cur}」", { prev: bound, cur: modelId });
-      } else {
-        warn.style.display = "none";
-      }
-    } else if (warn) {
-      warn.style.display = "none";
     }
     updatePermChip();   // 换模型后工具上限/联网跟着这张卡变
     updateMaxtokInfo();

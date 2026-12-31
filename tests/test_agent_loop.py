@@ -99,6 +99,10 @@ class ToolRoundCase(unittest.TestCase):
         # 落库顺序：assistant(tool_calls) → tool → 最终回答
         self.assertEqual([m["role"] for m in session.messages],
                          ["assistant", "tool", "assistant"])
+        # 工具轮中间的 assistant 也必须记录本轮模型；否则切模型后历史里的
+        # 思考块会被前端用会话当前模型/当前加载模型错误标注。
+        self.assertEqual(session.messages[0].get("model"), "qwen")
+        self.assertEqual(session.messages[-1].get("model"), "qwen")
 
     def test_tool_failure_is_recorded(self):
         t = FakeTransport([

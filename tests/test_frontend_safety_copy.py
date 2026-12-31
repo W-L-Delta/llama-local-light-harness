@@ -185,7 +185,7 @@ class DynamicI18nOwnerTest(unittest.TestCase):
             self.assertIn(needle, path.read_text(encoding="utf-8"), f"{rel} 缺 {needle}")
 
     def test_chat_html_initial_values_are_wired(self):
-        for key in ("正在读取服务端会话…", "连接中…", "≠ 本会话原模型", "关闭", "当前工作区目录（只读）"):
+        for key in ("正在读取服务端会话…", "连接中…", "关闭", "当前工作区目录（只读）"):
             self.assertIn('data-i18n="%s"' % key if key != "当前工作区目录（只读）" else 'data-i18n-title="%s"' % key,
                           CHAT_HTML, f"chat.html 初值缺 data-i18n*：{key}")
         # 动态标记的初始节点仍保留 data-i18n*（首屏可译，运行时由写入方接管）
