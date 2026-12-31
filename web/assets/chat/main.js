@@ -15,6 +15,7 @@ import "../../ui-assets/ui/pick-file.js";
 import "./tooltip.js";
 import "../../ui-assets/ui/dropdown.js";
 import "./state.js";
+import "./sidebar-dnd.js";
 import "./render-sidebar.js";
 import "./render-ctx.js";
 import "./render-meta.js";

@@ -447,8 +447,14 @@
     }
     pendingChatRender = false;
     // 同一会话重绘时，旧 DOM 里的选区在清空后会被浏览器丢弃：先记下，建完新 DOM 再还原。
-    const keepSel = (renderedConv && String(renderedConv) === String(activeId))
+    const sameConv = !!(renderedConv && String(renderedConv) === String(activeId));
+    const keepSel = sameConv
       ? captureSelection(box) : null;
+    // 设置保存（例如切换文字轮廓）会重绘整个线程；noScroll 时不能把操作者
+    // 正在看的滚到某处的位置丢掉：清空 thread 前记下 chatScroll.scrollTop，
+    // 建完新 DOM 后原样还原（只有同一会话才保留，切换会话仍按原逻辑滚动）。
+    const scroller = $("chatScroll");
+    const keepTop = (sameConv && opts && opts.noScroll && scroller) ? scroller.scrollTop : null;
     box.innerHTML = "";
     const c = conv();
     if (!c.messages.length) {
@@ -508,6 +514,7 @@
     box.appendChild(frag);
     renderedConv = activeId;
     if (keepSel) restoreSelection(box, keepSel);
+    if (keepTop != null && scroller) scroller.scrollTop = keepTop;
     syncWelcomeState();
     if (!(opts && opts.noScroll) && !isConvBusy(activeId)) scrollBottom();
   }

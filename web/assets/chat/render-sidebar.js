@@ -27,8 +27,10 @@
       el.setAttribute("tabindex", "0");
       el.setAttribute("role", "button");
       el.setAttribute("aria-label", wsNameText(w));
+      if (typeof window.sidebarBindDrag === "function") window.sidebarBindDrag(el, "ws", w.id);
       bindActivate(el, (ev) => {
         if (ev.target && ev.target.closest && ev.target.closest(".ren,.del")) return;
+        if (window.sidebarJustDragged && window.sidebarJustDragged()) return;
         if (w.id === state.activeWs) return;
         saveDraft();
         // 切工作区不中止模型回答；答完的会话仍在后台运行，回来可继续看实时内容。
@@ -255,8 +257,10 @@
       el.setAttribute("tabindex", "0");
       el.setAttribute("role", "button");
       el.setAttribute("aria-label", I18N.t("会话：{name}", { name: convTitleText(c) }));
+      if (typeof window.sidebarBindDrag === "function") window.sidebarBindDrag(el, "conv", c.id);
       bindActivate(el, (ev) => {
         if (ev.target && ev.target.closest && ev.target.closest(".ren,.del")) return;
+        if (window.sidebarJustDragged && window.sidebarJustDragged()) return;
         if (c.id === state.activeConv) return;
         saveDraft();
         // 切会话不中止模型回答；发送准入由 canStartTurn 按模型/加载状态拦截。

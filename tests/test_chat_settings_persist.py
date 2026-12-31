@@ -44,9 +44,9 @@ class SettingsPersistRaceTest(unittest.TestCase):
     def test_settings_dialog_marks_pending_on_save_and_reset(self):
         src = EVENTS.read_text(encoding="utf-8")
         self.assertIn(
-            "markSettingsPending(); save(); syncSkinCfg(); renderAll(); connect(); setClose();", src)
+            "markSettingsPending(); save(); syncSkinCfg(); renderAll({ noScroll: true }); connect(); setClose();", src)
         self.assertIn(
-            "markSettingsPending(); save(); syncSkinCfg(); renderAll(); fillSettings(); connect();", src)
+            "markSettingsPending(); save(); syncSkinCfg(); renderAll({ noScroll: true }); fillSettings(); connect();", src)
 
 
 if __name__ == "__main__":
