@@ -533,7 +533,7 @@
       s.language = draft.language;
       I18N.setLang(draft.language, { persist: true });
 
-      markSettingsPending(); save(); syncSkinCfg(); renderAll(); connect(); setClose();
+      markSettingsPending(); save(); syncSkinCfg(); renderAll({ noScroll: true }); connect(); setClose();
       // 迁移失败/目录缺失的提示放在最后，不能被「设置已保存」覆盖
       let savedText = I18N.t("设置已保存");
       if (bgChanged) {
@@ -569,7 +569,7 @@
     accentCustom = false;
     userAvatarDraft = "";
     I18N.setLang("zh", { persist: true });
-    markSettingsPending(); save(); syncSkinCfg(); renderAll(); fillSettings(); connect(); toast(I18N.t("已恢复默认设置"));
+    markSettingsPending(); save(); syncSkinCfg(); renderAll({ noScroll: true }); fillSettings(); connect(); toast(I18N.t("已恢复默认设置"));
   };
 
   // ---- 显式导出：classic script 之间只通过这份清单通信 ----

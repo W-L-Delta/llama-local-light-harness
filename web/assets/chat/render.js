@@ -3,10 +3,13 @@
 // 说明：分块已拆到 render-sidebar.js / render-ctx.js / render-msg.js；
 //       这里只剩 renderAll() 与 /v1/models 连接逻辑。共享全局作用域，加载顺序见 main.js 的 import 图。
 
-  function renderAll() {
+  function renderAll(opts) {
     // 设置弹窗打开期间的重绘（后台 409 重载、软刷新等）不能把未保存的表单覆盖回已保存值。
     const settingsOpen = !!(window.setMask && window.setMask.style.display !== "none");
-    renderWs(); renderConvs(); renderHeader(); renderChat();
+    // 设置弹窗打开期间的重绘（保存设置、后台 409 软刷新）保留当前阅读位置，
+    // 不能因为 renderChat() 默认 scrollBottom 而把操作者拉回最后一轮。
+    const keepScroll = !!(opts && opts.noScroll) || settingsOpen;
+    renderWs(); renderConvs(); renderHeader(); renderChat(keepScroll ? { noScroll: true } : undefined);
     if (!settingsOpen) fillSettings();
     else if (typeof window.refreshSettingsTexts === "function") window.refreshSettingsTexts();
     updatePermChip(); refreshCtx();
