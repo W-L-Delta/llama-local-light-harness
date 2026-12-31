@@ -148,7 +148,7 @@ function appEnv(opts) {
     conv: () => state.workspaces[0].convs[0],
     applyRoot: async () => null,
     migrationSummary: () => "",
-    save: () => { calls.save.push(JSON.parse(JSON.stringify(state.settings))); },
+    save: () => { calls.save.push(JSON.parse(JSON.stringify(state.settings))); }, markSettingsPending: () => {},
     renderAll: () => { calls.renderAll += 1; },
     connect: () => { calls.connect += 1; },
     apiPost: async () => ({}),

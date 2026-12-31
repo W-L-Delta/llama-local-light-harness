@@ -252,9 +252,16 @@ def _rec_current(info: dict, cur: dict, cur_engram: str) -> dict:
 def _rec_budget(hw: dict, avail: int, weights_mb: float, split: dict, share: float,
                 kv_total: float, ctx: int, mmproj_mb: float, draft_mb: float,
                 peak: float, fits: bool, vram_fits: bool,
-                moe_cache_mib: float = 0.0, buffer_mb: float | None = None) -> dict:
-    """显存预算明细（界面「预算」一栏）。"""
+                moe_cache_mib: float = 0.0, buffer_mb: float | None = None,
+                kv_share: float | None = None) -> dict:
+    """显存预算明细（界面「预算」一栏）。
+
+    `share` 是**权重**在 GPU 上的比例（MoE 专家下 CPU 时会变小）；KV 另按
+    `kv_share = min(1, ngl / layers)` 算：`--n-cpu-moe` 只把专家挪走，注意力层仍在
+    GPU，KV 不能跟 `share` 一起折（否则界面权重+KV+buffer 之和凑不出 `peak_mb`）。
+    """
     buffer_used = compute_buffer_mb(ctx) if buffer_mb is None else buffer_mb
+    kv_gpu_share = share if kv_share is None else kv_share
     return {
         "vram_total_mb": hw["vram_total_mb"],
         "vram_others_mb": hw["vram_others_mb"],
@@ -271,7 +278,7 @@ def _rec_budget(hw: dict, avail: int, weights_mb: float, split: dict, share: flo
         "vram_warning": bool(split["vram_warning"]),
         "weights_gpu_mb": round(weights_mb * share),
         "kv_mb": round(kv_total),
-        "kv_gpu_mb": round(kv_total * share),
+        "kv_gpu_mb": round(kv_total * kv_gpu_share),
         "buffer_mb": round(buffer_used),
         "mmproj_mb": round(mmproj_mb),
         "mtp_mb": round(draft_mb),

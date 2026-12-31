@@ -257,11 +257,14 @@ def gguf_meta(path_str: str) -> dict:
     empty = {"ok": False, "arch": "", "layers": 0, "heads": 0, "heads_kv": 0,
              # Gemma4 的 head_count_kv 是逐层数组（全注意力层常只有 1 个 KV 头，SWA 层是 8）
              "heads_kv_layers": [],
-             "embd": 0, "ctx_train": 0, "experts": 0, "experts_used": 0, "file_type": 0, "has_tools": False,
+             "embd": 0, "ctx_train": 0, "experts": 0, "experts_used": 0, "expert_shared_count": 0,
+             "file_type": 0, "has_tools": False,
              # DSpark 草稿头训练 block size（dflash.block_size，兼容 dspark.block_size）；0 = 未提供
              "draft_block_size": 0,
              # KV 估算用：每头 K/V 维度（有的模型 ≠ embd/heads）、每隔几层才有一个全注意力层
              "key_len": 0, "value_len": 0, "full_attn_interval": 0,
+             # MLA（DeepSeek2 系，如 GLM-4.7-Flash）：KV 以压缩 latent 缓存，V 不单独占 KV cache
+             "kv_lora_rank": 0,
              # Gemma4 等逐层滑动窗口：true = 本地窗口层，false = 全注意力层
              "key_len_swa": 0, "value_len_swa": 0, "sliding_window": 0,
              "sliding_window_pattern": [], "shared_kv_layers": 0,
@@ -291,7 +294,9 @@ def gguf_meta(path_str: str) -> dict:
               "dflash.block_size", "dspark.block_size")
     wanted_suffix = (".block_count", ".head_count_kv", ".head_count",
                      ".embedding_length", ".context_length", ".expert_count", ".expert_used_count",
+                     ".expert_shared_count",
                      ".attention.key_length", ".attention.value_length", ".full_attention_interval",
+                     ".attention.kv_lora_rank",
                      ".attention.key_length_swa", ".attention.value_length_swa",
                      ".attention.sliding_window", ".attention.sliding_window_pattern",
                      ".attention.shared_kv_layers",
@@ -377,10 +382,15 @@ def gguf_meta(path_str: str) -> dict:
                 elif name.endswith(".expert_used_count"):
                     # MoE 每 token 激活几个专家：速度估算要用它算「激活权重」
                     out["experts_used"] = int(val or 0)
+                elif name.endswith(".expert_shared_count"):
+                    # 每 token 必激活的共享专家（GLM-4.7-Flash 等）：漏掉会低估激活权重
+                    out["expert_shared_count"] = int(val or 0)
                 elif name.endswith(".attention.key_length"):
                     out["key_len"] = int(val or 0)
                 elif name.endswith(".attention.value_length"):
                     out["value_len"] = int(val or 0)
+                elif name.endswith(".attention.kv_lora_rank"):
+                    out["kv_lora_rank"] = int(val or 0)
                 elif name.endswith(".full_attention_interval"):
                     # 混合注意力（线性/SSM 层不存 KV）：每隔 N 层才有一个全注意力层
                     out["full_attn_interval"] = int(val or 0)

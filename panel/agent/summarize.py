@@ -182,6 +182,23 @@ def split_index(messages: Sequence[Mapping[str, Any]], keep: int) -> int:
     return 0
 
 
+def effective_keep(messages: Sequence[Mapping[str, Any]], keep: Any = DEFAULT_KEEP) -> int:
+    """实际保留的提问轮数：历史里提问不足 `keep` 轮时，至少留最后一轮。
+
+    旧的自动/手动摘要都直接把 `sum_keep=4` 交给 `split_index`：历史只有 2 个
+    user 轮次（哪怕中间有几十次工具调用、单轮很长）时返回 0，手动直接报
+    「没有可摘要的新内容（保留最近几轮）」，自动永远不触发。这里只收窄保留轮数，
+    不改变 `split_index` 的纯语义；只有 1 个 user 轮次时仍保留它、没有可摘要内容。
+    """
+    try:
+        turns = max(1, int(keep))
+    except (TypeError, ValueError):
+        turns = max(1, int(DEFAULT_KEEP))
+    users = sum(1 for m in (messages or ())
+                if isinstance(m, Mapping) and m.get("role") == "user")
+    return min(turns, max(1, users - 1))
+
+
 def ratio(used: int, limit: int) -> float:
     """占用比例；`limit` 为 0（不知道上下文大小）时恒为 0 —— 永不自动摘要。"""
     limit = int(limit or 0)
@@ -213,7 +230,7 @@ def plan(messages: Sequence[Mapping[str, Any]], *, summary_up_to: int = 0, used:
     need = float(threshold or DEFAULT_THRESHOLD)
     if result["ratio"] < need:
         return result
-    upto = split_index(messages, keep)
+    upto = split_index(messages, effective_keep(messages, keep))
     if upto <= current:
         return result
     result.update({"should": True, "upto": upto})
@@ -328,7 +345,8 @@ def build_body(messages: Sequence[Mapping[str, Any]], *, start: int, upto: int,
 
 def request_payload(model: str, body: str, *, lang: str = "zh",
                     max_tokens: int | None = None,
-                    target_chars: int | None = None) -> dict[str, Any]:
+                    target_chars: int | None = None,
+                    chat_template_kwargs: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """压缩请求体：非流式、固定温度；提示词与输出上限随语言/目标字数调整。
 
     不传 `target_chars` 时按默认目标 900 字（旧两参调用同样走这里，输出上限为
@@ -347,7 +365,7 @@ def request_payload(model: str, body: str, *, lang: str = "zh",
             tokens = max(MIN_TOKENS, min(MAX_TOKENS, int(max_tokens)))
         except (TypeError, ValueError):
             tokens = max_tokens_for(target)
-    return {
+    payload = {
         "model": str(model or ""),
         "messages": [
             {"role": "system", "content": prompt_for(lang, target)},
@@ -357,6 +375,11 @@ def request_payload(model: str, body: str, *, lang: str = "zh",
         "temperature": TEMPERATURE,
         "stream": False,
     }
+    # 摘要只取正文；支持关闭思考的模板显式关掉，避免思考把 max_tokens 耗尽后
+    # content 为空（当前 live 有 --reasoning-budget 兜底，但换模型/去预算就会中）。
+    if chat_template_kwargs:
+        payload["chat_template_kwargs"] = dict(chat_template_kwargs)
+    return payload
 
 
 def apply(messages: Sequence[Mapping[str, Any]], summary: str, upto: int) -> dict[str, Any]:

@@ -28,7 +28,7 @@
       save();
       await persistModelChoice();
       renderHeader();
-      toast(I18N.t("已切到常驻实例：{name}（端口 {port}）", { name: nameFor(next), port: inst.port }));
+      toast(I18N.t("已切到常驻实例：{name}（端口 {port}）", { name: modelNameFor(next), port: inst.port }));
       connect();          // 立刻连到新实例，不用等 8 秒轮询
       return true;
     }
@@ -37,7 +37,7 @@
       const go = await dialog({
         title: I18N.t("这个模型还没载入"),
         body: `<div class="dlg-tip">` +
-               I18N.t("「{name}」目前不在显存里，只有已载入的模型能直接切换。", { name: esc(nameFor(next)) }) +
+               I18N.t("「{name}」目前不在显存里，只有已载入的模型能直接切换。", { name: esc(modelNameFor(next)) }) +
                `</div><div class="hintx">` +
                (poolCfg.enabled
                  ? I18N.t("想让它随时可用：去控制台「加载的模型」里给它勾上「常驻」。否则需要把当前模型切成它并重启服务（20~40 秒）。")
@@ -56,7 +56,7 @@
     save();
     await persistModelChoice();
     renderHeader();
-    toast(I18N.t("本会话模型：{name}", { name: nameFor(next) }));
+    toast(I18N.t("本会话模型：{name}", { name: modelNameFor(next) }));
     return true;
   }
 

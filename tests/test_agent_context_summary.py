@@ -121,6 +121,7 @@ class CompactCase(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
         self.transport = FakeTransport()
+        self.thinking_kwargs = None
         self.cfg = {"summarize": True, "sum_threshold": 0.75, "sum_keep": 2}
         self.limit = 1000
 
@@ -136,6 +137,9 @@ class CompactCase(unittest.TestCase):
             mock.patch.object(runtime, "ctx_limit", lambda view: self.limit),
             mock.patch.object(runtime, "server_base_for", lambda view: "http://127.0.0.1:1"),
             mock.patch.object(runtime, "make_transport", lambda *a, **k: self.transport),
+            mock.patch.object(
+                runtime, "thinking_off_kwargs",
+                lambda view: dict(self.thinking_kwargs) if self.thinking_kwargs else None),
             mock.patch.object(runtime, "resolve_view", lambda conv="": VIEW),
         ]
         for p in patches:
