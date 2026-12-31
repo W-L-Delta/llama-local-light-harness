@@ -174,6 +174,21 @@ class DSparkNewCardTest(unittest.TestCase):
         self.assertIn("DSpark 草稿头需要选择草稿头文件（.gguf）", body)
         self.assertEqual(self.updates, [])
 
+    def test_eagle3_card_writes_type_and_default_nmax_3(self):
+        code, body = self._new({"key": "e3", "file": str(self.main),
+                                "mtp": str(self.draft5), "mtp_on": True,
+                                "draft_type": "eagle3"})
+        self.assertEqual(code, 200, body)
+        upd = self.updates[-1]["e3"]
+        self.assertEqual(upd["draft_type"], "eagle3")
+        self.assertEqual(upd["draft_n_max"], "3")
+        self.assertEqual(upd["mtp"], "true")
+        self.assertEqual(upd["mtp_model"], _norm(self.draft5))
+        code, body = self._new({"key": "e3", "file": str(self.main),
+                                "mtp_on": True, "draft_type": "eagle3"})
+        self.assertEqual(code, 400, body)
+        self.assertIn("Eagle3 草稿头需要选择草稿头文件（.gguf）", body)
+
     def test_dspark_without_file_can_be_created_disabled(self):
         code, body = self._new({"key": "ds", "file": str(self.main),
                                 "mtp_on": False, "draft_type": "dspark"})
@@ -187,7 +202,7 @@ class DSparkNewCardTest(unittest.TestCase):
         code, body = self._new({"key": "ds", "file": str(self.main),
                                 "mtp_on": False, "draft_type": "bogus"})
         self.assertEqual(code, 400, body)
-        self.assertIn("草稿头类型只能是 mtp / dspark：bogus", body)
+        self.assertIn("草稿头类型只能是 mtp / dspark / eagle3：bogus", body)
         self.assertEqual(self.updates, [])
 
     def test_legacy_payload_without_draft_type_does_not_write_it(self):
@@ -223,10 +238,10 @@ class DSparkNewCardTest(unittest.TestCase):
     def test_dspark_file_is_rejected_as_main_model(self):
         code, body = self._new({"key": "ds", "file": str(self.draft5)})
         self.assertEqual(code, 400, body)
-        self.assertIn("这是草稿头文件，不能当主模型（MTP / DSpark）", body)
+        self.assertIn("这是草稿头文件，不能当主模型（MTP / DSpark / Eagle3）", body)
         code, body = self._new({"key": "mt", "file": str(self.mtp)})
         self.assertEqual(code, 400, body)
-        self.assertIn("这是草稿头文件，不能当主模型（MTP / DSpark）", body)
+        self.assertIn("这是草稿头文件，不能当主模型（MTP / DSpark / Eagle3）", body)
         self.assertEqual(self.updates, [])
 
 
@@ -272,13 +287,13 @@ class DSparkReplaceModelFileTest(unittest.TestCase):
     def test_dspark_file_is_rejected_as_replacement_main_model(self):
         code, body = self._replace(self.dspark)
         self.assertEqual(code, 400, body)
-        self.assertIn("这是草稿头文件，不能当主模型（MTP / DSpark）", body)
+        self.assertIn("这是草稿头文件，不能当主模型（MTP / DSpark / Eagle3）", body)
         self.assertEqual(self.updates, [])
 
     def test_mtp_file_is_rejected_with_generic_message(self):
         code, body = self._replace(self.mtp)
         self.assertEqual(code, 400, body)
-        self.assertIn("这是草稿头文件，不能当主模型（MTP / DSpark）", body)
+        self.assertIn("这是草稿头文件，不能当主模型（MTP / DSpark / Eagle3）", body)
         self.assertEqual(self.updates, [])
 
     def test_mmproj_rejection_still_works(self):
@@ -422,6 +437,22 @@ class DSparkLauncherPsTest(unittest.TestCase):
         self.assertNotIn("--spec-type", tokens, text)
         self.assertNotIn("draft-mtp", tokens, text)
         self.assertIn("草稿头", text)
+
+    def test_eagle3_emits_spec_type_and_default_nmax_3(self):
+        conf = self._conf("eagle3", (
+            "draft_type = eagle3\n"
+            "mtp = true\n"
+            "mtp_model = %s\n"
+        ) % str(self.draft).replace("\\", "/"))
+        tokens, text = self._ps(conf)
+        self.assertIn("draft-eagle3", tokens, text)
+        self.assertEqual(tokens[tokens.index("--spec-type") + 1], "draft-eagle3")
+        self.assertEqual(tokens[tokens.index("--spec-draft-model") + 1],
+                         str(self.draft).replace("\\", "/"))
+        self.assertEqual(tokens[tokens.index("--spec-draft-n-max") + 1], "3")
+        conf = self._conf("eagle3-missing", "draft_type = eagle3\nmtp = true\n")
+        tokens, text = self._ps(conf)
+        self.assertNotIn("--spec-type", tokens, text)
 
     def test_launcher_sources_cover_dspark(self):
         for text, name in ((PS1, "ps1"), (SH, "sh")):

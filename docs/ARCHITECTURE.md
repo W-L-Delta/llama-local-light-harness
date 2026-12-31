@@ -143,7 +143,7 @@ llama.cpp 支持把一个大模型拆成 *-00001-of-00002.gguf / *-00002-of-0000
 - Windows 外壳用 `Global\TLH.Shell` 命名 Mutex 做单实例（W4-25）；第二次启动
   只把已有主窗口恢复（若最小化）并前置，然后自行退出
 
-### 草稿头（MTP / DSpark）与 extra_args（按卡）
+### 草稿头（MTP / DSpark / Eagle3）与 extra_args（按卡）
 
 两者都是「这一个模型卡自己的启动参数」，写在卡段里（base 是 `[gpu]`）。MTP 与 DSpark 都是草稿头、互斥；TLH 把「文件 + 开关」合并成一套草稿头：**一个开关 `mtp`（历史键名）、一个类型 `draft_type`（`mtp` 默认 / `dspark`）、一个共享草稿头文件 `mtp_model`（历史键名）**——`mtp` / `mtp_model` 现在分别表示「草稿头开关」「草稿头文件」，不再只指 MTP。
 
@@ -164,10 +164,10 @@ extra_args = --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU
 - 草稿参数按卡（W7-06）：`draft_threads` → `--threads-draft`（空 = 跟随 `--threads`）；`draft_threads_batch` → `--threads-batch-draft`（空 = 跟随草稿线程）；`draft_n_min` → `--spec-draft-n-min`（空 = 不传，llama.cpp 默认 0）；`draft_n_max` → `--spec-draft-n-max`（配置空值：启动器 MTP 2 / DSpark 7；面板默认 MTP 2 / DSpark block size 否则 7）；只在草稿头开启时发出，`extra_args` 仍最后追加并覆盖。`mtp` / `mtp_model` / `draft_type` / `draft_*` 都只读各自卡段（base 读 `[gpu]`），自建卡不回落 `[gpu]`（B-02）。
 - 写了 `mtp_model` 但文件不存在：启动器跳过整段草稿头并在日志里提示（不让服务直接起不来）；面板读侧按未开启处理。新建卡与 `/api/apply` 会校验草稿文件并拒绝，错误统一为 `草稿头文件不存在或不是 .gguf：<path>`；新建卡还会拒绝把投影/Engram 附件当草稿头（`这看起来是投影/Engram 附件，不能当草稿头文件：<rel>`）。
 - `extra_args` 原样拼在命令行末尾（在 `[extra] args` 之后），最后出现的参数生效。
-- 控制台右栏「文件」模块直接改这些项（`#draftType` 选类型 + `#mtp` 开关 + `#mtpModel` 共享文件 + 草稿线程/批处理/token 上下限），保存走 `/api/apply`，会重启该模型。`/api/apply` 的 `mtp` / `mtp_model` / `draft_type` / `extra_args` 为**带键才写**（B-10）：只改 ngl/ctx 的最小请求不会清掉卡上原有草稿头开关 / 类型 / 草稿文件 / `draft_*` / `extra_args`，冲突检测按生效值进行。`draft_type` 只允许 `mtp` / `dspark`，非法返回 400 `草稿头类型只能是 mtp / dspark：<raw>`；生效类型取 payload（带键）否则卡上现值否则 `mtp`；DSpark 开启而无草稿文件返回 400；生效默认 `draft_n_max` 参与 min<=max 校验。
+- 控制台右栏「文件」模块直接改这些项（`#draftType` 选 `mtp` / `dspark` / `eagle3` + `#mtp` 开关 + `#mtpModel` 共享文件 + 草稿线程/批处理/token 上下限），保存走 `/api/apply`，会重启该模型。`/api/apply` 的 `mtp` / `mtp_model` / `draft_type` / `extra_args` 为**带键才写**（B-10）：只改 ngl/ctx 的最小请求不会清掉卡上原有草稿头开关 / 类型 / 草稿文件 / `draft_*` / `extra_args`，冲突检测按生效值进行。`draft_type` 只允许 `mtp` / `dspark` / `eagle3`，非法返回 400 `草稿头类型只能是 mtp / dspark / eagle3：<raw>`；生效类型取 payload（带键）否则卡上现值否则 `mtp`；DSpark / Eagle3 开启而无草稿文件返回 400；生效默认 `draft_n_max` 参与 min<=max 校验（MTP 2 / Eagle3 3 / DSpark block size 或 7）。
 - `build_models` 同时下发 `mtp/mtp_wanted/mtp_ok/mtp_size`、`draft_type`、`draft_block_size` 与 `draft_threads` / `draft_threads_batch` / `draft_n_max` / `draft_n_min`。`mtp` 是生效状态：MTP = `wanted && (无文件 || 文件存在)`，DSpark = `wanted && 文件存在`；`draft_n_max` 配置为空时按类型给默认（MTP 2；DSpark block/7）。一键推荐在 `mtp = true` 且配了独立草稿文件时按 `mtp_size` 全额预留显存（`recommend_card` 的 `budget.mtp_mb` / `peak_mb`，底层 `need_mb(..., draft_mb=)`；默认 `--spec-draft-ngl auto` 跟主模型上卡，所以保守按全部上卡算；草稿文件存在但草稿头未开启则不计；DSpark 也走 `mtp=true` + `mtp_size`；内置 MTP 头无文件不计）。实例显存粗估也按同一口径计入（「调参参考」卡已从界面删除，`/api/tuning-reference` 后端建议接口仅保留，当前无前端轮询）。调参备注按类型：MTP 保持含「MTP」的说明；DSpark 显示 `DSpark 草稿头约占 <n> MiB 显存（已计入推荐预算）`。
-- 扫描与主模型排除：`modelcards_scan._gguf_entry` 把文件名含 `dspark` 的 `.gguf` 与旧 MTP 规则一样视为草稿头附件（`"mtp": true`，并加 `"dspark": is_dspark`）；主模型下拉过滤 `f.mtp`；新建/更换主模型拒绝草稿头文件（MTP 或 DSpark），错误 `这是草稿头文件，不能当主模型（MTP / DSpark）`。文件选择器标题改为「选择草稿头文件」（kind 仍 `mtp`）。
-- 新建卡弹窗（`render-card.js`）统一用草稿头文案：`草稿头文件（可选，DSpark 需选）`、`启用草稿头`、`不使用草稿头`，新增类型选择 `#nmDraftType`（MTP / DSpark）。`mtp_on=true` 不带草稿文件合法（内置 MTP，B-06）；DSpark 选到文件后才能启用、无文件时提示 `DSpark 需要选择草稿头文件`；自动配对命中 DSpark 文件时自动切到 DSpark；submit payload 带 `draft_type`；`draft_type` 只在带键时写，旧 payload 行为不变。
+- 扫描与主模型排除：`modelcards_scan._gguf_entry` 把文件名含 `dspark` / `eagle3` 的 `.gguf` 与旧 MTP 规则一样视为草稿头附件（`"mtp": true`，并加 `"dspark": is_dspark`、`"eagle3": is_eagle3`）；主模型下拉过滤 `f.mtp`；新建/更换主模型拒绝草稿头文件（MTP / DSpark / Eagle3），错误 `这是草稿头文件，不能当主模型（MTP / DSpark / Eagle3）`。文件选择器标题改为「选择草稿头文件」（kind 仍 `mtp`）。
+- 新建卡弹窗（`render-card.js`）统一用草稿头文案：`草稿头文件（可选；Eagle3 / DSpark 需选）`、`启用草稿头`、`不使用草稿头`，类型选择 `#nmDraftType`（MTP / DSpark / Eagle3）。`mtp_on=true` 不带草稿文件合法（内置 MTP，B-06）；DSpark / Eagle3 选到文件后才能启用、无文件时分别提示 `DSpark 需要选择草稿头文件` / `Eagle3 需要选择草稿头文件`；自动配对命中 DSpark / Eagle3 文件时自动切到对应类型；submit payload 带 `draft_type`；`draft_type` 只在带键时写，旧 payload 行为不变。
 
 ### Engram（按卡，B-07）
 
@@ -495,7 +495,7 @@ AI 还在回答时，操作者继续输入并点发送（或 Ctrl+Enter）不会
     `i18n-en.js` 后半 → `i18n-en-console.js`（`ui/i18n.js` 注册 `UI_I18N_EN` + `UI_I18N_EN_CONSOLE` 两份词表）。
   - Python 生产：`tools.py` → 门面 + `tools_common`（门面延迟引用）/`tools_fs`（文件类）/`tools_exec`
     （命令·系统·网络类）；`modelcards_build.py` → 门面 + `modelcards_roles`（槽位/角色）/`modelcards_fields`
-    （身份/视觉/草稿头（MTP / DSpark）/Engram/采样/工具档位字段）；`agent/loop.py` → 编排 + `loop_messages.py`（消息形状/payload）
+    （身份/视觉/草稿头（MTP / DSpark / Eagle3）/Engram/采样/工具档位字段）；`agent/loop.py` → 编排 + `loop_messages.py`（消息形状/payload）
     + 新 `agent/http_support.py`（SSE/订阅/准入后截断/失败收尾）；`core/tuning.py` → `core/tuning_reference.py`
     （参考条目组装）+ `tuning_calc.card_parts_mb`；`core/panelsess.py` → `core/panelsess_io.py`（读重试/损坏备份/
     冲突异常）；新增 `core/webproxy.py`（web_fetch 渲染校验代理）、`core/background_limits.py`（后台任务终态上限/日志打开加固）、

@@ -85,6 +85,11 @@ class DSparkRecommendTest(unittest.TestCase):
         self.assertEqual(mtp_mb({"mtp": True, "mtp_size": 0,
                                  "draft_type": "dspark"}), 0.0)
 
+    def test_mtp_mb_eagle3_gptoss_uses_measured_gpu_footprint(self):
+        info = {"mtp": True, "mtp_size": 1643 * MIB, "draft_type": "eagle3"}
+        self.assertAlmostEqual(mtp_mb(info, {"arch": "gpt-oss"}, 131072), 1150.47, places=1)
+        self.assertAlmostEqual(mtp_mb(info), 1643.0, places=1)
+
     def test_dspark_draft_counts_in_budget_and_peak(self):
         off = self._rec(self._info(False, self.DRAFT_MB))
         on = self._rec(self._info(True, self.DRAFT_MB))
@@ -148,16 +153,17 @@ class DSparkUiStaticTest(unittest.TestCase):
             self.assertIn('id="%s"' % ident, block)
         self.assertIn('<option value="mtp"', block)
         self.assertIn('<option value="dspark"', block)
+        self.assertIn('<option value="eagle3"', block)
         self.assertIn("DSpark", block)
 
     def test_draft_head_labels_and_hints_are_generic(self):
         for needle in ("草稿头（投机解码）", "草稿头类型", "草稿头文件",
                        "草稿头线程", "草稿头 token", "draft_type"):
             self.assertIn(needle, UI, needle)
-        self.assertIn("--spec-type draft-mtp | draft-dspark", UI)
+        self.assertIn("--spec-type draft-mtp | draft-dspark | draft-eagle3", UI)
         self.assertIn("--spec-draft-model", UI)
         self.assertIn('k">-td / -tbd', UI)
-        self.assertIn("最多（留空=2；DSpark 按 block size，常见 7）", UI)
+        self.assertIn("最多（留空=按类型：MTP 2 / Eagle3 3 / DSpark 7 或 block size）", UI)
         self.assertIn("最少（留空=0）", UI)
         self.assertIn("草稿线程（留空=跟随）", UI)
         self.assertIn("草稿批处理（留空=跟随）", UI)
@@ -179,10 +185,10 @@ class DSparkUiStaticTest(unittest.TestCase):
         tag = self._tag("mtpModel")
         self.assertIn("data-i18n-placeholder=", tag)
         self.assertIn("Qwen3.5-0.8B-DSpark.gguf", tag)
-        self.assertIn("MTP 可留空=内置头；DSpark 必选", tag)
+        self.assertIn("MTP 可留空=内置头；DSpark / Eagle3 必选", tag)
         self.assertIn("选择草稿头文件", ACTIONS)
         self.assertIn("选择草稿头文件", I18N_EN)
-        self.assertIn("草稿头文件（可选，DSpark 需选）", I18N_EN)
+        self.assertIn("草稿头文件（可选；Eagle3 / DSpark 需选）", I18N_EN)
         self.assertIn("启用草稿头", I18N_EN)
         self.assertIn("不使用草稿头", I18N_EN)
 
@@ -193,7 +199,8 @@ class DSparkUiStaticTest(unittest.TestCase):
         self.assertIn('$("#draftType")', RENDER_FORM)
         # 新动态文案
         for key in ("草稿头文件：{file}", "草稿头文件不存在",
-                    "DSpark 需要选择草稿头文件", "使用模型内置 MTP 头"):
+                    "DSpark 需要选择草稿头文件", "Eagle3 需要选择草稿头文件",
+                    "使用模型内置 MTP 头"):
             self.assertIn(key, RENDER_FORM, key)
             self.assertIn('"%s":' % key, I18N_EN, key)
 
@@ -207,7 +214,7 @@ class DSparkUiStaticTest(unittest.TestCase):
     def test_actions_auto_detect_dspark_and_generic_copy(self):
         actions = ACTIONS
         self.assertIn("dspark", actions.lower())
-        self.assertIn('replace(/^(?:mtp|dspark)[-_.]?/i', actions.replace(" ", ""),
+        self.assertIn('replace(/^(?:mtp|dspark|eagle[-_.]?3)[-_.]?/i', actions.replace(" ", ""),
                       "附件名比对需剥掉 dspark 前缀")
         self.assertIn("没有发现同目录的 Engram / 草稿头 / 投影", actions)
         self.assertIn('"没有发现同目录的 Engram / 草稿头 / 投影":', I18N_EN)
@@ -222,10 +229,21 @@ class DSparkUiStaticTest(unittest.TestCase):
             self.assertIn(needle, CARD, needle)
         self.assertIn("draft_type", CARD)
         self.assertIn("draft_type: draftTypeSel.value", CARD)
-        self.assertIn("草稿头文件（可选，DSpark 需选）", CARD)
+        self.assertIn("草稿头文件（可选；Eagle3 / DSpark 需选）", CARD)
         self.assertIn("启用草稿头", CARD)
         self.assertIn("不使用草稿头", CARD)
         self.assertIn("DSpark", CARD)
+
+    def test_eagle3_type_option_hints_and_detection(self):
+        self.assertIn('<option value="eagle3"', UI)
+        self.assertIn('<option value="eagle3"', CARD)
+        eagle_hint = ("Eagle3：需选独立草稿头文件（.gguf）；--spec-type draft-eagle3；"
+                      "draft_n_max 默认 3")
+        self.assertIn(eagle_hint, I18N_EN)
+        self.assertIn(eagle_hint, RENDER_FORM)
+        self.assertIn("Eagle3 需要选择草稿头文件", I18N_EN)
+        self.assertIn("eagle[-_ ]?3", RENDER_FORM)
+        self.assertIn("Eagle3", CARD)
 
     def test_apply_payload_static_has_draft_type_and_type_hint_keys(self):
         for key in ("草稿头类型", "draft_type"):

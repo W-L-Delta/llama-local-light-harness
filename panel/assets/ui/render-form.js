@@ -68,7 +68,7 @@ function fillForm() {
   window.captureFormBaseline = captureFormBaseline;
   window.isFormDirty = isFormDirty;
 
-  // ---- 草稿头（MTP / DSpark）helper：MTP 默认 2；DSpark 用 block size（读不到 7），未手改才随类型 ----
+  // ---- 草稿头（MTP / DSpark / Eagle3）helper：MTP 2；Eagle3 3；DSpark block size（读不到 7），未手改才随类型 ----
   let draftTypeDirty = false;
   let draftNMaxDirty = false;
   function applyDraftNMaxDefault() {
@@ -76,14 +76,14 @@ function fillForm() {
     const m = (typeof promptModel !== "undefined" && promptModel)
       || (typeof state !== "undefined" && state && state.data && state.data.models ? (state.data.models[state.selected] || state.data.models[state.data.active]) : null);
     const block = Number(m && m.draft_block_size) || 0;
-    if (nMaxEl && !draftNMaxDirty) nMaxEl.value = ((typeEl && typeEl.value) || "mtp") === "dspark" ? String(block > 0 ? block : 7) : "2";
+    if (nMaxEl && !draftNMaxDirty) { const t = (typeEl && typeEl.value) || "mtp"; nMaxEl.value = t === "dspark" ? String(block > 0 ? block : 7) : (t === "eagle3" ? "3" : "2"); }
   }
-  // 文件名（basename）含 dspark → dspark；含 mtp → mtp；无关键字不动；手改过类型不再自动覆盖。
+  // 文件名（basename）含 dspark / eagle3 / mtp → 对应类型；无关键字不动；手改过类型不再自动覆盖。
   function syncDraftTypeFromFile(name) {
     const typeEl = $("#draftType");
     if (!typeEl || draftTypeDirty) return;
     const base = String(name || "").split(/[\\/]/).pop();  // 只看文件名，不看目录
-    const want = /dspark/i.test(base) ? "dspark" : (/mtp/i.test(base) ? "mtp" : "");
+    const want = /dspark/i.test(base) ? "dspark" : (/eagle[-_ ]?3/i.test(base) ? "eagle3" : (/mtp/i.test(base) ? "mtp" : ""));
     if (!want || typeEl.value === want) return;
     typeEl.value = want;
     if (window.TLSelect && typeof window.TLSelect.sync === "function") window.TLSelect.sync(typeEl);
@@ -158,7 +158,7 @@ function fillForm() {
     const wantedVision = (m.vision !== undefined) ? !!m.vision
       : ((m.vision_wanted !== undefined) ? !!m.vision_wanted : !!d.settings.vision);
     $("#vision").checked = visionAllowed && wantedVision;
-    // 草稿头（MTP / DSpark）：开关 + 类型 + 共享草稿文件 + 额外参数（文案/提示放 renderFormTexts）
+    // 草稿头（MTP / DSpark / Eagle3）：开关 + 类型 + 共享草稿文件 + 额外参数（文案/提示放 renderFormTexts）
     const mtpEl = $("#mtp");
     if (mtpEl) {
       mtpEl.checked = !!m.mtp;
@@ -177,7 +177,7 @@ function fillForm() {
       if (dtbEl && document.activeElement !== dtbEl) dtbEl.value = m.draft_threads_batch || "";
       if (dnMaxEl && document.activeElement !== dnMaxEl) {
         // DSpark 默认用草稿头 block size（读不到 7）；MTP 默认 2
-        dnMaxEl.value = m.draft_n_max || (m.draft_type === "dspark" ? String((Number(m.draft_block_size) || 0) > 0 ? Number(m.draft_block_size) : 7) : "2");
+        dnMaxEl.value = m.draft_n_max || (m.draft_type === "dspark" ? String((Number(m.draft_block_size) || 0) > 0 ? Number(m.draft_block_size) : 7) : (m.draft_type === "eagle3" ? "3" : "2"));
       }
       if (dnMinEl && document.activeElement !== dnMinEl) dnMinEl.value = m.draft_n_min || "";
     }
@@ -260,18 +260,17 @@ function fillForm() {
     $("#visionLbl").textContent = $("#vision").checked ? T("开启") : T("关闭");
     $("#visionHint").textContent = visionReasonText(m.vision_reason) || ($("#vision").disabled ? T("当前模型不可用") : T("可用"));
     $("#visionHint").title = m.mmproj ? T("投影文件：{file}", { file: m.mmproj }) : "";
-    // 草稿头（MTP / DSpark）：类型文案按 DOM 里 #draftType 当前值（切类型未保存也立刻更新）
+    // 草稿头（MTP / DSpark / Eagle3）：类型文案按 DOM 里 #draftType 当前值（切类型未保存也立刻更新）
     const mtpEl = $("#mtp");
     if (mtpEl) {
       const draftType = (($("#draftType") || {}).value) || "mtp", typeHintEl = $("#draftTypeHint");
-      if (typeHintEl) typeHintEl.textContent = draftType === "dspark"  // 按 DOM 当前类型
-        ? T("DSpark：需选独立草稿头文件（.gguf）；--spec-type draft-dspark；draft_n_max 按草稿头 block size")
-        : T("MTP：可用模型内置 MTP 头（文件留空）或独立 MTP 文件；--spec-type draft-mtp");
+      const hintKey = draftType === "dspark" ? "DSpark：需选独立草稿头文件（.gguf）；--spec-type draft-dspark；draft_n_max 按草稿头 block size" : (draftType === "eagle3" ? "Eagle3：需选独立草稿头文件（.gguf）；--spec-type draft-eagle3；draft_n_max 默认 3" : "MTP：可用模型内置 MTP 头（文件留空）或独立 MTP 文件；--spec-type draft-mtp");
+      if (typeHintEl) typeHintEl.textContent = T(hintKey);  // 按 DOM 当前类型
       $("#mtpLbl").textContent = mtpEl.checked ? T("开启") : T("关闭");
       const mtpFile = m.mtp_model || "";
       $("#mtpHint").textContent = mtpFile
         ? (m.mtp_ok ? T("草稿头文件：{file}", { file: mtpFile.split(/[\\/]/).pop() }) : T("草稿头文件不存在"))
-        : (mtpEl.checked ? (draftType === "dspark" ? T("DSpark 需要选择草稿头文件") : T("使用模型内置 MTP 头")) : "");
+        : (mtpEl.checked ? (draftType === "eagle3" ? T("Eagle3 需要选择草稿头文件") : (draftType === "dspark" ? T("DSpark 需要选择草稿头文件") : T("使用模型内置 MTP 头"))) : "");
       $("#mtpHint").title = mtpFile || "";
       const mtpGb = (Number(m.mtp_size) || 0) / 1024 ** 3;
       $("#mtpVramHint").textContent = mtpGb > 0

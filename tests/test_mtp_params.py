@@ -97,7 +97,7 @@ class MtpDraftWiringTest(unittest.TestCase):
             self.assertIn(field, FORM)
         for key in ("草稿头线程", "草稿头 token",
                     "草稿线程（留空=跟随）", "草稿批处理（留空=跟随）",
-                    "最多（留空=2；DSpark 按 block size，常见 7）", "最少（留空=0）"):
+                    "最多（留空=按类型：MTP 2 / Eagle3 3 / DSpark 7 或 block size）", "最少（留空=0）"):
             self.assertIn('"%s"' % key, I18N_EN, key)
 
     def test_docs_cover_the_fields(self):
@@ -262,7 +262,7 @@ class MtpDraftApplyTest(unittest.TestCase):
     def test_invalid_draft_type_is_rejected(self):
         result = self._apply(draft_type="bogus")
         self.assertEqual(result[0], "error", result)
-        self.assertIn("草稿头类型只能是 mtp / dspark：bogus", result[1])
+        self.assertIn("草稿头类型只能是 mtp / dspark / eagle3：bogus", result[1])
         self.assertEqual(self.updates, [])
 
 

@@ -128,7 +128,7 @@
       const strip = (name) => String(name || "").replace(/\.gguf$/i, "")
         .replace(/-\d{5}-of-\d{5}$/i, "")
         .replace(/^engram[-_.]?/i, "")
-        .replace(/^(?:mtp|dspark)[-_.]?/i, "")
+        .replace(/^(?:mtp|dspark|eagle[-_.]?3)[-_.]?/i, "")
         .replace(/mmproj|projector/gi, "")
         .replace(/[._-]?(I?Q\d[\w]*|F16|F32|BF16|F8|MXFP4)$/i, "")
         .replace(/[-_.]?UD$/i, "");
@@ -254,7 +254,7 @@
 
   $("#mtp").addEventListener("change", () => { $("#mtpLbl").textContent = $("#mtp").checked ? T("开启") : T("关闭"); });
 
-  // ---- 草稿头（MTP / DSpark）：类型切换 + 文件名自动识别的监听 ----
+  // ---- 草稿头（MTP / DSpark / Eagle3）：类型切换 + 文件名自动识别的监听 ----
   // helper（applyDraftNMaxDefault / syncDraftTypeFromFile）与 dirty 标记在 render-form.js。
   // 手改 #draftType 后文件不再自动改类型；未手改 #draftNMax 时切类型自动套类型默认值。
   {

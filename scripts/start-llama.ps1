@@ -279,16 +279,17 @@ try {
     $mmproj = if ($mmprojRel) { Resolve-Rel $mmprojRel } else { '' }
     $extra   = Get-Val $conf 'extra' 'args' ''
     $extraRole = Get-Val $conf $section 'extra_args' ''
-    # 草稿头（投机解码）：MTP / DSpark 共用一套开关 + 共享草稿文件（旧键 mtp / mtp_model）。
-    # MTP 可留空使用模型内置 MTP 头；DSpark 必须提供存在的 .gguf 草稿头文件。
+    # 草稿头（投机解码）：MTP / DSpark / Eagle3 共用一套开关 + 共享草稿文件（旧键 mtp / mtp_model）。
+    # MTP 可留空使用模型内置 MTP 头；DSpark / Eagle3 必须提供存在的 .gguf 草稿头文件。
     $mtpFlag = (Get-Val $conf $section 'mtp' 'false').ToLowerInvariant()
     $mtpRel  = Get-Val $conf $section 'mtp_model' ''
     $mtpPath = if ($mtpRel) { Resolve-Rel $mtpRel } else { '' }
     $mtpOn   = $mtpFlag -in @('true', '1', 'yes', 'on')
     $draftType = (Get-Val $conf $section 'draft_type' 'mtp').Trim().ToLowerInvariant()
-    if ($draftType -ne 'dspark') { $draftType = 'mtp' }
-    if ($mtpOn -and $draftType -eq 'dspark' -and -not $mtpPath) {
-        Say ("提示: DSpark 草稿头需要草稿头文件，已跳过草稿头参数")
+    if ($draftType -notin @('mtp', 'dspark', 'eagle3')) { $draftType = 'mtp' }
+    if ($mtpOn -and $draftType -in @('dspark', 'eagle3') -and -not $mtpPath) {
+        $draftName = if ($draftType -eq 'eagle3') { 'Eagle3' } else { 'DSpark' }
+        Say ("提示: $draftName 草稿头需要草稿头文件，已跳过草稿头参数")
         $mtpOn = $false
     }
     if ($mtpOn -and $mtpPath -and -not (Test-Path -LiteralPath $mtpPath -PathType Leaf)) {
@@ -434,6 +435,8 @@ try {
     if ($mtpOn) {
         if ($draftType -eq 'dspark') {
             $argList.Add('--spec-type'); $argList.Add('draft-dspark')
+        } elseif ($draftType -eq 'eagle3') {
+            $argList.Add('--spec-type'); $argList.Add('draft-eagle3')
         } else {
             $argList.Add('--spec-type'); $argList.Add('draft-mtp')
         }
@@ -443,10 +446,10 @@ try {
         if ($draftThreads -ne '') { $argList.Add('--threads-draft'); $argList.Add($draftThreads) }
         $draftThreadsBatch = (Get-Val $conf $section 'draft_threads_batch' '').Trim()
         if ($draftThreadsBatch -ne '') { $argList.Add('--threads-batch-draft'); $argList.Add($draftThreadsBatch) }
-        # --spec-draft-n-max：MTP 空值按旧行为 2；DSpark 空值按 7（UI 通常已保存 block size）
+        # --spec-draft-n-max：MTP 2；DSpark 7（UI 通常已保存 block size）；Eagle3 3（llama.cpp 默认）
         $draftNMax = (Get-Val $conf $section 'draft_n_max' '').Trim()
         if ($draftNMax -eq '') {
-            if ($draftType -eq 'dspark') { $draftNMax = '7' } else { $draftNMax = '2' }
+            if ($draftType -eq 'dspark') { $draftNMax = '7' } elseif ($draftType -eq 'eagle3') { $draftNMax = '3' } else { $draftNMax = '2' }
         }
         # DSpark 的 n-max 应等于草稿头 block size（常见 7）；设成 2 只提示、不拒绝启动
         if ($draftType -eq 'dspark' -and $draftNMax -eq '2') {
