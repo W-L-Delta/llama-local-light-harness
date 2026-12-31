@@ -385,7 +385,7 @@ class AiGuardTest(unittest.TestCase):
         self.assertIn('T("外置 Engram 表：{file}（将替换内置表）"', js)
         ui = console_en()
         for key in ("Engram 表（自动发现；不需要外置表时留空）",
-                    "草稿头文件（可选，DSpark 需选）", "启用草稿头", "不使用草稿头",
+                    "草稿头文件（可选；Eagle3 / DSpark 需选）", "启用草稿头", "不使用草稿头",
                     "内置 Engram 表：{file}（自动随主模型分片加载）",
                     "外置 Engram 表：{file}（将替换内置表）", "外置表替代内置表",
                     "草稿头文件：{file}"):

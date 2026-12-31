@@ -204,7 +204,7 @@ async function cleanupTimers() {
     const inFlight = sandbox.flush(true);
     await tick();
     assert.strictEqual(posts.length, 1);
-    // 第一个 POST（true）还没回来，用户又保存了一次（false）
+    // 第一个 POST（true）还没回来，操作者又保存了一次（false）
     sandbox.state.settings.textOutline = false;
     sandbox.markSettingsPending();
     sandbox.save();

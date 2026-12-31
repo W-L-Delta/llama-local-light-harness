@@ -238,12 +238,12 @@ def tuning_reference(role: str = "") -> dict:
         kv_mb = kv_cache_mb(meta, ctx, ctk, ctv) if ctx > 0 else 0.0
     except Exception:
         kv_mb = 0.0
-    buffer_mb = compute_buffer_mb(ctx) if ctx > 0 else 0.0
+    buffer_mb = compute_buffer_mb(ctx, meta) if ctx > 0 else 0.0
     mmproj_mb = 0.0
     if info.get("vision_ok") and info.get("mmproj") and cur.get("vision"):
         mp = resolve_path(info["mmproj"])
         mmproj_mb = image_size(mp) / (1024 * 1024) if mp.exists() else 0.0
-    draft_mb = mtp_mb(info)
+    draft_mb = mtp_mb(info, meta, as_int(info.get("ctx"), 0))
     moe_cache_mib = max(0, as_int(info.get("moe_cache_mib"), 0))
     peak_mb = (weights_budget_mb * share + kv_mb * share + buffer_mb + mmproj_mb
                + split["gpu_mb"] + draft_mb + moe_cache_mib)
@@ -430,10 +430,13 @@ def recommend_card(payload: dict) -> dict:
     parts = card_parts_mb(info)
     weights_mb = split["weights_mb"]
     engram_gpu_mb = split["gpu_mb"]
-    draft_mb = mtp_mb(info)
+    draft_mb = mtp_mb(info, meta, as_int(info.get("ctx"), 0))
     if draft_mb:
-        if normalize_draft_type(info.get("draft_type")) == "dspark":
+        draft_kind = normalize_draft_type(info.get("draft_type"))
+        if draft_kind == "dspark":
             notes.append(f"DSpark 草稿头约占 {draft_mb:.0f} MiB 显存（已计入推荐预算）")
+        elif draft_kind == "eagle3":
+            notes.append(f"Eagle3 草稿头约占 {draft_mb:.0f} MiB 显存（已计入推荐预算）")
         else:
             notes.append(f"MTP 草稿模型约占 {draft_mb:.0f} MiB 显存（已计入推荐预算）")
     mmproj_mb, vision = _rec_vision(info, want_vision, notes)
@@ -451,7 +454,7 @@ def recommend_card(payload: dict) -> dict:
         def _fits_full_gpu(kind_k, kind_v):
             kv_mb = kv_cache_mb(meta, ctx, kind_k, kind_v)
             return gpu_need_mb(weights_mb, kv_mb, layers, layers,
-                               buffer_mb=compute_buffer_mb(ctx), mmproj_mb=mmproj_mb,
+                               buffer_mb=compute_buffer_mb(ctx, meta), mmproj_mb=mmproj_mb,
                                extra_gpu_mb=engram_gpu_mb, draft_mb=draft_mb,
                                moe_cache_mib=moe_cache_mib) <= avail
         if not _fits_full_gpu("q8_0", "q8_0") and _fits_full_gpu("q4_0", "q4_0"):
@@ -466,7 +469,7 @@ def recommend_card(payload: dict) -> dict:
     # 只有真正把专家放在 CPU/内存的 MoE 才值得抬高 ub：实测 dense 全 GPU 与 MoE 全上卡
     # 在 ub>=512 后没有 prefill 收益，反而多占 compute buffer；只有 CPU 专家 MoE 的
     # prefill 随 ub 明显变快。dense/全上卡卡不写 proposed.ubatch_size（保持默认/现值）。
-    base_buffer_mb = compute_buffer_mb(ctx)
+    base_buffer_mb = compute_buffer_mb(ctx, meta)
     proposed_ubatch = ""
     if experts > 1 and (cpu_moe or n_cpu_moe > 0):
         extra_cur = str(cur.get("extra_args") or "")
@@ -518,6 +521,18 @@ def recommend_card(payload: dict) -> dict:
                               hw, ngl, layers, nmoe, ctx,
                               shared_experts=int(meta.get("expert_shared_count") or 0),
                               ctk=ctk, ctv=ctv)
+    arch = str(meta.get("arch") or "").strip().lower()
+    if (draft_mb and arch in ("gpt-oss", "gptoss")
+            and normalize_draft_type(info.get("draft_type")) == "eagle3"):
+        # 本机官方 MXFP4 实测：无草稿 n14 约 24.3 tok/s；开 Eagle3 后即使按推荐
+        # n17 也只有约 11.4 tok/s（草稿接受率 15%~23%）。纯目标模型估算会给出
+        # ~21.7，明显误导，因此按 0.55 折减并在来源里写明实测依据。
+        if tps > 0:
+            tps = round(tps * 0.55, 1)
+        tps_src += ("；已按 GPT-OSS + Eagle3 实测折减（接受率约 15%~23%，"
+                    "本机 n_cpu_moe=17 约 11.4 tok/s，低于无草稿的 24.3）")
+        notes.append("注意：GPT-OSS + Eagle3 草稿头实测比关闭更慢，速度估算已按实测折减；"
+                     "除非换了更匹配的草稿头，否则建议默认关闭草稿头。")
     # 质量档：参数量 × 量化（经验值）；W3-08 用主干权重，内置 Engram 表不算参数
     pb = estimate_params_b(parts["backbone_mb"], quant)
     tier = quality_tier(pb)

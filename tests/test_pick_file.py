@@ -281,7 +281,7 @@ class ModelFileEndpointTest(unittest.TestCase):
         for draft in (mtp, dspark):
             out = post_models.post_model_file(self.h, "/api/model/file",
                                               {"role": "base", "file": str(draft)}, self._A())
-            self.assertIn("这是草稿头文件，不能当主模型（MTP / DSpark）", out[1])
+            self.assertIn("这是草稿头文件，不能当主模型（MTP / DSpark / Eagle3）", out[1])
         self.assertEqual(self.updates, [])
 
     def test_split_part_two_is_rejected(self):

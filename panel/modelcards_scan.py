@@ -15,7 +15,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from config import resolve_path
-from core.drafthead import is_dspark_filename
+from core.drafthead import is_dspark_filename, is_eagle3_filename
 from core.engram import engram_info
 from modelnames import (base_family_of, family_of, image_size, quant_of,
                         split_files, split_of, strip_split)
@@ -119,10 +119,11 @@ def _gguf_entry(item: Path, configured: dict, roles: dict, root: Path) -> dict:
         rel = str(item)
     low = item.name.lower()
     is_mm = ("mmproj" in low) or ("projector" in low) or (".mmproj." in low)
-    # 草稿头附件：旧 MTP 规则（名字含 mtp）或 DSpark 草稿头（名字含 dspark）。
-    # `mtp` 字段沿用旧语义 = 「草稿头附件」，DSpark 也置 true；`dspark` 单独标记类型。
+    # 草稿头附件：旧 MTP 规则（名字含 mtp）、DSpark（dspark）或 Eagle3（eagle3）。
+    # `mtp` 字段沿用旧语义 = 「草稿头附件」；`dspark` / `eagle3` 单独标记类型。
     is_dspark = (not is_mm) and is_dspark_filename(item.name)
-    is_mtp = (not is_mm) and (("mtp" in low) or is_dspark)
+    is_eagle3 = (not is_mm) and is_eagle3_filename(item.name)
+    is_mtp = (not is_mm) and (("mtp" in low) or is_dspark or is_eagle3)
     configured_as = configured.get(str(item.resolve()).lower(), "")
     sp = split_of(item.name)
     size = image_size(item)
@@ -153,6 +154,7 @@ def _gguf_entry(item: Path, configured: dict, roles: dict, root: Path) -> dict:
         "mmproj": is_mm,
         "mtp": is_mtp,
         "dspark": is_dspark,
+        "eagle3": is_eagle3,
         # Engram 是附件，不是模型：前端按 engram=true 隐藏（W3-03）
         "engram": bool(is_engram),
         "engram_confirmed": bool(engram.get("present")),

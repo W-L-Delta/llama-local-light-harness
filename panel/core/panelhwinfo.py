@@ -152,7 +152,8 @@ def estimate_vram_mb(values: dict, role: str, info: dict) -> int:
     cache_mb = _extra_moe_cache_mib(values, role)
     if cache_mb is None:
         cache_mb = _conf_moe_cache_mib(values, role)
-    return int(weights_mb + kv_mb + split["gpu_mb"] + mtp_mb(info) + max(0, cache_mb))
+    return int(weights_mb + kv_mb + split["gpu_mb"]
+               + mtp_mb(info, meta, ctx) + max(0, cache_mb))
 
 
 def estimate_ram_mb(values: dict, role: str, info: dict) -> int:

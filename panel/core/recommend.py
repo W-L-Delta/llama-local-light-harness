@@ -34,6 +34,10 @@ def kv_cache_mb(meta: dict, ctx: int, ctk: str, ctv: str, ubatch_size: int = 512
       meta["heads_kv_layers"] 逐层加总；
     * SWA 实际 cell 数是 n_swa + n_ubatch（如 window 1024 + ubatch 512 = 1536），
       不是只用 min(ctx, window)；ubatch_size 默认按 512 估算；
+    * GPT-OSS（arch=gpt-oss，24 层 MoE 32 专家）没有逐层 pattern 元数据，llama.cpp
+      b13847 实测是偶层 SWA / 奇层 full 各一半，SWA cell 按 n_swa+n_ubatch 向上
+      对齐到 256：ctx=131072、ub=512、q8_0 时为 full 1632 + SWA 9.56 = 1641.56 MiB，
+      旧口径按 24 层 full 会高估约 2 倍；
     * MLA（`attention.kv_lora_rank` > 0，如 DeepSeek2 系的 GLM-4.7-Flash）：llama.cpp
       只缓存压缩的 K latent（f16 每个 576 维 token 一份），V 不单独占 KV cache
       （实测 b13847 `K 26.44 MiB, V 0.00 MiB` @512 cells/47 层）。不能把
@@ -62,9 +66,29 @@ def kv_cache_mb(meta: dict, ctx: int, ctk: str, ctv: str, ubatch_size: int = 512
     # Gemma4 等逐层 SWA：true = 本地窗口层，false = 全注意力层；本地层只缓存
     # min(ctx, sliding_window) 个 token，且 K/V 头维可以不同于全注意力层。
     pattern = meta.get("sliding_window_pattern")
+    arch = str(meta.get("arch") or "").strip().lower()
+    swa = int(meta.get("sliding_window") or 0)
+    if arch in ("gpt-oss", "gptoss") and swa > 0 and not (
+            isinstance(pattern, (list, tuple)) and pattern):
+        # GPT-OSS 的元数据只有滑动窗口大小，没有逐层 pattern；实际 24 层里
+        # 0/2/.../22 是 SWA，1/3/.../23 是 full attention（各 12 层），K/V dims
+        # 都是 512。SWA cache 的 cell 数按 llama.cpp b13847 的 256 对齐：
+        # n_swa+n_ubatch=640 -> 768 cells（实测 @ctx=131072, ub=512, q8_0）。
+        n_local = max(0, layers // 2)
+        n_full = max(0, layers - n_local)
+        try:
+            ubatch = max(0, int(ubatch_size or 0))
+        except (TypeError, ValueError):
+            ubatch = 0
+        swa_cells = ((swa + ubatch + 255) // 256) * 256
+        local_ctx = min(ctx, swa_cells)
+        full_heads = n_full * hkv
+        local_heads = n_local * hkv
+        full_token = full_heads * (k_dim * k_bytes + v_dim * v_bytes)
+        local_token = local_heads * (k_dim * k_bytes + v_dim * v_bytes)
+        return (ctx * full_token + local_ctx * local_token) / (1024 * 1024)
     if isinstance(pattern, (list, tuple)) and pattern:
         local_ctx = ctx
-        swa = int(meta.get("sliding_window") or 0)
         if swa > 0:
             try:
                 ubatch = max(0, int(ubatch_size or 0))
@@ -98,8 +122,17 @@ def kv_cache_mb(meta: dict, ctx: int, ctk: str, ctv: str, ubatch_size: int = 512
     return ctx * kv_layers * per_token / (1024 * 1024)
 
 
-def compute_buffer_mb(ctx: int) -> float:
-    """计算缓冲（batch/ubatch/graph）：ctx 越大留得越多，经验值。"""
+def compute_buffer_mb(ctx: int, meta: dict | None = None) -> float:
+    """计算缓冲（batch/ubatch/graph）：ctx 越大留得越多，经验值。
+
+    GPT-OSS 是混合 SWA 图，b13847 实测 ctx=131072/ub=512 只分配 428.85 MiB
+    （CUDA0 compute buffer），旧通用公式给 1088 MiB 会多扣约 660 MiB、把
+    推荐专家层数压到 16 层；这里按 320 + 1.5 MiB/1K ctx 估算（该点 512 MiB，
+    比实测留约 83 MiB 余量），仅对 GPT-OSS 生效。
+    """
+    arch = str((meta or {}).get("arch") or "").strip().lower()
+    if arch in ("gpt-oss", "gptoss"):
+        return 320.0 + (ctx / 1024.0) * 1.5
     return 320.0 + (ctx / 1024.0) * 6.0
 
 
@@ -154,7 +187,7 @@ def need_mb(weights_mb: float, kv_total_mb: float, ngl: int, layers: int, *,
     普通模型部分上卡时，只有上卡的层把 KV 放显存，所以按 ngl/layers 折。
 
     `extra_gpu_mb` 是**不随 ngl 缩放**的常驻占用（W3-05：Engram 表放显存时整张都在）。
-    `draft_mb` 是草稿头（MTP / DSpark）等独立常驻权重（W3-17：默认 `--spec-draft-ngl auto`
+    `draft_mb` 是草稿头（MTP / DSpark / Eagle3）等独立常驻权重（W3-17：默认 `--spec-draft-ngl auto`
     跟主模型上卡，先按文件大小全额预留）。
     `moe_cache_mib` 是 `--moe-cache-mib` 在 GPU 上给 CPU 专家留的缓存（CEN-01）：
     它同样占显存、且不随 ngl/专家份额缩放，必须与 KV/缓冲并列计入，否则搜索
@@ -166,14 +199,18 @@ def need_mb(weights_mb: float, kv_total_mb: float, ngl: int, layers: int, *,
             + extra_gpu_mb + draft_mb + max(0.0, float(moe_cache_mib or 0.0)))
 
 
-def mtp_mb(info: dict) -> float:
-    """草稿头（MTP / DSpark）要预留的显存（MiB）。
+def mtp_mb(info: dict, meta: dict | None = None, ctx: int | None = None) -> float:
+    """草稿头（MTP / DSpark / Eagle3）要预留的显存（MiB）。
 
     `mtp = true` 且卡上配了独立草稿文件时按文件大小全额计；DSpark 同样走
     `mtp=true` + `mtp_size`，自动计入预算。llama.cpp 的
-    `--spec-draft-ngl` 默认 `auto`（跟主模型上卡），所以保守按全部上卡算；
-    以后 W7-06 让 draft offload 可调后再按实际层数/设备折。没开草稿头、
-    或使用模型内置 MTP 头（没有独立文件，`mtp_size=0`）时为 0。
+    `--spec-draft-ngl` 默认 `auto`（跟主模型上卡），所以一般保守按全部上卡算；
+    但 GPT-OSS + Eagle3 经 b13847 实测：草稿模型只有 525.80 MiB 上 GPU
+    （token embedding 约 1.1 GiB 留 CPU_Mapped），draft KV 在 ctx=131072 为
+    256 MiB f16（随 ctx 线性），并且目标图的 CUDA0 compute buffer 从 428.85
+    增到 797.52 MiB（+368.67）。按该实测值预留约 1151 MiB，避免把 1.72 GB
+    草稿头整文件计入后把 n_cpu_moe 压到 23。没开草稿头、或使用模型内置
+    MTP 头（没有独立文件，`mtp_size=0`）时为 0。
     """
     if not info or not info.get("mtp"):
         return 0.0
@@ -181,7 +218,15 @@ def mtp_mb(info: dict) -> float:
         raw = float(info.get("mtp_size") or 0)
     except (TypeError, ValueError):
         return 0.0
-    return max(0.0, raw) / (1024.0 * 1024.0)
+    raw_mb = max(0.0, raw) / (1024.0 * 1024.0)
+    if not raw_mb:
+        return 0.0
+    draft_type = str(info.get("draft_type") or "").strip().lower()
+    arch = str((meta or {}).get("arch") or "").strip().lower()
+    if draft_type == "eagle3" and arch in ("gpt-oss", "gptoss") and ctx and int(ctx) > 0:
+        # 固定 GPU 权重 525.8 + 目标计算缓冲增量 368.7 + ctx 线性 draft KV 256@131072
+        return 525.80 + 368.67 + (int(ctx) / 131072.0) * 256.0
+    return raw_mb
 
 
 def pick_offload(weights_mb: float, kv_total_mb: float, layers: int, experts: int,

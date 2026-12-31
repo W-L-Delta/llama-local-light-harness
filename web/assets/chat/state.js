@@ -251,7 +251,7 @@
   // normalize() 里发现「这台浏览器还没写过 accent 迁移标记」时会置位，
   // 等 state 真正落到内存（loadState 返回前）再把标记 flush 回服务端。
   let accentMigrationPending = false;
-  // 用户点「保存」提交设置后，save() 还有 500ms 防抖，且 POST 可能撞 409。
+  // 操作者点「保存」提交设置后，save() 还有 500ms 防抖，且 POST 可能撞 409。
   // settingsRev 是本地提交的修订号；只有 flush 里那一次 POST 成功才把它记进
   // settingsAckedRev。确认前任何整包回载/409 回载都必须保留本地 settings，
   // 否则旧快照会把刚保存的设置覆盖回去，下一拍防抖又把旧值写回服务端。
@@ -368,7 +368,7 @@
       syncedAt = Number(state.updatedAt) || 0;
       settingsAckedRev = Math.max(settingsAckedRev, sentSettingsRev);
       if (settingsPending()) {
-        // 这次 POST 发出之后用户又保存了更新的设置：不能因为旧请求成功就把它当成已确认
+        // 这次 POST 发出之后操作者又保存了更新的设置：不能因为旧请求成功就把它当成已确认
         dirty = true;
         save();
       }
