@@ -33,7 +33,11 @@ def kv_cache_mb(meta: dict, ctx: int, ctk: str, ctv: str, ubatch_size: int = 512
       还是逐层数组（全注意力层只有 1 个 KV 头，SWA 层 8 个），所以优先按
       meta["heads_kv_layers"] 逐层加总；
     * SWA 实际 cell 数是 n_swa + n_ubatch（如 window 1024 + ubatch 512 = 1536），
-      不是只用 min(ctx, window)；ubatch_size 默认按 512 估算。
+      不是只用 min(ctx, window)；ubatch_size 默认按 512 估算；
+    * MLA（`attention.kv_lora_rank` > 0，如 DeepSeek2 系的 GLM-4.7-Flash）：llama.cpp
+      只缓存压缩的 K latent（f16 每个 576 维 token 一份），V 不单独占 KV cache
+      （实测 b13847 `K 26.44 MiB, V 0.00 MiB` @512 cells/47 层）。不能把
+      `attention.value_length`（512）也乘进去，否则高估近 2 倍。
     """
     layers = int(meta.get("layers") or 0)
     heads = int(meta.get("heads") or 0)
@@ -53,6 +57,8 @@ def kv_cache_mb(meta: dict, ctx: int, ctk: str, ctv: str, ubatch_size: int = 512
     v_dim = int(meta.get("value_len") or 0) or k_dim
     k_bytes = KV_BYTES.get(ctk, 1.0)
     v_bytes = KV_BYTES.get(ctv, 1.0)
+    if int(meta.get("kv_lora_rank") or 0) > 0:
+        v_bytes = 0.0            # MLA：没有独立的 V cache（K 已含 kv_lora + rope）
     # Gemma4 等逐层 SWA：true = 本地窗口层，false = 全注意力层；本地层只缓存
     # min(ctx, sliding_window) 个 token，且 K/V 头维可以不同于全注意力层。
     pattern = meta.get("sliding_window_pattern")
@@ -282,8 +288,15 @@ def estimate_tps(weights_mb: float, gpu_name: str, ngl: int, layers: int,
         if cpu_gb > 0 and ram_bw_gbs <= 0:
             src += "，内存带宽按默认 40 GB/s"
         sec = cpu_gb / ram + gpu_gb / bw
-        # 实测利用率：纯 GPU 约 0.55；有 CPU 段时约 0.5（内存带宽吃不满）
-        util = 0.55 if cpu_gb <= 0 else 0.50
+        # 实测利用率（RTX 5060 Laptop + 44.8 GB/s 内存，2027-01-01 校正）：
+        # 纯 GPU ≈0.55；专家下 CPU 的 MoE 约 0.62；整层部分上卡只剩约 0.47
+        # （整层 CPU 还要算注意力等，比只算专家更吃 CPU；旧值 0.5 对前两者偏低、对后者偏高）。
+        if cpu_gb <= 0:
+            util = 0.55
+        elif nmoe:
+            util = 0.62
+        else:
+            util = 0.47
         src += f"（显存带宽 {bw:.0f} GB/s · {bw_src}）"
         return (round(util / max(1e-6, sec), 1), src)
     # 部分上卡不该一刀切 0.5：按实际上卡比例打折；>=90% 视为全上卡
@@ -328,18 +341,31 @@ def params_b(weights_mb: float, quant: str) -> float:
     return (weights_mb * 1024 * 1024) / (quant_bpp(quant) * 1e9)
 
 
+# 名字里没有 A?B 的 MoE：除激活+共享专家外，注意力/嵌入/dense 层每 token 也要读。
+# 实测 GLM-4.7-Flash（30B.A3B/deepseek2，64 专家、4 激活 + 1 共享）旧口径只按 4/64
+# 折出 ~1.08 GB，预估速度比实测高约 2 倍；补共享专家与约 4% 非专家权重后 ≈2.0 GB。
+_MOE_NON_EXPERT_WEIGHT_SHARE = 0.04
+
+
 def active_weights_mb(weights_mb: float, experts: int, experts_used: int,
-                      label: str, quant: str) -> float:
+                      label: str, quant: str, *, shared_experts: int = 0) -> float:
     """每 token 实际要读的权重（MB）。
 
-    两个来源取大的：`总权重 × 激活专家比例` 与「名字里的 A3B × 量化 bpp」。
-    只看比例会漏掉共享专家/注意力那部分——Qwen4 35B-A3B 的 8/256 只折出 ~1.0 GB，
-    而 A3B 实际约 3B 参数（~1.7 GB），把速度估高 70%。
+    两个来源取大的：`总权重 × (激活+共享)专家比例 + 非专家权重` 与「名字里的 A3B × 量化 bpp」。
+    只看激活专家比例会漏掉共享专家/注意力那部分——Qwen4 35B-A3B 的 8/256 只折出 ~1.0 GB，
+    而 A3B 实际约 3B 参数（~1.7 GB）；GLM-4.7-Flash 名字不含 A?B，靠 `expert_shared_count`
+    与实测校准的 4% 非专家占比把激活权重从 1.08 GB 补到约 2.0 GB。
     """
-    ratio = (weights_mb * experts_used / experts) if (experts and experts_used) else 0.0
+    if not (experts and experts_used):
+        return 0.0
+    active_experts = min(int(experts), int(experts_used) + max(0, int(shared_experts or 0)))
+    ratio = weights_mb * active_experts / experts
     ab = active_params_b(label)
     named = (ab * 1e9 * quant_bpp(quant) / (1024 * 1024)) if ab else 0.0
-    return max(ratio, named)
+    if named:
+        # 名字里的 A3B/A4B 已包含注意力、共享专家等非专家权重，不能再加 4%
+        return max(ratio, named)
+    return ratio + weights_mb * _MOE_NON_EXPERT_WEIGHT_SHARE
 
 
 def quality_tier(params_billions: float) -> str:

@@ -330,7 +330,7 @@
     const title = $("sideStatusTitle"), tag = $("sideStatusTag"), dot = $("sideStatusDot");
     if (!title && !tag && !dot) return;
     const live = !!($("dot") && $("dot").classList.contains("on"));
-    const modelName = modelId ? ((typeof window.nameFor === "function") ? window.nameFor(modelId) : modelId) : "";
+    const modelName = modelId ? ((typeof window.modelNameFor === "function") ? window.modelNameFor(modelId) : modelId) : "";
     if (title) {
       title.textContent = modelName || "llama-server";
       title.title = modelName || "llama-server";

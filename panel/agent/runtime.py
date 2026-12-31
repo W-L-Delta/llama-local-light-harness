@@ -445,6 +445,38 @@ def kwargs_from_card(card: Mapping[str, Any] | None) -> dict[str, Any] | None:
     return {key: mode}
 
 
+def thinking_off_from_card(card: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """摘要请求用的「强制关闭思考」kwargs；只对模板确实支持关闭的卡生效。
+
+    复用 `kwargs_from_card` 的能力门控：纯 reasoning_effort 模板传 off 会让
+    llama-server 500，所以这类卡返回 None；无思考变量的模板同样不传。
+    """
+    data = dict(card or {})
+    data["thinking"] = "off"
+    # 摘要要的是「关思考」这一件事：即使模板的多档列表没列 off，只要卡片明确
+    # 给了 thinking_off_kwarg（双变量模板的 enable_thinking=false）就允许尝试；
+    # 纯 reasoning_effort 模板没有布尔关闭变量，kwargs_from_card 仍会返回 None。
+    levels = data.get("thinking_levels")
+    if isinstance(levels, (list, tuple)) and levels and "off" not in levels:
+        data["thinking_levels"] = list(levels) + ["off"]
+    try:
+        return kwargs_from_card(data)
+    except Exception:  # noqa: BLE001 - 摘要不该因卡片元数据异常而失败
+        return None
+
+
+def thinking_off_kwargs(view: SessionView) -> dict[str, Any] | None:
+    """按会话所在这张卡的 chat template 能力推导摘要用的关思考参数。"""
+    try:
+        from config import parse_conf
+        from modelcards import build_models
+
+        card = build_models(parse_conf()).get(view.role) or {}
+    except Exception:  # noqa: BLE001
+        return None
+    return thinking_off_from_card(card)
+
+
 # ---------------------------------------------------------------- 执行 / 传输
 
 

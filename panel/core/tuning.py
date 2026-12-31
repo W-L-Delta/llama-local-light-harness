@@ -337,30 +337,48 @@ def _rec_context(payload: dict, values: dict) -> tuple:
 
 def _rec_speed(role: str, info: dict, quant: str, weights_mb: float, experts: int,
                experts_used: int, hw: dict, ngl: int, layers: int, nmoe: int,
-               ctx: int) -> tuple[float, str]:
+               ctx: int, *, shared_experts: int = 0,
+               ctk: str = "", ctv: str = "") -> tuple[float, str]:
     """速度估计：优先这张卡实测 tok/s，否则按量化/带宽粗估（MoE 按激活权重）。
 
     实测 KV 类型不同速度可差 20–30%（dense 的 q8/q8 vs q8/q4 实测 43.8 vs 30.2）；
-    只有记录的 ctk/ctv 与当前卡一致时才把它当速度依据，不一致就退回带宽粗估。
+    只有记录的 ctk/ctv、ngl、专家卸载方式与建议配置一致时才把它当速度依据，
+    否则退回带宽粗估（旧记录没有 ngl/nmoe 字段时仍可用）。
     旧记录没有 KV 字段时仍可用，但会标注「未记录 KV 配置」。
     """
     bench = load_bench().get(role) or {}
     tps_src = ""
     tps = 0.0
     kv_note = ""
+    ignored = []
     use_bench = bool(bench.get("tps"))
     if use_bench:
         bench_k = str(bench.get("ctk") or "").strip().lower()
         bench_v = str(bench.get("ctv") or "").strip().lower()
-        now_k = str(info.get("ctk") or "").strip().lower()
-        now_v = str(info.get("ctv") or "").strip().lower()
+        # 显式传入建议配置的 KV；没传时沿用卡上的现值（兼容旧调用）
+        now_k = str(ctk or info.get("ctk") or "").strip().lower()
+        now_v = str(ctv or info.get("ctv") or "").strip().lower()
         if bench_k and bench_v and now_k and now_v and (bench_k != now_k or bench_v != now_v):
-            use_bench = False
-            kv_note = f"实测记录的 KV {bench_k}/{bench_v} 与当前 {now_k}/{now_v} 不一致，已忽略"
+            ignored.append(f"实测记录的 KV {bench_k}/{bench_v} 与当前 {now_k}/{now_v} 不一致，已忽略")
         elif not bench_k or not bench_v:
             kv_note = "旧实测未记录 KV 配置"
         elif not now_k or not now_v:
             kv_note = "当前卡未读到 KV 配置"
+        # GLM-4.7-Flash 的旧记录来自 ngl=13（无 cpu-moe），不能拿来当
+        # ngl=47 + --n-cpu-moe 43 的速度依据；记录缺字段时保持旧行为。
+        if layers > 0:
+            bench_ngl = bench.get("ngl")
+            if bench_ngl not in (None, "") and as_int(bench_ngl, 0) != int(ngl):
+                ignored.append(f"实测记录的 ngl {bench_ngl} 与当前 {ngl} 不一致，已忽略")
+            if "cpu_moe" in bench or "n_cpu_moe" in bench:
+                bench_nmoe = (int(layers) if bench.get("cpu_moe")
+                              else as_int(bench.get("n_cpu_moe"), 0))
+                if bench_nmoe != int(nmoe):
+                    ignored.append(
+                        f"实测记录的专家卸载 {bench_nmoe}/{layers} 与当前 {nmoe}/{layers} 不一致，已忽略")
+        if ignored:
+            use_bench = False
+            kv_note = "；".join(ignored)
     if use_bench:
         tps = float(bench["tps"])
         depth = int(bench.get("tested_depth") or 0)
@@ -377,6 +395,7 @@ def _rec_speed(role: str, info: dict, quant: str, weights_mb: float, experts: in
             weights_mb, experts, experts_used,
             str(info.get("label") or "") + " " + str(info.get("file") or ""),
             quant,
+            shared_experts=shared_experts,
         )
         tps, tps_src = estimate_tps(weights_mb, hw["gpu_name"], ngl, layers, nmoe,
                                     active_mb=active_mb,
@@ -496,7 +515,9 @@ def recommend_card(payload: dict) -> dict:
              else str(cur.get("extra_args") or ""))
 
     tps, tps_src = _rec_speed(role, info, quant, weights_mb, experts, experts_used,
-                              hw, ngl, layers, nmoe, ctx)
+                              hw, ngl, layers, nmoe, ctx,
+                              shared_experts=int(meta.get("expert_shared_count") or 0),
+                              ctk=ctk, ctv=ctv)
     # 质量档：参数量 × 量化（经验值）；W3-08 用主干权重，内置 Engram 表不算参数
     pb = estimate_params_b(parts["backbone_mb"], quant)
     tier = quality_tier(pb)
@@ -515,7 +536,8 @@ def recommend_card(payload: dict) -> dict:
                          mmproj_mb, draft_mb, peak, fits, vram_fits,
                          moe_cache_mib=moe_cache_mib,
                          buffer_mb=base_buffer_mb * (int(proposed_ubatch) / 512.0
-                                                     if proposed_ubatch else 1.0))
+                                                     if proposed_ubatch else 1.0),
+                         kv_share=min(1.0, ngl / layers) if layers else 1.0)
     budget.update(moe_ram)
     return {
         "role": role,

@@ -546,6 +546,10 @@ class OpsMixin:
                 "ctk": str(info.get("ctk") or "").lower(),
                 "ctv": str(info.get("ctv") or "").lower(),
                 "ngl": as_int(info.get("ngl"), 0),
+                # 专家卸载方式也绑定到实测记录：同一张卡 ngl=13 与 ngl=47 + n-cpu-moe
+                # 的实测速度不能互相冒充（_rec_speed 会核对）。
+                "cpu_moe": bool(info.get("cpu_moe")),
+                "n_cpu_moe": as_int(info.get("n_cpu_moe"), 0),
                 "flash_attn": bool(info.get("flash_attn")),
                 "ubatch_size": str(info.get("ubatch_size") or ""),
                 "threads": as_int(info.get("threads"), 0),

@@ -96,6 +96,18 @@ def _est_after(sm, history: Sequence[Mapping[str, Any]], upto: int, summary: str
     return int(sm.estimate_tokens(history, upto) + sm.estimate_tokens(summary_msg))
 
 
+def _thinking_off(rt, view) -> dict | None:
+    """摘要用的关思考 kwargs；运行时/卡片不支持时返回 None（请求体不带该键）。"""
+    fn = getattr(rt, "thinking_off_kwargs", None)
+    if not callable(fn):
+        return None
+    try:
+        out = fn(view)
+    except Exception:  # noqa: BLE001 - 摘要可降级，不因思考开关探测失败而中断
+        return None
+    return dict(out) if isinstance(out, Mapping) and out else None
+
+
 def maybe_summarize(view, history: Sequence[Mapping[str, Any]], *, lang: str = "zh",
                     sessions=None, summarize=None, runtime=None, log=None,
                     transport=None, now_ms: int | None = None) -> tuple[str, int]:
@@ -132,7 +144,8 @@ def maybe_summarize(view, history: Sequence[Mapping[str, Any]], *, lang: str = "
             _log_compact(log, fields, started=started, ok=False, error="empty_body")
             return summary, up_to
         target = sm.summary_target_chars(limit)
-        payload = sm.request_payload(view.alias, body, lang=lang, target_chars=target)
+        payload = sm.request_payload(view.alias, body, lang=lang, target_chars=target,
+                                     chat_template_kwargs=_thinking_off(rt, view))
         if transport is None:
             transport = rt.make_transport(base=rt.server_base_for(view))
         text = transport.complete(payload)
@@ -180,7 +193,7 @@ def manual_summarize(view, *, lang: str = "zh", sessions=None, summarize=None,
     up_to = max(0, min(int(meta.get("summary_up_to") or 0), len(history)))
     cfg = rt.chat_cfg() or {}
     keep = max(1, int(cfg.get("sum_keep") or sm.DEFAULT_KEEP))
-    cut = sm.split_index(history, keep)
+    cut = sm.split_index(history, sm.effective_keep(history, keep))
     limit = int(rt.ctx_limit(view) or 0)
     used = int(meta.get("ctx_used") or 0) or sm.estimate_tokens(history, up_to)
     fields.update({"from": up_to, "upto": cut, "used": used, "limit": limit})
@@ -196,7 +209,8 @@ def manual_summarize(view, *, lang: str = "zh", sessions=None, summarize=None,
         raise CompactError("没有可摘要的新内容", 400,
                            {"ok": False, "error": "没有可摘要的新内容"})
     target = sm.summary_target_chars(limit)
-    payload = sm.request_payload(view.alias, body, lang=lang, target_chars=target)
+    payload = sm.request_payload(view.alias, body, lang=lang, target_chars=target,
+                                 chat_template_kwargs=_thinking_off(rt, view))
     try:
         if transport is None:
             transport = rt.make_transport(base=rt.server_base_for(view))

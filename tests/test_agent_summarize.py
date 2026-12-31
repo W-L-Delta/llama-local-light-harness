@@ -85,6 +85,30 @@ class SplitIndexCase(unittest.TestCase):
         self.assertEqual(sm.split_index(msgs, 0), sm.split_index(msgs, 1))
 
 
+class EffectiveKeepCase(unittest.TestCase):
+    def test_short_history_keeps_the_last_turn_instead_of_nothing(self):
+        # 2 个 user 轮次、keep=4：旧口径 cut=0（永远 no_new_content），现在保留最后一轮
+        msgs = convo()
+        self.assertEqual(sm.effective_keep(msgs, 4), 1)
+        self.assertEqual(sm.split_index(msgs, sm.effective_keep(msgs, 4)), 3)
+        self.assertEqual(msgs[3]["content"], "第二轮问题")
+
+    def test_enough_turns_keeps_configured_count(self):
+        msgs = [{"role": "user", "content": str(i)} for i in range(6)]
+        self.assertEqual(sm.effective_keep(msgs, 4), 4)
+        self.assertEqual(sm.effective_keep(msgs, 2), 2)
+
+    def test_one_user_turn_still_has_nothing_to_summarize(self):
+        msgs = [{"role": "user", "content": "q"}, {"role": "assistant", "content": "a"}]
+        self.assertEqual(sm.effective_keep(msgs, 4), 1)
+        self.assertEqual(sm.split_index(msgs, sm.effective_keep(msgs, 4)), 0)
+
+    def test_no_user_turn_and_bad_keep_are_safe(self):
+        self.assertEqual(sm.effective_keep([{"role": "assistant", "content": "a"}], 4), 1)
+        self.assertEqual(sm.effective_keep(convo(), "bad"), 1)
+        self.assertEqual(sm.split_index(convo(), sm.effective_keep(convo(), 4)), 3)
+
+
 class PlanCase(unittest.TestCase):
     def test_below_threshold_does_nothing(self):
         out = sm.plan(convo(), used=100, limit=1000, threshold=0.5)
@@ -107,6 +131,13 @@ class PlanCase(unittest.TestCase):
     def test_no_room_when_already_summarised(self):
         out = sm.plan(convo(), summary_up_to=3, used=900, limit=1000, keep=1)
         self.assertFalse(out["should"], "没有新的可压内容时不能反复叫模型")
+
+    def test_short_two_turn_history_can_auto_summarize(self):
+        # 只有 2 个 user 轮次（但有工具调用的长对话）：keep=4 时旧逻辑永远不触发
+        out = sm.plan(convo(), used=900, limit=1000, threshold=0.75, keep=4)
+        self.assertTrue(out["should"])
+        self.assertEqual(out["from"], 0)
+        self.assertEqual(out["upto"], 3)
 
     def test_limit_zero_never_triggers(self):
         out = sm.plan(convo(), used=999999, limit=0)
@@ -363,6 +394,15 @@ class RequestCase(unittest.TestCase):
         self.assertEqual(legacy, explicit)
         self.assertEqual(sm.MAX_TOKENS, 1600)
         self.assertEqual(sm.MIN_TOKENS, 600)
+
+    def test_payload_carries_chat_template_kwargs_only_when_requested(self):
+        plain = sm.request_payload("qwen", "body")
+        self.assertNotIn("chat_template_kwargs", plain)
+        payload = sm.request_payload("qwen", "body",
+                                     chat_template_kwargs={"enable_thinking": False})
+        self.assertEqual(payload["chat_template_kwargs"], {"enable_thinking": False})
+        self.assertFalse(payload["chat_template_kwargs"]["enable_thinking"])
+        self.assertEqual(payload["messages"][1], {"role": "user", "content": "body"})
 
 
 class ApplyCase(unittest.TestCase):

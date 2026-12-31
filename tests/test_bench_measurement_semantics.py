@@ -39,10 +39,15 @@ class LastEvalTimeTest(unittest.TestCase):
 
 
 class RecSpeedSourceTest(unittest.TestCase):
-    def _src(self, bench, ctx=32768, info=None, hw=None):
+    def _src(self, bench, ctx=32768, info=None, hw=None, *, layers=0, ngl=0, nmoe=0,
+             weights_mb=0, experts=0, experts_used=0, quant="", shared_experts=0,
+             ctk="", ctv=""):
         hw = hw or {"gpu_name": "RTX 5060 Laptop", "ram_bw_gbs": 50.0}
         with mock.patch.object(tuning, "load_bench", return_value={"base": bench}):
-            tps, src = tuning._rec_speed("base", info or {}, "", 0, 0, 0, hw, 0, 0, 0, ctx)
+            tps, src = tuning._rec_speed(
+                "base", info or {}, quant, weights_mb, experts, experts_used,
+                hw, ngl, layers, nmoe, ctx, shared_experts=shared_experts,
+                ctk=ctk, ctv=ctv)
         return tps, src
 
     def test_new_record_reports_measured_depth_not_server_max_ctx(self):
@@ -92,6 +97,61 @@ class RecSpeedSourceTest(unittest.TestCase):
         self.assertNotEqual(tps, 30.2)
         self.assertIn("q4_0/q8_0", src)
         self.assertIn("q8_0/q8_0", src)
+
+    def test_bench_from_other_ngl_is_ignored(self):
+        """GLM 旧实测 ngl=13（14.0）不能冒充 ngl=47 + n-cpu-moe 43 的预期速度。"""
+        bench = {"tps": 14.0, "tested_depth": 74, "ctk": "q8_0", "ctv": "q8_0", "ngl": 13}
+        info = {"ctk": "q8_0", "ctv": "q8_0",
+                "label": "GLM-4.7-Flash Q4_K_M", "file": "GLM-4.7-Flash.gguf"}
+        tps, src = self._src(bench, ctx=131072, info=info, layers=47, ngl=47, nmoe=43,
+                             weights_mb=17293, experts=64, experts_used=4,
+                             shared_experts=1, quant="Q4_K_M")
+        self.assertNotEqual(tps, 14.0)
+        self.assertIn("ngl 13", src)
+        self.assertIn("47", src)
+        self.assertIn("不一致，已忽略", src)
+        self.assertIn("专家下 CPU", src)
+        self.assertGreaterEqual(tps, 15.0)
+        self.assertLessEqual(tps, 19.0)
+
+    def test_bench_with_same_ngl_and_expert_offload_is_used(self):
+        bench = {"tps": 17.5, "tested_depth": 74, "ctk": "q8_0", "ctv": "q8_0",
+                 "ngl": 47, "cpu_moe": False, "n_cpu_moe": 43}
+        info = {"ctk": "q8_0", "ctv": "q8_0"}
+        tps, src = self._src(bench, ctx=131072, info=info, layers=47, ngl=47, nmoe=43)
+        self.assertEqual(tps, 17.5)
+        self.assertNotIn("不一致", src)
+        self.assertIn("约 74 tokens", src)
+
+    def test_bench_with_other_expert_offload_is_ignored(self):
+        # cpu_moe=true（专家全在内存）的实测不能拿来当 --n-cpu-moe 43 的预期
+        bench = {"tps": 10.0, "tested_depth": 74, "ctk": "q8_0", "ctv": "q8_0",
+                 "ngl": 47, "cpu_moe": True, "n_cpu_moe": 0}
+        info = {"ctk": "q8_0", "ctv": "q8_0"}
+        tps, src = self._src(bench, ctx=131072, info=info, layers=47, ngl=47, nmoe=43)
+        self.assertNotEqual(tps, 10.0)
+        self.assertIn("专家卸载", src)
+        self.assertIn("不一致，已忽略", src)
+
+    def test_legacy_bench_without_ngl_or_offload_fields_is_still_used(self):
+        bench = {"tps": 43.7, "tested_depth": 68, "ctk": "q8_0", "ctv": "q8_0"}
+        info = {"ctk": "q8_0", "ctv": "q8_0"}
+        tps, src = self._src(bench, ctx=32768, info=info, layers=47, ngl=47, nmoe=43)
+        self.assertEqual(tps, 43.7)
+        self.assertIn("约 68 tokens", src)
+        self.assertNotIn("ngl", src)
+
+    def test_bench_kv_is_checked_against_proposed_kv(self):
+        """比较对象应是建议配置的 KV，而不是卡上现值。"""
+        bench = {"tps": 30.2, "tested_depth": 1000, "ctk": "q8_0", "ctv": "q8_0", "ngl": 47,
+                 "cpu_moe": False, "n_cpu_moe": 43}
+        info = {"ctk": "q8_0", "ctv": "q4_0"}
+        tps, src = self._src(bench, ctx=131072, info=info, layers=47, ngl=47, nmoe=43,
+                             ctk="q4_0", ctv="q4_0")
+        self.assertNotEqual(tps, 30.2)
+        self.assertIn("q8_0/q8_0", src)
+        self.assertIn("q4_0/q4_0", src)
+        self.assertIn("不一致，已忽略", src)
 
 
 class DisplayCopyTest(unittest.TestCase):

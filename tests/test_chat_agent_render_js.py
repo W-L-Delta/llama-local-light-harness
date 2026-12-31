@@ -161,6 +161,28 @@ class AgentRenderJsTest(unittest.TestCase):
         self.assertIn(".row .name{", css)
         self.assertIn(".row.user .name{text-align:right}", css)
 
+    def test_custom_display_name_is_only_for_message_bubble_header(self):
+        """显示名只在气泡头像旁的名字行生效；模型下拉/侧栏标题/toast 用真实模型名。"""
+        settings = read("settings.js")
+        self.assertIn("if (m.display_name) names[m.alias] = m.display_name;", settings)
+        self.assertIn("label: m.label || m.alias", settings,
+                      "modelCatalog.label 必须是真实模型名（不混入 display_name）")
+        render = read("render-msg.js")
+        self.assertIn("return cfgNames[t] || (c && c.label) || t;", render, "气泡名字行仍用显示名")
+        self.assertIn("function modelNameFor(id)", render)
+        self.assertIn("return (c && c.label) || t;", render)
+        self.assertIn("window.modelNameFor = modelNameFor;", render)
+        chat_render = read("render.js")
+        self.assertNotIn("cfgNames[c.id] || c.id", chat_render, "模型下拉不再用显示名")
+        self.assertNotIn("cfgNames[c.id] || \"\"", chat_render, "显示名不进入下拉签名")
+        self.assertIn("o.textContent = c.id + poolTag", chat_render)
+        self.assertIn("o.textContent = c.id + (inst && inst.running", chat_render)
+        self.assertIn("window.modelNameFor(modelId)", read("render-sidebar.js"),
+                      "侧栏状态标题用真实模型名")
+        events_model = read("events-model.js")
+        self.assertNotIn("nameFor(next)", events_model, "toast/提示不应显示自定义显示名")
+        self.assertIn("modelNameFor(next)", events_model)
+
     def test_approval_decision_is_sent_back(self):
         """审批弹窗的决定必须回传给服务端，否则请求会一直等到超时。"""
         render = read("agent-render.js")
