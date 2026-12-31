@@ -72,6 +72,16 @@ class ChatDropdownThemeTest(unittest.TestCase):
         self.assertIn('root.querySelectorAll("select").forEach(enhance)', DROPDOWN)
         self.assertIn('document.addEventListener("DOMContentLoaded", start)', DROPDOWN)
 
+    def test_hidden_native_select_is_display_none(self):
+        # 自绘菜单打开时点击别处关闭菜单，原生 <select> 不能被焦点或 <label> 激活后
+        # 再弹出一层系统灰色下拉（2027-01-01 截图回归）。隐藏的原生控件彻底 display:none。
+        for name, css in (("chat.css", CHAT_CSS), ("ui.css", CONSOLE_CSS)):
+            m = re.search(r"\.tlsel\s*>\s*select\s*\{([^}]*)\}", css)
+            self.assertTrue(m, name)
+            body = m.group(1).replace(" ", "")
+            self.assertIn("display:none", body, name)
+            self.assertIn("pointer-events:none", body, name)
+
 
 if __name__ == "__main__":
     unittest.main()
