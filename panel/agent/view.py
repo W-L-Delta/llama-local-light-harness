@@ -12,8 +12,9 @@ agent 层**不接受**调用方传入的权威字段。
 - `card_ceiling`  = `card.tools_level || [tools] level || "off"`          （`cardCeiling()` :165）
 - `effective_perm`= `min(perm_raw, card_ceiling)`                           （`effectivePerm()` :176）
 - `workspace`     = `workspaces[].folder || [tools] workspace`            （`sandboxRoot()` :60）
-- 工具清单         = catalog 里 `level <= effective_perm`，再与卡片模型适配档位
-                     `card.tools_allowed` 取交集（联网开关已移除；`permTools()` :182）
+- 工具清单         = 交给 `core.tool_surface` 五维解析：新卡读 `card.tool_dims`；
+                     旧卡经 `core.tool_card` 保真映射为 TLH 自定义勾选
+                     `card.tools_allowed`（缺字段时取目录全部名字），结果与旧逻辑逐名等价
 - `tool_limits`   = 卡上的每工具每轮上限（0=每次都问，-1=不限）
 - `max_rounds`    = `[tools] max_rounds`（默认 50，夹到 1..999；不接受 -1）
 
@@ -29,7 +30,9 @@ from typing import Any, Mapping
 
 from core import workspaceroots as wsr
 from core.helpers import max_tokens_cap
-from tools_catalog import DEFAULT_META_TOOL_LIMITS, META_TOOLS
+from core.tool_card import resolve_card_surface
+from core.tool_surface import SurfaceError
+from tools_catalog import DEFAULT_META_TOOL_LIMITS
 
 PERM_RANK = {"off": 0, "read": 1, "write": 2, "full": 3}
 DEFAULT_ROUNDS = 50
@@ -59,7 +62,6 @@ class SessionView:
     trust_level: str = "standard"    # 卡上的信任等级，只用于给模型的提醒文案
     trust_ask: str = "kind"          # 卡上的询问模式（W8 签名的一部分）
     workspace_folder: str = ""       # 工作区本级目录（build_system 判断"有没有工作区"用它）
-    include_listing: bool = False    # 工作区是否注入目录清单
     tool_levels: Mapping[str, str] = field(default_factory=dict)  # 工具名 → 它需要的档位
     # 每工具每轮调用上限（0=每次都问，-1=不限）；缺项按 0 处理（fail-closed）
     tool_limits: Mapping[str, int] = field(default_factory=dict)
@@ -68,6 +70,11 @@ class SessionView:
     tools_notice: str = ""           # 持久化的工具权限更新说明（conv.toolsNotice；每次请求都带给模型）
     vision: bool = False             # 实际服务的模型实例是否报 modalities.vision（运行时叠加，不是静态卡配置）
     perm_ceiling: str = "off"        # 这张模型卡的工具档位上限（会话权限可设置的最大值）
+    tool_parallel: Mapping[str, str] = field(default_factory=dict)  # 工具名 → 并发属性
+    ctx: int = 0                     # 卡片上下文窗口（回合 token 预算默认值用）
+    tools_tier: str = "tier3"        # 卡片能力档（回合预算默认值用）
+    budget_max_active_ms: int = 0    # 卡段 max_active_ms 覆盖（0 = 用 tier 默认）
+    budget_max_total_tokens: int = 0  # 卡段 max_total_tokens 覆盖（0 = 用 ctx×tier）
 
 
 def _rank(perm: str) -> int:
@@ -118,8 +125,7 @@ def resolve(
     found = _find_conv(index, conv_key)
     if found is None:
         raise ViewError(f"会话不存在：{conv_key}")
-    # 目录清单功能已删除：旧 includeListing 字段忽略
-    workspace_folder, conv_meta, _include_listing, ws_meta = found
+    workspace_folder, conv_meta, ws_meta = found
 
     tool_state = dict(tools or {})
     global_level = _perm_or(tool_state.get("level"), "off")
@@ -141,7 +147,11 @@ def resolve(
             "请重新选择当前总工作区/默认工作区内的目录，或把旧路径工作区迁入当前总工作区"
         )
     catalog = tool_state.get("tools") or []
-    names = tuple(_allowed_tools(catalog, effective, card))
+    try:
+        surface = resolve_card_surface(card, catalog, perm_raw, permission=card_ceiling)
+    except SurfaceError as exc:
+        raise ViewError(f"模型卡工具维度不合法：{exc}") from exc
+    names = tuple(surface.tool_names)
     all_names = tuple(str(t.get("name") or "") for t in catalog if isinstance(t, dict) and t.get("name"))
     limits = {str(k): int(v) for k, v in (card.get("trust_limits") or {}).items()}
     # 旧卡没有记录 meta 工具限额：缺省补 12（显式 0 / -1 保留）；不这样会按 0 每次强制审批。
@@ -168,10 +178,15 @@ def resolve(
         trust_ask=str(card.get("trust_ask") or "kind").strip().lower(),
         tool_levels={str(t.get("name")): str(t.get("level") or "off") for t in catalog if isinstance(t, dict) and t.get("name")},
         workspace_folder=str(workspace_folder or ""),
-        include_listing=False,
         tools_sig=str(conv_meta.get("toolsSig") or ""),
         tools_notice=str(conv_meta.get("toolsNotice") or ""),
         perm_ceiling=card_ceiling,
+        tool_parallel={str(t.get("name")): str(t.get("parallel") or "serial")
+                       for t in catalog if isinstance(t, dict) and t.get("name")},
+        ctx=_int_or(card.get("ctx"), 0),
+        tools_tier=str(card.get("tools_tier") or "tier3"),
+        budget_max_active_ms=_int_or(card.get("budget_max_active_ms"), 0),
+        budget_max_total_tokens=_int_or(card.get("budget_max_total_tokens"), 0),
     )
 
 
@@ -277,8 +292,7 @@ def _find_conv(index: Mapping[str, Any], conv_id: str):
             continue
         for conv in workspace.get("convs") or []:
             if isinstance(conv, dict) and str(conv.get("id") or "") == conv_id:
-                return (str(workspace.get("folder") or ""), conv,
-                        bool(workspace.get("includeListing")), workspace)
+                return str(workspace.get("folder") or ""), conv, workspace
     return None
 
 
@@ -329,40 +343,11 @@ def _role_for_alias(models: Mapping[str, Any], alias: str) -> tuple[str, dict[st
     return "", {}
 
 
-def _is_meta_tool(tool: Mapping[str, Any]) -> bool:
-    """meta 工具：上下文维护用，不参与能力档位/卡上 tools_allowed 的交集。"""
-    name = str(tool.get("name") or "")
-    return bool(tool.get("meta")) or name in META_TOOLS
-
-
 def _allowed_tools(catalog: Any, effective_perm: str, card: Mapping[str, Any]) -> list[str]:
-    """该档位/权限下真正能用的工具名。
-
-    普通能力工具仍受「权限上限 ∩ 卡上 tools_allowed」约束；带 ``meta`` 标记的
-    上下文维护工具只要权限够就无条件加入（旧卡显式清单缺它也能用），排在末尾。
-    """
-    out: list[str] = []
-    meta: list[str] = []
-    limit = _rank(effective_perm)
-    tier_filter = "tools_allowed" in card
-    allowed = set(card.get("tools_allowed") or [])
-    for tool in catalog:
-        if not isinstance(tool, dict):
-            continue
-        name = str(tool.get("name") or "")
-        if not name:
-            continue
-        if _rank(str(tool.get("level") or "off")) > limit:
-            continue
-        if _is_meta_tool(tool):
-            if name not in meta:
-                meta.append(name)
-            continue
-        if tier_filter and name not in allowed:
-            continue
-        out.append(name)
-    out.extend(name for name in meta if name not in out)
-    return out
+    """旧签名保留：按有效权限与卡上清单解析工具面（已委托五维解析）。"""
+    surface = resolve_card_surface(card, catalog, effective_perm,
+                                   permission=effective_perm)
+    return list(surface.tool_names)
 
 
 def _int_or(raw: Any, default: int) -> int:

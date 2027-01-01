@@ -450,7 +450,7 @@
     const nextOn = !!$("sSysOverride").checked;
     const nextText = ($("sSysOverrideText").value || "");
     if (nextOn && (!prevOn || nextText !== prevText)) {
-      const ok = confirm(I18N.t("警告：接管 buildSystem 会跳过工作区、工具和长文分章等内置提示，文件工具可能找不到路径或行为异常。\n\n确定保存？"));
+      const ok = confirm(I18N.t("警告：接管 buildSystem 会跳过工作区、工具等内置提示，文件工具可能找不到路径或行为异常。\n\n确定保存？"));
       if (!ok) return;
     }
 

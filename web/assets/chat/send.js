@@ -3,26 +3,6 @@
 // 说明：与同目录模块共享全局作用域（classic script），加载顺序见 main.js 的 import 图。
 
   // ---------------- 发送 ----------------
-  let listingCache = { path: "", at: 0, text: "" };
-  // 目录清单里的分隔符跟随路径本身：Windows 用 \，POSIX 用 /（以前 Linux 也显示反斜杠）
-  function localPathSep(path) {
-    const p = String(path || "");
-    if (/^[a-zA-Z]:[\\/]/.test(p) || p.indexOf("\\") >= 0) return "\\";
-    return "/";
-  }
-  async function dirListing(path) {
-    const now = Date.now();
-    if (listingCache.path === path && now - listingCache.at < 20000) return listingCache.text;
-    const j = await apiGet("/api/fs?path=" + encodeURIComponent(path));
-    // 后端回落到别的目录时不能把它的条目当成本目录的清单
-    if (j && (j.fell_back || j.exists === false || j.error)) return "";
-    const sep = localPathSep(j && j.path ? j.path : path);
-    const dirs = (j.entries || []).filter((e) => e.dir).map((e) => e.name + sep);
-    const files = (j.entries || []).filter((e) => !e.dir).map((e) => e.name);
-    const text = [].concat(dirs.slice(0, 40), files.slice(0, 40)).join("\n");
-    listingCache = { path, at: now, text };
-    return text;
-  }
   async function buildSystem(ignoreOverride) {
     // 高级接管：设置里显式开启后，完全替换下面的内置组装（保存时控制台会弹警告）。
     // ignoreOverride=true 用于设置页「填入当前 buildSystem 输出」，避免填进去的是自己。
@@ -35,27 +15,10 @@
     const modelPrompt = (cfgPrompt[modelId] || "").trim();
     if (modelPrompt) parts.push(modelPrompt);
     if (state.settings.system) parts.push(state.settings.system);
-    // 工作区不写绝对路径：文件工具只认相对路径，shell 的 cwd 就是工作区，
-    // 模型需要绝对路径时可以自己 Get-Location。工具关闭时整段不注入。
-    if (convPerm() !== "off") {
-      if (w.folder) {
-        if (w.includeListing) {
-          try {
-            const t = await dirListing(w.folder);
-            if (t) parts.push(I18N.t("目录内容（顶层，最多 80 项；仅供定位文件，不要主动罗列）：") + "\n" + t);
-          } catch (e) {}
-        }
-      } else if (toolCfg.workspace_note) {
-        parts.push(I18N.t("注意：") + toolCfg.workspace_note);
-      }
-    }
-
-    // 有写权限时，提示长文分章 + 已在磁盘的内容不会留在上下文里
-    if (["write", "full"].includes(convPerm())) {
-      parts.push([
-        I18N.t("写长文（小说、报告等）请分章：先用 write_file 写第一章，之后用 write_file 的 append=true 追加后续章节，不要一次写完整篇。"),
-        I18N.t("已写入文件的内容不会保留在对话上下文里；需要引用前面章节时，用 read_file 读回相关部分。"),
-      ].join("\n"));
+    // 目录清单功能已删除：提示词不写工作区绝对路径，只在没有工作区目录时带异常备注。
+    // 工具关闭时整段不注入；workspace_folder 存在时也不会回落到 workspace_note。
+    if (convPerm() !== "off" && !w.folder && toolCfg.workspace_note) {
+      parts.push(I18N.t("注意：") + toolCfg.workspace_note);
     }
     return parts.join("\n\n");
   }
@@ -364,8 +327,6 @@
   // 旧视觉预检 visionOk() 已被服务端能力判定取代，前端不再预判。
 
   // ---- 显式导出：classic script 之间只通过这份清单通信 ----
-  window.localPathSep = localPathSep;
-  window.dirListing = dirListing;
   window.buildSystem = buildSystem;
   window.autoTitle = autoTitle;
   window.setBusy = setBusy;
@@ -388,9 +349,6 @@
   window.TEXT_EXT = TEXT_EXT;
   window.IMG_EXT_RE = IMG_EXT_RE;
   // 可变量用访问器导出：别的文件赋值也能落到本文件的闭包里
-  Object.defineProperty(window, "listingCache", {
-    get: () => listingCache, set: (v) => { listingCache = v; }, configurable: true,
-  });
   Object.defineProperty(window, "pendingAtts", {
     get: () => pendingAtts, set: (v) => { pendingAtts = v; }, configurable: true,
   });

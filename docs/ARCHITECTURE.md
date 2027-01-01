@@ -88,8 +88,45 @@ extra_args = --cpu-moe
   一律只读各自卡段（base 读 `[gpu]`），**不回落** `[gpu]`。
 - `[vision] enabled` 是视觉投影的全局默认，卡段 `vision` 可覆盖；自建卡即使
   `[vision] enabled=true`，没有自己卡段的 `mmproj` 时也不借用 base 的 `[model] mmproj`。
-  `[web] enabled` / 卡段 `web` 仅旧配置兼容保留，不再参与工具过滤；工具清单由 `tools_allowed`
-  （档位/自定义）∩ 权限上限决定。
+  `[web] enabled` / 卡段 `web` 仅旧配置兼容保留，不再参与工具过滤；工具清单由
+  `agent.view` 委托 `core.tool_surface` 五维解析：旧卡经 `core.tool_card` 保真映射为
+  TLH `custom` + `tools_allowed`（缺字段时目录全量），结果与旧「档位/自定义 ∩ 权限上限」逐名等价；
+  新卡（卡段含 `tools_source`/`tools_mode`）读 `tool_dims`，按来源单选/用途包标签/能力档/有效权限裁剪。
+- 控制台「信任与权限 → 五维工具面」由 `panel/assets/ui/tool-surface.js` 驱动（`trust.js` 的 `renderTrust`
+  调用 `renderToolSurface`）：编辑来源/用途包/能力档/自定义与 MCP 勾选，权限沿用上方选择、信任沿用上方
+  信任等级；旧卡显示保真镜像，保存后写 `tools_source`/`tools_mode`/`tools_tier`/`tools_custom`/`tools_mcp`
+  并切换为新卡。保存走 `ctl.set_trust`（五维字段校验在 `panel/tool_surface_admin.py::apply_surface_fields`），
+  预览走 `POST /api/trust/preview`（同一模块的 `preview_tool_surface`，只读配置与目录，不写配置）。
+- 新建模型卡弹窗由 `render-card.js` 调用 `tool-surface.js::initNewCardSurface` 注入五维字段，提交
+  `tools_source/mode/tier/level/custom/mcp`；`POST /api/models/new` 对带这些键的请求走新五维落盘
+  （默认 `tools_source=tlh`、权限 `off`），不带新键的旧请求保持旧 `tools_tier` 行为。
+- 设计 §13.7 的账本已接入 `agent/loop.py`：`panel/core/turn_quota.py` 提供线程安全
+  `TurnQuotaLedger`（`reserve/book_batch/consume/release`，硬底线审批与静态预检失败不扣配额、
+  已开始执行不退还）；`panel/agent/quota_gate.py` 在每次工具调用前 `admit()` 预留、执行面返回后
+  `seen()` 结算（正常/失败/`ask_user` 核销，审批 pending 释放，未知工具/无视觉调用不预留），
+  取消时 `abandon()` 释放未开始预留；`admit()` 还做 `core/tool_args.py` 的静态预检（schema 顶层
+  `required` 缺失/为 null、`enum` 不在允许集合时不预留；类型转换与语义校验仍由 handler 负责）；
+  旧的 `_Turn.counts` 已移除。`panel/core/tool_parallel.py` 的保守只读有限并发计划/有序执行器已通过 `panel/agent/loop_parallel.py`
+  接入 loop：整批 ≥2、全部在 `view.tool_names`、全部声明 `parallel-read`/`parallel-safe`、整批额度可
+  原子预留、无视觉调用检查通过，才先按原顺序发出全部 `tool.call` 再并发执行，结果/历史/落库仍按原
+  顺序；任一条件不满足返回 None 走串行。`core.tool_parallel.CATALOG_PARALLEL` 为只读、无审批的现有
+  工具声明 `parallel-read`（含 `web_search` 与走 `JOBS` 锁的 `list_jobs`/`read_output`；
+  `web_fetch` 因可能启动无头 Edge 渲染仍为 `serial`），其余（写/执行/重型网络/交互/MCP/未知）默认
+  `serial`；`SessionView.tool_parallel`
+  从目录下发该映射。
+- 设计 §15.1 的循环守卫已接入 loop：`panel/core/loop_guard.py` 提供 `LoopGuard`（最近 8 次调用、
+  窗口 6；同一工具+参数重复 ≥2 软提醒、≥3 硬停止；连续无进展 2 轮软提醒、4 轮硬停止；
+  `changed/new_information/plan_progress` 为进度信号，轮询类有新信息不算重复）与 `TurnBudget`
+  （`max_rounds`/`max_active_ms`/`max_total_tokens`，`defaults_for_tier()` 给 T1–T4 初值）。
+  `panel/agent/loop_guard_wire.py` 为每个工具结果生成近似进度信号（成功写文件类工具→changed、
+  结果哈希首次出现→new_information、polling 工具标记；`plan_progress` 暂恒 False），软提醒追加到
+  `perm_note`（进入 system，每回合一次），硬停止设置 `guard_stop` 后 loop 走无工具收尾轮。
+  `TurnBudget` 已接入 loop：`_Turn` 按卡片 `tools_tier` 与 `ctx` 取 `defaults_for_tier()` 默认值
+  （`max_rounds` 仍由现有循环配置覆盖），每个工具轮结束用本轮墙钟耗时与 `usage.prompt_tokens +
+  completion_tokens` 累计；任一预算耗尽时写 `perm_note` 预算提醒并 break 进入无工具收尾轮。
+  卡段 `max_active_ms` / `max_total_tokens`（缺省回落 `[tools]` 同名键）可覆盖默认 active/token 预算。
+  active_ms 由 `wait_call()` 在 `executor.resume/resume_ask` 前后累计人工等待并从该轮墙钟扣除；
+  最终回答轮也通过 `_finish_answer` 调用 `budget_finish_round` 计入 usage；轮数上限仍由原有 for 循环兜底。
 
 完整对照表见 `docs/CONFIG.md` 的「键的读取范围与回退」。
 
@@ -741,7 +778,7 @@ panel/agent/loop.py  run_turn()：多轮工具、步数、中断、强制收尾�
       ├─ context_compact.py  自动/手动摘要共用逻辑、summaryMeta/回滚辅助
       ├─ sessions.py    会话写入（CAS 重试、串行化、摘要落地 + summaryMeta/history、回滚）
       ├─ summarize.py   上下文估算 + 摘要输入（工具预览/ref）+ 结构化槽位/zh-en/动态长度
-      ├─ view.py        从会话与配置推导 perm/workspace/role（meta 工具放行 + 旧卡默认限额 12）
+      ├─ view.py        从会话与配置推导 perm/workspace/role（工具面委托 core.tool_surface；旧卡默认限额 12）
       └─ runtime.py     CLI 与 API 共用的装配层（context_archive 开关传入 executor）
 panel/cli.py        无头入口：python -m panel.cli --prompt "..."
 ```
@@ -838,8 +875,9 @@ panel/cli.py        无头入口：python -m panel.cli --prompt "..."
   `context_archive_enabled` 由 `runtime.make_executor` 读 `chat_cfg()` 传入。
 - **meta 工具定位**：`tools_catalog` 的目录项带 `meta=True`（`level=read`、`approval=False`、`kind=read`）；
   `META_TOOLS` 从能力档位（`TIER_TOOLS` 的 `tier1/2/3`）与 `normalize_custom_tools`（卡上自定义能力清单）中排除，
-  能力工具是 34 个（档 1 11 / 档 2 21 / 档 3 34）。`view._allowed_tools` 对 meta 工具单独放行：只要目录项的
-  `level` ≤ 会话权限就加入（与 `tools_allowed` 无关，旧卡显式清单缺它也能用）；会话权限 `off` 仍不可用。
+  能力工具是 34 个（档 1 11 / 档 2 21 / 档 3 34）。`core.tool_surface`（旧 `view._allowed_tools` 兼容包装）
+  对 meta 工具单独放行：只要目录项 `level` ≤ 有效权限就加入（与 `tools_allowed` / `custom_tools` 无关，
+  旧卡显式清单缺它也能用）；有效权限 `off` 仍不可用。
   旧卡 `trust_limits` 缺 `recall_context` 时 `view.resolve` 按 `DEFAULT_META_TOOL_LIMITS` 补 12；
   `panel/trust.py:TOOL_LIMITS` 三套预设与 `panel/assets/ui/trust.js` 的 `TRUST_TOOLS`/`STANDARD_LIMITS`
   都含 `recall_context: 12`，控制台每工具限额列表可调；`tools_exec._tool_recall_context` 是直接 `tools.run`
@@ -936,7 +974,7 @@ panel/cli.py        无头入口：python -m panel.cli --prompt "..."
 
 ## 2026-12-20：沙箱内部目录与权限提醒可见性
 
-- 沙箱 worker 每次调用在工作区内创建 `.tlh-sandbox-*` 作为私有 TEMP/HOME（`SANDBOX_TMP_PREFIX`，见 `panel/core/sandbox/contract.py`）。这些实现细节不属于操作者工作区：`panel/tools.py` 的 `list_dir` / `glob` / `grep` 与 `panel/agent/runtime.py::listing_text()` 都统一隐藏该前缀，避免模型把正在运行的临时目录当成真实文件、写进已回收的路径。
+- 沙箱 worker 每次调用在工作区内创建 `.tlh-sandbox-*` 作为私有 TEMP/HOME（`SANDBOX_TMP_PREFIX`，见 `panel/core/sandbox/contract.py`）。这些实现细节不属于操作者工作区：`panel/tools.py` 的 `list_dir` / `glob` / `grep` 统一隐藏该前缀，避免模型把正在运行的临时目录当成真实文件、写进已回收的路径。
 - 工具变化提醒只放在唯一的 system prompt（`assemble(perm_note=…)`）；**不再**由 `panel/agent/loop.py::_Turn` 伪装成尾部 temp user 消息（`turn_msgs` 只保留给纯函数调用方/测试，loop 不使用）。2026-12-22 最新会话证实：作为 `role=user` 注入会让模型误以为还需要反复确认工具集；回合计费警告也改为并入 system 的 `perm_note`，不能作为 user 消息。
 
 ## 2026-12-23：新工具（download / checkpoint / 开发辅助 / 提醒 / 定时）

@@ -43,6 +43,7 @@ from models import (
 from trust import (DEFAULT_LIMITS, TRUST_ASK_MODES, TRUST_LEVELS, TRUST_PRESETS,
                    trust_judge, trust_policy)
 from tools_catalog import TOOL_TIERS, normalize_custom_tools
+from tool_surface_admin import apply_surface_fields
 
 
 def apply_tool_config(payload: dict) -> dict:
@@ -394,7 +395,6 @@ def trust_from_file(rel: str) -> dict:
     return trust_judge(gguf_meta(str(path) if rel else ""), size,
                         quant_of(rel), family_of(rel), rel)
 
-
 def set_trust(payload: dict) -> dict:
     """改这张卡的信任等级、工具权限上限、模型适配工具档位（可一起改）。"""
     values = parse_conf()
@@ -410,8 +410,10 @@ def set_trust(payload: dict) -> dict:
     has_custom = "tools_custom" in payload
     raw_ask = payload.get("ask")
     has_ask = raw_ask not in (None, "")
-    if not level and not has_tools and not has_tier and not has_custom and not has_ask:
-        raise ValueError("缺少要修改的项：trust / ask / tools_level / tools_tier / tools_custom")
+    update = {}
+    has_surface = apply_surface_fields(payload, update)
+    if not level and not has_tools and not has_tier and not has_custom and not has_ask and not has_surface:
+        raise ValueError("缺少要修改的项：trust / ask / tools_level / tools_tier / tools_custom / tools_source / tools_mode / tools_mcp")
     if level and level not in TRUST_LEVELS:
         raise ValueError("信任等级只能是 conservative / standard / lenient / custom")
     ask = ""
@@ -420,7 +422,6 @@ def set_trust(payload: dict) -> dict:
         if ask not in TRUST_ASK_MODES:
             raise ValueError("询问策略只能是 always / kind / risk / never")
     section = "gpu" if role == "base" else role
-    update = {}
     if level:
         update["trust"] = level
         if level == "custom":
@@ -597,4 +598,3 @@ def build_state() -> dict:
         "cache_types": sorted(CACHE_TYPES),
         "sampling": {k: cfg_get(values, "sampling", k, "") for k in SAMPLING_KEYS},
     }
-

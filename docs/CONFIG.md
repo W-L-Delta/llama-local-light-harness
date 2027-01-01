@@ -26,6 +26,10 @@
 
 > `[tools] ceiling`（本机上限）已于 2026-12-15 删除：旧配置里残留该键会被忽略；
 > 单卡上限写卡段 `tools_level`，未写时回落 `[tools] level`。
+> 回合预算可按卡段 `max_active_ms` / `max_total_tokens` 覆盖（缺省回落 `[tools]` 同名键；
+> 仍为 0/缺省时用卡片 tier/ctx 推导的默认值）。
+> `POST /api/trust` 也接受 `max_active_ms`（0..86400000）与 `max_total_tokens`（0..1000000000）
+> 并写入该卡段；目前尚无控制台输入框，需通过 API 或手工编辑配置。
 
 ### `[pool]` 多模型常驻（2026-12-15 校正）
 
@@ -440,9 +444,38 @@ draft_n_min =          ; --spec-draft-n-min；空 = 不传（llama.cpp 默认 0�
 | `vision` | 卡段 → 回落 `[vision] enabled` | 卡段 → 回落 `[vision] enabled`；`enabled=true` 但卡段无 `mmproj` 时**不借用 base 的 `[model] mmproj`**（视为无投影） |
 | `web` | 旧配置兼容字段：恒为 `true`，不参与工具过滤（不再回落 `[web] enabled`） | 同左 |
 | `tools_level` / `tools_tier` / `tools_custom` / `trust` | 卡段 → 回落 `[tools] level` / 推荐档 / 空 / 默认 `standard` | 卡段 → 回落 `[tools] level` / 推荐档 / 空 / 默认 `standard` |
+| `tools_source` / `tools_mode` / `tools_mcp` | 新五维卡可选项（见下） | 新五维卡可选项（见下） |
 
 - 因此新增自建模型卡时，只需写与本卡不同的键；会回落的是上表列出的那几组，其余卡级参数必须写在自己的段里。
 - 新建卡弹窗只展示分片模型的第一片；非第一片会被后端拒绝。草稿头文件不进主模型下拉：文件名含 `dspark` / `eagle3`（不区分大小写，Eagle3 兼容 `eagle-3` / `eagle_3`）的 `.gguf`，以及沿用旧扫描规则的 MTP 文件名（含 `mtp`，如 `mtp-*.gguf`）都按草稿头附件处理（扫描字段 `mtp: true`；DSpark 另带 `dspark: true`，Eagle3 另带 `eagle3: true`），既不能当主模型，更换主模型也会被拒绝，错误 `这是草稿头文件，不能当主模型（MTP / DSpark / Eagle3）`。
+
+#### 五维工具面（可选新卡字段，旧卡默认不启用）
+
+系统重构设计第一批/第二批把工具面解析切到 `core.tool_surface`（来源 / 用途包 / 能力档 / 权限 + 信任档回显）。
+控制台「信任与权限 → 五维工具面」可以编辑并保存这组字段（`POST /api/trust` 已接受新键；
+`POST /api/trust/preview` 按候选值预览解析结果，不写配置）。聊天页与控制台其余控件仍读旧字段；
+新建模型卡弹窗已接入五维字段：提交 `tools_source/mode/tier/level/custom/mcp`（权限默认 `off`，
+信任仍沿用旧等级与询问）；不带这些键的旧 API 调用保持旧 `tools_tier` 创建行为。
+旧卡完全走保真兼容，不写入下面任一键就保持旧 `tools_tier` / `tools_allowed` 行为不变；
+卡段出现 `tools_source` 或 `tools_mode` 即视为新五维卡：
+
+| 键 | 取值 | 说明 |
+|---|---|---|
+| `tools_source` | `tlh`（默认）/ `mcp` | 来源单选。当前目录没有 MCP 工具，`mcp` 卡的工具面解析为空（等下一批 MCP 注册表）。 |
+| `tools_mode` | `standard`（默认）/ `office` / `code` / `custom` | TLH 用途包；`custom` 忽略能力档过滤，只用 `tools_custom` 勾选。 |
+| `tools_tier` | `tier1` / `tier2` / `tier3` | 卡段显式值优先，缺失按模型推荐；`custom` 模式下只作参考标签。 |
+| `tools_level` | `off` / `read` / `write` / `full` | 新卡缺省 **`off`**，不回落 `[tools] level`；会话权限仍取 `min(卡片, 会话)`。 |
+| `tools_custom` | 逗号分隔工具名 | 仅 TLH `custom` 模式；只认已知能力工具，未知项与 `recall_context` 忽略。 |
+| `tools_mcp` | 逗号分隔工具名 | MCP 来源勾选清单（默认空）；当前无 MCP 目录。 |
+| `trust` | 旧信任等级值 | 仍沿用 `conservative` / `standard` / `lenient` / `custom`；读侧映射成五维 `t1`–`t4`/`custom`，审批/限额逻辑本轮未改。 |
+
+读侧 `build_models` 会给出 `tool_dims`（source/mode/tier/trust/permission/custom_tools/mcp_tools）供
+`agent.view` 解析；`tools_allowed` 对新卡由五维解析生成（不含 `recall_context`，该 meta 工具仍随所有
+TLH 模式、有效权限 ≥ read 自动附带）。五维面板中的权限沿用上方「工具权限上限」下拉、信任沿用上方
+信任等级（旧值映射为 `t1`–`t4`/`custom`）；信任次数账本/审批仍按旧机制运行。
+现有目录只给现有工具打了用途标签：`search_codebase` 暂代
+`search_text`，`grep` 仅保留在旧卡/自定义兼容面；设计新增但尚未实现的工具不在目录，因此
+`standard`/`office`/`code` 的工具面目前是设计清单的**现有工具子集**。
 
 ### 视觉投影（mmproj）校验（B-08，2026-12-17 起只警告）
 

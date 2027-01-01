@@ -81,14 +81,13 @@ class PromptLanguageTest(unittest.TestCase):
     def test_system_prompt_follows_lang(self):
         en = prompt_mod.build_system(prompt_mod.PromptInput(
             perm="write", workspace_note="missing", lang="en"))
-        self.assertIn("For long-form writing", en)
-        self.assertIn("write_file", en)
-        self.assertIn("Note:", en)
-        self.assertNotIn("写长文", en)
+        self.assertEqual(en, "Note: missing")
         zh = prompt_mod.build_system(prompt_mod.PromptInput(
             perm="write", workspace_note="missing", lang="zh"))
-        self.assertIn("写长文", zh)
-        self.assertIn("注意：", zh)
+        self.assertEqual(zh, "注意：missing")
+        for text in (en, zh):
+            self.assertNotIn("For long-form writing", text)
+            self.assertNotIn("写长文", text)
 
     def test_tool_notice_follows_lang_and_only_reports_delta(self):
         prev = prompt_mod.permission_signature("read", ["read_file"])

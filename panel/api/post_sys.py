@@ -193,6 +193,13 @@ def post_17_trust(h, path, payload, A):
         return h._error(str(exc), 400)
 
 
+def post_17b_trust_preview(h, path, payload, A):
+    try:
+        return h._json(A.preview_tool_surface(payload))
+    except ValueError as exc:
+        return h._error(str(exc), 400)
+
+
 def _tune_busy(A) -> bool:
     """精调进行中？测试里的假 A 可能没有 TUNER，取不到就直接问真实单例。
 
@@ -446,6 +453,7 @@ ROUTES = {
     "/api/tools/ask/answer": post_15f_tools_ask_answer,
     "/api/recommend": post_16_recommend,
     "/api/trust": post_17_trust,
+    "/api/trust/preview": post_17b_trust_preview,
     "/api/recommend/apply": post_18_recommend_apply,
     "/api/tune/start": post_18b_tune_start,
     "/api/tune/cancel": post_18c_tune_cancel,

@@ -98,18 +98,6 @@ class SandboxTempVisibilityTest(unittest.TestCase):
             self.assertIn("visible.txt", grepped["output"])
             self.assertNotIn("secret.txt", grepped["output"])
 
-    def test_prompt_directory_listing_hides_sandbox_temp_dirs(self):
-        from agent import runtime
-        from agent.prompt import PromptInput
-        with tempfile.TemporaryDirectory() as d:
-            root = Path(d)
-            (root / "visible.txt").write_text("ok", encoding="utf-8")
-            (root / ".tlh-sandbox-abc").mkdir()
-            text = runtime.listing_text(PromptInput(workspace_folder=d, include_listing=True))
-            self.assertIn("visible.txt", text)
-            self.assertNotIn(".tlh-sandbox-", text)
-
-
 class DispatchCoverageTest(unittest.TestCase):
     def test_every_catalog_tool_has_a_handler_and_vice_versa(self):
         self.assertEqual(set(tools.HANDLERS), set(tools.BY_NAME) | {"run_command_bg"})
