@@ -43,6 +43,7 @@ from typing import Any, Iterator, Mapping, Sequence
 
 from agent.events import Builder, ErrorEvent, Event, MessageDelta, PromptProgress, TurnFinished
 from agent.executor import ExecutionCancelled
+from agent.loop_parallel import run_parallel_round
 from agent.quota_gate import QuotaGate
 from agent.prompt import (SEP, PromptInput, assemble, build_system, cap_reasoning,
                           is_en_lang, sanitize_answer)
@@ -298,6 +299,9 @@ def _run_tool_round(t: _Turn, result: _Round):  # noqa: ANN201
     # 落库推迟到这轮工具跑完：write/edit 的参数要等执行结果才知道能不能裁剪
     # （旧路径 `trimWrittenArgs`，tools.js:536），裁剪后再按原顺序写盘。
     round_tools: list[dict[str, Any]] = []
+    parallel_result = yield from run_parallel_round(t, assistant_msg, round_tools)
+    if parallel_result is not None:
+        return parallel_result
 
     for index, call in enumerate(assistant_msg["tool_calls"]):
         name = str(call["function"].get("name") or "")

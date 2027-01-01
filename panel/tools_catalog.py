@@ -13,6 +13,7 @@ from __future__ import annotations
 import os
 
 from core.platform import IS_WIN
+from core.tool_parallel import catalog_parallel_attr
 from core.tool_surface import MODE_CODE, MODE_OFFICE, MODE_STANDARD, SOURCE_TLH
 from tools_catalog_extra import EXTRA_DESC_EN, EXTRA_TOOL_KINDS, EXTRA_TOOLS
 
@@ -452,6 +453,7 @@ def surface_records() -> list[dict]:
             "source": SOURCE_TLH,
             "level": t["level"],
             "meta": bool(t.get("meta")),
+            "parallel": catalog_parallel_attr(t["name"]),
         }
         tags = TOOL_TAGS.get(t["name"])
         if tags:
@@ -586,6 +588,7 @@ def catalog(level: str) -> list[dict]:
         "name": t["name"],
         "source": SOURCE_TLH,
         "tags": dict(TOOL_TAGS.get(t["name"]) or {}),
+        "parallel": catalog_parallel_attr(t["name"]),
         "kind": TOOL_KIND.get(t["name"], "other"),
         "level": t["level"],
         "approval": t["approval"],

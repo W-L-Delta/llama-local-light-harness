@@ -36,6 +36,15 @@ class AttributeTest(unittest.TestCase):
         self.assertEqual(tp.worker_limit(9), 4)
         self.assertEqual(tp.worker_limit("bad"), 2)
 
+    def test_existing_catalog_metadata(self):
+        for name in ("list_dir", "read_file", "glob", "grep",
+                     "search_codebase", "list_checkpoints", "diff_view",
+                     "system_info", "get_time", "env_info", "view_image"):
+            self.assertEqual(tp.catalog_parallel_attr(name), "parallel-read", name)
+        for name in ("write_file", "edit_file", "run_command", "ask_user",
+                     "todo_write", "web_search", "mcp_tool", ""):
+            self.assertEqual(tp.catalog_parallel_attr(name), "serial", name)
+
 
 class PlanTest(unittest.TestCase):
     attrs = {"a": "parallel-read", "b": "parallel-safe", "c": "serial"}
