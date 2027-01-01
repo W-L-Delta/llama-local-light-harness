@@ -5,18 +5,20 @@
   // 一次性写死 DOM 后没人清理；应用/重启成功或切卡时清掉，轮询和语言切换都按状态重画。
   const APPLY_NOTE_DEFAULT = "改动写入 llama.conf.ini 后重启服务";
   const APPLY_NOTE_RECOMMEND = "一键推荐已写入（未重启）；点「应用并重启」生效";
+  const APPLY_NOTE_SAVED = "设置已保存（未重启）；点「应用并重启」生效";
   const APPLY_DONE_KINDS = new Set(["apply", "restart", "pool-apply", "pool-restart"]);
 
   function renderApplyNote() {
     const el = $("#applyNote");
     if (!el) return;
     el.textContent = T(state && state.applyNote === "recommend"
-      ? APPLY_NOTE_RECOMMEND : APPLY_NOTE_DEFAULT);
+      ? APPLY_NOTE_RECOMMEND : (state && state.applyNote === "saved"
+        ? APPLY_NOTE_SAVED : APPLY_NOTE_DEFAULT));
   }
 
   function setApplyNote(value) {
     if (!state) return;
-    state.applyNote = value === "recommend" ? "recommend" : "";
+    state.applyNote = (value === "recommend" || value === "saved") ? value : "";
     renderApplyNote();
   }
 
@@ -300,8 +302,8 @@
     // 免得点了才被后端拒
     const selCard = state.data && state.data.models ? state.data.models[state.selected] : null;
     const emptySel = !!(selCard && (selCard.empty || !selCard.exists));
-    ["#btnApply", "#btnRestart", "#btnStop", "#btnTest"].forEach((s) => { $(s).disabled = busy; });
-    ["#btnApply", "#btnRecommend"].forEach((s) => {
+    ["#btnApply", "#btnSave", "#btnRestart", "#btnStop", "#btnTest"].forEach((s) => { $(s).disabled = busy; });
+    ["#btnApply", "#btnSave", "#btnRecommend"].forEach((s) => {
       const btn = $(s);
       if (!btn) return;
       btn.disabled = busy || emptySel;

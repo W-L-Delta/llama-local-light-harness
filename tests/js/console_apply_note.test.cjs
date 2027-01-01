@@ -35,11 +35,19 @@ function check(cond, msg) {
 
 const DEFAULT = "改动写入 llama.conf.ini 后重启服务";
 const PENDING = "一键推荐已写入（未重启）；点「应用并重启」生效";
+const SAVED = "设置已保存（未重启）；点「应用并重启」生效";
 
 // 推荐写入后显示待重启提示
 sandbox.setApplyNote("recommend");
 check(els.applyNote.textContent === PENDING, "推荐写入后应显示待重启提示");
 check(state.applyNote === "recommend", "pending 应记在 state 上而不是只写 DOM");
+
+// 保存设置（未重启）也要显示待重启提示
+sandbox.setApplyNote("saved");
+check(els.applyNote.textContent === SAVED, "保存设置后应显示待重启提示");
+check(state.applyNote === "saved", "saved 应记在 state 上");
+sandbox.clearApplyNoteAfterJob("apply", true);
+check(els.applyNote.textContent === DEFAULT, "应用并重启成功后 saved 提示应消失");
 
 // 应用并重启成功：提示恢复默认
 sandbox.clearApplyNoteAfterJob("apply", true);

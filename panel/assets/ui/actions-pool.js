@@ -187,8 +187,12 @@
     const card = ev.target.closest(".model");
     if (!card) return;
     if (card.dataset.role !== state.selected
-      && typeof isFormDirty === "function" && isFormDirty()
-      && !window.confirm(T("当前模型有尚未应用并重启的修改。切换会丢弃这些修改，仍要切换吗？"))) return;
+      && typeof isFormDirty === "function" && isFormDirty()) {
+      if (window.confirm(T("当前模型有未保存的修改。是否先保存这些修改，再切换模型卡？"))) {
+        if (typeof window.doSaveSettings !== "function"
+          || !(await window.doSaveSettings())) return;
+      } else if (!window.confirm(T("不保存这些修改并切换？"))) return;
+    }
     state.selected = card.dataset.role;
     // 「一键推荐已写入（未重启）」只属于写它的那张卡；切卡就清掉。
     if (typeof setApplyNote === "function") setApplyNote("");

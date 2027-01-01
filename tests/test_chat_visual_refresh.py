@@ -344,7 +344,10 @@ class VisualTokenTest(unittest.TestCase):
     def test_composer_controls_are_rearranged(self):
         self.assertIn('id="maxtokInfo" class="maxtok-pill maxtok-info" type="button" aria-expanded="false" aria-controls="maxtokMenu"', HTML)
         self.assertIn('id="maxtokMenu" class="maxtok-menu"', HTML)
-        self.assertIn('id="maxTokEdit" type="number" min="16" max="32768" step="512"', HTML)
+        self.assertIn('id="maxTokEdit" type="number" min="16" max="131072" step="1"', HTML)
+        self.assertIn('id="maxTokChips"', HTML)
+        self.assertIn("MAXTOK_STEPS", read("settings.js"))
+        self.assertIn("131072", read("settings.js"))
         self.assertIn('id="maxTokSave"', HTML)
         self.assertIn(".maxtok-menu { position: absolute; bottom: calc(100% + 12px);", CSS)
         self.assertIn(".composer .inner input", CSS)

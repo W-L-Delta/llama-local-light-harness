@@ -47,6 +47,7 @@
         cat.push({ id: m.alias, label: m.label || m.alias, role: k, exists: !!m.exists,
                    family: m.family || "", avatar: m.avatar || "",
                    vision: !!m.vision,
+                   ctx: Number(m.ctx) || 0,
                    tools_level: m.tools_level || "off", parallel: m.parallel || 1,
                    tools_tier: m.tools_tier || "", tools_custom: m.tools_custom || [],
                    tools_allowed: Array.isArray(m.tools_allowed) ? m.tools_allowed.slice() : null,
@@ -88,17 +89,76 @@
       if (j.chat) chatCfg = j.chat;
     } catch (e) {}
   }
-  function maxtokFor(model) {
-    const v = Number(cfgMaxTok[model]);
-    return v >= 16 ? v : 4096;
+  const MAXTOK_STEPS = [16, 32, 64, 128, 256, 512, 1024, 2048, 4096,
+                        8192, 16384, 32768, 65536, 131072];
+  function maxtokLabel(v) {
+    return Number(v) >= 1024 ? (Math.round(Number(v) / 1024 * 10) / 10) + "K" : String(v);
   }
-  function currentMaxEntry() {
-    const id = String(window.modelId || "");
+  function maxtokEntryFor(model) {
+    const id = String(model || "");
     const list = window.modelCatalog || modelCatalog || [];
     for (let i = 0; i < list.length; i += 1) {
       if (list[i] && String(list[i].id) === id) return list[i];
     }
     return null;
+  }
+  function maxtokCapFor(model) {
+    const entry = maxtokEntryFor(model);
+    const ctx = Number(entry && entry.ctx) || 0;
+    const par = Math.max(1, Number(entry && entry.parallel) || 1);
+    if (ctx <= 0) return 131072;
+    return Math.max(16, Math.min(131072, Math.floor(ctx / par)));
+  }
+  function maxtokSteps(cap) {
+    const out = MAXTOK_STEPS.filter((v) => v < cap);
+    out.push(cap);
+    return out.filter((v, i, a) => a.indexOf(v) === i);
+  }
+  function syncMaxTokChips() {
+    const input = $("maxTokEdit"), wrap = $("maxTokChips");
+    if (!input || !wrap) return;
+    const cur = String(input.value || "").trim();
+    Array.prototype.forEach.call(wrap.children, (b) => {
+      const on = String(b.getAttribute("data-maxtok") || "") === cur;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+  }
+  function renderMaxTokChips() {
+    const wrap = $("maxTokChips"), input = $("maxTokEdit");
+    if (!wrap) return;
+    const cap = maxtokCapFor(String(window.modelId || ""));
+    const steps = maxtokSteps(cap);
+    wrap.setAttribute("aria-label", I18N.t("快捷档位"));
+    const sig = cap + ":" + steps.join(",");
+    if (wrap.dataset.sig !== sig || !wrap.children.length) {
+      wrap.dataset.sig = sig;
+      wrap.innerHTML = steps.map((v) =>
+        '<button type="button" data-maxtok="' + v + '">' + maxtokLabel(v) + "</button>").join("");
+    }
+    if (!wrap._maxtokBound) {
+      wrap._maxtokBound = true;
+      wrap.addEventListener("click", (e) => {
+        const b = e.target && e.target.closest ? e.target.closest("[data-maxtok]") : null;
+        const input = $("maxTokEdit");
+        if (!b || !input) return;
+        input.value = b.getAttribute("data-maxtok") || "";
+        syncMaxTokChips();
+        try { input.focus(); } catch (e2) {}
+      });
+    }
+    if (input) input.max = String(cap);
+    const hint = $("maxtokHint");
+    if (hint) hint.textContent = I18N.t("最多 {max}（受当前上下文限制，硬上限 128K）· 下一条消息生效，无需重启", { max: maxtokLabel(cap) });
+    syncMaxTokChips();
+  }
+  function maxtokFor(model) {
+    const v = Number(cfgMaxTok[model]);
+    return Math.min(v >= 16 ? v : 4096, maxtokCapFor(model));
+  }
+  function currentMaxEntry() {
+    const id = String(window.modelId || "");
+    return maxtokEntryFor(id);
   }
   function updateMaxtokInfo() {
     const el = $("maxtokInfo");
@@ -130,6 +190,7 @@
     if (typeof window.closeThinkingMenu === "function") window.closeThinkingMenu();
     const input = $("maxTokEdit");
     if (input) input.value = String(maxtokFor(entry.id));
+    renderMaxTokChips();
     menu.hidden = false;
     btn.setAttribute("aria-expanded", "true");
     const inner = btn.closest(".composer .inner") || menu.parentElement;
@@ -148,8 +209,9 @@
     const input = $("maxTokEdit");
     if (!entry || !entry.role || !input || input.disabled) return;
     const raw = input.value.trim(), n = Number(raw);
-    if (raw === "" || !Number.isInteger(n) || n < 16 || n > 32768) {
-      toast(I18N.t("请输入 16–32768 之间的整数"));
+    const cap = maxtokCapFor(entry.id);
+    if (raw === "" || !Number.isInteger(n) || n < 16 || n > cap) {
+      toast(I18N.t("请输入 16–{max} 之间的整数", { max: cap }));
       try { input.focus(); input.select(); } catch (e) {}
       return;
     }
@@ -279,6 +341,7 @@
   // ---- 显式导出：classic script 之间只通过这份清单通信 ----
   window.loadPanelDefaults = loadPanelDefaults;
   window.maxtokFor = maxtokFor;
+  window.syncMaxTokChips = syncMaxTokChips;
   window.updateMaxtokInfo = updateMaxtokInfo;
   window.editMaxTokens = editMaxTokens;
   window.openMaxTokMenu = openMaxTokMenu;

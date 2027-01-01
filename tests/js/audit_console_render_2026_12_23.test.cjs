@@ -18,7 +18,7 @@ const {
   await test("FE-07 点 .m-pool 文本/.m-del 不穿透切卡；checkbox 与改名仍正常", async () => {
     const env = makeEnv();
     const state = baseState({ a: model("a"), b: model("b") }, "a");
-    const calls = { fill: 0, render: 0, trust: 0, reset: 0, tips: 0, pool: [], del: 0, confirm: 0, prompt: 0 };
+    const calls = { fill: 0, render: 0, trust: 0, reset: 0, tips: 0, pool: [], del: 0, confirm: 0, prompt: 0, save: 0 };
     const sandbox = consoleSandbox(env, {
       state,
       isFormDirty: () => true,
@@ -30,6 +30,7 @@ const {
       refreshTips: () => { calls.tips += 1; },
       refresh: () => {},
       setApplyNote: () => {},
+      doSaveSettings: async () => { calls.save += 1; return true; },
       fetch: async (url, opts) => {
         if (url === "/api/pool") calls.pool.push(JSON.parse(opts.body));
         return { ok: true, json: async () => ({ ok: true }) };
@@ -91,6 +92,7 @@ const {
     // 5) 正常点卡片本体：dirty 确认后切卡
     await env.fire(cardB, "click");
     ok(calls.confirm >= 1, "点卡片本体有未保存修改时应确认");
+    ok(calls.save === 1, "确认保存后再切换应调用保存设置，实际: " + calls.save);
     ok(state.selected === "b", "点卡片本体应切到 b");
     ok(calls.fill === 1 && calls.trust === 1 && calls.reset === 1, "切卡应重绘表单/权限");
   });

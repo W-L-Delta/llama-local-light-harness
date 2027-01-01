@@ -5,7 +5,7 @@ from __future__ import annotations
 from config import backup_conf, parse_conf, update_conf
 from core.drafthead import default_draft_n_max
 from core.extra_args import apply_guard
-from core.helpers import as_bool
+from core.helpers import as_bool, max_tokens_cap
 from core.panelpaths import log
 from core.panelproc import CACHE_TYPES
 from models import SAMPLING_KEYS, all_roles, as_int, build_models
@@ -32,7 +32,8 @@ def apply_recommend(payload: dict) -> dict:
     info = build_models(values).get(role) or {}
     # max_tokens 现在只在聊天输入区的胶囊里改；旧调用方/一键推荐不再带这个键时
     # 保留卡上当前值，不能按 _int 的下限悄悄改成 16。
-    max_tokens = (_int("max_tokens", 16, 32768) if "max_tokens" in p
+    max_tokens = (min(_int("max_tokens", 16, 131072), max_tokens_cap(ctx, parallel))
+                  if "max_tokens" in p
                   else as_int(info.get("max_tokens"), 4096))
     ctk = str(p.get("cache_type_k") or "q8_0").lower()
     ctv = str(p.get("cache_type_v") or "q8_0").lower()
