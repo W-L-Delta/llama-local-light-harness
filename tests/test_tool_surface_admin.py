@@ -204,7 +204,7 @@ class SurfaceUiStaticTest(unittest.TestCase):
     def test_ui_has_surface_panel_and_script_order(self):
         for ident in ("toolSurfaceBox", "legacyTierBox", "tsSource", "tsMode",
                       "tsTier", "tsCustomTools", "tsMcpTools", "tsPreview",
-                      "tsSave", "tsLegacyNote", "tsTrustInfo"):
+                      "tsSave", "tsHelp", "tsBudgetHelp"):
             self.assertIn('id="%s"' % ident, self.ui)
         self.assertIn('/ui-assets/ui/tool-surface.js', self.ui)
         self.assertLess(self.ui.index('/ui-assets/ui/tool-surface.js'),
