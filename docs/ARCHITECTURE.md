@@ -122,7 +122,7 @@ extra_args = --cpu-moe
   结果哈希首次出现→new_information、polling 工具标记；`plan_progress` 暂恒 False），软提醒追加到
   `perm_note`（进入 system，每回合一次），硬停止设置 `guard_stop` 后 loop 走无工具收尾轮。
   `TurnBudget` 已接入 loop：`_Turn` 按卡片 `tools_tier` 与 `ctx` 取 `defaults_for_tier()` 默认值
-  （`max_rounds` 仍由现有循环配置覆盖），每个工具轮结束用本轮墙钟耗时与 `usage.prompt_tokens +
+   （`max_rounds` 由每卡 `max_rounds` 覆盖，缺省按模型 E 推荐），每个工具轮结束用本轮墙钟耗时与 `usage.prompt_tokens +
   completion_tokens` 累计；任一预算耗尽时写 `perm_note` 预算提醒并 break 进入无工具收尾轮。
   卡段 `max_active_ms` / `max_total_tokens`（缺省回落 `[tools]` 同名键）可覆盖默认 active/token 预算。
   active_ms 由 `wait_call()` 在 `executor.resume/resume_ask` 前后累计人工等待并从该轮墙钟扣除；
@@ -260,12 +260,12 @@ extra_args = --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU
     `panel/data/approval-state.json`，不再混在客户端可整体覆盖的会话快照里；切换权限档位时
     前端会调 `confirm/revoke` 清空本会话授权
   - 全程写 `panel/data/approval.log`（asked / decided / consumed / refused / grant / revoke / reset-asked / capacity，JSONL + 轮转）
-  - `ask` 四档、越界/超限两道底线与 C 方案（`never` 下工作区内写/删/shell 不问，仅越界路径与
-    超限强制审批仍问）、每工具限额与 `max_rounds` 都在服务端判定，详见 `docs/TOOLS.md` 与
+  - 是否询问由每回合每工具免询问次数决定（T1–T4/自定义）；旧 `trust_ask` 四档不再参与判定。
+    越界写、高危命令、定时任务新增始终确认；每工具免询问次数与每卡 `max_rounds` 都在服务端判定，详见 `docs/TOOLS.md` 与
     `docs/agent-mode-verification.md`
-  - 工具变更提醒：`conv.toolsSig` 按会话持久化（含权限、工具名、信任/询问/限额）；
+  - 工具变更提醒：`conv.toolsSig` 按会话持久化（含权限、工具名、信任档/免询问次数）；
     只有工具集合增删/变化（权限/档位导致）时，变化当轮把「新增/移除工具」delta 拼进唯一 system，
-    之后轮次不再重复（每轮 tools schema 已表达当前工具集）；签名变化仍重置本会话「同类已问过」。
+    之后轮次不再重复（每轮 tools schema 已表达当前工具集）。
     只改信任/询问/限额或只改不影响工具集的权限档时签名更新但不生成文案。提醒文案跟随请求 `lang`
     （中文界面中文、英文界面英文）；聊天页用 `perm_changed` 展示字段画分隔（不发给模型）。
 - 联网：SSRF 校验（解析后逐个 IP 拦截；直连时**连接钉在已校验 IP 上**，Host/SNI 仍用原主机名，
@@ -482,7 +482,7 @@ AI 还在回答时，操作者继续输入并点发送（或 Ctrl+Enter）不会
 - 后端复用 `panel/core/modellook.py` sidecar：新增 `DEFAULT_BACKGROUND_ROLE="__default__"`；同一个 `save_background/clear_background/background_bytes/public_entry/background_rev` 校验（data URL ≤1.5M、同目录原子写）。`state_look()` 跳过 `__` 开头保留键，所以全局背景不会出现在 `/api/model-look` 的模型卡 entries/aliases，不会误覆盖某张卡；`/api/model-background?role=__default__` 能读到字节。未加新路由/未改启动器。
 - 设置 UI：`settings.js::fillSettings` 根据 `state.settings.background` 显示 `#sBgImage` 缩略图/隐藏与 `#sBgHint`（已设置自定义背景/未设置：使用主题渐变）；`events-settings.js` 的 `resizeBackgroundToDataUrl(file)`（FileReader→Image→canvas 最宽1920 JPEG .82）→ `POST /api/model-background {role:"__default__",background:dataUrl}` → `state.settings.background=j.look.bg` → `syncSkinCfg()` 即时预览 → `settings.js::updateDefaultBackgroundUI()`（只刷新背景预览/状态，**不整表 fillSettings**，保留设置弹窗里其它未保存草稿）/toast「背景图已更新」；清除按钮 POST `{role:"__default__",clear:true}` → 清 settings.background → sync/`updateDefaultBackgroundUI()`/toast「已清除背景图」；上传/清除的失败只写 `#sBgHint`。保存按钮仍保存整套 state.settings（含 background rev）；恢复默认时若曾有全局背景会异步 POST 清 sidecar，并重置 settings（模型卡自己的背景不动）。
 - 控制台 `render-look.js` 的 `defaultLook` 增读 `/api/sessions settings.background`：模型卡无背景时 `#bgHint` 显示「跟随设置里的默认背景」而不是「不显示默认渐变」（新增 panel i18n-en 翻译）。
-- 控制台 `trust.js` 的 `#trustLine`（原「询问：<b>只问高危</b> · 每轮限额：…（只有执行命令/删除/工作区外写才问）」长段）改为 `.help-dot`（`title/data-tip/aria-label` 承载纯文本，hover/点击问号圈才出现）；i18n key 改为无 HTML 的 `询问：{ask} · 每轮限额：{limits}`。
+- 控制台 `harness 功能（模型卡）` 位于左栏底部、默认折叠，头部显示信任/工具/权限/轮次摘要；内部分为信任等级、工具模式、工具面、权限、运行预算。T1–T4 与自定义信任、每卡轮次均由此处配置。
 - 测试：新 `tests/test_chat_settings_modules.py`（四栏模块标题/顺序/字段归属/响应式CSS/背景优先级/上传清除角色）、`tests/test_model_look.py` 增默认角色不入 entries；`tests/test_console_redesign.py` 增 trustLine 问号圈守卫；`test_browser_sse_smoke.py::test_19_settings_four_modules_and_global_background_in_real_browser`（1600×1000 真无头 Edge /chat 临时面板：四栏同排宽334、弹窗1420、4列、无横向溢出；真实上传1×1 PNG→rev写入 settings/__skinCfg/预览 URL，默认背景 skin URL 生效，模型卡 themeCfg bg 覆盖，清模型覆盖恢复全局；点清除后 settings/rev/预览/背景 class 全清、回到主题渐变；无 errors）。`test_browser_sse_smoke` 的 console-redesign 真浏览器还验证 help-dot 点击、模型卡改名。
 
 ### Prefill 实时进度条 + Markdown 表格竖线（2026-12-23）
@@ -879,8 +879,8 @@ panel/cli.py        无头入口：python -m panel.cli --prompt "..."
   对 meta 工具单独放行：只要目录项 `level` ≤ 有效权限就加入（与 `tools_allowed` / `custom_tools` 无关，
   旧卡显式清单缺它也能用）；有效权限 `off` 仍不可用。
   旧卡 `trust_limits` 缺 `recall_context` 时 `view.resolve` 按 `DEFAULT_META_TOOL_LIMITS` 补 12；
-  `panel/trust.py:TOOL_LIMITS` 三套预设与 `panel/assets/ui/trust.js` 的 `TRUST_TOOLS`/`STANDARD_LIMITS`
-  都含 `recall_context: 12`，控制台每工具限额列表可调；`tools_exec._tool_recall_context` 是直接 `tools.run`
+  `panel/trust.py:TOOL_LIMITS` 四档预设都含 `recall_context: 12`，控制台自定义信任按当前工具目录动态列出
+  每工具次数；`tools_exec._tool_recall_context` 是直接 `tools.run`
   的兜底（返回「需在会话上下文中使用」），`tools.py` 注册表包含它。
 
 ### 摘要

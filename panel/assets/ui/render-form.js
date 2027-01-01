@@ -374,8 +374,8 @@ function fillForm() {
     if (net) net.textContent = T("联网：{state}", { state: web.enabled === false ? T("关") : T("开") });
     const sum = $("#harnessSum");
     if (sum) sum.textContent = T("摘要：{state}", { state: chat.summarize ? T("开") : T("关") });
-    const rounds = $("#harnessRounds");
-    if (rounds) rounds.textContent = T("回合：{n}", { n: String(d.maxRounds || "—") });
+    const dl = $("#harnessDownload");
+    if (dl) dl.textContent = T("下载：{n} MB", { n: String(d.downloadMaxMb || 512) });
   }
   window.refreshHarnessSummary = refreshHarnessSummary;
 

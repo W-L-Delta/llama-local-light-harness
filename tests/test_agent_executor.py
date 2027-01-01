@@ -136,10 +136,12 @@ class ResolveCase(unittest.TestCase):
         self.assertEqual(v.tool_limits["web_search"], -1, "-1 = 不限")
 
     def test_max_rounds_is_clamped_and_never_negative(self):
-        """回合上限 1..999；-1 不接受（那是安全边界的最后一层）。"""
-        for raw, want in ((999, 999), (0, 1), (-1, 1), ("abc", 50), (50, 50)):
-            tools = dict(TOOLS, max_rounds=raw)
-            self.assertEqual(self._resolve("c1", tools=tools).max_rounds, want, raw)
+        """每卡上限 1..999；缺省 24，-1 不接受；全局 [tools] max_rounds 不再生效。"""
+        for raw, want in ((999, 999), (0, 1), (-1, 1), ("abc", 24), (None, 24), (50, 50)):
+            models = {"base": dict(MODELS["base"], max_rounds=raw)}
+            tools = dict(TOOLS, max_rounds=777)
+            self.assertEqual(self._resolve("c1", tools=tools, models=models).max_rounds,
+                             want, raw)
 
     def test_unknown_conv_is_rejected(self):
         with self.assertRaises(vw.ViewError):

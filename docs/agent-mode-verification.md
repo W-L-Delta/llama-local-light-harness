@@ -27,49 +27,26 @@ CDP 起不来时自动 skip，耗时与机器有关），第五条由 `tests/tes
 6. **刷新续传**（2026-12-22）：长回答中浏览器硬刷新 → 服务端后台回合继续、新页面自动 `/api/agent/attach` 重放并跟随，最终消息完整且不标 interrupted；原生壳聊天页「刷新」走软刷新，设置弹窗/未保存草稿/进行中的流都保留；首字前/先调工具时气泡有阶段提示而非空白。
    *自动化：`test_browser_sse_smoke` 的 `test_10_prefill...` / `test_11_soft_refresh...` / `test_12_hard_reload...` / `test_13_tool_first...`；HTTP 契约 `RefreshResumeContractCase`；登记表单测 `test_agent_turns`；静态守卫 `test_agent_refresh_resume`；JS 游标续订 `tests/js/agent_client.test.cjs`。*
 
-## 信任等级与每工具限额（2026-12-12 改版；2026-12-15 C 方案收口）
+## 信任等级与每工具限额（2027-01-02 改为 T1–T4 + 自定义）
 
-信任等级只回答"问不问、每轮能自动调几次"，权限档位回答"能不能用"，两者正交。
+信任等级只回答“每回合每工具前 N 次是否免询问”，权限档位回答“能不能用”，两者正交。
 
-- **询问策略可独立于等级覆盖**：卡上 `trust_ask` 优先于 `trust` 预设默认（任何档位都可在控制台
-  「模型权限」卡的「询问」下拉里单独改，只改 ask 不动等级/限额）；切到预设档未显式带 ask 时
-  写回该档默认；新建模型卡弹窗也可在任意档位选 ask。
-- **每工具每轮上限**（`panel/trust.py:TOOL_LIMITS`）：34 个能力工具 + 上下文维护 meta 工具 `recall_context`
-  共 24 项，保守 / 标准 / 宽松三套预设（`recall_context` 三套均为 12；旧卡 `trust_limits` 缺项按 12 补）；
-  自定义档读卡段 `limit_<工具>`。
-- **`0` = 每一次调用都要问**，**`-1` = 不限**（保存时控制台会二次确认；设成不限等于取消超限这道提示）。
-- **超限不熔断**：某个工具本轮超过上限后，**每一次**调用都走审批（`executor.force_confirm`，
-  与 `ask` 策略无关）；批准不写 `asked`，否则批准一次就绕过了限额。例外：只读的 `recall_context`
-  超限直接失败、不弹审批（`0` = 第一次即失败；`-1` = 不限）。
-- **回合上限**只有 `max_rounds`（默认 50，1..999，**不接受 -1**）。
-
-`ask` 四档的实际行为（"越界路径"指 `write_file` / `edit_file` / `apply_patch` 的目标路径经
-`resolve()` 后在工作区外，且访问工作区外需要 `full` 权限；`run_command` / `run_python` 由命令与工作区 cwd 决定，
-不走这条判定）：
-
-| 模式 | 工作区内写 / 改 / 打补丁 | 删除 / 执行命令 | 越界路径 |
-|---|---|---|---|
-| `always` | 问（已显式「始终允许」的工具除外） | 问 | 每次问 |
-| `kind` | 同类第一次问 | 问（同类第一次问） | 每次问 |
-| `risk` | 不问 | 问（删除 / shell 属高危） | 每次问 |
-| `never` | 不问 | **不问** | 每次问 |
-
-`never` 连高危也不问（C 方案），代价由控制台的两道确认告知：第一道列出不再弹窗的操作
-（shell / delete / 写改文件）与仍会问的两种情形（目标在工作区外、每工具超限），第二道是最后确认，
-选择写进配置文件。**越界路径与超限强制审批不受 `ask` 影响；「始终允许」也不覆盖越界路径。**
-（控制台选项文案仍写「从不询问（仅越界会问）」，未提超限；实际行为以本表与后端判定为准。）
+- **四档 + 自定义**（`panel/trust.py:TOOL_LIMITS`）：T1 谨慎 / T2 基础 / T3 熟练 / T4 充裕，以及以某档为基准的 `custom`（`trust_base` + `trust_overrides`）。
+- **`0` = 每一次调用都要问**；每回合前 N 次免询问，第 N+1 次起每次确认；批准不返还次数，回合结束重置。新配置不提供 `-1` 不限。
+- **超限不熔断**：某个工具本轮超过免询问次数后，每一次调用都走审批（`executor.force_confirm`）；`ask_user` / `recall_context` 超限直接失败。
+- **每卡 `max_rounds`**（1..999）：缺省按 `E = P_total(B) × Q(bpw)` 推荐 12/24/50/100；旧全局 `[tools] max_rounds` 已废止；用尽进入不带 tools 的收尾轮。
+- **硬底线**：越界写（每次确认）、`delete_file` / `move_file` 仅工作区、高危命令/代码、`schedule add` 始终确认；MCP/自定义工具默认 0 次。
+- 旧 `trust_ask`（`always/kind/risk/never`）与旧三档只做读侧兼容，不再影响判定；旧「始终允许/同类已问过」不再为新策略放行。
 
 其它配套事实：
 
-- **「始终允许」**：只有弹窗里显式勾选才会 `grant`（`always` 模式才渲染复选框；`kind` 是批准后记
-  「同类已问过」；`risk` / `never` 不记 `asked`）；状态在服务端 `panel/data/approval-state.json`，
-  刷新/重启不丢；切换会话权限档位时前端调 `confirm/revoke` 清空授权。
+- **旧「始终允许/同类已问过」**：历史接口与状态文件保留迁移，但新信任模型不再用它们放行工具，聊天页也不再显示自动批准。
 - **审批端点（B-22）**：判定/签票在进程内（`agent/executor` → `approval.check` / `approval.request`），
   旧 `POST /api/tools/check`、`POST /api/tools/confirm/request` 已删除。浏览器只调
   `confirm/decide`、`confirm/grant`、`confirm/revoke` 与 `GET /api/tools/approval?conv=`。
 - **审计**：`panel/data/approval.log`（审批事件）与 `panel/data/shell-audit.log`（shell 记录）；
   shell / 删除 / 工作区外写执行前必须先落审计，写不进去就拒绝执行。
-- **工具变更提醒**：签名 `conv.toolsSig` 含权限、排序后的工具名、信任等级、询问模式与每工具限额；
+- **工具变更提醒**：签名 `conv.toolsSig` 含权限、排序后的工具名、信任档与免询问次数；
   首次只记录；之后只有工具集合增删/变化（含权限或工具等级导致）才在变化当轮提醒并重置本会话
   「同类已问过」。提醒只列新增/移除工具，不再写内部权限标签；只改信任/限额不会生成文案；
   旧 delta 不再每轮重复（当前 tools schema 才是权威），`conv.toolsNotice` 只留记录；`perm_changed`

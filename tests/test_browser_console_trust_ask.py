@@ -1,12 +1,8 @@
 # -*- coding: utf-8 -*-
-"""真浏览器验证：控制台「询问」下拉在自定义档外面，标准档也能改，且只改 ask。
+"""真浏览器验证：控制台信任为 T1–T4 + 自定义，旧询问下拉已移除。
 
-回归：「询问 [只问高危]」已放到外面来（此前只有自定义档能调）。
-- 初始：临时面板默认为 standard 档；#trustAskRow 可见、值 kind；#trustCustom 隐藏。
-- 真实 select change → POST /api/trust 只带 {model, ask:"risk"} → refresh 后
-  trust_ask=risk、trust 仍 standard、下拉停在 risk、自定义限额区仍隐藏。
-（后端单测见 test_trust_ask_override_2026_12_23.py；JS 行为见
- audit_console_2026_12_23.test.cjs / trust_ask_outside.test.cjs。）
+- 夹具为严格 T1（保证写工具审批测试稳定），pills 为 t1..t4/custom，无 trustAsk。
+- 真实点击 T2 → POST /api/trust 只带 {model, trust} → refresh 后 trust=t2。
 """
 import sys
 import unittest
@@ -19,25 +15,26 @@ except ImportError:  # discover -s tests 时测试目录在 sys.path 上
     from _browser_smoke import BrowserSmokeBase
 
 
-class BrowserConsoleTrustAskCase(BrowserSmokeBase):
-    def test_ask_dropdown_visible_for_preset_and_saves_ask_only(self):
+class BrowserConsoleTrustLevelsCase(BrowserSmokeBase):
+    def test_t_levels_visible_and_t2_saves_only_trust(self):
         self._reset()
         payload = self._run_smoke("console-redesign", "/")
         self.assertEqual(payload["errors"], [], payload["errors"])
         trust = payload["snapshot"]["trust"]
-        self.assertEqual(trust, {
-            "level": "standard", "ask": "kind",
-            "askRowVisible": True, "customVisible": False,
-        }, "标准档应看到询问下拉，但不显示自定义限额区")
+        self.assertEqual(trust["level"], "t1")
+        self.assertEqual(trust["pills"], ["t1", "t2", "t3", "t4", "custom"])
+        self.assertEqual(trust["trustAskPresent"], False)
+        self.assertEqual(trust["customVisible"], False)
+        self.assertGreaterEqual(trust["maxRounds"], 1)
 
         change = payload["behavior"]["trustChange"]
-        self.assertTrue(change["calls"], "预设档改 ask 应真实 POST /api/trust: %r" % (change,))
+        self.assertTrue(change["calls"], "切 T 档应真实 POST /api/trust: %r" % (change,))
         body = change["calls"][-1]
-        self.assertEqual(set(body.keys()), {"model", "ask"}, body)
-        self.assertEqual(body["ask"], "risk", body)
-        self.assertEqual(change["after"], {
-            "level": "standard", "ask": "risk", "select": "risk", "customVisible": False,
-        }, "改 ask 后等级仍 standard、下拉停在 risk、自定义限额区仍隐藏")
+        self.assertEqual(set(body.keys()), {"model", "trust"}, body)
+        self.assertEqual(body["trust"], "t2", body)
+        self.assertEqual(len(change["confirms"]), 1, "T1→T2 放宽应先确认一次")
+        self.assertIn("放宽到", change["confirms"][0])
+        self.assertEqual(change["after"], {"level": "t2", "customVisible": False})
 
 
 if __name__ == "__main__":

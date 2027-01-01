@@ -89,7 +89,6 @@ def tools_state() -> dict:
         level = "off"
     workspace = cfg_get(values, "tools", "workspace", "") or str(ROOT / "workspace")
     workspace, workspace_note = normalize_workspace(workspace, ROOT, IS_WIN)
-    rounds = as_int(cfg_get(values, "tools", "max_rounds", "50"), 50)
     return {
         "level": level,
         "web": web_cfg(parse_conf()),
@@ -101,7 +100,6 @@ def tools_state() -> dict:
         ],
         "workspace": workspace,
         "workspace_note": workspace_note,
-        "max_rounds": rounds,
         "tools": local_tools.catalog(level),
         "tiers": local_tools.tier_catalog(),
     }

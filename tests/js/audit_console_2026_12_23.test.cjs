@@ -98,7 +98,7 @@ const {
   // ================================================================ FE-04
   await test("FE-04 轮询不重建信任限额输入：焦点节点身份不变、值留在草稿", async () => {
     const env = makeEnv();
-    const trustButtons = ["conservative", "standard", "lenient", "custom"].map((v) => {
+    const trustButtons = ["t1", "t2", "t3", "t4", "custom"].map((v) => {
       const b = env.make("button");
       b.dataset.trust = v;
       env.mount(env.get("trustPills"), b);
@@ -113,21 +113,23 @@ const {
     env.docQueries["#trustPills button"] = trustButtons;
     env.docQueries["#tierPills button"] = tierButtons;
 
-    const ma = model("a", { trust: "standard", trust_limits: {}, tools_tier: "tier2", tools_custom: [] });
+    const ma = model("a", { trust: "t2", trust_limits: {}, tools_tier: "tier2", tools_custom: [] });
     const mb = model("b", { trust: "custom",
-      trust_limits: { list_dir: 3, read_file: 2 }, tools_tier: "custom", tools_custom: ["read_file"] });
+      trust_limits: { read_file: 3, write_file: 2, run_command: 0 },
+      tools_tier: "custom", tools_custom: ["read_file"] });
     const state = baseState({ a: ma, b: mb }, "a");
     const sandbox = consoleSandbox(env, {
       state,
-      fetch: async () => ({ ok: true, json: async () => ({ level: "standard", label: "标准", reasons: [], tools_tier: "tier2" }) }),
+      fetch: async () => ({ ok: true, json: async () => ({
+        level: "t2", label: "T2 基础", reasons: [], tools_tier: "tier2", max_rounds: 24 }) }),
     });
     const ctx = load(sandbox, ["trust.js"]);
 
     // 点「自定义」→ 建限额输入并聚焦第一个框，模拟输入
-    await env.fire(trustButtons[3], "click");
+    await env.fire(trustButtons[4], "click");
     await flush();
     const box = env.get("trustLimits");
-    const first = box.querySelector('input[data-limit="list_dir"]');
+    const first = box.querySelector('input[data-limit="read_file"]');
     ok(first, "点自定义后应生成限额输入");
     ok(box._builds === 1, "首次进入自定义应构建一次限额输入，实际: " + box._builds);
     env.doc.activeElement = first;
@@ -143,7 +145,7 @@ const {
       ctx.renderTrust();
       await flush();
     }
-    ok(box.querySelector('input[data-limit="list_dir"]') === first, "轮询重建了 #trustLimits 的 DOM（焦点会丢）");
+    ok(box.querySelector('input[data-limit="read_file"]') === first, "轮询重建了 #trustLimits 的 DOM（焦点会丢）");
     ok(box._builds === 1, "轮询不应重建 #trustLimits，实际构建次数: " + box._builds);
     ok(env.doc.activeElement === first, "轮询后 activeElement 不应离开正在编辑的输入");
     ok(first.value === "7", "正在编辑的输入值被轮询覆盖: " + first.value);
@@ -154,13 +156,13 @@ const {
     ctx.renderTrust();
     await flush();
     ok(box._builds === 2, "切到另一张自定义卡应重建限额输入，实际: " + box._builds);
-    ok(box.querySelector('input[data-limit="list_dir"]').value === "3", "B 的 list_dir 限额应为 3");
-    ok(box.querySelector('input[data-limit="write_file"]').value === "4", "B 未写的工具应回落 STANDARD_LIMITS 默认值（write_file=4）");
+    ok(box.querySelector('input[data-limit="read_file"]').value === "3", "B 的 read_file 限额应为 3");
+    ok(box.querySelector('input[data-limit="write_file"]').value === "2", "B 的 write_file 应按服务端限额显示 2");
   });
 
   await test("FE-04 轮询不重建工具等级复选框：勾选与焦点在轮询后保留", async () => {
     const env = makeEnv();
-    const trustButtons = ["conservative", "standard", "lenient", "custom"].map((v) => {
+    const trustButtons = ["t1", "t2", "t3", "t4", "custom"].map((v) => {
       const b = env.make("button");
       b.dataset.trust = v;
       env.mount(env.get("trustPills"), b);
@@ -174,12 +176,13 @@ const {
     });
     env.docQueries["#trustPills button"] = trustButtons;
     env.docQueries["#tierPills button"] = tierButtons;
-    const ma = model("a", { trust: "standard", tools_tier: "tier2", tools_custom: [] });
-    const mb = model("b", { trust: "standard", tools_tier: "custom", tools_custom: ["read_file"] });
+    const ma = model("a", { trust: "t2", tools_tier: "tier2", tools_custom: [] });
+    const mb = model("b", { trust: "t2", tools_tier: "custom", tools_custom: ["read_file"] });
     const state = baseState({ a: ma, b: mb }, "a");
     const sandbox = consoleSandbox(env, {
       state,
-      fetch: async () => ({ ok: true, json: async () => ({ level: "standard", label: "标准", reasons: [], tools_tier: "tier2" }) }),
+      fetch: async () => ({ ok: true, json: async () => ({
+        level: "t2", label: "T2 基础", reasons: [], tools_tier: "tier2", max_rounds: 24 }) }),
     });
     const ctx = load(sandbox, ["trust.js"]);
 
@@ -216,7 +219,7 @@ const {
 
   await test("FE-04 已保存为自定义的卡直接改限额：草稿建立，轮询不丢非焦点字段", async () => {
     const env = makeEnv();
-    const trustButtons = ["conservative", "standard", "lenient", "custom"].map((v) => {
+    const trustButtons = ["t1", "t2", "t3", "t4", "custom"].map((v) => {
       const b = env.make("button");
       b.dataset.trust = v;
       env.mount(env.get("trustPills"), b);
@@ -230,18 +233,21 @@ const {
     });
     env.docQueries["#trustPills button"] = trustButtons;
     env.docQueries["#tierPills button"] = tierButtons;
-    const ma = model("a", { trust: "custom", trust_limits: { list_dir: 10, write_file: 4 }, tools_tier: "tier2" });
+    const ma = model("a", { trust: "custom", trust_base: "t2",
+      trust_limits: { read_file: 10, write_file: 4, run_command: 0 },
+      trust_overrides: {}, tools_tier: "tier2" });
     const state = baseState({ a: ma }, "a");
     const sandbox = consoleSandbox(env, {
       state,
-      fetch: async () => ({ ok: true, json: async () => ({ level: "standard", label: "标准", reasons: [], tools_tier: "tier2" }) }),
+      fetch: async () => ({ ok: true, json: async () => ({
+        level: "t2", label: "T2 基础", reasons: [], tools_tier: "tier2", max_rounds: 24 }) }),
     });
     const ctx = load(sandbox, ["trust.js"]);
     ctx.renderTrust();
     await flush();
     const box = env.get("trustLimits");
     ok(box._builds === 1, "已保存 custom 卡首次渲染应构建限额输入一次");
-    const dirInput = box.querySelector('input[data-limit="list_dir"]');
+    const dirInput = box.querySelector('input[data-limit="read_file"]');
     const writeInput = box.querySelector('input[data-limit="write_file"]');
     env.doc.activeElement = dirInput;
     dirInput.value = "7";
@@ -249,11 +255,11 @@ const {
     await env.fire(box, "input");
 
     // 焦点移到别处（例如 Tab 到下一个字段后）：再轮询，两个改过的值都必须留在草稿里
-    env.doc.activeElement = env.get("trustAsk");
+    env.doc.activeElement = env.get("trustTools");
     ctx.renderTrust();
     await flush();
-    ok(box.querySelector('input[data-limit="list_dir"]') === dirInput, "轮询重建了限额输入");
-    ok(dirInput.value === "7", "已改的 list_dir 被轮询覆盖回服务端旧值: " + dirInput.value);
+    ok(box.querySelector('input[data-limit="read_file"]') === dirInput, "轮询重建了限额输入");
+    ok(dirInput.value === "7", "已改的 read_file 被轮询覆盖回服务端旧值: " + dirInput.value);
     ok(writeInput.value === "9", "已改的 write_file 被轮询覆盖回服务端旧值: " + writeInput.value);
     ok(box._builds === 1, "轮询不应重建 #trustLimits");
   });
@@ -374,10 +380,10 @@ const {
     ok(calls2.sandbox === 0 && calls2.trustAuto === 0, "元素不存在时不调用沙箱/信任重绘");
   });
 
-  // ================================================================ 询问策略独立于信任等级
-  await test("信任：预设档也能改「询问」（下拉在自定义档外），只 POST ask 不动等级/限额", async () => {
+  // ================================================================ T1–T4 信任
+  await test("信任：T1–T4 切换只 POST trust；自定义显示基准并按覆盖保存", async () => {
     const env = makeEnv();
-    const trustButtons = ["conservative", "standard", "lenient", "custom"].map((v) => {
+    const trustButtons = ["t1", "t2", "t3", "t4", "custom"].map((v) => {
       const b = env.make("button");
       b.dataset.trust = v;
       env.mount(env.get("trustPills"), b);
@@ -392,72 +398,60 @@ const {
     env.docQueries["#trustPills button"] = trustButtons;
     env.docQueries["#tierPills button"] = tierButtons;
 
-    const ma = model("a", { trust: "standard", trust_ask: "kind", trust_limits: {},
-      tools_level: "write", tools_tier: "tier2", tools_custom: [] });
+    const ma = model("a", { trust: "t2", trust_base: "t2",
+      trust_limits: { read_file: 8, write_file: 2, run_command: 0 },
+      trust_overrides: {}, tools_level: "write", tools_tier: "tier2", tools_custom: [] });
     const state = baseState({ a: ma }, "a");
     const calls = [];
-    let release;
-    const gate = new Promise((resolve) => { release = resolve; });
     const sandbox = consoleSandbox(env, {
       state,
       api: async (url, opts) => {
         const body = opts && opts.body ? JSON.parse(opts.body) : null;
         calls.push({ url, body });
-        if (url === "/api/trust") {
-          await gate;
-          if (body && body.trust) ma.trust = body.trust;
-          if (body && body.trust && !body.ask) {
-            ma.trust_ask = { conservative: "always", standard: "kind", lenient: "risk" }[body.trust];
-          }
-          if (body && body.ask) ma.trust_ask = body.ask;
+        if (url === "/api/trust" && body) {
+          if (body.trust) ma.trust = body.trust;
+          if (body.trust_base) ma.trust_base = body.trust_base;
+          if (body.limits) ma.trust_overrides = body.limits;
+          if (body.max_rounds) ma.max_rounds = body.max_rounds;
         }
         return { ok: true };
       },
       refresh: async () => {},
       fetch: async () => ({ ok: true, json: async () => ({
-        level: "standard", label: "标准", reasons: [], tools_tier: "tier2" }) }),
+        level: "t2", label: "T2 基础", reasons: [], tools_tier: "tier2", max_rounds: 24 }) }),
     });
     const ctx = load(sandbox, ["trust.js"]);
     ctx.renderTrust();
     await flush();
-    const askEl = env.get("trustAsk");
-    ok(askEl.value === "kind", "标准档应显示默认「同类问一次」: " + askEl.value);
     ok(env.get("trustCustom").style.display === "none", "预设档不显示自定义限额区");
 
-    askEl.value = "risk";
-    const firing = env.fire(askEl, "change");
-    await flush();
-    ctx.renderTrust();   // 模拟 2.5s 轮询在保存回包前到达
-    await flush();
-    ok(askEl.value === "risk", "保存中的轮询把预设档询问下拉弹回旧值: " + askEl.value);
-    ok(env.get("trustCustom").style.display === "none", "预设档改 ask 不应露出自定义限额区");
-    release();
-    await firing;
+    await env.fire(trustButtons[2], "click");
     await flush(6);
-    const post = calls.find((c) => c.url === "/api/trust");
-    ok(!!post, "改预设档询问策略应 POST /api/trust");
-    ok(post.body.model === "a" && post.body.ask === "risk",
-      "只发 ask=risk: " + JSON.stringify(post.body));
-    ok(!("trust" in post.body) && !("limits" in post.body),
-      "只改 ask 不应重写等级/限额: " + JSON.stringify(post.body));
-    ok(ma.trust_ask === "risk" && askEl.value === "risk", "保存完成后卡与下拉都应是 risk");
-
-    // 切到保守档：只发 trust，可带/不带 ask？这里不带，由服务端回落该档默认 always
-    await env.fire(trustButtons[0], "click");
-    await flush(6);
+    let post = calls.find((c) => c.url === "/api/trust");
+    ok(!!post, "切 T 档应 POST /api/trust");
+    ok(post.body.trust === "t3" && !("limits" in post.body) && !("ask" in post.body),
+      "切 T 档只发 trust=t3: " + JSON.stringify(post.body));
     ctx.renderTrust();
     await flush();
-    const lastPost = calls[calls.length - 1];
-    ok(lastPost.body.trust === "conservative" && !("ask" in lastPost.body),
-      "切预设档应只发 trust（由后端回到该档默认 ask）: " + JSON.stringify(lastPost.body));
-    ok(askEl.value === "always", "切保守后询问下拉应回到「每次都问」: " + askEl.value);
-    ok(env.get("trustCustom").style.display === "none", "保守档仍不显示自定义限额区");
+    ok(env.get("trustCustom").style.display === "none", "T3 仍不显示自定义限额区");
 
-    // 点自定义：限额区才出现；询问策略沿用当前值，修改仍走草稿 + 保存
-    await env.fire(trustButtons[3], "click");
+    await env.fire(trustButtons[4], "click");
     await flush(6);
-    ok(env.get("trustCustom").style.display === "flex", "自定义档应显示限额区");
-    ok(askEl.value === "always", "进入自定义应先沿用当前询问策略: " + askEl.value);
+    ok(env.get("trustCustom").style.display === "flex", "自定义档应显示基准与限额");
+    ok(env.get("trustBase").value === "t3", "自定义基准应沿用当前 T3: " + env.get("trustBase").value);
+    const limits = env.get("trustLimits");
+    const readInput = limits.querySelector('input[data-limit="read_file"]');
+    ok(readInput && readInput.value === "25", "T3 基准 read_file 应为 25");
+    readInput.value = "30";
+    env.doc.activeElement = env.get("trustTools");
+    await env.fire(limits, "input");
+    await env.fire(env.get("trustSave"), "click");
+    await flush(6);
+    post = calls[calls.length - 1];
+    ok(post.url === "/api/trust" && post.body.trust === "custom", "应保存自定义信任: " + JSON.stringify(post.body));
+    ok(post.body.trust_base === "t3", "应带 trust_base=t3: " + JSON.stringify(post.body));
+    ok(post.body.limits.read_file === 30 && !("write_file" in post.body.limits),
+      "只保存偏离基准的覆盖: " + JSON.stringify(post.body));
   });
 
   report();

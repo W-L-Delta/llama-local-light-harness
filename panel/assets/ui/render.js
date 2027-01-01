@@ -12,6 +12,10 @@
     if (tool) return T("模板支持工具，但只有约 {n}B，工具调用容易跑偏", { n: tool[1] });
     const params = r.match(/^约 ([\d.]+)B$/);
     if (params) return T("约 {n}B", { n: params[1] });
+    const quant = r.match(/^量化 (.+) ×([\d.]+)$/);
+    if (quant) return T("量化 {q} ×{v}", { q: quant[1], v: quant[2] });
+    const score = r.match(/^E≈([\d.]+)$/);
+    if (score) return T("E≈{n}", { n: score[1] });
     return T(r);
   }
 

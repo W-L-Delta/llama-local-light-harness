@@ -15,8 +15,8 @@ agent 层**不接受**调用方传入的权威字段。
 - 工具清单         = 交给 `core.tool_surface` 五维解析：新卡读 `card.tool_dims`；
                      旧卡经 `core.tool_card` 保真映射为 TLH 自定义勾选
                      `card.tools_allowed`（缺字段时取目录全部名字），结果与旧逻辑逐名等价
-- `tool_limits`   = 卡上的每工具每轮上限（0=每次都问，-1=不限）
-- `max_rounds`    = `[tools] max_rounds`（默认 50，夹到 1..999；不接受 -1）
+- `tool_limits`   = 卡上的每工具每回合免询问次数（0=每次都问；上限 999）
+- `max_rounds`    = 卡段的 `max_rounds`（缺省取模型卡按 E 推荐的值，夹到 1..999）
 
 与前端的一处**有意差异**：`role` 必须解析成功，否则 `SessionView` 直接判为不可用。
 前端在 `roleOfAlias()` 找不到时会给空串，后端 `ctl.py:104` 的 `if role and role in all_roles`
@@ -35,7 +35,7 @@ from core.tool_surface import SurfaceError
 from tools_catalog import DEFAULT_META_TOOL_LIMITS
 
 PERM_RANK = {"off": 0, "read": 1, "write": 2, "full": 3}
-DEFAULT_ROUNDS = 50
+DEFAULT_ROUNDS = 24
 MIN_ROUNDS = 1
 MAX_ROUNDS = 999
 DEFAULT_MAX_TOKENS = 4096
@@ -59,13 +59,13 @@ class SessionView:
     max_tokens: int
     tool_names: tuple[str, ...]      # 该档位下**可用**的工具
     all_tools: tuple[str, ...] = ()  # 目录里的全部工具（区分"未知工具"与"权限不足"）
-    trust_level: str = "standard"    # 卡上的信任等级，只用于给模型的提醒文案
-    trust_ask: str = "kind"          # 卡上的询问模式（W8 签名的一部分）
+    trust_level: str = "t2"          # 卡上的信任等级，只用于给模型的提醒文案
+    trust_ask: str = "quota"         # 新策略按免询问次数；旧字段只保留签名兼容
     workspace_folder: str = ""       # 工作区本级目录（build_system 判断"有没有工作区"用它）
     tool_levels: Mapping[str, str] = field(default_factory=dict)  # 工具名 → 它需要的档位
     # 每工具每轮调用上限（0=每次都问，-1=不限）；缺项按 0 处理（fail-closed）
     tool_limits: Mapping[str, int] = field(default_factory=dict)
-    max_rounds: int = 50
+    max_rounds: int = 24
     tools_sig: str = ""              # 会话上次请求的权限/工具签名（conv.toolsSig；W8）
     tools_notice: str = ""           # 持久化的工具权限更新说明（conv.toolsNotice；每次请求都带给模型）
     vision: bool = False             # 实际服务的模型实例是否报 modalities.vision（运行时叠加，不是静态卡配置）
@@ -94,7 +94,7 @@ def _clamp_perm(mine: str, ceiling: str) -> str:
 
 
 def clamp_rounds(raw: Any) -> int:
-    """回合上限：1..999，默认 50。**不接受 -1**（那是安全边界的最后一层）。"""
+    """回合上限：1..999，默认 24。**不接受 -1**（那是安全边界的最后一层）。"""
     try:
         value = int(raw)
     except (TypeError, ValueError):
@@ -167,15 +167,15 @@ def resolve(
         role=role,
         alias=alias,
         tool_limits=limits,
-        max_rounds=clamp_rounds(tool_state.get("max_rounds")),
+        max_rounds=clamp_rounds(card.get("max_rounds")),
         max_tokens=min(
             _int_or(card.get("max_tokens"), DEFAULT_MAX_TOKENS),
             max_tokens_cap(card.get("ctx"), card.get("parallel")),
         ),
         tool_names=names,
         all_tools=all_names,
-        trust_level=str(card.get("trust") or "standard"),
-        trust_ask=str(card.get("trust_ask") or "kind").strip().lower(),
+        trust_level=str(card.get("trust") or "t2"),
+        trust_ask="quota",
         tool_levels={str(t.get("name")): str(t.get("level") or "off") for t in catalog if isinstance(t, dict) and t.get("name")},
         workspace_folder=str(workspace_folder or ""),
         tools_sig=str(conv_meta.get("toolsSig") or ""),

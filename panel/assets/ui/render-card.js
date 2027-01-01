@@ -116,22 +116,23 @@
           <div class="hint" style="margin:-4px 0 2px">${esc(T("MoE 新卡默认把专家放内存；稠密模型自动忽略。与上面的开关二选一"))}</div>
           <label>${esc(T("模型信任等级"))}
             <select id="nmTrust">
-              <option value="conservative">${esc(T("保守 · 每次必问"))}</option>
-              <option value="standard">${esc(T("标准 · 同类问一次"))}</option>
-              <option value="lenient">${esc(T("宽松 · 只问高危"))}</option>
+              <option value="t1">${esc(T("T1 谨慎"))}</option>
+              <option value="t2">${esc(T("T2 基础"))}</option>
+              <option value="t3">${esc(T("T3 熟练"))}</option>
+              <option value="t4">${esc(T("T4 充裕"))}</option>
               <option value="custom">${esc(T("自定义"))}</option>
             </select>
           </label>
-          <div class="hint" id="nmTrustAuto" style="margin:-4px 0 2px"></div>
-          <label>${esc(T("询问"))}
-            <select id="nmTrustAsk">
-              <option value="always">${esc(T("每次都问"))}</option>
-              <option value="kind">${esc(T("同类问一次"))}</option>
-              <option value="risk">${esc(T("只问高危"))}</option>
-              <option value="never">${esc(T("从不询问（仅越界会问）"))}</option>
-            </select>
+          <div style="display:flex;align-items:center;gap:8px;margin:-4px 0 2px">
+            <span class="help-dot" id="nmTrustAuto" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="自动判定">?</span>
+            <span class="hint" id="nmTrustHint"></span>
+          </div>
+          <label>${esc(T("最大工具轮次"))}
+            <div style="display:flex;align-items:center;gap:8px">
+              <input id="nmMaxRounds" type="number" min="1" max="999" step="1" value="24" style="width:90px;margin-top:0">
+              <span class="help-dot" id="nmMaxRoundsHelp" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="自动推荐">?</span>
+            </div>
           </label>
-          <div class="hint" id="nmTrustHint" style="margin:-4px 0 2px"></div>
           <div id="nmSurfaceBox"><select id="nmToolTier" style="display:none"><option value="tier1">${esc(T("档 1"))}</option><option value="tier2">${esc(T("档 2"))}</option><option value="tier3">${esc(T("档 3"))}</option></select><span id="nmTierHint" style="display:none"></span></div>
         </div>
         <div class="mcard-row">
@@ -531,7 +532,7 @@
             ctx: Number(mask.querySelector("#nmCtx").value) || 32768,
             ngl: Number(mask.querySelector("#nmNgl").value) || 99,
             trust: trustCtl.trustSel.value,
-            trust_ask: trustCtl.trustAskEl.value,
+            max_rounds: Number(trustCtl.roundsEl ? trustCtl.roundsEl.value : 24),
             tools_source: surfaceCtl.source(),
             tools_mode: surfaceCtl.mode(),
             tools_tier: surfaceCtl.tier(),

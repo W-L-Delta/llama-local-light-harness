@@ -201,8 +201,6 @@ class MmprojValidationApiTest(unittest.TestCase):
         class A:
             ROLE_KEY_RE = re.compile(r"^[a-z0-9_]{2,32}$")
             RESERVED_SECTIONS = set()
-            TRUST_LEVELS = ("conservative", "standard", "lenient", "custom")
-            TRUST_ASK_MODES = ("always", "kind", "risk", "never")
             os = os
             ROOT = tmp
             as_int = staticmethod(models.as_int)
@@ -210,7 +208,8 @@ class MmprojValidationApiTest(unittest.TestCase):
             all_roles = staticmethod(lambda values: {"base": {}})
             resolve_path = staticmethod(lambda rel: Path(rel))
             split_of = staticmethod(models.split_of)
-            trust_from_file = staticmethod(lambda rel: {"level": "standard"})
+            trust_from_file = staticmethod(lambda rel: {
+                "level": "t2", "label": "T2 基础", "max_rounds": 24})
             backup_conf = staticmethod(lambda: None)
             update_conf = staticmethod(lambda upd: self.updates.append(upd))
             log = staticmethod(lambda msg: self.logs.append(msg))
@@ -339,27 +338,26 @@ class MmprojValidationApiTest(unittest.TestCase):
         self.assertIn("只能二选一", out[1])
         self.assertEqual(self.updates, [])
 
-    # ---- 询问策略可独立于信任等级（建卡弹窗不再只在 custom 才可选） ----
-    def test_new_card_preset_tier_accepts_ask_override(self):
-        out = self._new(trust="standard", trust_ask="risk")
+    # ---- T 档与每卡轮次 ----
+    def test_new_card_accepts_t_level_and_max_rounds(self):
+        out = self._new(trust="t3", max_rounds=77)
         self.assertEqual(out[0], "json", out)
         card = self.updates[-1]["qwen4"]
-        self.assertEqual(card["trust"], "standard")
-        self.assertEqual(card["trust_ask"], "risk")
+        self.assertEqual(card["trust"], "t3")
+        self.assertEqual(card["max_rounds"], "77")
+        self.assertNotIn("trust_ask", card)
 
-    def test_new_card_invalid_preset_ask_is_ignored(self):
-        out = self._new(trust="conservative", trust_ask="bogus")
+    def test_new_card_old_trust_ask_is_ignored(self):
+        out = self._new(trust="t4", trust_ask="bogus")
         self.assertEqual(out[0], "json", out)
-        self.assertNotIn("trust_ask", self.updates[-1]["qwen4"],
-                         "预设档非法 ask 不写覆盖，读侧回落该档默认")
+        self.assertEqual(self.updates[-1]["qwen4"]["trust"], "t4")
+        self.assertNotIn("trust_ask", self.updates[-1]["qwen4"])
 
-    def test_new_card_custom_ask_default_and_override(self):
-        out = self._new(trust="custom")
+    def test_new_card_defaults_rounds_from_suggestion(self):
+        out = self._new()
         self.assertEqual(out[0], "json", out)
-        self.assertEqual(self.updates[-1]["qwen4"]["trust_ask"], "kind")
-        out = self._new(trust="custom", trust_ask="never")
-        self.assertEqual(out[0], "json", out)
-        self.assertEqual(self.updates[-1]["qwen4"]["trust_ask"], "never")
+        self.assertEqual(self.updates[-1]["qwen4"]["trust"], "t2")
+        self.assertEqual(self.updates[-1]["qwen4"]["max_rounds"], "24")
 
 
 if __name__ == "__main__":
