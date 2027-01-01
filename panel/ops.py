@@ -370,6 +370,12 @@ class OpsMixin:
         except ValueError as exc:
             return self._error(str(exc), 400)
 
+        if as_bool(payload.get("save_only")):
+            return self._json({
+                "ok": True, "written": updates, "saved_only": True,
+                "message": "设置已保存（未重启）；点「应用并重启」生效",
+            })
+
         pool = pool_cfg(parse_conf())
         if pool["enabled"]:
             return self._apply_pool(role, updates, pool)
