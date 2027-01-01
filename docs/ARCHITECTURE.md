@@ -88,8 +88,10 @@ extra_args = --cpu-moe
   一律只读各自卡段（base 读 `[gpu]`），**不回落** `[gpu]`。
 - `[vision] enabled` 是视觉投影的全局默认，卡段 `vision` 可覆盖；自建卡即使
   `[vision] enabled=true`，没有自己卡段的 `mmproj` 时也不借用 base 的 `[model] mmproj`。
-  `[web] enabled` / 卡段 `web` 仅旧配置兼容保留，不再参与工具过滤；工具清单由 `tools_allowed`
-  （档位/自定义）∩ 权限上限决定。
+  `[web] enabled` / 卡段 `web` 仅旧配置兼容保留，不再参与工具过滤；工具清单由
+  `agent.view` 委托 `core.tool_surface` 五维解析：旧卡经 `core.tool_card` 保真映射为
+  TLH `custom` + `tools_allowed`（缺字段时目录全量），结果与旧「档位/自定义 ∩ 权限上限」逐名等价；
+  新卡（卡段含 `tools_source`/`tools_mode`）读 `tool_dims`，按来源单选/用途包标签/能力档/有效权限裁剪。
 
 完整对照表见 `docs/CONFIG.md` 的「键的读取范围与回退」。
 
@@ -741,7 +743,7 @@ panel/agent/loop.py  run_turn()：多轮工具、步数、中断、强制收尾�
       ├─ context_compact.py  自动/手动摘要共用逻辑、summaryMeta/回滚辅助
       ├─ sessions.py    会话写入（CAS 重试、串行化、摘要落地 + summaryMeta/history、回滚）
       ├─ summarize.py   上下文估算 + 摘要输入（工具预览/ref）+ 结构化槽位/zh-en/动态长度
-      ├─ view.py        从会话与配置推导 perm/workspace/role（meta 工具放行 + 旧卡默认限额 12）
+      ├─ view.py        从会话与配置推导 perm/workspace/role（工具面委托 core.tool_surface；旧卡默认限额 12）
       └─ runtime.py     CLI 与 API 共用的装配层（context_archive 开关传入 executor）
 panel/cli.py        无头入口：python -m panel.cli --prompt "..."
 ```
@@ -838,8 +840,9 @@ panel/cli.py        无头入口：python -m panel.cli --prompt "..."
   `context_archive_enabled` 由 `runtime.make_executor` 读 `chat_cfg()` 传入。
 - **meta 工具定位**：`tools_catalog` 的目录项带 `meta=True`（`level=read`、`approval=False`、`kind=read`）；
   `META_TOOLS` 从能力档位（`TIER_TOOLS` 的 `tier1/2/3`）与 `normalize_custom_tools`（卡上自定义能力清单）中排除，
-  能力工具是 34 个（档 1 11 / 档 2 21 / 档 3 34）。`view._allowed_tools` 对 meta 工具单独放行：只要目录项的
-  `level` ≤ 会话权限就加入（与 `tools_allowed` 无关，旧卡显式清单缺它也能用）；会话权限 `off` 仍不可用。
+  能力工具是 34 个（档 1 11 / 档 2 21 / 档 3 34）。`core.tool_surface`（旧 `view._allowed_tools` 兼容包装）
+  对 meta 工具单独放行：只要目录项 `level` ≤ 有效权限就加入（与 `tools_allowed` / `custom_tools` 无关，
+  旧卡显式清单缺它也能用）；有效权限 `off` 仍不可用。
   旧卡 `trust_limits` 缺 `recall_context` 时 `view.resolve` 按 `DEFAULT_META_TOOL_LIMITS` 补 12；
   `panel/trust.py:TOOL_LIMITS` 三套预设与 `panel/assets/ui/trust.js` 的 `TRUST_TOOLS`/`STANDARD_LIMITS`
   都含 `recall_context: 12`，控制台每工具限额列表可调；`tools_exec._tool_recall_context` 是直接 `tools.run`

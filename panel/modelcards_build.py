@@ -99,7 +99,7 @@ def card_settings(values: dict, role: str) -> dict:
     统一从 build_models 取（卡段没写就回落全局），避免两处各算一套。
     """
     info = _facade().build_models(values).get(role) or {}
-    return {
+    settings = {
         "role": role,
         "section": info.get("section") or ("gpu" if role == "base" else role),
         "vision": bool(info.get("vision")),
@@ -114,3 +114,6 @@ def card_settings(values: dict, role: str) -> dict:
         "flash_attn": bool(info.get("flash_attn")),
         "extra_args": info.get("extra_args") or "",
     }
+    if isinstance(info.get("tool_dims"), dict):
+        settings["tool_dims"] = dict(info["tool_dims"])
+    return settings

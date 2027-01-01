@@ -18,6 +18,11 @@
 档 3 包含所有 34 个能力工具；自定义可手选任意子集（空清单 = 无能力工具；`recall_context` 是另列 meta 工具，
 会话权限 ≥ `read` 时仍随会话可用）。没有“按模型大小禁止选高档”。
 联网开关已移除：`web_search` / `web_fetch` 只受档位与权限约束；`http_request` 也只受档位/权限，
+
+> 2027-01-01 起读侧还支持**可选的新五维卡字段**（卡段 `tools_source` / `tools_mode` / `tools_mcp`，
+> 见 `docs/CONFIG.md`「五维工具面」）。旧卡不写这些键时完全保持本页描述的 `tools_tier` / `tools_allowed`
+> 行为；新卡的 `standard` / `office` / `code` 模式目前是设计清单中**现有已实现工具的子集**
+> （`search_codebase` 暂代 `search_text`，`grep` 仅旧卡/自定义兼容面可用）。
 但永远只访问公网地址（禁止 localhost/私网）。
 
 | 工具 | 最低权限 | 审批 | 作用 |
