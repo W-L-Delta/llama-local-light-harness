@@ -11,11 +11,9 @@
         "user_system": "",
         "perm": "off",
         "workspace_folder": "",
-        "include_listing": false,
         "workspace_note": "",
         "sys_override": false,
-        "sys_override_text": "",
-        "dir_listing": ""
+        "sys_override_text": ""
       },
       "expect": {
         "system": ""
@@ -28,11 +26,9 @@
         "user_system": "",
         "perm": "read",
         "workspace_folder": "",
-        "include_listing": false,
         "workspace_note": "",
         "sys_override": false,
-        "sys_override_text": "",
-        "dir_listing": ""
+        "sys_override_text": ""
       },
       "expect": {
         "system": ""
@@ -45,14 +41,12 @@
         "user_system": "",
         "perm": "write",
         "workspace_folder": "",
-        "include_listing": false,
         "workspace_note": "",
         "sys_override": false,
-        "sys_override_text": "",
-        "dir_listing": ""
+        "sys_override_text": ""
       },
       "expect": {
-        "system": "写长文（小说、报告等）请分章：先用 write_file 写第一章，之后用 write_file 的 append=true 追加后续章节，不要一次写完整篇。\n已写入文件的内容不会保留在对话上下文里；需要引用前面章节时，用 read_file 读回相关部分。"
+        "system": ""
       }
     },
     {
@@ -62,14 +56,12 @@
         "user_system": "",
         "perm": "full",
         "workspace_folder": "",
-        "include_listing": false,
         "workspace_note": "",
         "sys_override": false,
-        "sys_override_text": "",
-        "dir_listing": ""
+        "sys_override_text": ""
       },
       "expect": {
-        "system": "写长文（小说、报告等）请分章：先用 write_file 写第一章，之后用 write_file 的 append=true 追加后续章节，不要一次写完整篇。\n已写入文件的内容不会保留在对话上下文里；需要引用前面章节时，用 read_file 读回相关部分。"
+        "system": ""
       }
     },
     {
@@ -79,11 +71,9 @@
         "user_system": "",
         "perm": "off",
         "workspace_folder": "",
-        "include_listing": false,
         "workspace_note": "",
         "sys_override": false,
-        "sys_override_text": "",
-        "dir_listing": ""
+        "sys_override_text": ""
       },
       "expect": {
         "system": "你是助手。"
@@ -96,11 +86,9 @@
         "user_system": "",
         "perm": "read",
         "workspace_folder": "",
-        "include_listing": false,
         "workspace_note": "",
         "sys_override": false,
-        "sys_override_text": "",
-        "dir_listing": ""
+        "sys_override_text": ""
       },
       "expect": {
         "system": "你是助手。"
@@ -113,14 +101,12 @@
         "user_system": "",
         "perm": "write",
         "workspace_folder": "",
-        "include_listing": false,
         "workspace_note": "",
         "sys_override": false,
-        "sys_override_text": "",
-        "dir_listing": ""
+        "sys_override_text": ""
       },
       "expect": {
-        "system": "你是助手。\n\n写长文（小说、报告等）请分章：先用 write_file 写第一章，之后用 write_file 的 append=true 追加后续章节，不要一次写完整篇。\n已写入文件的内容不会保留在对话上下文里；需要引用前面章节时，用 read_file 读回相关部分。"
+        "system": "你是助手。"
       }
     },
     {
@@ -130,14 +116,12 @@
         "user_system": "",
         "perm": "full",
         "workspace_folder": "",
-        "include_listing": false,
         "workspace_note": "",
         "sys_override": false,
-        "sys_override_text": "",
-        "dir_listing": ""
+        "sys_override_text": ""
       },
       "expect": {
-        "system": "你是助手。\n\n写长文（小说、报告等）请分章：先用 write_file 写第一章，之后用 write_file 的 append=true 追加后续章节，不要一次写完整篇。\n已写入文件的内容不会保留在对话上下文里；需要引用前面章节时，用 read_file 读回相关部分。"
+        "system": "你是助手。"
       }
     },
     {
@@ -147,11 +131,9 @@
         "user_system": "回答尽量简短。",
         "perm": "off",
         "workspace_folder": "",
-        "include_listing": false,
         "workspace_note": "",
         "sys_override": false,
-        "sys_override_text": "",
-        "dir_listing": ""
+        "sys_override_text": ""
       },
       "expect": {
         "system": "回答尽量简短。"
@@ -164,11 +146,9 @@
         "user_system": "回答尽量简短。",
         "perm": "read",
         "workspace_folder": "",
-        "include_listing": false,
         "workspace_note": "",
         "sys_override": false,
-        "sys_override_text": "",
-        "dir_listing": ""
+        "sys_override_text": ""
       },
       "expect": {
         "system": "回答尽量简短。"
@@ -181,14 +161,12 @@
         "user_system": "回答尽量简短。",
         "perm": "write",
         "workspace_folder": "",
-        "include_listing": false,
         "workspace_note": "",
         "sys_override": false,
-        "sys_override_text": "",
-        "dir_listing": ""
+        "sys_override_text": ""
       },
       "expect": {
-        "system": "回答尽量简短。\n\n写长文（小说、报告等）请分章：先用 write_file 写第一章，之后用 write_file 的 append=true 追加后续章节，不要一次写完整篇。\n已写入文件的内容不会保留在对话上下文里；需要引用前面章节时，用 read_file 读回相关部分。"
+        "system": "回答尽量简短。"
       }
     },
     {
@@ -198,14 +176,12 @@
         "user_system": "回答尽量简短。",
         "perm": "full",
         "workspace_folder": "",
-        "include_listing": false,
         "workspace_note": "",
         "sys_override": false,
-        "sys_override_text": "",
-        "dir_listing": ""
+        "sys_override_text": ""
       },
       "expect": {
-        "system": "回答尽量简短。\n\n写长文（小说、报告等）请分章：先用 write_file 写第一章，之后用 write_file 的 append=true 追加后续章节，不要一次写完整篇。\n已写入文件的内容不会保留在对话上下文里；需要引用前面章节时，用 read_file 读回相关部分。"
+        "system": "回答尽量简短。"
       }
     },
     {
@@ -215,11 +191,9 @@
         "user_system": "回答尽量简短。",
         "perm": "off",
         "workspace_folder": "",
-        "include_listing": false,
         "workspace_note": "",
         "sys_override": false,
-        "sys_override_text": "",
-        "dir_listing": ""
+        "sys_override_text": ""
       },
       "expect": {
         "system": "你是助手。\n\n回答尽量简短。"
@@ -232,11 +206,9 @@
         "user_system": "回答尽量简短。",
         "perm": "read",
         "workspace_folder": "",
-        "include_listing": false,
         "workspace_note": "",
         "sys_override": false,
-        "sys_override_text": "",
-        "dir_listing": ""
+        "sys_override_text": ""
       },
       "expect": {
         "system": "你是助手。\n\n回答尽量简短。"
@@ -249,14 +221,12 @@
         "user_system": "回答尽量简短。",
         "perm": "write",
         "workspace_folder": "",
-        "include_listing": false,
         "workspace_note": "",
         "sys_override": false,
-        "sys_override_text": "",
-        "dir_listing": ""
+        "sys_override_text": ""
       },
       "expect": {
-        "system": "你是助手。\n\n回答尽量简短。\n\n写长文（小说、报告等）请分章：先用 write_file 写第一章，之后用 write_file 的 append=true 追加后续章节，不要一次写完整篇。\n已写入文件的内容不会保留在对话上下文里；需要引用前面章节时，用 read_file 读回相关部分。"
+        "system": "你是助手。\n\n回答尽量简短。"
       }
     },
     {
@@ -266,14 +236,12 @@
         "user_system": "回答尽量简短。",
         "perm": "full",
         "workspace_folder": "",
-        "include_listing": false,
         "workspace_note": "",
         "sys_override": false,
-        "sys_override_text": "",
-        "dir_listing": ""
+        "sys_override_text": ""
       },
       "expect": {
-        "system": "你是助手。\n\n回答尽量简短。\n\n写长文（小说、报告等）请分章：先用 write_file 写第一章，之后用 write_file 的 append=true 追加后续章节，不要一次写完整篇。\n已写入文件的内容不会保留在对话上下文里；需要引用前面章节时，用 read_file 读回相关部分。"
+        "system": "你是助手。\n\n回答尽量简短。"
       }
     }
   ]

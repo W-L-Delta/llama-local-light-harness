@@ -16,8 +16,11 @@ from trust import trust_policy
 
 from core.drafthead import default_draft_n_max, normalize_draft_type
 from core.engram import engram_info, external_table_info, validate_external
+from core.tool_card import legacy_trust_id, parse_names
+from core.tool_surface import (MODE_CUSTOM, MODE_STANDARD, MODES, SOURCE_TLH,
+                               SOURCES, TIER_IDS, resolve_tool_surface)
 from tools_catalog import (TOOL_TIERS, normalize_custom_tools, suggest_tool_tier,
-                           tier_tool_names)
+                           surface_records, tier_tool_names)
 from modelnames import (family_of, image_size, mmproj_dim_ok, mmproj_matches,
                         quant_of, split_files, split_of, strip_quant)
 from modelcards_roles import _facade, as_int, effective_mmproj
@@ -165,18 +168,30 @@ def _mtp_fields(values: dict, section: str) -> dict:
     }
 
 
+def _new_tool_schema(values: dict, section: str) -> bool:
+    """卡段是否显式启用五维新卡字段（tools_mode / tools_source）。"""
+    return bool(str(cfg_get(values, section, "tools_mode", "") or "").strip()
+                or str(cfg_get(values, section, "tools_source", "") or "").strip())
+
+
+def _card_tool_level(values: dict, section: str) -> str:
+    """卡片权限上限：新卡缺省 off，旧卡沿用 [tools] level 回落。"""
+    tlevel = cfg_get(values, section, "tools_level", "").strip().lower()
+    if _new_tool_schema(values, section):
+        return tlevel if tlevel in TOOL_LEVELS else "off"
+    if tlevel not in TOOL_LEVELS:
+        # 卡上没写上限时，用「默认工具权限」兜底（本机上限 [tools] ceiling 已删除）。
+        tlevel = cfg_get(values, "tools", "level", "off").strip().lower()
+    return tlevel if tlevel in TOOL_LEVELS else "off"
+
+
 def _policy_fields(values: dict, role: str, section: str, vision_ok: bool) -> dict:
     """按卡策略：视觉/联网/工具上限/线程/卸载/FA/信任（卡段没写就回落全局）。"""
     # ---- 按卡策略（卡段没写就回落全局，老配置行为不变）----
     vflag = cfg_get(values, section, "vision", "").strip().lower()
     vision_on = (vflag in ("true", "1", "yes", "on") if vflag
                  else cfg_get(values, "vision", "enabled", "false").strip().lower() == "true")
-    tlevel = cfg_get(values, section, "tools_level", "").strip().lower()
-    if tlevel not in TOOL_LEVELS:
-        # 卡上没写上限时，用「默认工具权限」兜底（本机上限 [tools] ceiling 已删除）。
-        tlevel = cfg_get(values, "tools", "level", "off").strip().lower()
-    if tlevel not in TOOL_LEVELS:
-        tlevel = "off"
+    tlevel = _card_tool_level(values, section)
     # 卸载 / 内存（W7-07）：卡段优先、回落 [server]；--cpu-moe 与 --n-cpu-moe 二选一
     n_cpu_moe = max(0, min(256, as_int(
         cfg_get(values, section, "n_cpu_moe",
@@ -247,6 +262,12 @@ def _policy_fields(values: dict, role: str, section: str, vision_ok: bool) -> di
         "trust_ask": tp["ask"],
         "trust_limits": tp["limits"],
         "trust_explicit": tp["explicit"],
+        "budget_max_active_ms": max(0, as_int(cfg_get(
+            values, section, "max_active_ms",
+            cfg_get(values, "tools", "max_active_ms", "")), 0)),
+        "budget_max_total_tokens": max(0, as_int(cfg_get(
+            values, section, "max_total_tokens",
+            cfg_get(values, "tools", "max_total_tokens", "")), 0)),
     }
 
 
@@ -383,6 +404,39 @@ def _tools_tier_fields(values: dict, section: str, meta: dict, weights_size: int
     experts = int((meta or {}).get("experts") or 0)
     suggested = suggest_tool_tier(params, experts)
     raw_tier = str(cfg_get(values, section, "tools_tier", "") or "").strip().lower()
+    if _new_tool_schema(values, section):
+        explicit = raw_tier in TIER_IDS
+        tier = raw_tier if explicit else suggested
+        if tier not in TIER_IDS:
+            tier = "tier2"
+        custom = normalize_custom_tools(cfg_get(values, section, "tools_custom", ""))
+        raw_source = str(cfg_get(values, section, "tools_source", "") or "").strip().lower()
+        raw_mode = str(cfg_get(values, section, "tools_mode", "") or "").strip().lower()
+        if raw_mode in MODES:
+            mode = raw_mode
+        else:
+            mode = MODE_CUSTOM if raw_tier == "custom" else MODE_STANDARD
+        raw_trust = str(cfg_get(values, section, "trust", "") or "").strip().lower()
+        dims = {
+            "source": raw_source if raw_source in SOURCES else SOURCE_TLH,
+            "mode": mode,
+            "tier": tier,
+            "trust": legacy_trust_id(raw_trust or "standard"),
+            "permission": _card_tool_level(values, section),
+            "custom_tools": list(custom),
+            "mcp_tools": parse_names(cfg_get(values, section, "tools_mcp", "")),
+        }
+        surface = resolve_tool_surface(dims, dims["permission"], surface_records())
+        meta_names = set(surface.meta_names)
+        allowed = [name for name in surface.tool_names if name not in meta_names]
+        return {
+            "tools_tier": tier,
+            "tools_tier_explicit": explicit,
+            "tools_tier_suggested": suggested,
+            "tools_custom": list(custom),
+            "tools_allowed": allowed,
+            "tool_dims": dims,
+        }
     explicit = raw_tier in TOOL_TIERS
     tier = raw_tier if explicit else suggested
     custom = normalize_custom_tools(cfg_get(values, section, "tools_custom", ""))

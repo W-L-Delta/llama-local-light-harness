@@ -244,29 +244,6 @@ class SessionSinkCase(unittest.TestCase):
 
 
 class HelperCase(unittest.TestCase):
-    def test_path_sep(self):
-        self.assertEqual(cli._path_sep("D:/ws"), "\\")
-        self.assertEqual(cli._path_sep("D:\\ws"), "\\")
-        self.assertEqual(cli._path_sep("/home/me"), "/")
-
-    def test_listing_dirs_first_and_separator(self):
-        import tempfile
-
-        with tempfile.TemporaryDirectory() as tmp:
-            Path(tmp, "b.txt").write_text("x", encoding="utf-8")
-            Path(tmp, "a_dir").mkdir()
-            from agent.prompt import PromptInput
-
-            text = cli._listing(PromptInput(workspace_folder=tmp, include_listing=True))
-            self.assertTrue(text.startswith("a_dir"))
-            self.assertIn("b.txt", text)
-            self.assertEqual(text.splitlines()[-1], "b.txt")
-
-    def test_listing_skipped_when_disabled(self):
-        from agent.prompt import PromptInput
-
-        self.assertEqual(cli._listing(PromptInput(workspace_folder="D:/ws")), "")
-
     def test_thinking_kwargs(self):
         self.assertIsNone(cli._kwargs_from_card({"thinking": "auto", "thinking_kwarg": "enable_thinking"}))
         self.assertIsNone(cli._kwargs_from_card({"thinking": "high", "thinking_kwarg": ""}))

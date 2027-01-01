@@ -13,6 +13,8 @@ from __future__ import annotations
 import os
 
 from core.platform import IS_WIN
+from core.tool_parallel import catalog_parallel_attr
+from core.tool_surface import MODE_CODE, MODE_OFFICE, MODE_STANDARD, SOURCE_TLH
 from tools_catalog_extra import EXTRA_DESC_EN, EXTRA_TOOL_KINDS, EXTRA_TOOLS
 
 LEVELS = {"off": 0, "read": 1, "write": 2, "full": 3}
@@ -96,7 +98,7 @@ TOOLS = [
         "name": "write_file",
         "level": "write",
         "approval": True,
-        "desc": "写入文件：默认覆盖；append=true 时追加到末尾（长文分章写用这个，需要批准；写后返回行数与字节数）",
+        "desc": "写入文件：默认覆盖；append=true 时追加到末尾（需要批准；写后返回行数与字节数）",
         "params": {
             "type": "object",
             "properties": {
@@ -400,6 +402,65 @@ TIER_TOOLS = {
     "tier3": frozenset(BY_NAME) - META_TOOLS,
 }
 
+# 五维用途标签：mode → 最低能力档（1..3），对齐系统重构设计 §4/§5。
+# 只覆盖现有目录里能对应上的工具；设计新增但尚未实现的工具不列。旧 ``grep``
+# 待与 ``search_codebase`` 合并为 ``search_text``，暂不进入新卡内置模式面，
+# 只保留在旧卡兼容面（custom_tools 勾选）里。``search_codebase`` 暂代
+# ``search_text`` 的位置，语义映射记录在 docs/CONFIG.md。
+TOOL_TAGS = {
+    "list_dir": {MODE_STANDARD: 1, MODE_OFFICE: 1, MODE_CODE: 1},
+    "read_file": {MODE_STANDARD: 1, MODE_OFFICE: 1, MODE_CODE: 1},
+    "write_file": {MODE_STANDARD: 1, MODE_OFFICE: 1, MODE_CODE: 1},
+    "edit_file": {MODE_STANDARD: 2, MODE_OFFICE: 2, MODE_CODE: 1},
+    "apply_patch": {MODE_STANDARD: 3, MODE_CODE: 2},
+    "delete_file": {MODE_STANDARD: 3, MODE_OFFICE: 3, MODE_CODE: 3},
+    "move_file": {MODE_STANDARD: 3, MODE_OFFICE: 3, MODE_CODE: 2},
+    "glob": {MODE_STANDARD: 2, MODE_OFFICE: 2, MODE_CODE: 2},
+    "search_codebase": {MODE_STANDARD: 2, MODE_OFFICE: 2, MODE_CODE: 2},
+    "list_checkpoints": {MODE_STANDARD: 2, MODE_OFFICE: 2, MODE_CODE: 1},
+    "undo": {MODE_STANDARD: 2, MODE_OFFICE: 2, MODE_CODE: 1},
+    "diff_view": {MODE_STANDARD: 3, MODE_OFFICE: 3, MODE_CODE: 3},
+    "template": {MODE_CODE: 3},
+    "run_command": {MODE_STANDARD: 3, MODE_CODE: 1},
+    "run_python": {MODE_STANDARD: 3, MODE_CODE: 3},
+    "run_tests": {MODE_CODE: 2},
+    "run_in_background": {MODE_CODE: 3},
+    "read_output": {MODE_CODE: 3},
+    "stop_background": {MODE_CODE: 3},
+    "list_jobs": {MODE_CODE: 3},
+    "env_info": {MODE_CODE: 3},
+    "watch": {MODE_CODE: 3},
+    "web_search": {MODE_STANDARD: 1, MODE_OFFICE: 2, MODE_CODE: 3},
+    "web_fetch": {MODE_STANDARD: 1, MODE_OFFICE: 2, MODE_CODE: 3},
+    "download_file": {MODE_STANDARD: 2},
+    "http_request": {MODE_STANDARD: 3, MODE_CODE: 3},
+    "view_image": {MODE_STANDARD: 1, MODE_OFFICE: 2, MODE_CODE: 3},
+    "ask_user": {MODE_STANDARD: 1, MODE_OFFICE: 1, MODE_CODE: 1},
+    "todo_write": {MODE_STANDARD: 2, MODE_CODE: 2},
+    "notify": {MODE_STANDARD: 3},
+    "schedule": {MODE_STANDARD: 3},
+    "get_time": {MODE_STANDARD: 1},
+    "system_info": {MODE_STANDARD: 2},
+}
+
+
+def surface_records() -> list[dict]:
+    """五维解析用的精简目录记录（name/source/level/tags/meta）。"""
+    out = []
+    for t in TOOLS:
+        record = {
+            "name": t["name"],
+            "source": SOURCE_TLH,
+            "level": t["level"],
+            "meta": bool(t.get("meta")),
+            "parallel": catalog_parallel_attr(t["name"]),
+        }
+        tags = TOOL_TAGS.get(t["name"])
+        if tags:
+            record["tags"] = dict(tags)
+        out.append(record)
+    return out
+
 
 def normalize_custom_tools(raw) -> tuple[str, ...]:
     """把配置/请求里的自定义工具名单归一成目录顺序、去重、只保留已知能力工具。"""
@@ -525,6 +586,9 @@ def catalog(level: str) -> list[dict]:
     cur = level_of(level)
     return [{
         "name": t["name"],
+        "source": SOURCE_TLH,
+        "tags": dict(TOOL_TAGS.get(t["name"]) or {}),
+        "parallel": catalog_parallel_attr(t["name"]),
         "kind": TOOL_KIND.get(t["name"], "other"),
         "level": t["level"],
         "approval": t["approval"],

@@ -13,7 +13,7 @@
 //   node scripts/dev/record_prompt_fixtures.cjs --check  # 只校验现有 fixture 是否仍与 JS 一致
 //
 // 约束：
-//   - **不碰 DOM、不联网、不读会话文件**：buildSystem 依赖的 dirListing 走桩 apiGet。
+//   - **不碰 DOM、不联网、不读会话文件**：只加载纯函数模块并直接调用 buildSystem。
 //   - 输出必须确定性：不含时间戳、不含随机 id、键序固定、2 空格缩进 + 末尾换行。
 //   - 不改生产代码；只读 web/assets/chat/*.js。
 
@@ -31,11 +31,12 @@ const CHECK_ONLY = process.argv.includes("--check");
 const read = (name) => fs.readFileSync(path.join(CHAT, name), "utf8");
 
 // ---------------- 沙箱 ----------------
-// send.js 顶层不碰 DOM（只有 let/函数声明/window 导出），所以裸 vm 就能加载；
-// 这里仍给一个最小 document/navigator，是为了将来误加载别的模块时不至于立刻炸。
+// send.js 顶层只做轻量的灯箱可访问性初始化：这里给返回 null 的 $ 与最小 document 桩，
+// 不碰真实 DOM。
 function makeCtx() {
   const ctx = {
     window: {},
+    $: () => null,
     // 聊天模块的 UI 文案走 I18N.t()；录制 golden 时保持中文原文，
     // 但要像真实 I18N.t 一样替换 {变量}（否则 toApiMessage 的失败/中断提示会把 {msg} 写进 golden）。
     I18N: {
@@ -66,9 +67,10 @@ function makeCtx() {
     },
   };
   vm.createContext(ctx);
-  // 加载顺序照 chat.html：pure → render-msg → send。
-  // 三个模块的顶层都只有声明与 window 导出（不碰 DOM），所以裸 vm 就能跑。
+  // 照 main.js 的模块顺序加载所需部分：pure → render-meta → render-msg → send。
+  // toApiMessage 已从 render-msg.js 拆到 render-meta.js。
   vm.runInContext(read("pure.js"), ctx, { filename: "pure.js" });
+  vm.runInContext(read("render-meta.js"), ctx, { filename: "render-meta.js" });
   vm.runInContext(read("render-msg.js"), ctx, { filename: "render-msg.js" });
   vm.runInContext(read("send.js"), ctx, { filename: "send.js" });
   hoist(ctx);   // pure.js 的 systemOverride 等是 buildSystem 的自由变量，靠这一步提升成全局
@@ -97,7 +99,6 @@ function installState(ctx, c) {
     workspaces: [{
       id: "w1",
       folder: c.workspace_folder || "",
-      includeListing: !!c.include_listing,
     }],
     activeWs: "w1",
     activeConv: "c1",
@@ -111,44 +112,15 @@ function installState(ctx, c) {
     max_rounds: 8,
     workspace_note: c.workspace_note || "",
   };
-  ctx.window.listingCache = { path: "", at: 0, text: "" };  // 20s 缓存会串用例，必须重置
-  ctx.apiGet = async () => listingResponse(c);
-}
-
-// apiGet 的桩：模拟 GET /api/fs 的正常返回 / 回落 / 报错三种形状（见 send.js:18 的判定）
-function listingResponse(c) {
-  if (c.listing === "entries") {
-    return {
-      path: c.workspace_folder,
-      exists: true,
-      entries: [
-        { name: "docs", dir: true },
-        { name: "src", dir: true },
-        { name: "README.md", dir: false },
-        { name: "notes.txt", dir: false },
-      ],
-    };
-  }
-  if (c.listing === "fell_back") return { path: "D:/somewhere/else", fell_back: true, entries: [{ name: "x", dir: false }] };
-  if (c.listing === "error") return { error: "boom", entries: [] };
-  return { path: c.workspace_folder, exists: true, entries: [] };
 }
 
 // ---------------- 采集 ----------------
 async function recordSystem(ctx, scenario) {
   const c = scenario.input;
   installState(ctx, c);
-  // 目录清单文本是 prompt.py 的**输入**（纯函数不能做 IO），所以这里先把它取出来记进 fixture。
-  // 必须排在 buildSystem 之前：buildSystem 内部会再调一次 dirListing，命中同一份 20s 缓存。
-  // `listing` 只是录制器用来选桩返回的开关，不属于 prompt.py 的输入，落盘前删掉。
-  const listingText = (c.workspace_folder && c.include_listing)
-    ? await ctx.window.dirListing(c.workspace_folder)
-    : "";
   const system = await ctx.window.buildSystem(false);
-  const input = Object.assign({}, c, { dir_listing: listingText });
-  delete input.listing;
   return {
-    input,
+    input: Object.assign({}, c),
     expect: { system },
   };
 }
@@ -193,22 +165,17 @@ const BASE = {
   user_system: "",
   perm: "read",
   workspace_folder: "",
-  include_listing: false,
-  listing: "entries",
   workspace_note: "",
   sys_override: false,
   sys_override_text: "",
 };
 const mk = (over) => Object.assign({}, BASE, over);
 
-// 目录相关的 6 种形态（对应 buildSystem 里 if (w.folder) / else if (workspace_note) 的分支）
+// 工作区备注的 3 种形态（对应 buildSystem 里 !w.folder 与 workspace_note 的分支）
 const WORKSPACE_VARIANTS = [
   { name: "no-folder-no-note", patch: { workspace_folder: "", workspace_note: "" } },
   { name: "no-folder-with-note", patch: { workspace_folder: "", workspace_note: "配置里的工作区不存在或不可访问：D:/nope" } },
-  { name: "folder-no-listing", patch: { workspace_folder: "D:/w", include_listing: false, workspace_note: "这段备注在有 folder 时必须被忽略" } },
-  { name: "folder-listing", patch: { workspace_folder: "D:/w", include_listing: true, listing: "entries" } },
-  { name: "folder-empty-listing", patch: { workspace_folder: "D:/w", include_listing: true, listing: "empty" } },
-  { name: "folder-listing-fell-back", patch: { workspace_folder: "D:/w", include_listing: true, listing: "fell_back" } },
+  { name: "folder-with-note", patch: { workspace_folder: "D:/w", workspace_note: "这段备注在有 folder 时必须被忽略" } },
 ];
 
 function buildSystemSuites() {
@@ -252,7 +219,6 @@ function buildSystemSuites() {
           model_prompt: "你是助手。",
           user_system: "回答尽量简短。",
           workspace_folder: "D:/w",
-          include_listing: true,
         }, v.patch, { perm })),
       });
     }

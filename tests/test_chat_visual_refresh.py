@@ -136,9 +136,12 @@ class SidebarRefreshTest(unittest.TestCase):
         self.assertNotIn("chipListing", read("render-sidebar.js") + read("events.js") + read("settings.js"))
         runtime = (ROOT / "panel" / "agent" / "runtime.py").read_text(encoding="utf-8")
         view = (ROOT / "panel" / "agent" / "view.py").read_text(encoding="utf-8")
-        self.assertIn("include_listing=False,", runtime)
-        self.assertIn("include_listing=False,", view)
-        self.assertNotIn("listing_text(prompt_input)", runtime)
+        send = read("send.js")
+        self.assertNotIn("include_listing", runtime + view)
+        self.assertNotIn("listing_text", runtime)
+        self.assertNotIn("dirListing", send)
+        self.assertNotIn("includeListing", send)
+        self.assertNotIn("listingCache", send)
 
     def test_conversation_preview_and_relative_time(self):
         src = read("render-sidebar.js")

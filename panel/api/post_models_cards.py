@@ -8,8 +8,10 @@ from core.drafthead import (DRAFT_TYPES, default_draft_n_max,
                             looks_like_draft_head_name)
 from core.engram import validate_external
 from core.paths import normalize_raw
+from core.tool_surface import TIER_IDS
 from trust import DEFAULT_LIMITS
-from tools_catalog import TOOL_TIERS, normalize_custom_tools
+from tools_catalog import LEVELS, TOOL_TIERS, normalize_custom_tools
+from tool_surface_admin import apply_surface_fields
 
 def _mmproj_warnings(model_path: Path, mm_path: Path, A, label: str) -> list[str]:
     """读模型/投影的 GGUF 元数据并比对维度；名字/维度问题只作为警告返回。"""
@@ -315,9 +317,30 @@ def post_7_models_new(h, path, payload, A):
         trust_level = suggestion["level"]
     # 工具等级：建卡时按模型能力给推荐默认，之后操作者可在控制台随时修改。
     raw_tier = str(payload.get("tools_tier") or "").strip().lower()
-    tools_tier = raw_tier if raw_tier in TOOL_TIERS else str(suggestion.get("tools_tier") or "tier2")
-    if tools_tier not in TOOL_TIERS:
-        tools_tier = "tier2"
+    new_schema = bool(str(payload.get("tools_source") or "").strip()
+                      or str(payload.get("tools_mode") or "").strip())
+    surface_update = {}
+    tools_level = ""
+    surface_mode = ""
+    if new_schema:
+        candidate = dict(payload)
+        candidate["tools_source"] = str(payload.get("tools_source") or "tlh").strip().lower()
+        candidate["tools_mode"] = str(payload.get("tools_mode") or "standard").strip().lower()
+        surface_mode = candidate["tools_mode"]
+        try:
+            apply_surface_fields(candidate, surface_update)
+        except ValueError as exc:
+            return h._error(str(exc), 400)
+        tools_tier = raw_tier if raw_tier in TIER_IDS else str(suggestion.get("tools_tier") or "tier2")
+        if tools_tier not in TIER_IDS:
+            tools_tier = "tier2"
+        tools_level = str(payload.get("tools_level") or "").strip().lower() or "off"
+        if tools_level not in LEVELS:
+            return h._error("工具权限只能是 off / read / write / full", 400)
+    else:
+        tools_tier = raw_tier if raw_tier in TOOL_TIERS else str(suggestion.get("tools_tier") or "tier2")
+        if tools_tier not in TOOL_TIERS:
+            tools_tier = "tier2"
     updates = {
         "model": {key: norm},
         "server": {"alias_" + key: label or key},
@@ -331,7 +354,13 @@ def post_7_models_new(h, path, payload, A):
             "tools_tier": tools_tier,
         },
     }
-    if tools_tier == "custom" or "tools_custom" in payload:
+    if new_schema:
+        updates[key].update(surface_update)
+        updates[key]["tools_level"] = tools_level
+    if new_schema and (surface_mode == "custom" or "tools_custom" in payload):
+        updates[key]["tools_custom"] = ",".join(
+            normalize_custom_tools(payload.get("tools_custom")))
+    elif not new_schema and (tools_tier == "custom" or "tools_custom" in payload):
         updates[key]["tools_custom"] = ",".join(
             normalize_custom_tools(payload.get("tools_custom")))
     # MoE 新卡默认把专家放内存：否则 8G 级显卡全层上卡会在 Linux 直接启动失败，

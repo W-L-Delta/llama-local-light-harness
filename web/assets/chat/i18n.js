@@ -87,8 +87,8 @@ I18N.register({
   "填入当前 buildSystem 输出": "Fill with current buildSystem output",
   "当前 buildSystem 输出为空": "Current buildSystem output is empty",
   "生成失败：{msg}": "Failed to generate: {msg}",
-  "警告：开启接管后，工作区说明、工具与长文分章等内置提示都会被替换；文件工具可能找不到路径或行为异常。": "Warning: overriding buildSystem replaces the built-in workspace note, tool guidance and long-form instructions; file tools may not find paths or may misbehave.",
-  "警告：接管 buildSystem 会跳过工作区、工具和长文分章等内置提示，文件工具可能找不到路径或行为异常。\n\n确定保存？": "Warning: overriding buildSystem skips the built-in workspace, tool and long-form instructions; file tools may not find paths or may misbehave.\n\nSave anyway?",
+  "警告：开启接管后，工作区说明、工具等内置提示都会被替换；文件工具可能找不到路径或行为异常。": "Warning: overriding buildSystem replaces the built-in workspace note, tool guidance and other instructions; file tools may not find paths or may misbehave.",
+  "警告：接管 buildSystem 会跳过工作区、工具等内置提示，文件工具可能找不到路径或行为异常。\n\n确定保存？": "Warning: overriding buildSystem skips the built-in workspace, tool and other instructions; file tools may not find paths or may misbehave.\n\nSave anyway?",
   "工具定义": "Tool definitions",
   "对话消息": "Conversation messages",
   "数字为估算；整段请求的实际用量以「用量条」里的 prompt 为准":
@@ -345,8 +345,6 @@ I18N.register({
   "会话冲突": "Conversation conflict",
   "会话名称": "Conversation name",
   "修改总工作区失败：{msg}": "Failed to change the total workspace: {msg}",
-  "写长文（小说、报告等）请分章：先用 write_file 写第一章，之后用 write_file 的 append=true 追加后续章节，不要一次写完整篇。":
-    "For long-form writing (novels, reports, etc.), write chapter by chapter: use write_file for the first chapter, then append subsequent chapters with write_file's append=true; do not write the whole piece at once.",
   "列目录失败": "Failed to list the directory",
   "创建默认工作区失败：{msg}": "Failed to create the default workspace: {msg}",
   "另一个窗口更新了会话，已重新加载": "Another window updated this conversation; reloaded",
@@ -356,8 +354,6 @@ I18N.register({
   "工作区名称": "Workspace name",
   "已从服务端加载": "Loaded from the server",
   "已保存 · {time}": "Saved · {time}",
-  "已写入文件的内容不会保留在对话上下文里；需要引用前面章节时，用 read_file 读回相关部分。":
-    "Content already written to files is not kept in the conversation context; when you need to quote earlier chapters, use read_file to reload the relevant parts.",
   "已创建服务端会话文件": "Server conversation file created",
   "已压缩前 {n} 条消息（{chars} 字）": "Compressed the first {n} messages ({chars} characters)",
   "已复制到「{name}」": "Copied to “{name}”",
@@ -382,8 +378,6 @@ I18N.register({
   "留空则恢复为「新会话」，下次发消息会自动取首条内容命名。":
     "Leave blank to restore “New conversation”; the next message will name it from its first line.",
   "目录不存在，默认不迁移": "Directory does not exist; not migrated by default",
-  "目录内容（顶层，最多 80 项；仅供定位文件，不要主动罗列）：":
-    "Directory contents (top level, up to 80 entries; for locating files only, do not list them proactively):",
   "目标工作区已有同一会话，已取消": "The target workspace already has this conversation; cancelled",
   "正在执行任务": "Working on a task",
   "找不到这个会话": "Conversation not found",

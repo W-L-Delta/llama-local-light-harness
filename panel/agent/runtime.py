@@ -12,7 +12,6 @@ CLI（阶段 1）和 HTTP API（阶段 2）需要的东西完全一样：会话�
 from __future__ import annotations
 
 import json
-import os
 from dataclasses import replace
 from typing import Any, Mapping, Sequence
 
@@ -22,7 +21,6 @@ from agent.executor import Executor
 from agent.prompt import PromptInput
 from agent.transport import HttpTransport
 from agent.view import SessionView
-from core.sandbox.contract import SANDBOX_TMP_PREFIX
 
 DEFAULT_BASE = "http://127.0.0.1:8080"
 
@@ -298,7 +296,7 @@ def runtime_vision(view: SessionView) -> bool:
 
 
 def prompt_input_for(view: SessionView, lang: str = "zh") -> PromptInput:
-    """会话设置 + 模型卡提示词 → `PromptInput`（目录清单功能已删除，不再自动注入）。"""
+    """会话设置 + 模型卡提示词 → `PromptInput`（不注入目录清单）。"""
     settings, model_prompt = _settings_and_prompt(view)
     return PromptInput(
         lang=str(lang or "zh"),
@@ -306,8 +304,6 @@ def prompt_input_for(view: SessionView, lang: str = "zh") -> PromptInput:
         user_system=str(settings.get("system") or ""),
         perm=view.perm,
         workspace_folder=view.workspace_folder,
-        include_listing=False,
-        dir_listing="",
         workspace_note=view.workspace_note,
         sys_override=bool(settings.get("sysOverride")),
         sys_override_text=str(settings.get("sysOverrideText") or ""),
@@ -328,31 +324,6 @@ def _settings_and_prompt(view: SessionView) -> tuple[Mapping[str, Any], str]:
     except Exception:  # noqa: BLE001 - 卡读不出来就当没有模型提示词
         prompt = ""
     return settings, prompt
-
-
-def listing_text(prompt_input: PromptInput) -> str:
-    """`send.js:13` dirListing() 的等价实现：目录在前、文件在后，各取前 40 项。"""
-    if not prompt_input.workspace_folder or not prompt_input.include_listing:
-        return ""
-    folder = prompt_input.workspace_folder
-    try:
-        with os.scandir(folder) as it:
-            entries = [e for e in it if not e.name.startswith(SANDBOX_TMP_PREFIX)]
-    except OSError:
-        return ""
-    # 与浏览器不同，这里排序后再切：/api/fs 返回的是稳定顺序，scandir 不是
-    dirs = sorted(e.name for e in entries if e.is_dir())
-    files = sorted(e.name for e in entries if not e.is_dir())
-    sep = path_sep(folder)
-    return "\n".join([n + sep for n in dirs[:40]] + files[:40])
-
-
-def path_sep(path: str) -> str:
-    """Windows 用反斜杠、POSIX 用斜杠（与 `send.js:8` localPathSep 同口径）。"""
-    text = str(path or "")
-    if len(text) >= 2 and text[1] == ":" and text[0].isalpha():
-        return "\\"
-    return "\\" if "\\" in text else "/"
 
 
 # ---------------------------------------------------------------- 请求

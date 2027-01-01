@@ -84,7 +84,7 @@ class BuildSystemOverrideTest(unittest.TestCase):
         for zh in ("buildSystem（高级）", "完全接管 buildSystem",
                    "填入当前 buildSystem 输出", "当前 buildSystem 输出为空",
                    "未勾选时这里显示的是当前 buildSystem 预览，修改不会生效；勾选「完全接管」后以它为基础改写。",
-                   "警告：接管 buildSystem 会跳过工作区、工具和长文分章等内置提示，文件工具可能找不到路径或行为异常。\\n\\n确定保存？"):
+                   "警告：接管 buildSystem 会跳过工作区、工具等内置提示，文件工具可能找不到路径或行为异常。\\n\\n确定保存？"):
             self.assertIn('"%s"' % zh, I18N, zh)
 
     def test_bubble_disables_synthetic_bold_and_uses_geometric_precision(self):

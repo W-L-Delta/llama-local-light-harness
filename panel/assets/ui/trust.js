@@ -277,6 +277,7 @@
       toolsHint.title = T("只对这张卡生效；权限上限是硬闸门，工具档位只决定给模型看哪些工具。");
     }
     renderTierSection(m);
+    if (typeof renderToolSurface === "function") renderToolSurface(m);
     const roundsEl = $("#maxRounds");
     if (roundsEl && document.activeElement !== roundsEl) {
       const r = Number(state.data && state.data.maxRounds);
