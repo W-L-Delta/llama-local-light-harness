@@ -278,3 +278,126 @@
       if (el) TLSelect.enhance(el);
     });
   }
+
+  // ---------------- 新建模型卡弹窗的五维字段 ----------------
+  let nmSurfaceTierTouched = false;
+
+  function applyNewCardTierSuggestion(tier) {
+    if (TS_TIER_IDS.indexOf(String(tier || "")) < 0) return;
+    const sel = document.querySelector("#nmTsTier");
+    if (!sel) return;
+    if (!nmSurfaceTierTouched) sel.value = tier;
+    const hint = document.querySelector("#nmTsTierHint");
+    if (hint) {
+      const label = { tier1: "档 1", tier2: "档 2", tier3: "档 3" }[sel.value] || sel.value;
+      hint.textContent = nmSurfaceTierTouched
+        ? T("已手动选择；建卡后可在左栏「信任与权限」调整")
+        : T("自动推荐：{label}；建卡后可在左栏「信任与权限」调整", { label: T(label) });
+    }
+    if (window.TLSelect && typeof TLSelect.sync === "function") TLSelect.sync(sel);
+  }
+
+  function initNewCardSurface(mask, trustCtl) {
+    const box = mask && mask.querySelector("#nmSurfaceBox");
+    if (!box) {
+      return {
+        source: () => "tlh", mode: () => "standard", tier: () => "tier2",
+        permission: () => "off", customTools: () => [], mcpTools: () => "",
+      };
+    }
+    const names = tsAllToolNames();
+    box.innerHTML = `
+      <div class="hint" style="margin:6px 0 2px">${esc(T("五维工具面"))}</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <label style="flex:1">${esc(T("来源"))}
+          <select id="nmTsSource" style="width:100%;margin-top:0">
+            <option value="tlh">${esc(T("TLH 内置与自定义工具"))}</option>
+            <option value="mcp">${esc(T("MCP 工具"))}</option>
+          </select>
+        </label>
+        <label style="flex:1">${esc(T("用途包"))}
+          <select id="nmTsMode" style="width:100%;margin-top:0">
+            <option value="standard">${esc(T("标准（通用）"))}</option>
+            <option value="office">${esc(T("办公"))}</option>
+            <option value="code">${esc(T("代码"))}</option>
+            <option value="custom">${esc(T("自定义"))}</option>
+          </select>
+        </label>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <label style="flex:1">${esc(T("能力档"))}
+          <select id="nmTsTier" style="width:100%;margin-top:0">
+            <option value="tier1">${esc(T("档 1"))}</option>
+            <option value="tier2">${esc(T("档 2"))}</option>
+            <option value="tier3">${esc(T("档 3"))}</option>
+          </select>
+        </label>
+        <label style="flex:1">${esc(T("权限上限"))}
+          <select id="nmTsLevel" style="width:100%;margin-top:0">
+            <option value="off">${esc(T("关闭"))}</option>
+            <option value="read">${esc(T("只读"))}</option>
+            <option value="write">${esc(T("可写"))}</option>
+            <option value="full">${esc(T("可执行"))}</option>
+          </select>
+        </label>
+      </div>
+      <div class="hint" id="nmTsTierHint" style="margin:-4px 0 2px"></div>
+      <div class="hint" style="margin:-4px 0 2px">${esc(T("新卡默认权限为「关闭」；需要显式选择后才能使用工具。"))}</div>
+      <div id="nmTsCustomBox" style="display:none">
+        <div class="hint">${esc(T("自定义工具清单"))}</div>
+        <div id="nmTsCustomTools" style="display:grid;grid-template-columns:repeat(3,minmax(90px,1fr));gap:4px 8px;margin:4px 0;max-height:160px;overflow:auto"></div>
+      </div>
+      <div id="nmTsMcpBox" style="display:none">
+        <label>${esc(T("MCP 工具名（逗号分隔；当前无 MCP 目录）"))}
+          <input id="nmTsMcpTools" type="text" placeholder="mcp_tool_a, mcp_tool_b" style="width:100%">
+        </label>
+        <div class="hint">${esc(T("当前没有 MCP 工具目录：MCP 来源会解析为空，直到后续批次接入 MCP 注册表。"))}</div>
+      </div>`;
+    const src = box.querySelector("#nmTsSource");
+    const mode = box.querySelector("#nmTsMode");
+    const tier = box.querySelector("#nmTsTier");
+    const level = box.querySelector("#nmTsLevel");
+    const customBox = box.querySelector("#nmTsCustomBox");
+    const customTools = box.querySelector("#nmTsCustomTools");
+    const mcpBox = box.querySelector("#nmTsMcpBox");
+    const mcpInput = box.querySelector("#nmTsMcpTools");
+    const tierHint = box.querySelector("#nmTsTierHint");
+    customTools.innerHTML = names.map((name) => '<label style="display:flex;gap:5px;align-items:center;font-size:12px">'
+      + '<input type="checkbox" data-nm-ts-tool="' + esc(name) + '"><span>' + esc(name) + "</span></label>").join("");
+    nmSurfaceTierTouched = false;
+    tier.value = (trustCtl && TS_TIER_IDS.indexOf(String(trustCtl.autoTier || "")) >= 0)
+      ? trustCtl.autoTier : "tier2";
+    const sync = () => {
+      const isMcp = src.value === "mcp";
+      const isCustom = mode.value === "custom";
+      mode.disabled = isMcp;
+      tier.disabled = isMcp || isCustom;
+      customBox.style.display = !isMcp && isCustom ? "block" : "none";
+      mcpBox.style.display = isMcp ? "block" : "none";
+      const label = { tier1: "档 1", tier2: "档 2", tier3: "档 3" }[tier.value] || tier.value;
+      if (tierHint) {
+        tierHint.textContent = nmSurfaceTierTouched
+          ? T("已手动选择；建卡后可在左栏「信任与权限」调整")
+          : T("自动推荐：{label}；建卡后可在左栏「信任与权限」调整", { label: T(label) });
+      }
+      if (window.TLSelect && typeof TLSelect.sync === "function") {
+        [src, mode, tier, level].forEach((el) => { if (el) TLSelect.sync(el); });
+      }
+    };
+    src.addEventListener("change", sync);
+    mode.addEventListener("change", sync);
+    tier.addEventListener("change", () => { nmSurfaceTierTouched = true; sync(); });
+    if (window.TLSelect) {
+      [src, mode, tier, level].forEach((el) => { if (el) TLSelect.enhance(el); });
+    }
+    sync();
+    return {
+      source: () => src.value,
+      mode: () => mode.value,
+      tier: () => tier.value,
+      permission: () => level.value,
+      customTools: () => Array.from(customTools.querySelectorAll("input[data-nm-ts-tool]"))
+        .filter((el) => el.checked).map((el) => el.dataset.nmTsTool),
+      mcpTools: () => mcpInput.value,
+    };
+  }

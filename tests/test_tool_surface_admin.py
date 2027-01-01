@@ -1,6 +1,10 @@
 # -*- coding: utf-8 -*-
 """五维工具面的保存接口、预览接口与控制台 UI 静态守卫。"""
 import sys
+import os
+import re
+import shutil
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -9,7 +13,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "panel"))
 
 import ctl  # noqa: E402
+import models  # noqa: E402
 import tool_surface_admin as admin  # noqa: E402
+from api import post_models  # noqa: E402
 
 
 class ApplySurfaceFieldsTest(unittest.TestCase):
@@ -207,6 +213,136 @@ class SurfaceUiStaticTest(unittest.TestCase):
     def test_preview_route_registered(self):
         from api import post_sys
         self.assertIn("/api/trust/preview", post_sys.ROUTES)
+
+
+class _H:
+    def _error(self, msg, code=400):
+        return "error", msg, code
+
+    def _json(self, body, code=200):
+        return "json", body, code
+
+
+class NewCardSurfaceApiTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="new-card-surface-"))
+        self.addCleanup(lambda: shutil.rmtree(self.tmp, ignore_errors=True))
+        self.model = self.tmp / "Qwen-10B-Q4_K_M.gguf"
+        self.model.write_bytes(b"x")
+        self.updates = []
+        self.logs = []
+        self.h = _H()
+
+    def _A(self):
+        updates, logs, tmp = self.updates, self.logs, self.tmp
+
+        class A:
+            ROLE_KEY_RE = re.compile(r"^[a-z0-9_]{2,32}$")
+            RESERVED_SECTIONS = set()
+            TRUST_LEVELS = ("conservative", "standard", "lenient", "custom")
+            TRUST_ASK_MODES = ("always", "kind", "risk", "never")
+            os = os
+            ROOT = tmp
+            as_int = staticmethod(models.as_int)
+            parse_conf = staticmethod(lambda: {})
+            all_roles = staticmethod(lambda values: {"base": {}})
+            resolve_path = staticmethod(lambda rel: Path(rel))
+            split_of = staticmethod(models.split_of)
+            trust_from_file = staticmethod(
+                lambda rel: {"level": "standard", "tools_tier": "tier2"})
+            backup_conf = staticmethod(lambda: None)
+            update_conf = staticmethod(lambda upd: updates.append(upd))
+            log = staticmethod(lambda msg: logs.append(msg))
+            gguf_meta = staticmethod(lambda path: {})
+
+        return A
+
+    def _post(self, payload):
+        return post_models.post_7_models_new(self.h, "/api/models/new", payload, self._A())
+
+    def test_new_card_saves_five_dimension_fields(self):
+        out = self._post({
+            "key": "qwen4", "label": "Qwen4", "file": str(self.model),
+            "tools_source": "tlh", "tools_mode": "code", "tools_tier": "tier2",
+            "tools_level": "read", "tools_custom": ["read_file", "bogus"],
+            "tools_mcp": "mcp_a, mcp_b",
+        })
+        self.assertEqual(out[0], "json", out)
+        card = self.updates[-1]["qwen4"]
+        self.assertEqual(card["tools_source"], "tlh")
+        self.assertEqual(card["tools_mode"], "code")
+        self.assertEqual(card["tools_tier"], "tier2")
+        self.assertEqual(card["tools_level"], "read")
+        self.assertEqual(card["tools_custom"], "read_file")
+        self.assertEqual(card["tools_mcp"], "mcp_a,mcp_b")
+
+    def test_new_card_defaults_source_tlh_permission_off(self):
+        out = self._post({
+            "key": "qwen4", "file": str(self.model),
+            "tools_mode": "standard", "tools_tier": "tier1",
+        })
+        self.assertEqual(out[0], "json", out)
+        card = self.updates[-1]["qwen4"]
+        self.assertEqual(card["tools_source"], "tlh")
+        self.assertEqual(card["tools_mode"], "standard")
+        self.assertEqual(card["tools_tier"], "tier1")
+        self.assertEqual(card["tools_level"], "off")
+
+    def test_new_card_custom_mode_keeps_known_tools(self):
+        out = self._post({
+            "key": "qwen4", "file": str(self.model),
+            "tools_source": "tlh", "tools_mode": "custom", "tools_tier": "tier1",
+            "tools_level": "write", "tools_custom": ["todo_write", "bogus", "read_file"],
+        })
+        self.assertEqual(out[0], "json", out)
+        card = self.updates[-1]["qwen4"]
+        self.assertEqual(card["tools_mode"], "custom")
+        self.assertEqual(card["tools_custom"], "read_file,todo_write")
+        self.assertEqual(card["tools_level"], "write")
+
+    def test_new_card_rejects_invalid_surface_fields(self):
+        bad_payloads = (
+            {"tools_source": "pi"},
+            {"tools_mode": "research"},
+            {"tools_mode": "standard", "tools_tier": "custom"},
+            {"tools_mode": "standard", "tools_level": "root"},
+            {"tools_mode": "standard", "tools_mcp": "x" * 200},
+        )
+        for extra in bad_payloads:
+            with self.subTest(extra=extra):
+                out = self._post(dict({
+                    "key": "qwen4", "file": str(self.model),
+                }, **extra))
+                self.assertEqual(out[0], "error", out)
+                self.assertEqual(self.updates, [])
+
+    def test_old_payload_stays_legacy(self):
+        out = self._post({
+            "key": "qwen4", "file": str(self.model),
+            "tools_tier": "custom", "tools_custom": ["read_file"],
+        })
+        self.assertEqual(out[0], "json", out)
+        card = self.updates[-1]["qwen4"]
+        self.assertEqual(card["tools_tier"], "custom")
+        self.assertEqual(card["tools_custom"], "read_file")
+        self.assertNotIn("tools_source", card)
+        self.assertNotIn("tools_mode", card)
+        self.assertNotIn("tools_level", card)
+
+    def test_new_card_modal_ui_wiring(self):
+        render = (ROOT / "panel" / "assets" / "ui" / "render-card.js").read_text(encoding="utf-8")
+        trust_new = (ROOT / "panel" / "assets" / "ui" / "render-card-trust.js").read_text(encoding="utf-8")
+        js = (ROOT / "panel" / "assets" / "ui" / "tool-surface.js").read_text(encoding="utf-8")
+        for needle in ("initNewCardSurface(mask, trustCtl)", "surfaceCtl.source()",
+                       "surfaceCtl.mode()", "surfaceCtl.tier()",
+                       "surfaceCtl.permission()", "surfaceCtl.customTools()",
+                       "surfaceCtl.mcpTools()"):
+            self.assertIn(needle, render)
+        self.assertIn('id="nmSurfaceBox"', render)
+        self.assertIn("applyNewCardTierSuggestion(autoTier)", trust_new)
+        for ident in ("nmSurfaceBox", "nmTsSource", "nmTsMode", "nmTsTier",
+                      "nmTsLevel", "nmTsCustomTools", "nmTsMcpTools"):
+            self.assertIn(ident, js)
 
 
 if __name__ == "__main__":

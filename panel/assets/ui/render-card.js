@@ -132,14 +132,7 @@
             </select>
           </label>
           <div class="hint" id="nmTrustHint" style="margin:-4px 0 2px"></div>
-          <label>${esc(T("工具等级"))}
-            <select id="nmToolTier">
-              <option value="tier1">${esc(T("档 1"))}</option>
-              <option value="tier2">${esc(T("档 2"))}</option>
-              <option value="tier3">${esc(T("档 3"))}</option>
-            </select>
-          </label>
-          <div class="hint" id="nmTierHint" style="margin:-4px 0 2px"></div>
+          <div id="nmSurfaceBox"><select id="nmToolTier" style="display:none"><option value="tier1">${esc(T("档 1"))}</option><option value="tier2">${esc(T("档 2"))}</option><option value="tier3">${esc(T("档 3"))}</option></select><span id="nmTierHint" style="display:none"></span></div>
         </div>
         <div class="mcard-row">
           <button class="btn ghost" id="nmCancel" type="button">${esc(T("取消"))}</button>
@@ -491,6 +484,9 @@
     }
 
     const trustCtl = initNewCardTrust(mask, currentModel);
+    const surfaceCtl = typeof initNewCardSurface === "function" ? initNewCardSurface(mask, trustCtl)
+      : { source: () => "", mode: () => "", tier: () => (trustCtl.tierSel ? trustCtl.tierSel.value : trustCtl.autoTier),
+          permission: () => "", customTools: () => [], mcpTools: () => "" };
 
     // Esc 关闭（document 冒泡阶段：自绘下拉的 Esc 已在 capture 阶段 stopPropagation，
     // 不会误关整张弹窗）；关闭时同时撤掉监听。
@@ -536,7 +532,12 @@
             ngl: Number(mask.querySelector("#nmNgl").value) || 99,
             trust: trustCtl.trustSel.value,
             trust_ask: trustCtl.trustAskEl.value,
-            tools_tier: trustCtl.tierSel ? trustCtl.tierSel.value : trustCtl.autoTier }),
+            tools_source: surfaceCtl.source(),
+            tools_mode: surfaceCtl.mode(),
+            tools_tier: surfaceCtl.tier(),
+            tools_level: surfaceCtl.permission(),
+            tools_custom: surfaceCtl.customTools(),
+            tools_mcp: surfaceCtl.mcpTools() }),
         });
         const j = await r.json();
         if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));

@@ -97,6 +97,9 @@ extra_args = --cpu-moe
   信任等级；旧卡显示保真镜像，保存后写 `tools_source`/`tools_mode`/`tools_tier`/`tools_custom`/`tools_mcp`
   并切换为新卡。保存走 `ctl.set_trust`（五维字段校验在 `panel/tool_surface_admin.py::apply_surface_fields`），
   预览走 `POST /api/trust/preview`（同一模块的 `preview_tool_surface`，只读配置与目录，不写配置）。
+- 新建模型卡弹窗由 `render-card.js` 调用 `tool-surface.js::initNewCardSurface` 注入五维字段，提交
+  `tools_source/mode/tier/level/custom/mcp`；`POST /api/models/new` 对带这些键的请求走新五维落盘
+  （默认 `tools_source=tlh`、权限 `off`），不带新键的旧请求保持旧 `tools_tier` 行为。
 
 完整对照表见 `docs/CONFIG.md` 的「键的读取范围与回退」。
 
