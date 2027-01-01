@@ -193,18 +193,25 @@
     tsRenderChecks(cur.custom_tools);
     const legacyBox = $("#legacyTierBox");
     if (legacyBox) legacyBox.style.display = legacy ? "" : "none";
-    const legacyNote = $("#tsLegacyNote");
-    if (legacyNote) {
-      legacyNote.textContent = legacy
+    const helpParts = [
+      legacy
         ? T("旧卡（兼容模式）：当前仍按旧「工具等级」+ 清单运行；保存下方五维设置后切换为新字段并启用五维解析。")
-        : T("当前：新五维卡片（工具面由下方设置解析）。");
-    }
-    const trustInfo = $("#tsTrustInfo");
-    if (trustInfo) {
-      trustInfo.textContent = T("信任档：{trust}（由上方信任等级映射）· 权限上限：{perm}", {
+        : T("当前：新五维卡片（工具面由下方设置解析）。"),
+      T("信任档：{trust}（由上方信任等级映射）· 权限上限：{perm}", {
         trust: T(TS_TRUST_LABELS[cur.trust] || cur.trust),
         perm: T(TRUST_TOOLS_TEXT[cur.permission] || cur.permission),
-      });
+      }),
+      T("自定义模式下能力档仅作参考；MCP 来源整卡替换 TLH 工具面。"),
+    ];
+    if (isMcp) {
+      helpParts.push(T("当前没有 MCP 工具目录：MCP 来源会解析为空，直到后续批次接入 MCP 注册表。"));
+    }
+    const helpText = helpParts.join("\n");
+    const helpEl = $("#tsHelp");
+    if (helpEl) {
+      helpEl.title = helpText;
+      helpEl.setAttribute("data-tip", helpText);
+      helpEl.setAttribute("aria-label", helpText);
     }
     const bma = $("#tsMaxActiveMs");
     if (bma && document.activeElement !== bma) bma.value = String(m.budget_max_active_ms || 0);
