@@ -71,6 +71,30 @@ class RequestParamsTest(unittest.TestCase):
         self.assertEqual(h.out[1], 400)
         app.update_conf.assert_not_called()
 
+    def test_max_tokens_capped_by_current_context(self):
+        app = _app(build_models=lambda values: {"base": {"ctx": 77 * 1024, "parallel": 1}})
+        h = _H()
+        post_models.post_22_model_request_params(
+            h, "", {"model": "base", "max_tokens": 77 * 1024}, app)
+        self.assertEqual(h.out[1], 200)
+        app.update_conf.assert_called_once()
+        h = _H()
+        post_models.post_22_model_request_params(
+            h, "", {"model": "base", "max_tokens": 77 * 1024 + 1}, app)
+        self.assertEqual(h.out[1], 400)
+        self.assertIn("16..78848", h.out[0]["error"])
+
+    def test_max_tokens_capped_by_parallel_slot_context(self):
+        app = _app(build_models=lambda values: {"base": {"ctx": 131072, "parallel": 4}})
+        h = _H()
+        post_models.post_22_model_request_params(
+            h, "", {"model": "base", "max_tokens": 32768}, app)
+        self.assertEqual(h.out[1], 200)
+        h = _H()
+        post_models.post_22_model_request_params(
+            h, "", {"model": "base", "max_tokens": 32769}, app)
+        self.assertEqual(h.out[1], 400)
+
     def test_unknown_model_rejected(self):
         h, app = _H(), _app()
         post_models.post_22_model_request_params(h, "", {"model": "nope", "max_tokens": 512}, app)

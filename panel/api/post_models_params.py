@@ -5,6 +5,7 @@ import os
 
 from config import model_section, resolve_path
 from core.engram import validate_external
+from core.helpers import max_tokens_cap
 
 def post_22_model_request_params(h, path, payload, A):
     """只写「请求级」参数（目前是 max_tokens），**不启动后台任务、不重启模型**。
@@ -18,13 +19,17 @@ def post_22_model_request_params(h, path, payload, A):
     if role not in A.all_roles(values):
         return h._error("未知模型：" + role, 400)
     updates = {}
+    card = (A.build_models(values) or {}).get(role) or {}
+    if not isinstance(card, dict):
+        card = {}
     if "max_tokens" in payload:
         try:
             n = int(payload.get("max_tokens") or 0)
         except (TypeError, ValueError):
             return h._error("max_tokens 需在 16..131072 之间", 400)
-        if not (16 <= n <= 131072):
-            return h._error("max_tokens 需在 16..131072 之间", 400)
+        cap = max_tokens_cap(card.get("ctx"), card.get("parallel"))
+        if not (16 <= n <= cap):
+            return h._error(f"max_tokens 需在 16..{cap} 之间", 400)
         updates["max_tokens"] = str(n)
     if "think_max_tok" in payload:
         try:
@@ -38,7 +43,7 @@ def post_22_model_request_params(h, path, payload, A):
         return h._error("缺少要修改的项：max_tokens / think_max_tok", 400)
     A.backup_conf()
     A.update_conf({model_section(role): updates})
-    cur = (A.build_models(values) or {}).get(role) or {}
+    cur = card
 
     def _as_int(value, default):
         try:

@@ -6,6 +6,25 @@ import ipaddress
 
 _TRUE_WORDS = {"true", "1", "yes", "on"}
 _FALSE_WORDS = {"false", "0", "no", "off"}
+MAX_TOKENS_HARD_MAX = 131072
+MAX_TOKENS_MIN = 16
+
+
+def max_tokens_cap(ctx, parallel=1) -> int:
+    """单轮输出上限：不超过当前每会话上下文，硬上限 128K。
+
+    ctx 是模型卡的总上下文（-c），并发槽平分后才是单会话上下文；上下文
+    未知/非法时退回硬上限 128K。与聊天页动态档位、请求级保存共用同一口径。
+    """
+    try:
+        total = int(ctx or 0)
+        slots = max(1, int(parallel or 1))
+    except (TypeError, ValueError):
+        total, slots = 0, 1
+    if total <= 0:
+        return MAX_TOKENS_HARD_MAX
+    per = total // slots
+    return max(MAX_TOKENS_MIN, min(MAX_TOKENS_HARD_MAX, per))
 
 
 def as_bool(value, default: bool = False) -> bool:
@@ -42,4 +61,3 @@ def is_loopback_host(host: str) -> bool:
         return ipaddress.ip_address(text).is_loopback
     except ValueError:
         return False
-
