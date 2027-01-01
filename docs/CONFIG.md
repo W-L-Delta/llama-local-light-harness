@@ -28,6 +28,8 @@
 > 单卡上限写卡段 `tools_level`，未写时回落 `[tools] level`。
 > 回合预算可按卡段 `max_active_ms` / `max_total_tokens` 覆盖（缺省回落 `[tools]` 同名键；
 > 仍为 0/缺省时用卡片 tier/ctx 推导的默认值）。
+> `POST /api/trust` 也接受 `max_active_ms`（0..86400000）与 `max_total_tokens`（0..1000000000）
+> 并写入该卡段；目前尚无控制台输入框，需通过 API 或手工编辑配置。
 
 ### `[pool]` 多模型常驻（2026-12-15 校正）
 

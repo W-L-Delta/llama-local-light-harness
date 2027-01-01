@@ -63,7 +63,21 @@ class ApplySurfaceFieldsTest(unittest.TestCase):
                 "t%d" % i for i in range(admin.MAX_MCP_TOOLS + 1))}, update)
         with self.assertRaises(ValueError):
             admin.apply_surface_fields({"tools_mcp": "x" * (admin.MAX_NAME_CHARS + 1)},
-                                       update)
+                update)
+
+    def test_budget_override_fields(self):
+        update = {}
+        self.assertTrue(admin.apply_surface_fields(
+            {"max_active_ms": 1234, "max_total_tokens": "5000"}, update))
+        self.assertEqual(update, {"max_active_ms": "1234",
+                                  "max_total_tokens": "5000"})
+        for bad in ({"max_active_ms": -1}, {"max_active_ms": True},
+                    {"max_total_tokens": "abc"}, {"max_total_tokens": 10**10}):
+            with self.subTest(bad=bad):
+                u = {}
+                with self.assertRaises(ValueError):
+                    admin.apply_surface_fields(bad, u)
+                self.assertEqual(u, {})
 
 
 class SetTrustSurfaceTest(unittest.TestCase):
