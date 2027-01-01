@@ -25,6 +25,26 @@ PARALLEL_ATTRS = frozenset({PARALLEL_READ, PARALLEL_SAFE})
 DEFAULT_MAX_WORKERS = 2
 MAX_WORKERS = 4
 
+# 现有 TLH 目录里只读、无共享可变状态、审批恒为 false 的工具。
+# 其余（写/执行/网络/交互/后台任务/MCP/自建）一律默认 serial。
+CATALOG_PARALLEL = {
+    "list_dir": PARALLEL_READ,
+    "read_file": PARALLEL_READ,
+    "glob": PARALLEL_READ,
+    "grep": PARALLEL_READ,
+    "search_codebase": PARALLEL_READ,
+    "list_checkpoints": PARALLEL_READ,
+    "diff_view": PARALLEL_READ,
+    "system_info": PARALLEL_READ,
+    "get_time": PARALLEL_READ,
+    "env_info": PARALLEL_READ,
+    "view_image": PARALLEL_READ,
+}
+
+
+def catalog_parallel_attr(name: Any) -> str:
+    return CATALOG_PARALLEL.get(str(name or ""), SERIAL)
+
 
 @dataclass(frozen=True)
 class ParallelPlan:

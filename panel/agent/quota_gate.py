@@ -69,3 +69,17 @@ class QuotaGate:
         """取消/停止打断时释放尚未开始的预留（已核销/已释放幂等）。"""
         if reservation is not None:
             reservation.release()
+
+    def reserve_batch(self, names: list[str]) -> list[QuotaReservation] | None:
+        """为整批并发调用原子预留；任一调用需审批/额度不足则释放全部并返回 None。"""
+        bookings = self.ledger.book_batch([{"name": str(n or "")} for n in names])
+        if any(b.kind != "quota" for b in bookings):
+            for b in bookings:
+                if b.reservation is not None:
+                    b.reservation.release()
+            return None
+        return [b.reservation for b in bookings]
+
+    def abandon_many(self, reservations: list[QuotaReservation] | None) -> None:
+        for reservation in reservations or []:
+            self.abandon(reservation)
