@@ -47,6 +47,20 @@ def apply_surface_fields(payload: Mapping[str, Any], update: dict) -> bool:
             if len(name) > MAX_NAME_CHARS:
                 raise ValueError(f"MCP 工具名过长（最多 {MAX_NAME_CHARS} 字符）")
         mcp_names = names
+    budget_updates = {}
+    for key, upper in (("max_active_ms", 86_400_000), ("max_total_tokens", 1_000_000_000)):
+        if key not in payload or str(payload.get(key) or "").strip() == "":
+            continue
+        raw = payload.get(key)
+        if isinstance(raw, bool):
+            raise ValueError(f"{key} 必须是非负整数")
+        try:
+            value = int(raw)
+        except (TypeError, ValueError):
+            raise ValueError(f"{key} 必须是非负整数") from None
+        if value < 0 or value > upper:
+            raise ValueError(f"{key} 必须在 0..{upper} 之间")
+        budget_updates[key] = str(value)
     touched = False
     if raw_source:
         update["tools_source"] = raw_source
@@ -56,6 +70,9 @@ def apply_surface_fields(payload: Mapping[str, Any], update: dict) -> bool:
         touched = True
     if mcp_names is not None:
         update["tools_mcp"] = ",".join(mcp_names)
+        touched = True
+    if budget_updates:
+        update.update(budget_updates)
         touched = True
     return touched
 
