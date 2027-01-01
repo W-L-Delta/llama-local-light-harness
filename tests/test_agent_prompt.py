@@ -10,7 +10,7 @@ golden 来自 `scripts/dev/record_prompt_fixtures.cjs`：它用 node + vm 直接
 不是"我觉得应该这样"。要改行为，先改 fixture（重录）并说明为什么。
 
 覆盖：
-- `build_system`：模型/提问提示词组合 × 权限四档、目录清单六种形态、显式接管三种形态（52 例）
+- `build_system`：模型/提问提示词组合 × 权限四档、工作区备注三种形态、显式接管三种形态（40 例）
 - `assemble`：system/摘要/权限提醒/裁剪点/中断/失败/工具轮次/图片/本轮提醒（14 例）
 - `permission_signature` + `permission_notice`：权限升降、工具增删、首次为空（12 例）
 """
@@ -31,7 +31,7 @@ FIXTURES = ROOT / "tests" / "fixtures" / "agent" / "prompt"
 # 用例数量写死：fixture 被静默删掉几条时这里必须红（否则"覆盖变少"没人发现）
 EXPECTED_COUNTS = {
     "system_prompts.json": 16,
-    "system_workspace.json": 24,
+    "system_workspace.json": 12,
     "system_override.json": 12,
     "messages.json": 14,
     "notices.json": 12,
@@ -86,18 +86,16 @@ class BuildSystemCase(unittest.TestCase):
         self.assertEqual(prompt.build_system(inp, ignore_override=True), "你是助手。")
 
     def test_empty_system_is_legal(self):
-        """read 权限 + 无自定义提示 + 无目录清单 → 空串，不要为了非空硬塞内容。"""
+        """read 权限 + 无自定义提示 + 无工作区备注 → 空串，不要为了非空硬塞内容。"""
         self.assertEqual(prompt.build_system(prompt.PromptInput(perm="read")), "")
 
-    def test_workspace_listing_is_injected(self):
-        """目录清单只在显式给 include_listing + dir_listing 时注入（原 from_mapping 用例）。"""
-        inp = prompt.PromptInput(model_prompt=" 你是助手。 ", perm="write",
-                                 include_listing=True, workspace_folder="/w",
-                                 dir_listing="a.txt")
-        self.assertEqual(inp.model_prompt, " 你是助手。 ")
-        self.assertEqual(prompt.build_system(inp), "你是助手。\n\n"
-                         "目录内容（顶层，最多 80 项；仅供定位文件，不要主动罗列）：\na.txt\n\n"
-                         + prompt.CHAPTER_HINT)
+    def test_write_permissions_add_no_chapter_hint(self):
+        """写权限不再追加长文分章提示，system 只保留操作者配置的提示词。"""
+        for perm in ("write", "full"):
+            with self.subTest(perm=perm):
+                inp = prompt.PromptInput(model_prompt=" 你是助手。 ", perm=perm)
+                self.assertEqual(inp.model_prompt, " 你是助手。 ")
+                self.assertEqual(prompt.build_system(inp), "你是助手。")
 
 
 class AssembleCase(unittest.TestCase):

@@ -59,7 +59,6 @@ class SessionView:
     trust_level: str = "standard"    # 卡上的信任等级，只用于给模型的提醒文案
     trust_ask: str = "kind"          # 卡上的询问模式（W8 签名的一部分）
     workspace_folder: str = ""       # 工作区本级目录（build_system 判断"有没有工作区"用它）
-    include_listing: bool = False    # 工作区是否注入目录清单
     tool_levels: Mapping[str, str] = field(default_factory=dict)  # 工具名 → 它需要的档位
     # 每工具每轮调用上限（0=每次都问，-1=不限）；缺项按 0 处理（fail-closed）
     tool_limits: Mapping[str, int] = field(default_factory=dict)
@@ -118,8 +117,7 @@ def resolve(
     found = _find_conv(index, conv_key)
     if found is None:
         raise ViewError(f"会话不存在：{conv_key}")
-    # 目录清单功能已删除：旧 includeListing 字段忽略
-    workspace_folder, conv_meta, _include_listing, ws_meta = found
+    workspace_folder, conv_meta, ws_meta = found
 
     tool_state = dict(tools or {})
     global_level = _perm_or(tool_state.get("level"), "off")
@@ -168,7 +166,6 @@ def resolve(
         trust_ask=str(card.get("trust_ask") or "kind").strip().lower(),
         tool_levels={str(t.get("name")): str(t.get("level") or "off") for t in catalog if isinstance(t, dict) and t.get("name")},
         workspace_folder=str(workspace_folder or ""),
-        include_listing=False,
         tools_sig=str(conv_meta.get("toolsSig") or ""),
         tools_notice=str(conv_meta.get("toolsNotice") or ""),
         perm_ceiling=card_ceiling,
@@ -277,8 +274,7 @@ def _find_conv(index: Mapping[str, Any], conv_id: str):
             continue
         for conv in workspace.get("convs") or []:
             if isinstance(conv, dict) and str(conv.get("id") or "") == conv_id:
-                return (str(workspace.get("folder") or ""), conv,
-                        bool(workspace.get("includeListing")), workspace)
+                return str(workspace.get("folder") or ""), conv, workspace
     return None
 
 

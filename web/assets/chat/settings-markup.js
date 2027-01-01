@@ -109,7 +109,7 @@
           <div class="fld"><label data-i18n="系统提示词">系统提示词</label><textarea id="sSystem" rows="3" style="width:100%"></textarea></div>
           <details class="sys-adv" id="sSysAdv">
             <summary><b data-i18n="buildSystem（高级）">buildSystem（高级）</b></summary>
-            <div class="hintx" data-i18n="警告：开启接管后，工作区说明、工具与长文分章等内置提示都会被替换；文件工具可能找不到路径或行为异常。">警告：开启接管后，工作区说明、工具与长文分章等内置提示都会被替换；文件工具可能找不到路径或行为异常。</div>
+            <div class="hintx" data-i18n="警告：开启接管后，工作区说明、工具等内置提示都会被替换；文件工具可能找不到路径或行为异常。">警告：开启接管后，工作区说明、工具等内置提示都会被替换；文件工具可能找不到路径或行为异常。</div>
             <label class="dlg-tip" style="display:flex;align-items:center;gap:7px;margin:6px 0">
               <input type="checkbox" id="sSysOverride"> <span data-i18n="完全接管 buildSystem">完全接管 buildSystem</span>
             </label>

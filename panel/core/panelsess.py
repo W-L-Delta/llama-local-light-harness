@@ -233,7 +233,7 @@ def _build_index(payload: dict) -> dict:
     for w in payload.get("workspaces") or []:
         if not isinstance(w, dict):
             continue
-        wj = {k: w[k] for k in ("id", "name", "folder", "includeListing", "legacy") if k in w}
+        wj = {k: w[k] for k in ("id", "name", "folder", "legacy") if k in w}
         wj["convs"] = []
         pairs.append((str(wj.get("id") or ""), wj))
         index["workspaces"].append(wj)
