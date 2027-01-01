@@ -241,14 +241,14 @@ build_args() {
       fi
     fi ;; esac
 
-  # 草稿头（投机解码）：MTP / DSpark 共用一套开关 + 共享草稿文件（旧键 mtp / mtp_model）。
-  # MTP 可留空使用模型内置 MTP 头；DSpark 必须提供存在的 .gguf 草稿头文件。
-  # draft_type = mtp（默认）/ dspark；空 draft_n_max：MTP 2、DSpark 7（UI 通常已保存 block size）。
+  # 草稿头（投机解码）：MTP / DSpark / Eagle3 共用一套开关 + 共享草稿文件（旧键 mtp / mtp_model）。
+  # MTP 可留空使用模型内置 MTP 头；DSpark / Eagle3 必须提供存在的 .gguf 草稿头文件。
+  # draft_type = mtp（默认）/ dspark / eagle3；空 draft_n_max：MTP 2、Eagle3 3、DSpark 7。
   local mtp_on mtp_model mtp_path draft_type draft_threads draft_threads_batch draft_n_max draft_n_min
   mtp_on="$(gv "$section" mtp '')"
   draft_type="$(gv "$section" draft_type 'mtp')"
   draft_type="$(printf '%s' "$draft_type" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
-  [ "$draft_type" = "dspark" ] || draft_type="mtp"
+  case "$draft_type" in mtp|dspark|eagle3) ;; *) draft_type="mtp" ;; esac
   case "$mtp_on" in true|1|yes|on)
     mtp_model="$(gv "$section" mtp_model '')"
     mtp_path=""
@@ -265,9 +265,13 @@ build_args() {
       :   # 上面已警告，整段跳过
     elif [ "$draft_type" = "dspark" ] && [ -z "$mtp_path" ]; then
       warn "DSpark 草稿头需要草稿头文件，已跳过草稿头参数"
+    elif [ "$draft_type" = "eagle3" ] && [ -z "$mtp_path" ]; then
+      warn "Eagle3 草稿头需要草稿头文件，已跳过草稿头参数"
     else
       if [ "$draft_type" = "dspark" ]; then
         ARGS+=(--spec-type draft-dspark)
+      elif [ "$draft_type" = "eagle3" ]; then
+        ARGS+=(--spec-type draft-eagle3)
       else
         ARGS+=(--spec-type draft-mtp)
       fi
@@ -277,7 +281,9 @@ build_args() {
       draft_threads_batch="$(gv "$section" draft_threads_batch '')"
       draft_n_max="$(gv "$section" draft_n_max '')"
       if [ -z "$draft_n_max" ]; then
-        if [ "$draft_type" = "dspark" ]; then draft_n_max=7; else draft_n_max=2; fi
+        if [ "$draft_type" = "dspark" ]; then draft_n_max=7
+        elif [ "$draft_type" = "eagle3" ]; then draft_n_max=3
+        else draft_n_max=2; fi
       fi
       # DSpark 的 n-max 应等于草稿头 block size（常见 7）；设成 2 只提示、不拒绝启动
       if [ "$draft_type" = "dspark" ] && [ "$draft_n_max" = "2" ]; then
