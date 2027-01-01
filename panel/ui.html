@@ -173,10 +173,8 @@
     <div class="trust-tools" id="toolSurfaceBox" style="flex-direction:column;align-items:stretch;gap:6px">
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
         <span data-i18n="五维工具面">五维工具面</span>
-        <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="来源 / 用途包 / 能力档 / 权限；信任沿用上方设置" data-i18n-title="来源 / 用途包 / 能力档 / 权限；信任沿用上方设置">?</span>
+        <span class="help-dot" id="tsHelp" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="来源 / 用途包 / 能力档 / 权限；信任沿用上方设置" data-i18n-title="来源 / 用途包 / 能力档 / 权限；信任沿用上方设置">?</span>
       </div>
-      <div class="hint" id="tsLegacyNote"></div>
-      <div class="hint" id="tsTrustInfo"></div>
       <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
         <label><span data-i18n="来源">来源</span>
           <select id="tsSource">
@@ -200,7 +198,6 @@
           </select>
         </label>
       </div>
-      <div class="hint" data-i18n="自定义模式下能力档仅作参考；MCP 来源整卡替换 TLH 工具面。">自定义模式下能力档仅作参考；MCP 来源整卡替换 TLH 工具面。</div>
       <div id="tsCustomBox" style="display:none">
         <div class="hint" data-i18n="自定义工具清单">自定义工具清单</div>
         <div id="tsCustomTools" style="display:grid;grid-template-columns:repeat(4,minmax(110px,1fr));gap:4px 10px;margin:6px 0"></div>
@@ -209,16 +206,16 @@
         <label style="display:block"><span data-i18n="MCP 工具名（逗号分隔；当前无 MCP 目录）">MCP 工具名（逗号分隔；当前无 MCP 目录）</span>
           <input id="tsMcpTools" type="text" style="width:100%" placeholder="mcp_tool_a, mcp_tool_b">
         </label>
-        <div class="hint" data-i18n="当前没有 MCP 工具目录：MCP 来源会解析为空，直到后续批次接入 MCP 注册表。">当前没有 MCP 工具目录：MCP 来源会解析为空，直到后续批次接入 MCP 注册表。</div>
       </div>
       <div class="hint" id="tsPreview"></div>
       <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
-        <label><span data-i18n="活动时间上限（毫秒，0=默认）">活动时间上限（毫秒，0=默认）</span>
+        <label><span data-i18n="活动时间上限">活动时间上限</span>
           <input id="tsMaxActiveMs" type="number" min="0" max="86400000" step="1000" style="width:130px">
         </label>
-        <label><span data-i18n="总 token 上限（0=默认）">总 token 上限（0=默认）</span>
+        <label><span data-i18n="总 token 上限">总 token 上限</span>
           <input id="tsMaxTotalTokens" type="number" min="0" max="1000000000" step="1000" style="width:130px">
         </label>
+        <span class="help-dot" id="tsBudgetHelp" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="回合预算覆盖：毫秒 / token，0=按 tier 与 ctx 默认；活动时间不计审批/提问等待。" data-i18n-title="回合预算覆盖：毫秒 / token，0=按 tier 与 ctx 默认；活动时间不计审批/提问等待。">?</span>
       </div>
       <div><button class="btn" id="tsSave" type="button" data-i18n="保存五维设置">保存五维设置</button></div>
     </div>
