@@ -450,7 +450,8 @@ draft_n_min =          ; --spec-draft-n-min；空 = 不传（llama.cpp 默认 0�
 系统重构设计第一批/第二批把工具面解析切到 `core.tool_surface`（来源 / 用途包 / 能力档 / 权限 + 信任档回显）。
 控制台「信任与权限 → 五维工具面」可以编辑并保存这组字段（`POST /api/trust` 已接受新键；
 `POST /api/trust/preview` 按候选值预览解析结果，不写配置）。聊天页与控制台其余控件仍读旧字段；
-新建模型卡弹窗仍按旧 `tools_tier` 创建，建好后可在五维工具面面板保存一次切换为新卡。
+新建模型卡弹窗已接入五维字段：提交 `tools_source/mode/tier/level/custom/mcp`（权限默认 `off`，
+信任仍沿用旧等级与询问）；不带这些键的旧 API 调用保持旧 `tools_tier` 创建行为。
 旧卡完全走保真兼容，不写入下面任一键就保持旧 `tools_tier` / `tools_allowed` 行为不变；
 卡段出现 `tools_source` 或 `tools_mode` 即视为新五维卡：
 

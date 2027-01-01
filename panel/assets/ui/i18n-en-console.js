@@ -344,6 +344,8 @@ window.UI_I18N_EN_CONSOLE = {
   "标准（通用）": "Standard (general)",
   "办公": "Office",
   "能力档": "Capability tier",
+  "权限上限": "Permission ceiling",
+  "新卡默认权限为「关闭」；需要显式选择后才能使用工具。": "New cards default to permission “off”; choose an explicit level before tools can be used.",
   "自定义模式下能力档仅作参考；MCP 来源整卡替换 TLH 工具面。": "In custom mode the capability tier is only a reference; the MCP source replaces the whole TLH tool surface.",
   "MCP 工具名（逗号分隔；当前无 MCP 目录）": "MCP tool names (comma-separated; no MCP catalog yet)",
   "当前没有 MCP 工具目录：MCP 来源会解析为空，直到后续批次接入 MCP 注册表。": "There is no MCP tool catalog yet: MCP source resolves to an empty surface until a later MCP registry batch.",
