@@ -425,6 +425,7 @@ def recommend_card(payload: dict) -> dict:
     layers = layer_count(meta)
     experts = int(meta.get("experts") or 0)
     experts_used = int(meta.get("experts_used") or 0)
+    ctx_train_native = int(meta.get("ctx_train") or 0)
     cur_engram = str(info.get("engram_mode") or "").strip().lower()
     info, auto_engram, split = _rec_engram(info, hw, experts, notes)
     parts = card_parts_mb(info)
@@ -464,6 +465,10 @@ def recommend_card(payload: dict) -> dict:
         meta, weights_mb, layers, experts, avail, ctx, ctx_per, sessions,
         offload_ok, mmproj_mb, engram_gpu_mb, draft_mb, notes, ctk, ctv,
         moe_cache_mib=moe_cache_mib)
+    if ctx_train_native and ctx_per > ctx_train_native:
+        notes.append(
+            f"每会话上下文 {ctx_per} 超过模型原生上下文 {ctx_train_native}，"
+            "可能出现质量下降、速度变慢或运行不稳定；已按所选值保留。")
     is_moe, cpu_moe, n_cpu_moe, share = _rec_moe(
         experts, experts_used, layers, nmoe, ngl, offload_ok, notes)
     # 只有真正把专家放在 CPU/内存的 MoE 才值得抬高 ub：实测 dense 全 GPU 与 MoE 全上卡

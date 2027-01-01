@@ -234,10 +234,11 @@ function fillForm() {
   function updateParallelHint() {
     const hintEl = $("#parallelHint");
     if (!hintEl) return;
-    const par = Math.max(1, Math.min(16, Number(($("#parallel") || {}).value) || 1));
-    const ctx = Math.max(0, Number(($("#ctx") || {}).value) || 0);
-    const per = par > 0 ? Math.floor(ctx / par) : 0;
+    const par = Math.max(1, Math.min(16, Number(($("#parallel") || {}).value) || 1)), ctx = Math.max(0, Number(($("#ctx") || {}).value) || 0), per = par > 0 ? Math.floor(ctx / par) : 0;
     const perText = ctx > 0 ? (typeof fmtNum === "function" ? fmtNum(per) : String(per)) : "—";
+    const native = Number((((formModel() || {}).m) || {}).ctx_train) || 0;
+    const warnEl = $("#ctxMaxHint"), warn = native > 0 && per > native;
+    if (warnEl) { warnEl.style.display = warn ? "" : "none"; warnEl.textContent = warn ? T("每会话上下文 {ctx} 超过模型原生上下文 {native}，可能出现质量下降、速度变慢或运行不稳定。", { ctx: perText, native: typeof fmtNum === "function" ? fmtNum(native) : String(native) }) : ""; }
     hintEl.textContent = par > 1
       ? T("并发 {n} 槽：同一模型可同时在 {n} 个会话回答；每会话上下文 {ctx}", {
           n: par, ctx: perText,

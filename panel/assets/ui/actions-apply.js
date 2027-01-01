@@ -82,6 +82,9 @@
       draft_n_min: $("#draftNMin").value.trim(),
     };
     const d = state.data || {};
+    const card = ((d.models || {})[state.selected]) || {};
+    const nativeCtx = Number(card.ctx_train) || 0;
+    const perCtx = Math.floor(payload.ctx / Math.max(1, payload.parallel || 1));
     const pool = d.pool || {};
     const inst = (pool.instances || {})[state.selected] || null;
     const inPool = !!(pool.models || []).includes(state.selected);
@@ -101,6 +104,11 @@
       tip = T("将写入配置并重启服务：\n模型 {model} · ngl {ngl} · ctx {ctx}\n\n当前服务会短暂中断。继续？", {
         model: state.selected, ngl: payload.ngl, ctx: payload.ctx,
       });
+    }
+    if (nativeCtx > 0 && perCtx > nativeCtx) {
+      tip = T("每会话上下文 {ctx} 超过模型原生上下文 {native}，可能出现质量下降、速度变慢或运行不稳定。", {
+        ctx: fmtNum(perCtx), native: fmtNum(nativeCtx),
+      }) + "\n\n" + tip;
     }
     if (!confirm(tip)) return;
     const logEl = $("#jobLog");

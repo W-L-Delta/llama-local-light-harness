@@ -106,17 +106,15 @@ def _rec_answers(ans: dict, meta: dict) -> tuple:
     purpose = next((p for p in PURPOSE_ORDER if p in purposes), "chat")
     profile = PURPOSE_PROFILES[purpose]
     quality = max(0, min(100, as_int(ans.get("quality"), 60)))
-    ctx_per = max(2048, min(as_int(ans.get("ctx_per"), 32768), 262144))
+    # 一键推荐允许操作者手动细调并越过模型原生上下文；越界不在这里悄悄砍掉，
+    # 由前端确认 + 后端 note 明确提示风险（与手动输入同口径，范围到 1M）。
+    ctx_per = max(512, min(as_int(ans.get("ctx_per"), 32768), 1048576))
     sessions = max(1, min(as_int(ans.get("sessions"), 1), 8))
     offload_ok = bool(ans.get("offload"))
     want_vision = bool(ans.get("vision"))
     want_web = bool(ans.get("web"))
 
     notes = []
-    ctx_train = int(meta.get("ctx_train") or 0)
-    if ctx_train and ctx_per * sessions > ctx_train:
-        ctx_per = max(2048, ctx_train // sessions)
-        notes.append(f"模型训练上下文只有 {ctx_train}，每会话上下文收到 {ctx_per}")
     # llama.cpp 的 -c 是总量：每会话 × 并发
     ctx = ctx_per * sessions
 

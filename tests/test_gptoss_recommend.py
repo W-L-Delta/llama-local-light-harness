@@ -54,15 +54,16 @@ def _info(mtp=False):
     }
 
 
-def _rec(mtp=False):
+def _rec(mtp=False, hw=None, **over):
+    answers = dict(ANSWERS, **over)
     with mock.patch.object(tuning, "parse_conf", return_value={}), \
          mock.patch.object(tuning, "all_roles", return_value={"base": {}}), \
          mock.patch.object(tuning, "build_models", return_value={"base": _info(mtp)}), \
          mock.patch.object(tuning, "gguf_meta", return_value=META), \
          mock.patch.object(tuning, "card_settings", return_value=CUR), \
-         mock.patch.object(tuning, "hardware_snapshot", return_value=HW), \
+         mock.patch.object(tuning, "hardware_snapshot", return_value=hw or HW), \
          mock.patch.object(tuning, "load_bench", return_value={}):
-        return tuning.recommend_card({"model": "base", "answers": ANSWERS})
+        return tuning.recommend_card({"model": "base", "answers": answers})
 
 
 class GptOssEstimateTest(unittest.TestCase):
@@ -107,6 +108,12 @@ class GptOssRecommendTest(unittest.TestCase):
                         res["notes"])
         self.assertTrue(any("比关闭更慢" in n for n in res["notes"]), res["notes"])
         self.assertTrue(res["budget"]["fits"])
+
+    def test_context_over_native_is_kept_with_warning_note(self):
+        hw = dict(HW, vram_total_mb=24576, vram_free_mb=24000)
+        res = _rec(False, hw=hw, ctx_per=262144)
+        self.assertEqual(res["proposed"]["ctx_size"], "262144")
+        self.assertTrue(any("超过模型原生上下文" in n for n in res["notes"]), res["notes"])
 
 
 if __name__ == "__main__":
