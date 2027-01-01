@@ -5,6 +5,7 @@ import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "panel"))
@@ -13,7 +14,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 from agent.executor import ToolOutcome  # noqa: E402
 from agent.loop_guard_wire import (SOFT_NOTE, STOP_NOTE, guard_call,  # noqa: E402
                                    budget_finish_round, guard_finish_round,
-                                   init_turn_budget)
+                                   init_turn_budget, wait_call)
 from agent.transport import StreamEnd  # noqa: E402
 from core.loop_guard import LoopGuard, TurnBudget  # noqa: E402
 from _agent_loop_helpers import (  # noqa: E402
@@ -126,6 +127,22 @@ class LoopGuardWireCase(unittest.TestCase):
         self.assertNotIn("tools", t.payloads[1])
         self.assertIn("回合预算", t.payloads[1]["messages"][0]["content"])
         self.assertEqual(events[-1].message["content"], "已收尾")
+
+    def test_human_wait_is_excluded_from_active_ms(self):
+        t = _turn()
+        with mock.patch("agent.loop_guard_wire.time.monotonic",
+                        side_effect=[10.0, 10.25]):
+            self.assertEqual(wait_call(t, lambda pending, signal=None: "ok", object()),
+                             "ok")
+        self.assertEqual(t._human_wait_ms, 250)
+        t.timing = SimpleNamespace(t0=100.0)
+        t.budget = TurnBudget(max_rounds=99, max_active_ms=0, max_total_tokens=0)
+        t.usage = {}
+        t._human_wait_ms = 300
+        with mock.patch("agent.loop_guard_wire.time.monotonic", return_value=100.5):
+            budget_finish_round(t)
+        self.assertEqual(t.budget.active_ms, 200)
+        self.assertEqual(t._human_wait_ms, 0)
 
 
 if __name__ == "__main__":

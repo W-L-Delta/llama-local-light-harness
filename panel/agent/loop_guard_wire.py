@@ -98,7 +98,10 @@ def budget_finish_round(t: Any) -> bool:
         return False
     timing = getattr(t, "timing", None)
     t0 = float(getattr(timing, "t0", 0.0) or 0.0)
-    active_ms = max(0, int((time.monotonic() - t0) * 1000)) if t0 else 0
+    wall_ms = max(0, int((time.monotonic() - t0) * 1000)) if t0 else 0
+    wait_ms = max(0, int(getattr(t, "_human_wait_ms", 0) or 0))
+    active_ms = max(0, wall_ms - wait_ms)
+    t._human_wait_ms = 0
     usage = getattr(t, "usage", None) or {}
     tokens = 0
     try:
@@ -115,3 +118,13 @@ def budget_finish_round(t: Any) -> bool:
             "【回合预算】预算已耗尽（%s），本轮停止继续调用工具，请用已有信息总结。" % reason)
     t.perm_note = (str(getattr(t, "perm_note", "") or "") + "\n" + note).strip()
     return True
+
+
+def wait_call(t: Any, fn: Any, pending: Any, *, signal: Any = None) -> Any:
+    """执行等待操作者审批/回答的阻塞调用，并累计人工等待毫秒数。"""
+    started = time.monotonic()
+    try:
+        return fn(pending, signal=signal)
+    finally:
+        elapsed = max(0, int((time.monotonic() - started) * 1000))
+        t._human_wait_ms = int(getattr(t, "_human_wait_ms", 0) or 0) + elapsed
