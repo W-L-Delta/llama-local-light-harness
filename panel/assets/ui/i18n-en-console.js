@@ -364,4 +364,6 @@ window.UI_I18N_EN_CONSOLE = {
   "T4 充裕": "T4 Ample",
   "旧卡保存后会切换为新五维字段，并按上方预览的工具面运行。确定保存？": "Saving a legacy card switches it to the new five-dimension fields and runs the tool surface shown in the preview above. Save?",
   "五维工具设置已保存": "Five-dimension tool settings saved",
+  "活动时间上限（毫秒，0=默认）": "Active time ceiling (ms, 0 = default)",
+  "总 token 上限（0=默认）": "Total token ceiling (0 = default)",
 };
