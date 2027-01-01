@@ -43,7 +43,7 @@ from typing import Any, Iterator, Mapping, Sequence
 
 from agent.events import Builder, ErrorEvent, Event, MessageDelta, PromptProgress, TurnFinished
 from agent.executor import ExecutionCancelled
-from agent.loop_guard_wire import budget_finish_round, guard_call, guard_finish_round, init_turn_budget
+from agent.loop_guard_wire import budget_finish_round, guard_call, guard_finish_round, init_turn_budget, wait_call
 from agent.loop_parallel import run_parallel_round
 from agent.quota_gate import QuotaGate
 from agent.prompt import (SEP, PromptInput, assemble, build_system, cap_reasoning,
@@ -340,7 +340,7 @@ def _run_tool_round(t: _Turn, result: _Round):  # noqa: ANN201
                         ticket=str(pending.get("ticket") or ""),
                         expires_in=int(pending.get("expires_in") or 0),
                     )
-                    outcome = t.executor.resume_ask(pending, signal=t.signal)
+                    outcome = wait_call(t, t.executor.resume_ask, pending, signal=t.signal)
                 else:
                     yield t.builder.tool_approval(
                         call["id"], name, args,
@@ -349,7 +349,7 @@ def _run_tool_round(t: _Turn, result: _Round):  # noqa: ANN201
                         risks=tuple(pending.get("risks") or ()),
                         expires_in=int(pending.get("expires_in") or 0),
                     )
-                    outcome = t.executor.resume(pending, signal=t.signal)
+                    outcome = wait_call(t, t.executor.resume, pending, signal=t.signal)
         except ExecutionCancelled:
             t.quota.abandon(reservation)
             pending_calls = assistant_msg["tool_calls"][index + 1:]
@@ -392,6 +392,7 @@ def _run_tool_round(t: _Turn, result: _Round):  # noqa: ANN201
 
 def _finish_answer(t: _Turn, *, answer: str, reasoning: str, finish_reason):  # noqa: ANN001, ANN201
     """产出最终回答：落库 + `turn.finished`。"""
+    budget_finish_round(t)
     message = _final_message(t.view, sanitize_answer(answer), reasoning, t.usage, t.timing,
                              created=t.created)
     _persist(t.session, message)

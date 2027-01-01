@@ -17,7 +17,7 @@ from __future__ import annotations
 from typing import Any
 
 from agent.executor import ExecutionCancelled, ToolOutcome
-from agent.loop_guard_wire import guard_call, guard_finish_round
+from agent.loop_guard_wire import guard_call, guard_finish_round, wait_call
 from agent.loop_messages import (_created_item, _parse_arguments, _persist_round,
                                  _tool_message, _trim_written_args)
 from core.tool_parallel import DEFAULT_MAX_WORKERS, plan_parallel, run_parallel
@@ -111,7 +111,7 @@ def run_parallel_round(t: Any, assistant_msg: dict[str, Any],
                         tuple(pending.get("options") or ()),
                         ticket=str(pending.get("ticket") or ""),
                         expires_in=int(pending.get("expires_in") or 0))
-                    outcome = t.executor.resume_ask(pending, signal=t.signal)
+                    outcome = wait_call(t, t.executor.resume_ask, pending, signal=t.signal)
                 else:
                     yield t.builder.tool_approval(
                         call_id, name, args,
@@ -119,7 +119,7 @@ def run_parallel_round(t: Any, assistant_msg: dict[str, Any],
                         reason=str(pending.get("reason") or ""),
                         risks=tuple(pending.get("risks") or ()),
                         expires_in=int(pending.get("expires_in") or 0))
-                    outcome = t.executor.resume(pending, signal=t.signal)
+                    outcome = wait_call(t, t.executor.resume, pending, signal=t.signal)
             except ExecutionCancelled:
                 cancelled = True
                 outcome = ToolOutcome(ok=False, output=CANCEL_NOTE)
