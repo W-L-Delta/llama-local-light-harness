@@ -27,6 +27,10 @@ class AskCardSurfaceTest(unittest.TestCase):
         self.assertIn("border: 1px solid var(--line)", block)
         self.assertIn("border-radius: 6px 17px 17px 17px", block)
         self.assertIn("background: linear-gradient(135deg, var(--accent-soft), var(--accent-faint))", block)
+        # 历史重载的 ask-card 是 #thread 顶层，不在 .bub 里；必须自己带同款磨砂，
+        # 否则背景图直接透过来、和普通回答气泡质感不一致（2027-01-01 截图反馈）。
+        self.assertIn("-webkit-backdrop-filter: blur(18px) saturate(1.35)", block)
+        self.assertIn("backdrop-filter: blur(18px) saturate(1.35)", block)
         self.assertIn("padding-left: 43px", LAYOUT)
         self.assertIn("margin-top: 0", LAYOUT)
 
