@@ -104,8 +104,9 @@ extra_args = --cpu-moe
   `TurnQuotaLedger`（`reserve/book_batch/consume/release`，硬底线审批与静态预检失败不扣配额、
   已开始执行不退还）；`panel/agent/quota_gate.py` 在每次工具调用前 `admit()` 预留、执行面返回后
   `seen()` 结算（正常/失败/`ask_user` 核销，审批 pending 释放，未知工具/无视觉调用不预留），
-  取消时 `abandon()` 释放未开始预留；loop 仍为串行执行，旧的 `_Turn.counts` 已移除。
-  `panel/core/tool_parallel.py` 的保守只读有限并发计划/有序执行器已通过 `panel/agent/loop_parallel.py`
+  取消时 `abandon()` 释放未开始预留；`admit()` 还做 `core/tool_args.py` 的静态预检（schema 顶层
+  `required` 缺失/为 null、`enum` 不在允许集合时不预留；类型转换与语义校验仍由 handler 负责）；
+  旧的 `_Turn.counts` 已移除。`panel/core/tool_parallel.py` 的保守只读有限并发计划/有序执行器已通过 `panel/agent/loop_parallel.py`
   接入 loop：整批 ≥2、全部在 `view.tool_names`、全部声明 `parallel-read`/`parallel-safe`、整批额度可
   原子预留、无视觉调用检查通过，才先按原顺序发出全部 `tool.call` 再并发执行，结果/历史/落库仍按原
   顺序；任一条件不满足返回 None 走串行。`core.tool_parallel.CATALOG_PARALLEL` 只为只读、无审批的现有

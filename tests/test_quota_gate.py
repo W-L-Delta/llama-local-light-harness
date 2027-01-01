@@ -128,6 +128,29 @@ class QuotaGateUnitTest(unittest.TestCase):
         self.assertIn("已调用 3 次（上限 2）", f3)
         self.assertIn("已调用 4 次（上限 2）", f4)
 
+    def test_invalid_args_do_not_consume_quota(self):
+        gate = QuotaGate(_view())
+        force, r = gate.admit("read_file", {})
+        self.assertEqual(force, "")
+        self.assertIsNone(r)
+        self.assertEqual(gate.ledger.remaining("read_file"), 1)
+        self.assertFalse(gate.args_valid("read_file", {}))
+        self.assertTrue(gate.args_valid("read_file", {"path": "a"}))
+        force2, r2 = gate.admit("read_file", {"path": "a"})
+        self.assertEqual(force2, "")
+        self.assertIsNotNone(r2)
+
+    def test_invalid_enum_does_not_consume_quota(self):
+        gate = QuotaGate(_view(tool_limits={"todo_write": 1},
+                               tool_names=("todo_write",)))
+        force, r = gate.admit("todo_write", {"action": "bogus"})
+        self.assertEqual(force, "")
+        self.assertIsNone(r)
+        self.assertEqual(gate.ledger.remaining("todo_write"), 1)
+        force2, r2 = gate.admit("todo_write", {"action": "set", "items": []})
+        self.assertEqual(force2, "")
+        self.assertIsNotNone(r2)
+
 
 class LoopQuotaCase(unittest.TestCase):
     def test_pending_approval_does_not_consume_quota_for_next_call(self):

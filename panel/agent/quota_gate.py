@@ -16,7 +16,9 @@ from __future__ import annotations
 from typing import Any, Mapping
 
 from agent.loop_messages import _limit_of
+from core.tool_args import static_arg_error
 from core.turn_quota import QuotaReservation, TurnQuotaLedger
+from tools_catalog import BY_NAME as TOOL_SCHEMAS
 
 LIMIT_ASK = "本轮 {tool} 已调用 {n} 次（上限 {limit}），继续执行需要你确认"
 LIMIT_ASK_ZERO = "本轮 {tool} 每调用一次都需要确认（上限 0）"
@@ -30,13 +32,21 @@ class QuotaGate:
         self.ledger = TurnQuotaLedger(getattr(view, "tool_limits", None) or {})
         self._overflow: dict[str, int] = {}
 
-    def admit(self, name: str) -> tuple[str, QuotaReservation | None]:
+    def args_valid(self, name: str, args: Any) -> bool:
+        meta = TOOL_SCHEMAS.get(str(name or ""))
+        if not meta:
+            return True
+        return not static_arg_error(meta.get("params"), args)
+
+    def admit(self, name: str, args: Any = None) -> tuple[str, QuotaReservation | None]:
         """返回 (force_confirm 文案, 预留凭证)。"""
         tool = str(name or "").strip()
         allowed = set(getattr(self.view, "tool_names", ()) or ())
         if not tool or tool not in allowed:
             return "", None
         if tool == "view_image" and not bool(getattr(self.view, "vision", False)):
+            return "", None
+        if args is not None and not self.args_valid(tool, args):
             return "", None
         reservation = self.ledger.reserve(tool)
         if reservation is not None:
