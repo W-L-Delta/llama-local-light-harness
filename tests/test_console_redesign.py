@@ -72,7 +72,7 @@ class ConsoleRedesignBehaviorTest(unittest.TestCase):
     def test_harness_summary_is_updated_from_live_state_and_sandbox(self):
         self.assertIn('id="harnessSummary"', UI)
         self.assertIn('id="harnessSandbox"', UI)
-        for key in ('id="harnessNet"', 'id="harnessSum"', 'id="harnessRounds"'):
+        for key in ('id="harnessNet"', 'id="harnessSum"', 'id="harnessDownload"'):
             self.assertIn(key, UI)
         self.assertIn("function refreshHarnessSummary()", RF)
         self.assertIn("refreshHarnessSummary();", (ROOT / "panel" / "assets" / "ui" / "render.js").read_text(encoding="utf-8"))
@@ -118,13 +118,11 @@ class ConsoleRedesignBehaviorTest(unittest.TestCase):
         self.assertIn('document.addEventListener("click", (e) => {', TOOLTIP)
         self.assertIn(".help-dot {", CSS)
         self.assertIn('white-space:normal', CSS.replace(" ", ""), "长说明应换行而不是被省略成一行")
-        # 信任卡的「询问：只问高危 · 每轮限额：...」整段也必须是问号圈，而不是直接铺在卡面。
+        # 信任说明必须是问号圈；自动判定也收进问号圈。
         self.assertIn('class="help-dot" id="trustLine"', UI)
         self.assertNotIn('$("#trustLine").innerHTML', TRUST)
-        self.assertIn("trustLine.title = trustLineText", TRUST)
-        self.assertIn('T("询问：{ask} · 每轮限额：{limits}"', TRUST)
-        self.assertIn('"询问：{ask} · 每轮限额：{limits}":', EN)
-        self.assertNotIn('"询问：<b>{ask}</b> · 每轮限额：{limits}":', EN)
+        self.assertIn('每回合、每个工具前 N 次调用免询问；超限后每次确认。', UI)
+        self.assertIn('id="trustAuto"', UI)
 
     def test_state_exposes_experts_count_for_conditional_moe_fields(self):
         # 控制台条件展示读的是 /api/state 的 m.experts；此前 build_models 忘了下发，导致 MoE 参数永远被收进高级。

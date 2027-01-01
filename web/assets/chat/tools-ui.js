@@ -53,17 +53,22 @@
     } else if (pol.ask === "risk") {
       askHint = '<div class="hintx" style="margin-top:10px">' +
         I18N.t("「只问高危」：越界写 / 删除 / 执行命令每次都会确认。") + '</div>';
-    } else {
+    } else if (pol.ask === "kind") {
       askHint = '<div class="hintx" style="margin-top:10px">' +
         I18N.t("本等级固定：本会话内「{kind}」只问一次，之后同类自动放行（🔒 菜单可清除已记住的批准）", { kind: kindText }) + '</div>';
+    } else {
+      askHint = '<div class="hintx" style="margin-top:10px">' +
+        I18N.t("每回合每个工具前 N 次免询问；超限后每次确认。") + '</div>';
     }
     // shell 的提醒要按实际询问策略写：只有 always/risk 才是「每次都确认」；
     // kind 是同类只问一次、超限后每次问；never 默认不问（仅超限）。
-    const shellHint = pol.ask === "never"
+    const shellHint = pol.ask === "quota"
+      ? I18N.t("执行命令受免询问次数与硬底线控制；超限或命中高危模式时确认；执行记录写入审计日志 panel/data/shell-audit.log")
+      : (pol.ask === "never"
       ? I18N.t("这张卡设为「从不询问」：执行命令默认不再确认（只有超过本轮限额才会问）；执行记录写入审计日志 panel/data/shell-audit.log")
       : (pol.ask === "always" || pol.ask === "risk"
         ? I18N.t("执行命令每次都会确认一次，并写入审计日志 panel/data/shell-audit.log")
-        : I18N.t("本等级下「执行命令」同类只问一次；超过本轮限额后每次都会确认；执行记录写入审计日志 panel/data/shell-audit.log"));
+        : I18N.t("本等级下「执行命令」同类只问一次；超过本轮限额后每次都会确认；执行记录写入审计日志 panel/data/shell-audit.log")));
     return new Promise((resolve) => {
       dialog({
         title: I18N.t("{risk}操作：{kind}（{name}）", { risk: riskText, kind: kindText, name: name }),

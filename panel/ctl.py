@@ -40,8 +40,7 @@ from models import (
     image_size,
     quant_of,
 )
-from trust import (DEFAULT_LIMITS, TRUST_ASK_MODES, TRUST_LEVELS, TRUST_PRESETS,
-                   trust_judge, trust_policy)
+from trust import apply_trust_update, trust_judge, trust_policy, trust_presets_map
 from tools_catalog import TOOL_TIERS, normalize_custom_tools
 from tool_surface_admin import apply_surface_fields
 
@@ -62,15 +61,6 @@ def apply_tool_config(payload: dict) -> dict:
         if dl_mb < 1 or dl_mb > 4096:
             raise ValueError("download_max_mb 必须是 1..4096 的整数")
         updates["download_max_mb"] = str(dl_mb)
-    raw_rounds = payload.get("max_rounds")
-    if raw_rounds not in (None, ""):
-        try:
-            rounds = int(str(raw_rounds).strip())
-        except (TypeError, ValueError):
-            raise ValueError("max_rounds 必须是 1..999 的整数") from None
-        if rounds < 1 or rounds > 999:
-            raise ValueError("max_rounds 必须是 1..999 的整数")
-        updates["max_rounds"] = str(rounds)
     if ws:
         try:
             target = Path(ws).expanduser()
@@ -93,7 +83,7 @@ def apply_tool_config(payload: dict) -> dict:
                 raise ValueError(f"无法创建工作区目录 {target}：{exc}") from exc
         updates["workspace"] = str(target)
     if not updates:
-        raise ValueError("缺少要修改的项：level / workspace / max_rounds / download_max_mb")
+        raise ValueError("缺少要修改的项：level / workspace / download_max_mb")
     update_conf({"tools": updates})
     return tools_state()
 
@@ -396,52 +386,23 @@ def trust_from_file(rel: str) -> dict:
                         quant_of(rel), family_of(rel), rel)
 
 def set_trust(payload: dict) -> dict:
-    """改这张卡的信任等级、工具权限上限、模型适配工具档位（可一起改）。"""
+    """改这张卡的 T1–T4/自定义信任、每卡轮次、工具权限与工具面（可一起改）。"""
     values = parse_conf()
     role = str(payload.get("model") or "").strip().lower()
     roles = all_roles(values)
     if role not in roles:
         raise ValueError(f"未知模型：{role}")
-    level = str(payload.get("trust") or "").strip().lower()
     raw_tools = payload.get("tools_level")
     has_tools = raw_tools not in (None, "")
     raw_tier = payload.get("tools_tier")
     has_tier = raw_tier not in (None, "")
     has_custom = "tools_custom" in payload
-    raw_ask = payload.get("ask")
-    has_ask = raw_ask not in (None, "")
     update = {}
+    has_trust = apply_trust_update(payload, values, role, update)
     has_surface = apply_surface_fields(payload, update)
-    if not level and not has_tools and not has_tier and not has_custom and not has_ask and not has_surface:
-        raise ValueError("缺少要修改的项：trust / ask / tools_level / tools_tier / tools_custom / tools_source / tools_mode / tools_mcp")
-    if level and level not in TRUST_LEVELS:
-        raise ValueError("信任等级只能是 conservative / standard / lenient / custom")
-    ask = ""
-    if has_ask:
-        ask = str(raw_ask).strip().lower()
-        if ask not in TRUST_ASK_MODES:
-            raise ValueError("询问策略只能是 always / kind / risk / never")
+    if not has_trust and not has_tools and not has_tier and not has_custom and not has_surface:
+        raise ValueError("缺少要修改的项：trust / trust_base / limits / max_rounds / tools_level / tools_tier / tools_custom / tools_source / tools_mode / tools_mcp")
     section = "gpu" if role == "base" else role
-    if level:
-        update["trust"] = level
-        if level == "custom":
-            update["trust_ask"] = ask or "kind"
-            # 每工具每轮上限：0=每次都问，-1=不限，其余 1..999
-            raw_limits = payload.get("limits")
-            if isinstance(raw_limits, dict):
-                current = dict(getattr(trust_policy(values, role), "limits", {})
-                               or {})
-                for name in DEFAULT_LIMITS:
-                    value = as_int(raw_limits.get(name),
-                                   current.get(name, DEFAULT_LIMITS[name]))
-                    update["limit_" + name] = str(max(-1, min(999, value)))
-        else:
-            # 询问策略可独立覆盖；切到预设档却没显式指定 ask 时回到该档默认值，
-            # 不沿用上一档留下的覆盖值（否则「保守」可能还是只问高危）。
-            update["trust_ask"] = ask or TRUST_PRESETS[level]["ask"]
-    elif has_ask:
-        # 只改询问策略：等级与限额（预设或自定义）都不动
-        update["trust_ask"] = ask
     if has_tools:
         tools_level = str(raw_tools).strip().lower()
         if tools_level not in local_tools.LEVELS:
@@ -575,8 +536,8 @@ def build_state() -> dict:
         # 控制台「工具等级」：完整目录（勾自定义）与三档预设工具清单
         "tools": local_tools.catalog("full"),
         "toolTiers": local_tools.tier_catalog(),
-        # 全局「总回合上限」：单条消息里最多运行多少轮工具调用（1..999）。
-        "maxRounds": max(1, min(999, as_int(cfg_get(values, "tools", "max_rounds", "50"), 50))),
+        # 控制台自定义信任的基准；每卡最大轮次在 models.*.max_rounds。
+        "trustPresets": trust_presets_map(),
         # download_file 的硬上限（MB）：工具默认单次 50MB，最多不超过这个全局值。
         "downloadMaxMb": max(1, min(4096, as_int(cfg_get(values, "tools", "download_max_mb", "512"), 512))),
         "pool": {**pool_cfg(values), "instances": pool_instance_info(values)},

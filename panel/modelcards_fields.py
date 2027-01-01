@@ -12,11 +12,11 @@ import os
 from pathlib import Path
 
 from config import cfg_get, resolve_path
-from trust import trust_policy
+from trust import normalize_rounds, recommend_from_params, trust_policy
 
 from core.drafthead import default_draft_n_max, normalize_draft_type
 from core.engram import engram_info, external_table_info, validate_external
-from core.tool_card import legacy_trust_id, parse_names
+from core.tool_card import parse_names
 from core.tool_surface import (MODE_CUSTOM, MODE_STANDARD, MODES, SOURCE_TLH,
                                SOURCES, TIER_IDS, resolve_tool_surface)
 from tools_catalog import (TOOL_TIERS, normalize_custom_tools, suggest_tool_tier,
@@ -403,6 +403,27 @@ def _tools_tier_fields(values: dict, section: str, meta: dict, weights_size: int
     params = estimate_params_b(weights_size / (1024 * 1024), quant) if weights_size else 0.0
     experts = int((meta or {}).get("experts") or 0)
     suggested = suggest_tool_tier(params, experts)
+    has_tools = bool(meta.get("has_tools")) if meta else True
+    rec = recommend_from_params(params, quant, has_tools=has_tools)
+    role = "base" if section == "gpu" else section
+    tp = trust_policy(values, role, suggested=rec["level"])
+    raw_rounds = str(cfg_get(values, section, "max_rounds", "") or "").strip()
+    try:
+        explicit_rounds = bool(raw_rounds) and 1 <= int(raw_rounds) <= 999
+    except ValueError:
+        explicit_rounds = False
+    max_rounds = (normalize_rounds(raw_rounds) if explicit_rounds
+                  else rec["max_rounds"])
+    policy_fields = {
+        "trust": tp["level"], "trust_base": tp["base"],
+        "trust_limits": tp["limits"], "trust_overrides": tp["overrides"],
+        "trust_explicit": tp["explicit"], "trust_suggested": rec["level"],
+        "trust_suggested_label": rec["label"],
+        "max_rounds": max_rounds, "max_rounds_suggested": rec["max_rounds"],
+        "max_rounds_explicit": explicit_rounds,
+        "params_b": rec["params_b"], "quant_q": rec["quant_q"],
+        "ability_e": rec["e_score"],
+    }
     raw_tier = str(cfg_get(values, section, "tools_tier", "") or "").strip().lower()
     if _new_tool_schema(values, section):
         explicit = raw_tier in TIER_IDS
@@ -416,12 +437,11 @@ def _tools_tier_fields(values: dict, section: str, meta: dict, weights_size: int
             mode = raw_mode
         else:
             mode = MODE_CUSTOM if raw_tier == "custom" else MODE_STANDARD
-        raw_trust = str(cfg_get(values, section, "trust", "") or "").strip().lower()
         dims = {
             "source": raw_source if raw_source in SOURCES else SOURCE_TLH,
             "mode": mode,
             "tier": tier,
-            "trust": legacy_trust_id(raw_trust or "standard"),
+            "trust": tp["level"],
             "permission": _card_tool_level(values, section),
             "custom_tools": list(custom),
             "mcp_tools": parse_names(cfg_get(values, section, "tools_mcp", "")),
@@ -436,6 +456,7 @@ def _tools_tier_fields(values: dict, section: str, meta: dict, weights_size: int
             "tools_custom": list(custom),
             "tools_allowed": allowed,
             "tool_dims": dims,
+            **policy_fields,
         }
     explicit = raw_tier in TOOL_TIERS
     tier = raw_tier if explicit else suggested
@@ -447,4 +468,5 @@ def _tools_tier_fields(values: dict, section: str, meta: dict, weights_size: int
         "tools_tier_suggested": suggested,
         "tools_custom": list(custom),
         "tools_allowed": list(allowed),
+        **policy_fields,
     }

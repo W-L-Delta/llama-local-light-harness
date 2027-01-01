@@ -79,17 +79,17 @@ class BackgroundToolsTest(unittest.TestCase):
                                          "wait_ms": wait_ms, "_conv": conv}, "read", str(self.ws))
 
     def test_levels_and_no_approval_counts(self):
-        self.assertEqual(trust.TOOL_LIMITS["conservative"]["run_in_background"], 0)
-        self.assertEqual(trust.TOOL_LIMITS["standard"]["run_in_background"], 1)
-        self.assertEqual(trust.TOOL_LIMITS["lenient"]["run_in_background"], 3)
+        levels = ("t1", "t2", "t3", "t4")
+        self.assertEqual([trust.TOOL_LIMITS[x]["run_in_background"] for x in levels],
+                         [0, 0, 4, 25])
         self.assertEqual([trust.TOOL_LIMITS[x]["read_output"] for x in
-                          ("conservative", "standard", "lenient")], [5, 15, 30])
+                          levels], [2, 5, 20, 60])
         self.assertEqual([trust.TOOL_LIMITS[x]["view_image"] for x in
-                          ("conservative", "standard", "lenient")], [4, 8, 12])
+                          levels], [1, 4, 15, 40])
         self.assertEqual([trust.TOOL_LIMITS[x]["stop_background"] for x in
-                          ("conservative", "standard", "lenient")], [2, 5, 10])
+                          levels], [1, 2, 12, 30])
         self.assertEqual([trust.TOOL_LIMITS[x]["list_jobs"] for x in
-                          ("conservative", "standard", "lenient")], [5, 15, 30])
+                          levels], [2, 5, 20, 50])
         self.assertEqual(tools.TOOL_KIND["run_in_background"], "background")
         self.assertTrue(tools.BY_NAME["run_in_background"]["approval"])
         self.assertEqual(tools.BY_NAME["run_in_background"]["level"], "full")

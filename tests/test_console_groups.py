@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
 """控制台两栏改版的结构守卫。
 
-左栏 = 模型卡片 → 运行状态与测试 → 信任与权限 → 个性化设置（底部、不折叠）。
-右栏 = 粘性操作条 → 参数（开关/选择/数值 → 采样 → 额外启动参数）→ 文件 → harness（折叠）。
+左栏 = 模型卡片 → 运行状态与测试 → 个性化设置 → harness（模型卡）→ harness（全局），
+两个 harness 分组默认折叠且各自显示实时摘要。
+右栏 = 粘性操作条 → 参数（开关/选择/数值 → 采样 → 额外启动参数）→ 文件。
 底栏诊断仍是全宽最后。保留全部控件 id，JS 绑定不变；这里钉住模块归属、顺序和内部边界。
 """
 import unittest
@@ -16,8 +17,8 @@ except ImportError:  # 直接 `python tests/test_x.py` 时只有 tests 目录在
 ROOT = Path(__file__).resolve().parents[1]
 UI = (ROOT / "panel" / "ui.html").read_text(encoding="utf-8")
 
-ORDER = ["modelsCard", "statusGroup", "permsGroup", "lookCard", "applyBar",
-         "paramsCard", "filesCard", "harnessGroup", "diagGroup"]
+ORDER = ["modelsCard", "statusGroup", "lookCard", "modelHarnessGroup",
+         "harnessGroup", "applyBar", "paramsCard", "filesCard", "diagGroup"]
 
 
 def from_id(start_id: str, end_id: str | None = None) -> str:
@@ -32,14 +33,16 @@ class ConsoleGroupsTest(unittest.TestCase):
         self.assertEqual(positions, sorted(positions), "两栏模块应按新结构顺序出现")
         left = UI[UI.index('class="leftcol"'):UI.index('class="rightcol"')]
         right = UI[UI.index('class="rightcol"'):UI.index('id="diagGroup"')]
-        for cid in ("modelsCard", "statusGroup", "permsGroup", "lookCard"):
+        for cid in ("modelsCard", "statusGroup", "lookCard",
+                    "modelHarnessGroup", "harnessGroup"):
             self.assertIn(f'id="{cid}"', left)
-        self.assertLess(left.index('id="permsGroup"'), left.index('id="lookCard"'))
-        for cid in ("applyBar", "paramsCard", "filesCard", "harnessGroup"):
+        self.assertLess(left.index('id="lookCard"'), left.index('id="modelHarnessGroup"'))
+        self.assertLess(left.index('id="modelHarnessGroup"'), left.index('id="harnessGroup"'))
+        for cid in ("applyBar", "paramsCard", "filesCard"):
             self.assertIn(f'id="{cid}"', right)
         self.assertLess(right.index('id="applyBar"'), right.index('id="paramsCard"'))
         self.assertLess(right.index('id="paramsCard"'), right.index('id="filesCard"'))
-        self.assertLess(right.index('id="filesCard"'), right.index('id="harnessGroup"'))
+        self.assertNotIn('id="harnessGroup"', right)
 
     def test_params_card_owns_three_startup_groups_sampling_extra_and_advanced(self):
         g = from_id("paramsCard", "filesCard")
@@ -72,7 +75,7 @@ class ConsoleGroupsTest(unittest.TestCase):
         self.assertIn("高级采样", g)
 
     def test_files_card_owns_model_mmproj_draft_head_and_engram_in_order(self):
-        g = from_id("filesCard", "harnessGroup")
+        g = from_id("filesCard", "diagGroup")
         ids = ["modelFileItem", "mmprojItem", "mtpItem", "engramItem"]
         for ident in ids:
             self.assertIn(f'id="{ident}"', g)
@@ -98,29 +101,40 @@ class ConsoleGroupsTest(unittest.TestCase):
         self.assertIn("appendChild(moeSwitch)", js)
         self.assertIn("appendChild(moeNum)", js)
 
-    def test_trust_group_owns_only_model_permissions(self):
-        g = from_id("permsGroup", "lookCard")
+    def test_model_harness_group_owns_tools_and_trust(self):
+        g = from_id("modelHarnessGroup", "harnessGroup")
         self.assertIn('id="trustCard"', g)
-        self.assertNotIn('id="sandboxCard"', g, "沙箱已移入 harness（全局）")
-        self.assertNotIn('id="maxRoundsRow"', g, "总回合上限已移入 harness（全局）")
+        for ident in ("trustLevelSection", "toolModeSection", "toolFaceSection",
+                      "permissionSection", "budgetSection", "toolSurfaceBox",
+                      "maxRoundsRow", "trustBase"):
+            self.assertIn(f'id="{ident}"', g)
+        self.assertNotIn('id="sandboxCard"', g, "沙箱在 harness（全局）")
+        self.assertNotIn('id="max_rounds"', g)
         self.assertNotIn('id="lookCard"', g)
+        tag = UI[UI.rindex("<", 0, UI.index('id="modelHarnessGroup"')):UI.index('>', UI.index('id="modelHarnessGroup"')) + 1]
+        self.assertIn("<details", tag)
+        self.assertNotIn(" open", tag)
+        for ident in ("mhTrust", "mhMode", "mhPerm", "mhRounds"):
+            self.assertIn(f'id="{ident}"', g)
 
     def test_status_group_owns_service_and_test_only(self):
-        g = from_id("statusGroup", "permsGroup")
+        g = from_id("statusGroup", "lookCard")
         for cid in ("statusCard", "testCard"):
             self.assertIn(f'id="{cid}"', g)
         self.assertNotIn('id="tipsCard"', UI, "调参参考卡已删除")
         self.assertNotIn('id="tipsList"', UI)
         self.assertNotIn('id="tipsMeta"', UI)
 
-    def test_look_card_is_last_on_the_left_and_owns_model_prompt(self):
-        g = from_id("lookCard", "applyBar")
+    def test_look_card_owns_model_prompt_and_sits_before_harness(self):
+        start = UI.index('id="lookCard"')
+        g = UI[start:UI.index("</section>", start)]
         self.assertIn('id="sModelPrompt"', g)
         self.assertIn('id="btnSavePrompt"', g)
         self.assertIn('data-i18n="个性化设置"', g)
         self.assertIn('id="sModelName"', g)
         self.assertIn('id="sModelAvatar"', g)
         self.assertNotIn("<details", g, "个性化设置不折成摘要")
+        self.assertLess(UI.index('id="lookCard"'), UI.index('id="modelHarnessGroup"'))
 
     def test_harness_card_is_a_collapsible_global_group(self):
         g = from_id("harnessGroup", "diagGroup")
@@ -128,8 +142,9 @@ class ConsoleGroupsTest(unittest.TestCase):
         self.assertNotIn(" open", UI[UI.rindex("<", 0, UI.index('id="harnessGroup"')):UI.index('>', UI.index('id="harnessGroup"')) + 1])
         for cid in ("requestCard", "sandboxCard"):
             self.assertIn(f'id="{cid}"', g)
-        self.assertIn('id="maxRoundsRow"', g)
+        self.assertNotIn('id="maxRoundsRow"', g, "每卡轮次已迁入 harness（模型卡）")
         self.assertIn('id="harnessSummary"', g)
+        self.assertIn('id="harnessDownload"', g)
         self.assertIn('data-i18n="harness 功能（全局）"', g)
 
     def test_diag_stays_full_width_below_both_columns(self):
@@ -141,8 +156,10 @@ class ConsoleGroupsTest(unittest.TestCase):
 
     def test_new_and_existing_headings_are_translated(self):
         en = console_en()
-        for key in ("个性化设置", "信任与权限", "运行状态与测试", "参数", "文件",
-                    "harness 功能（全局）", "开关类参数", "选择类参数",
+        for key in ("个性化设置", "运行状态与测试", "参数", "文件",
+                    "harness 功能（模型卡）", "harness 功能（全局）",
+                    "工具与信任", "信任等级", "工具模式", "工具面", "权限", "运行预算",
+                    "开关类参数", "选择类参数",
                     "数值 / 容量类参数", "高级启动参数", "诊断"):
             self.assertIn(f'data-i18n="{key}"', UI)
             self.assertIn(f'"{key}":', en, key)

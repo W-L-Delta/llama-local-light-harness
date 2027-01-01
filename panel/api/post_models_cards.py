@@ -9,7 +9,7 @@ from core.drafthead import (DRAFT_TYPES, default_draft_n_max,
 from core.engram import validate_external
 from core.paths import normalize_raw
 from core.tool_surface import TIER_IDS
-from trust import DEFAULT_LIMITS
+from trust import apply_trust_update, normalize_level
 from tools_catalog import LEVELS, TOOL_TIERS, normalize_custom_tools
 from tool_surface_admin import apply_surface_fields
 
@@ -312,9 +312,7 @@ def post_7_models_new(h, path, payload, A):
     norm = str(rel).replace("/", A.os.sep).replace("\\", A.os.sep)
     # 信任等级：没传就按模型能力自动判定（建卡时前端也会显示这个值）
     suggestion = A.trust_from_file(rel)
-    trust_level = str(payload.get("trust") or "").strip().lower()
-    if trust_level not in A.TRUST_LEVELS:
-        trust_level = suggestion["level"]
+    trust_level = normalize_level(payload.get("trust")) or suggestion["level"]
     # 工具等级：建卡时按模型能力给推荐默认，之后操作者可在控制台随时修改。
     raw_tier = str(payload.get("tools_tier") or "").strip().lower()
     new_schema = bool(str(payload.get("tools_source") or "").strip()
@@ -350,10 +348,18 @@ def post_7_models_new(h, path, payload, A):
             "cache_type_k": "q4_0",
             "cache_type_v": "q4_0",
             "flash_attn": "on",
-            "trust": trust_level,
             "tools_tier": tools_tier,
         },
     }
+    trust_payload = {key: payload[key] for key in
+                     ("trust_base", "base", "limits", "trust_overrides", "max_rounds")
+                     if key in payload}
+    trust_payload["trust"] = trust_level
+    trust_payload.setdefault("max_rounds", suggestion.get("max_rounds", 24))
+    try:
+        apply_trust_update(trust_payload, values, key, updates[key])
+    except ValueError as exc:
+        return h._error(str(exc), 400)
     if new_schema:
         updates[key].update(surface_update)
         updates[key]["tools_level"] = tools_level
@@ -382,19 +388,6 @@ def post_7_models_new(h, path, payload, A):
             return h._error("--cpu-moe 与 --n-cpu-moe 只能二选一", 400)
         updates[key]["cpu_moe"] = "true" if cpu_moe else "false"
         updates[key]["n_cpu_moe"] = str(n_cpu)
-    # 询问策略独立于信任等级（建卡弹窗也把它放在自定义档外面）：任何等级都接受
-    # trust_ask 覆盖；custom 没传仍回落 kind，预设档没传则不写（读侧回落该档默认）。
-    raw_ask = str(payload.get("trust_ask") or "").strip().lower()
-    ask = raw_ask if raw_ask in A.TRUST_ASK_MODES else ""
-    if trust_level == "custom":
-        updates[key]["trust_ask"] = ask or "kind"
-        raw_limits = payload.get("trust_limits")
-        if isinstance(raw_limits, dict):
-            for name, default in DEFAULT_LIMITS.items():
-                value = A.as_int(raw_limits.get(name), default)
-                updates[key]["limit_" + name] = str(max(-1, min(999, value)))
-    elif ask:
-        updates[key]["trust_ask"] = ask
     warnings: list[str] = []
     if mm_rel_in:
         mm_target = A.resolve_path(mm_rel_in)

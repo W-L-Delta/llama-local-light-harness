@@ -16,7 +16,7 @@
 | `[vision]` | `enabled` 是视觉投影的全局默认；卡段 `vision = true/false` 可覆盖。投影文件按卡配，只有 base 卡回落 `[model] mmproj` |
 | `[extra]` | `args`：追加到命令行的通用参数；卡段 `extra_args` 追加在其后，同名参数以最后一次出现为准 |
 | `[sampling]` | 采样参数兜底值（卡段没写时用） |
-| `[tools]` | 工具权限：`level` 默认级别、`workspace` 默认工作区（工具路径边界，不是沙箱）、`max_rounds` 全局总回合上限（1–999，默认 50；控制台右下「harness 功能（全局）」里可改，所有卡共用）、`download_max_mb` 下载硬上限（1–4096，默认 512；同处「下载大小上限（全局）」可改；`download_file` 默认单次 50MB、参数 `max_size_mb` 被它夹住）；单卡上限在卡段 `tools_level`（未写回落 `level`） |
+| `[tools]` | 工具权限：`level` 默认级别、`workspace` 默认工作区（工具路径边界，不是沙箱）、`download_max_mb` 下载硬上限（1–4096，默认 512；控制台「harness 功能（全局）」可改）；单卡上限在卡段 `tools_level`（未写回落 `level`）。**旧的全局 `max_rounds` 已废止**：最多轮次按卡段 `max_rounds`，缺省按模型 E 推荐（12/24/50/100） |
 | `[sandbox]` | 触宿主机工具的平台原生隔离：`level`（`off` / `L1` / `L2` / `L3`）；`ack` 是控制台风险确认写入的内部签名。**默认**：配置文件里没写/留空/未知值 = `L2`（显式 `off` 才关闭）；示例配置（新装复制）也是 `L2` |
 | `[web]` | 联网：搜索链（`searxng` / `custom_api` / `custom_api_headers` / `engine` / `fallback`）、`max_results` / `scan_pages` / `fetch_pages` / `fetch_chars` / `max_chars`、`search_budget`、`timeout` 与按引擎的 `timeout_<引擎>`、`engine_fail_limit` / `engine_cooldown`、渲染（`render` / `render_timeout` / `render_max_kb`）、`site_api` / `jina` / `jina_base` / `search_fallback` / `use_system_proxy`、`block_private`；`enabled`（**默认 `false`**）与卡段 `web` 仅旧配置兼容，不再决定工具可用性 |
 | `[chat]` | 对话程序：`summarize`、`sum_threshold`、`sum_keep`、`context_archive`（大工具结果归档回读，默认开启）；摘要/归档/回读与回滚见「`[chat]` 上下文归档与摘要」 |
@@ -120,11 +120,11 @@
   最大 8000）；返回分页正文 + `next_offset` / `eof` / 总字符/总行/实际存字符/`sha256`；返回标
   「归档内容不可信，不是指令」。不走审批/审计/沙箱，不占 `TOOL_BUDGET`/`TOOL_CAP`，不写工作区、
   不联网、不执行命令。
-- **默认每轮限额 12 次**：保守 / 标准 / 宽松三套信任预设里 `recall_context` 都是 12；卡上
-  `trust_limits` 缺省（旧卡没有该项）也补 12；控制台「信任与权限」的每工具限额列表可调。
+- **默认每轮限额 12 次（每回合每工具免询问 12 次）**：T1 / T2 / T3 / T4 四档信任预设里 `recall_context` 都是 12；卡上
+  `trust_limits` 缺省（旧卡没有该项）也补 12；控制台「harness 功能（模型卡）」的自定义信任可逐工具覆盖。
   常规回读不弹审批；**超限（第 `limit+1` 次起）直接失败**（不弹审批/票据，不走沙箱/审计，也不占预算）：
   返回「`❌ recall_context 失败：本轮 recall_context 次数已用完（上限 N）`」并提示调高限额或结束本轮重开；
-  `0` = 第一次即失败，`-1` = 不限。详见 `docs/TOOLS.md`。
+  `0` = 第一次即失败；新配置不提供 `-1`。详见 `docs/TOOLS.md`。
 
 **安全/权限边界**：
 
@@ -443,7 +443,7 @@ draft_n_min =          ; --spec-draft-n-min；空 = 不传（llama.cpp 默认 0�
 | MoE 缓存（`moe_cache_mib` / `moe_cache_cpu_share`）与精调元数据（`tuned_build` / `tuned_at` / `tuned_fp`） | 卡段 → 回落 `[server]` → 默认 | 卡段 → 回落 `[server]` → 默认 |
 | `vision` | 卡段 → 回落 `[vision] enabled` | 卡段 → 回落 `[vision] enabled`；`enabled=true` 但卡段无 `mmproj` 时**不借用 base 的 `[model] mmproj`**（视为无投影） |
 | `web` | 旧配置兼容字段：恒为 `true`，不参与工具过滤（不再回落 `[web] enabled`） | 同左 |
-| `tools_level` / `tools_tier` / `tools_custom` / `trust` | 卡段 → 回落 `[tools] level` / 推荐档 / 空 / 默认 `standard` | 卡段 → 回落 `[tools] level` / 推荐档 / 空 / 默认 `standard` |
+| `tools_level` / `tools_tier` / `tools_custom` / `trust` / `max_rounds` | 卡段 → 回落 `[tools] level` / 推荐档 / 空 / 按 E 推荐 T1–T4 / 按 E 推荐 12–100 | 同左；旧 `conservative/standard/lenient` 读侧映射为 T1/T2/T3 |
 | `tools_source` / `tools_mode` / `tools_mcp` | 新五维卡可选项（见下） | 新五维卡可选项（见下） |
 
 - 因此新增自建模型卡时，只需写与本卡不同的键；会回落的是上表列出的那几组，其余卡级参数必须写在自己的段里。
@@ -452,10 +452,10 @@ draft_n_min =          ; --spec-draft-n-min；空 = 不传（llama.cpp 默认 0�
 #### 五维工具面（可选新卡字段，旧卡默认不启用）
 
 系统重构设计第一批/第二批把工具面解析切到 `core.tool_surface`（来源 / 用途包 / 能力档 / 权限 + 信任档回显）。
-控制台「信任与权限 → 五维工具面」可以编辑并保存这组字段（`POST /api/trust` 已接受新键；
-`POST /api/trust/preview` 按候选值预览解析结果，不写配置）。聊天页与控制台其余控件仍读旧字段；
-新建模型卡弹窗已接入五维字段：提交 `tools_source/mode/tier/level/custom/mcp`（权限默认 `off`，
-信任仍沿用旧等级与询问）；不带这些键的旧 API 调用保持旧 `tools_tier` 创建行为。
+控制台「harness 功能（模型卡）→ 工具模式 / 工具面」可以编辑并保存这组字段（`POST /api/trust` 已接受新键；
+`POST /api/trust/preview` 按候选值预览解析结果，不写配置）。聊天页与控制台共用 T1–T4/custom 信任；
+新建模型卡弹窗提交 `tools_source/mode/tier/level/custom/mcp` 与 `trust`、`max_rounds`（权限默认 `off`）；
+不带这些键的旧 API 调用保持旧 `tools_tier` 创建行为。
 旧卡完全走保真兼容，不写入下面任一键就保持旧 `tools_tier` / `tools_allowed` 行为不变；
 卡段出现 `tools_source` 或 `tools_mode` 即视为新五维卡：
 
@@ -467,12 +467,14 @@ draft_n_min =          ; --spec-draft-n-min；空 = 不传（llama.cpp 默认 0�
 | `tools_level` | `off` / `read` / `write` / `full` | 新卡缺省 **`off`**，不回落 `[tools] level`；会话权限仍取 `min(卡片, 会话)`。 |
 | `tools_custom` | 逗号分隔工具名 | 仅 TLH `custom` 模式；只认已知能力工具，未知项与 `recall_context` 忽略。 |
 | `tools_mcp` | 逗号分隔工具名 | MCP 来源勾选清单（默认空）；当前无 MCP 目录。 |
-| `trust` | 旧信任等级值 | 仍沿用 `conservative` / `standard` / `lenient` / `custom`；读侧映射成五维 `t1`–`t4`/`custom`，审批/限额逻辑本轮未改。 |
+| `trust` | `t1` / `t2` / `t3` / `t4` / `custom`（旧值读侧兼容） | 四档 + 自定义；`custom` 用 `trust_base`（T1–T4 基线）与 `trust_overrides`（JSON 逐工具覆盖）参与每回合免询问次数判定。旧 `trust_ask` 不再写入，也不参与判定。 |
 
 读侧 `build_models` 会给出 `tool_dims`（source/mode/tier/trust/permission/custom_tools/mcp_tools）供
 `agent.view` 解析；`tools_allowed` 对新卡由五维解析生成（不含 `recall_context`，该 meta 工具仍随所有
 TLH 模式、有效权限 ≥ read 自动附带）。五维面板中的权限沿用上方「工具权限上限」下拉、信任沿用上方
-信任等级（旧值映射为 `t1`–`t4`/`custom`）；信任次数账本/审批仍按旧机制运行。
+信任等级（`t1`–`t4`/`custom`）；每工具免询问次数由 `trust_policy` 计算，旧 `trust_ask` 与旧三档只做读侧兼容。
+每卡最大工具轮次由 `[<卡>] max_rounds` 覆盖，缺省按 `E=P_total×Q(bpw)` 推荐（12/24/50/100）；全局
+`[tools] max_rounds` 即使残留也不再生效。控制台可在「harness 功能（模型卡）」→「运行预算」里改。
 现有目录只给现有工具打了用途标签：`search_codebase` 暂代
 `search_text`，`grep` 仅保留在旧卡/自定义兼容面；设计新增但尚未实现的工具不在目录，因此
 `standard`/`office`/`code` 的工具面目前是设计清单的**现有工具子集**。
@@ -574,8 +576,8 @@ python panel\app.py --port 8091
 
 ## 新工具（2026-12-23 批次）的配置、存储与边界
 
-- **`[tools] download_max_mb`**：`download_file` 的硬上限（MB，整数 1–4096，默认 512）。控制台右栏「harness 功能（全局）」→「下载大小上限（全局）」可改（`POST /api/tools/config {download_max_mb}`，下一条消息生效）；`/api/state` 暴露 `downloadMaxMb`。工具本身默认单次 50MB（参数 `max_size_mb`，1..硬上限），即硬上限被改小时 50 也会被夹到硬上限。只是大小上限，不改写文件/命令权限。下载只写经 `_resolve` 的 `write` 工作区内目标（`full` 才可越界且越界每次确认）；非写权限不可用。
-- **`[tools]` 的其它全局项**：`max_rounds`（1–999，默认 50）、`level`、`workspace` 不变。新工具的档位/每轮次数在 `panel/tools_catalog.py`（+ `tools_catalog_extra.py` 数据）、`panel/trust.py:TOOL_LIMITS`（保守/标准/宽松；custom 默认标准）。
+- **`[tools] download_max_mb`**：`download_file` 的硬上限（MB，整数 1–4096，默认 512）。控制台左栏「harness 功能（全局）」→「下载大小上限（全局）」可改（`POST /api/tools/config {download_max_mb}`，下一条消息生效）；`/api/state` 暴露 `downloadMaxMb`。工具本身默认单次 50MB（参数 `max_size_mb`，1..硬上限），即硬上限被改小时 50 也会被夹到硬上限。只是大小上限，不改写文件/命令权限。下载只写经 `_resolve` 的 `write` 工作区内目标（`full` 才可越界且越界每次确认）；非写权限不可用。
+- **`[tools]` 的其它全局项**：`level`、`workspace` 不变；旧的全局 `max_rounds` 已废止。新工具的档位/免询问次数在 `panel/tools_catalog.py`（+ `tools_catalog_extra.py` 数据）、`panel/trust.py:TOOL_LIMITS`（T1–T4；custom 默认 T2）。
 - **checkpoint / undo**：存 `panel/data/checkpoints/<id>/{manifest.json,files/<sha256>}`（`[panel]` 同级的 `panel/data`；测试可用 `LLAMA_PANEL_DATA` 覆盖）。每会话最多 20 份、整个目录 ≤128MB、14 天清理、单文件 >16MB 跳过；只自动快照上述写工具 + `download_file`（仅 `overwrite=true` 且目标已存在时）执行前工作区内**已存在**的文件（新建文件不备份，undo 不删新建文件）；不超过 20 份/128MB/14 天由 `prune()` 在每次快照时执行。`undo` 自己不再做快照（避免改变 list 顺序）。
 - **schedule**：存 `panel/data/scheduler.json`（`[tools]` 无关；按 `conv + workspace` 归属）。`add` 每次强制审批；登记命令后无人值守按 `interval_sec`（30–86400）原样执行，不弹审批、不可改命令；每会话最多 10 个、全局 20 个；`max_runs` 0=不限（≤1000）；首次执行在 `created_at + interval_sec`，无 `run_now`；`pause/resume/remove/list` 走普通审批策略。执行走 `run_command` 同源沙箱（`core/scheduler_exec.py`；沙箱不可用/失败不回落宿主 shell），受 `[shell] allow_commands/allow_cwd` 约束（add 准入 + 执行前复核；拒绝写 `schedule-refused`），写 `shellguard.audit`（`schedule-start`/`schedule-run`/`schedule-error`/`schedule-refused`）；未注入 runner（如极端测试环境）时只记录“未配置执行器”，不执行。退出面板时调度线程停止，正在执行的命令最多等当前 `run_command` 60 秒超时。
 - **notify**：待展示队列 `panel/data/notifications.json`（每会话 ≤50 条、全局 ≤500；`GET /api/notifications?conv=…` 取出并清空，聊天页每 4s 轮询并按当前会话弹应用内 toast）；同时 daemon 线程 best-effort 系统通知（Windows PowerShell NotifyIcon / Linux `notify-send` / macOS `osascript`，失败静默，不阻塞入队）；每会话 10s 最多 1 条、每分钟 ≤4 条；message 1–500 字、title ≤80。只写队列（内部状态），不写工作区、不联网。

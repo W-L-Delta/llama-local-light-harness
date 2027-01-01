@@ -51,7 +51,7 @@
                    tools_level: m.tools_level || "off", parallel: m.parallel || 1,
                    tools_tier: m.tools_tier || "", tools_custom: m.tools_custom || [],
                    tools_allowed: Array.isArray(m.tools_allowed) ? m.tools_allowed.slice() : null,
-                   trust: m.trust || "standard", trust_ask: m.trust_ask || "kind",
+                   trust: m.trust || "t2", trust_ask: m.trust_ask || "quota",
                    trust_limits: m.trust_limits || {},
                    thinking: m.thinking || "auto",
                    thinking_levels: Array.isArray(m.thinking_levels) ? m.thinking_levels.slice() : [],

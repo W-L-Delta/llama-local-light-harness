@@ -521,15 +521,17 @@ class CatalogViewTest(unittest.TestCase):
 
     def test_trust_defaults_and_console_limits_include_recall_12(self):
         self.assertEqual(trust_mod.DEFAULT_LIMITS["recall_context"], 12)
-        for level in ("conservative", "standard", "lenient"):
+        for level in ("t1", "t2", "t3", "t4"):
             self.assertEqual(trust_mod.TOOL_LIMITS[level]["recall_context"], 12, level)
         self.assertEqual(trust_mod.trust_policy({}, "base")["limits"]["recall_context"], 12)
         custom = trust_mod.trust_policy({"gpu": {"trust": "custom",
                                                  "limit_recall_context": "5"}}, "base")
         self.assertEqual(custom["limits"]["recall_context"], 5)
         js = (ROOT / "panel" / "assets" / "ui" / "trust.js").read_text(encoding="utf-8")
-        self.assertIn('"recall_context"]', js)
-        self.assertIn('"recall_context": 12', js)
+        # 信任目录来自服务端 state.data.tools，不再在控制台硬编码 recall_context。
+        self.assertIn("function trustToolNames()", js)
+        self.assertIn("state.data.tools", js)
+        self.assertNotIn('"recall_context": 12', js)
         self.assertIn("!x.meta", js, "自定义工具档位勾选要排除 meta 工具")
 
 

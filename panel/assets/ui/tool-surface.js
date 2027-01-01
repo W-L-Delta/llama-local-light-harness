@@ -25,7 +25,9 @@
   }
 
   function tsLegacyTrust(raw) {
-    return TS_LEGACY_TRUST[String(raw || "").toLowerCase()] || "t2";
+    const text = String(raw || "").toLowerCase();
+    if (text === "t1" || text === "t2" || text === "t3" || text === "t4") return text;
+    return TS_LEGACY_TRUST[text] || "t2";
   }
 
   function tsIsLegacy(m) {
@@ -306,8 +308,8 @@
     if (hint) {
       const label = { tier1: "档 1", tier2: "档 2", tier3: "档 3" }[sel.value] || sel.value;
       hint.textContent = nmSurfaceTierTouched
-        ? T("已手动选择；建卡后可在左栏「信任与权限」调整")
-        : T("自动推荐：{label}；建卡后可在左栏「信任与权限」调整", { label: T(label) });
+        ? T("已手动选择；建卡后可在左栏「harness 功能（模型卡）」调整")
+        : T("自动推荐：{label}；建卡后可在左栏「harness 功能（模型卡）」调整", { label: T(label) });
     }
     if (window.TLSelect && typeof TLSelect.sync === "function") TLSelect.sync(sel);
   }
@@ -392,8 +394,8 @@
       const label = { tier1: "档 1", tier2: "档 2", tier3: "档 3" }[tier.value] || tier.value;
       if (tierHint) {
         tierHint.textContent = nmSurfaceTierTouched
-          ? T("已手动选择；建卡后可在左栏「信任与权限」调整")
-          : T("自动推荐：{label}；建卡后可在左栏「信任与权限」调整", { label: T(label) });
+          ? T("已手动选择；建卡后可在左栏「harness 功能（模型卡）」调整")
+          : T("自动推荐：{label}；建卡后可在左栏「harness 功能（模型卡）」调整", { label: T(label) });
       }
       if (window.TLSelect && typeof TLSelect.sync === "function") {
         [src, mode, tier, level].forEach((el) => { if (el) TLSelect.sync(el); });

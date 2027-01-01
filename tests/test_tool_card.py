@@ -143,6 +143,20 @@ class CatalogTagsTest(unittest.TestCase):
 
 
 class NewCardBootstrapTest(unittest.TestCase):
+    def test_card_rounds_and_trust_recommended_from_e(self):
+        weights = int(30 * 0.58e9)
+        f = modelcards_build._tools_tier_fields(
+            {"gpu": {}}, "gpu", {"has_tools": True}, weights, "M-Q4_K_M.gguf")
+        self.assertEqual(f["trust"], "t3")
+        self.assertEqual(f["max_rounds"], 50)
+        self.assertEqual(f["trust_suggested"], "t3")
+        f = modelcards_build._tools_tier_fields(
+            {"gpu": {"trust": "t4", "max_rounds": "77"}}, "gpu",
+            {"has_tools": True}, weights, "M-Q4_K_M.gguf")
+        self.assertEqual(f["trust"], "t4")
+        self.assertEqual(f["max_rounds"], 77)
+        self.assertEqual(f["max_rounds_suggested"], 50, "手动信任档不改变轮次推荐")
+
     def test_new_code_card_fields(self):
         values = {"gpu": {"tools_source": "tlh", "tools_mode": "code",
                           "tools_tier": "tier1", "tools_level": "full",

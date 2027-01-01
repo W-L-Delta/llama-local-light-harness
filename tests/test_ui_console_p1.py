@@ -75,15 +75,12 @@ class DropdownNativeEventsTest(unittest.TestCase):
         self.assertIn('new Event("change"', click_handler)
 
     def test_trust_draft_updates_and_survives_poll(self):
-        # 草稿要真的更新：input 监听里写回 trustDraft.ask / steps
-        # 自定义草稿：ask 用 change（要过 never 确认），限额用 input
-        self.assertIn('askEl.addEventListener("change"', self.trust)
+        # 自定义信任草稿：限额输入写回 limits/overrides，基准和草稿在选择框与渲染时生效。
         self.assertIn('limitsEl.addEventListener("input"', self.trust)
-        self.assertIn("trustDraft.ask = askEl.value", self.trust)
-        self.assertIn("trustDraft.limits = collectLimits()", self.trust)
-        # 轮询重绘时要优先用草稿，否则 2.5s 后又被服务端旧值盖掉
-        self.assertIn("trustDraft ? trustDraft.ask", self.trust)
-        self.assertIn('$("#trustAsk").value = ask;', self.trust)
+        self.assertIn("draft.limits = collectLimits()", self.trust)
+        self.assertIn("draft.overrides = overridesFromLimits", self.trust)
+        self.assertIn("const limits = trustDraft ? trustDraft.limits : limitsOf(m);", self.trust)
+        self.assertIn("const base = trustDraft ? trustDraft.base", self.trust)
 
 
 class ThemeAliasVarsTest(unittest.TestCase):

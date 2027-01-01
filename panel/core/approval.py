@@ -39,7 +39,6 @@ import tools as local_tools
 from core import auditlog, shellguard
 from core.panelpaths import DATA_DIR, log
 from core.paths import is_outside, normalize_raw
-from models import card_settings
 
 STATE_FILE = DATA_DIR / "approval-state.json"
 AUDIT_FILE = DATA_DIR / "approval.log"
@@ -59,7 +58,6 @@ _KIND_LABEL = {"read": "读取", "web": "联网", "write": "写入", "delete": "
                "move": "移动", "exec": "执行命令", "background": "后台执行",
                "http": "HTTP 请求", "ask": "向操作者提问", "other": "其它"}
 _RISK_LABEL = {"high": "高危", "mid": "中等风险", "low": "低风险"}
-_ASK_MODES = ("always", "kind", "risk", "never")
 _ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _OUTSIDE_KINDS = ("write", "delete", "move")
 _OUTSIDE_KEYS = ("path", "file", "dir", "rel", "source", "destination", "dest_path", "dest")
@@ -274,14 +272,8 @@ def _risk(name: str, args: dict, workspace: str) -> str:
 
 
 def _ask_mode(role: str) -> str:
-    """这张卡的信任策略：always / kind / risk / never（读不到就当 kind）。"""
-    try:
-        from config import parse_conf
-        card = card_settings(parse_conf(), role) if role else {}
-        ask = str((card or {}).get("trust_ask") or "kind").strip().lower()
-        return ask if ask in _ASK_MODES else "kind"
-    except Exception:  # noqa: BLE001
-        return "kind"
+    """新信任模型：是否询问由每工具免询问次数决定，旧询问模式不再参与。"""
+    return "quota"
 
 
 def _ask_key(kind: str, risk: str) -> str:
@@ -340,6 +332,10 @@ def check(conv: str, name: str, args: dict, level: str, role: str,
 
     if name == "schedule" and str(args.get("action") or "").strip().lower() == "add":
         info.update(needs_confirm=True, reason="定时任务只登记已批准的固定命令：新增必须由操作者确认"); return info
+    if info["risks"]:
+        info.update(needs_confirm=True,
+                    reason="检测到高危命令/代码模式：" + "、".join(info["risks"]))
+        return info
 
     if name in (rec.get("grants") or []):
         info.update(was_granted=True, reason="本会话已选择始终允许这个工具")
