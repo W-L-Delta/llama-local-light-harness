@@ -43,12 +43,14 @@ from typing import Any, Iterator, Mapping, Sequence
 
 from agent.events import Builder, ErrorEvent, Event, MessageDelta, PromptProgress, TurnFinished
 from agent.executor import ExecutionCancelled
+from agent.loop_guard_wire import guard_call, guard_finish_round
 from agent.loop_parallel import run_parallel_round
 from agent.quota_gate import QuotaGate
 from agent.prompt import (SEP, PromptInput, assemble, build_system, cap_reasoning,
                           is_en_lang, sanitize_answer)
 from agent.transport import StreamAborted, StreamEnd, StreamInterrupted, TransportError
 from agent.view import SessionView
+from core.loop_guard import LoopGuard
 
 from agent.loop_finalize import (
     _aborted,
@@ -115,6 +117,7 @@ class _Turn:
         self.turn = turn_id or f"t_{next(_TURN_IDS):04d}"
         self.max_rounds = max(1, _int_or((limits or {}).get("max_rounds"), view.max_rounds))
         self.quota = QuotaGate(view)
+        self.guard = LoopGuard(); self.guard_round = []; self.guard_results = set(); self.guard_stop = False
         # 工具变更说明只进 system（assemble 的 perm_note）；**绝不能伪装成 user 消息**，
         # 否则模型会把它当成操作者刚说的新指令，反复确认工具集或把说明当成新要求。
         self.msgs_history: list[dict[str, Any]] = list(history) + [dict(user_message)]
@@ -220,6 +223,8 @@ def _run_rounds(t: _Turn):  # noqa: ANN201 - 生成器，产出协议事件
 
         if (yield from _run_tool_round(t, result)):
             return                      # 工具阶段被取消 / 中断
+        if t.guard_stop:
+            break                       # 循环守卫硬停止：走无工具收尾轮
 
     # 轮数用尽仍在调工具：强制一轮不带 tools 的收尾，保证一定有回答
     yield from _run_final_round(t)
@@ -377,7 +382,9 @@ def _run_tool_round(t: _Turn, result: _Round):  # noqa: ANN201
             result_msg["attachment_ids"] = list(outcome.images)
         t.msgs_history.append(result_msg)
         round_tools.append(result_msg)
+        guard_call(t, name, args, outcome)
 
+    guard_finish_round(t)
     _persist_round(t.session, assistant_msg, round_tools)
     return False
 

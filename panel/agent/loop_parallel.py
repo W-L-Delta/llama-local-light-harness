@@ -17,6 +17,7 @@ from __future__ import annotations
 from typing import Any
 
 from agent.executor import ExecutionCancelled, ToolOutcome
+from agent.loop_guard_wire import guard_call, guard_finish_round
 from agent.loop_messages import (_created_item, _parse_arguments, _persist_round,
                                  _tool_message, _trim_written_args)
 from core.tool_parallel import DEFAULT_MAX_WORKERS, plan_parallel, run_parallel
@@ -134,6 +135,8 @@ def run_parallel_round(t: Any, assistant_msg: dict[str, Any],
             result_msg["attachment_ids"] = list(outcome.images)
         t.msgs_history.append(result_msg)
         round_tools.append(result_msg)
+        guard_call(t, name, args, outcome)
 
+    guard_finish_round(t)
     _persist_round(t.session, assistant_msg, round_tools)
     return True if cancelled else False
