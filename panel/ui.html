@@ -308,6 +308,7 @@
               <button data-ctx="8192">8k</button><button data-ctx="16384">16k</button><button data-ctx="32768">32k</button><button data-ctx="65536">64k</button>
               <button data-ctx="131072">128k</button><button data-ctx="262144">256k</button><button data-ctx="524288">512k</button><button data-ctx="1048576">1m</button>
             </div>
+            <div class="hint" id="ctxMaxHint" aria-live="polite" style="display:none;color:var(--amber)"></div>
           </div>
           <div class="field param-cell">
             <label><b data-i18n="思考长度上限">思考长度上限</b><span class="k">think_max_tok</span></label>
@@ -695,6 +696,7 @@
 <script src="/ui-assets/ui/actions-pool.js"></script>
 <script src="/ui-assets/ui/actions-audit.js"></script>
 <script src="/ui-assets/ui/actions.js"></script>
+<script src="/ui-assets/ui/recommend-ctx.js"></script>
 <script src="/ui-assets/ui/recommend.js"></script>
 <script src="/ui-assets/ui/dropdown.js"></script>
 <script src="/ui-assets/ui/trust.js"></script>

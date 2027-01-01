@@ -357,4 +357,8 @@ window.UI_I18N_EN = {
   "-1=不限": "-1 = unlimited",
   "0=不限": "0 = unlimited",
   "思考长度上限（token）：0 = 不限；启动参数 --reasoning-budget，改完需应用并重启": "Thinking token limit: 0 = unlimited; launch parameter --reasoning-budget; apply and restart the model after changing",
+  "每会话上下文 {ctx} 超过模型原生上下文 {native}，可能出现质量下降、速度变慢或运行不稳定。": "Per-session context {ctx} exceeds the model's native context {native}; quality may degrade, generation may slow down, or the run may be unstable.",
+  "仍要写入这张卡吗？": "Write to this card anyway?",
+  "模型原生上下文上限：{ctx}": "Model native context limit: {ctx}",
+  "读不到 GGUF 原生上下文，档位提供 8K–1M": "GGUF native context unavailable; presets cover 8K–1M",
 };
