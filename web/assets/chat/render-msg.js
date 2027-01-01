@@ -13,12 +13,21 @@
     return (state && state.settings && state.settings.userAvatar) || "/assets/avatars/user.png";
   }
 
-  // 模型 id → 显示名（控制台「显示名」里配的，没配就用 id）
+  // 模型 id → 聊天显示名（控制台「显示名」里配的）：只用于消息气泡头像旁的名字行/头像 title。
+  // 控制台模型卡、右栏标题、模型下拉、侧栏状态标题和 toast 都用 modelNameFor() 的真实模型名。
   function nameFor(id) {
     const t = String(id || "").trim();
     if (!t) return "";
     const c = (modelCatalog || []).find((x) => x.id === t);
     return cfgNames[t] || (c && c.label) || t;
+  }
+
+  // 模型 id → 真实模型名（卡片 label，回退 id）：除气泡名字行外的聊天页位置用这个。
+  function modelNameFor(id) {
+    const t = String(id || "").trim();
+    if (!t) return "";
+    const c = (modelCatalog || []).find((x) => x.id === t);
+    return (c && c.label) || t;
   }
 
   // 模型有时会把历史里的 [标识] 学过去，或把 </think> 漏进正文，这里清掉
@@ -438,8 +447,14 @@
     }
     pendingChatRender = false;
     // 同一会话重绘时，旧 DOM 里的选区在清空后会被浏览器丢弃：先记下，建完新 DOM 再还原。
-    const keepSel = (renderedConv && String(renderedConv) === String(activeId))
+    const sameConv = !!(renderedConv && String(renderedConv) === String(activeId));
+    const keepSel = sameConv
       ? captureSelection(box) : null;
+    // 设置保存（例如切换文字轮廓）会重绘整个线程；noScroll 时不能把操作者
+    // 正在看的滚到某处的位置丢掉：清空 thread 前记下 chatScroll.scrollTop，
+    // 建完新 DOM 后原样还原（只有同一会话才保留，切换会话仍按原逻辑滚动）。
+    const scroller = $("chatScroll");
+    const keepTop = (sameConv && opts && opts.noScroll && scroller) ? scroller.scrollTop : null;
     box.innerHTML = "";
     const c = conv();
     if (!c.messages.length) {
@@ -467,8 +482,10 @@
         frag.appendChild(sep);
       }
       const hasText = !!(m.content && m.content.trim());
+      const rowModel = m.role === "assistant"
+        ? (typeof window.assistantModelFor === "function" ? window.assistantModelFor(c, i) : "") : "";
       const bub = (m.tool_calls && !hasText && !m.reasoning)
-        ? null : addRow(m.role, m.content, m.images, m.files, m.reasoning, m.model || c.model || "",
+        ? null : addRow(m.role, m.content, m.images, m.files, m.reasoning, rowModel,
                         { container: frag, msgIndex: i });
       // 失败原因要显示在用量条上面：刷新后仍能一眼看到「为什么没回答」
       if (bub && m.failed) appendFailureMark(bub, m);
@@ -499,6 +516,7 @@
     box.appendChild(frag);
     renderedConv = activeId;
     if (keepSel) restoreSelection(box, keepSel);
+    if (keepTop != null && scroller) scroller.scrollTop = keepTop;
     syncWelcomeState();
     if (!(opts && opts.noScroll) && !isConvBusy(activeId)) scrollBottom();
   }
@@ -530,6 +548,7 @@
   window.modelAvatar = modelAvatar;
   window.userAvatar = userAvatar;
   window.nameFor = nameFor;
+  window.modelNameFor = modelNameFor;
   window.addRow = addRow;
   window.mdCached = mdCached;
   window.deleteInterruptedTurn = deleteInterruptedTurn;

@@ -96,7 +96,6 @@ I18N.register({
   "本会话的工具权限": "Tool permission for this session",
   "添加图片或文本文件（也可直接粘贴或拖入）": "Attach image or text file (paste or drop)",
   "点击关闭": "Click to close",
-  "≠ 本会话原模型": "≠ original model for this chat",
   "已恢复默认设置": "Defaults restored",
   "设置已保存": "Settings saved",
   "未设置总工作区，可稍后在设置里补选": "No total workspace set; choose one in Settings later",
@@ -169,9 +168,6 @@ I18N.register({
   "界面语言。技术日志、模型输出和部分动态技术文案仍保留原文。":
     "UI language. Raw logs, model output and some dynamic technical text remain in their source language.",
   "会话 · {name}": "Chats · {name}",
-  "≠ 原用 {name}": "≠ originally {name}",
-  "本会话之前用的是「{prev}」，当前服务端加载的是「{cur}」":
-    "This conversation used “{prev}”; the server currently has “{cur}”.",
   "请求失败：{msg}": "Request failed: {msg}",
   "（空回复，可能是 max_tokens 太小被思考吃光）":
     "(Empty reply; max_tokens may be too small and consumed by reasoning.)",

@@ -199,6 +199,15 @@
     }, true);
   });
   document.addEventListener("drop", async (e) => {
+    // 侧栏会话/工作区排序拖拽：目标行自己有 drop 处理，不能被下面的文件/文本
+    // 拖入逻辑在捕获阶段拦掉；落在侧栏排序行之外时仍由这里阻止默认导航。
+    if (typeof window.sidebarDragActive === "function" && window.sidebarDragActive()) {
+      const target = e.target;
+      if (target && target.closest && target.closest(".drag-sortable")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     const dt = e.dataTransfer;
     if (!dt) return;
     try {

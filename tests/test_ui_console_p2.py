@@ -309,8 +309,8 @@ class I18nPlaceholderTest(unittest.TestCase):
         self.assertIn("placeholder=", tag)
         self.assertIn("data-i18n-placeholder=", tag, "草稿头文件 placeholder 仍是中文写死")
         self.assertIn("Qwen3.5-0.8B-DSpark.gguf", tag)
-        self.assertIn("MTP 可留空=内置头；DSpark 必选", tag)
-        self.assertIn('Qwen3.5-0.8B-DSpark.gguf（MTP 可留空=内置头；DSpark 必选）":',
+        self.assertIn("MTP 可留空=内置头；DSpark / Eagle3 必选", tag)
+        self.assertIn('Qwen3.5-0.8B-DSpark.gguf（MTP 可留空=内置头；DSpark / Eagle3 必选）":',
                       self.en, "i18n-en.js 缺草稿头 placeholder 的英文词条")
 
     def test_sect_hint_has_i18n(self):

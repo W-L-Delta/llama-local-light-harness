@@ -272,7 +272,7 @@ class Fe15AppearancePreviewTest(unittest.TestCase):
                         save.index("s.system = draft.system;"))
         fail = save[save.index("} catch (e) {"):save.index("s.system = draft.system;")]
         self.assertIn("return;", fail, "背景保存失败要 return，不能继续提交其它设置")
-        self.assertIn("save(); syncSkinCfg(); renderAll(); connect(); setClose();", save)
+        self.assertIn("save(); syncSkinCfg(); renderAll({ noScroll: true }); connect(); setClose();", save)
         self.assertIn('I18N.t("{done}；{msg}", { done: savedText,', save)
         self.assertIn('msg: I18N.t(bgCleared ? "已清除背景图" : "背景图已更新")', save)
         self.assertNotIn("s.skin = draft.skin;", self.es, "draft 没有 skin 键，这个赋值会把 settings.skin 置 undefined")

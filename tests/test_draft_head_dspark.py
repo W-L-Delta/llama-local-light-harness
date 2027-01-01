@@ -63,13 +63,14 @@ class DraftHeadHelpersTest(unittest.TestCase):
     """`panel/core/drafthead.py` 的公开常量与纯函数。"""
 
     def test_constants(self):
-        self.assertEqual(tuple(drafthead.DRAFT_TYPES), ("mtp", "dspark"))
+        self.assertEqual(tuple(drafthead.DRAFT_TYPES), ("mtp", "dspark", "eagle3"))
         self.assertEqual(drafthead.DEFAULT_DSPARK_N_MAX, 7)
 
     def test_normalize_draft_type(self):
         for raw in (None, "", "mtp", "bogus", "ds"):
             self.assertEqual(drafthead.normalize_draft_type(raw), "mtp", raw)
         self.assertEqual(drafthead.normalize_draft_type("dspark"), "dspark")
+        self.assertEqual(drafthead.normalize_draft_type("eagle3"), "eagle3")
 
     def test_default_draft_n_max(self):
         self.assertEqual(drafthead.default_draft_n_max("mtp"), "2")
@@ -77,16 +78,21 @@ class DraftHeadHelpersTest(unittest.TestCase):
         self.assertEqual(drafthead.default_draft_n_max("dspark"), "7")
         self.assertEqual(drafthead.default_draft_n_max("dspark", 0), "7")
         self.assertEqual(drafthead.default_draft_n_max("dspark", 5), "5")
+        self.assertEqual(drafthead.default_draft_n_max("eagle3"), "3")
+        self.assertEqual(drafthead.default_draft_n_max("eagle3", 9), "3")
 
     def test_looks_like_draft_head_name(self):
         yes = ("Qwen3.5-0.8B-DSpark.gguf", "dspark_qwen3_8b_block7.gguf",
-               "dspark.gguf", "mtp-Qwen3.5-9B-Q4_K_M.gguf", "mtp.gguf", "mtpQwen.gguf")
+               "dspark.gguf", "mtp-Qwen3.5-9B-Q4_K_M.gguf", "mtp.gguf", "mtpQwen.gguf",
+               "eagle3-gpt-oss-20b-BF16.gguf", "EAGLE-3-x.gguf")
         no = ("Qwen3.5-9B-Q4_K_M.gguf", "mmproj-F16.gguf", "engram-Qwen-Q8_0.gguf",
               "Qwen-mtp.gguf", "projector.gguf")
         for name in yes:
             self.assertTrue(drafthead.looks_like_draft_head_name(name), name)
         for name in no:
             self.assertFalse(drafthead.looks_like_draft_head_name(name), name)
+        self.assertTrue(drafthead.is_eagle3_filename("eagle3-gpt-oss-20b-BF16.gguf"))
+        self.assertFalse(drafthead.is_eagle3_filename("eagle2-old.gguf"))
 
     def test_is_dspark_filename(self):
         for name in ("Qwen3.5-0.8B-DSpark.gguf", "DSPARK-Qwen.gguf",
@@ -200,6 +206,18 @@ class DraftHeadFieldsTest(unittest.TestCase):
         info = self._info(draft_type="bogus", mtp="true")
         self.assertEqual(info["draft_type"], "mtp")
         self.assertTrue(info["mtp"], "非法 draft_type 按 mtp；无文件内置头合法")
+
+    def test_eagle3_requires_file_and_defaults_n_max_3(self):
+        info = self._info(draft_type="eagle3", mtp="true")
+        self.assertEqual(info["draft_type"], "eagle3")
+        self.assertFalse(info["mtp"])
+        self.assertEqual(info["draft_n_max"], "3")
+        info = self._info(draft_type="eagle3", mtp="true", mtp_model=str(self.mtp),
+                          draft_block_size=5)
+        self.assertTrue(info["mtp"])
+        self.assertEqual(info["mtp_size"], self.mtp.stat().st_size)
+        self.assertEqual(info["draft_n_max"], "3")
+        self.assertEqual(info["draft_block_size"], 0)
 
 
 class GgufDraftBlockSizeTest(unittest.TestCase):
@@ -335,7 +353,7 @@ class DSparkApplyTest(unittest.TestCase):
         result = self._apply(draft_type="bogus", mtp=False)
         self.assertEqual(result[0], "error", result)
         self.assertEqual(result[2], 400)
-        self.assertIn("草稿头类型只能是 mtp / dspark：bogus", result[1])
+        self.assertIn("草稿头类型只能是 mtp / dspark / eagle3：bogus", result[1])
         self.assertEqual(self.updates, [])
 
     def test_minimal_payload_does_not_write_draft_type(self):
@@ -409,6 +427,18 @@ class DSparkApplyTest(unittest.TestCase):
         self.assertEqual(self._written()["draft_n_max"], "8")
         self.assertEqual(self._written()["draft_n_min"], "6")
 
+    def test_eagle3_apply_requires_file_and_defaults_3(self):
+        result = self._apply(draft_type="eagle3", mtp=True, mtp_model="")
+        self.assertEqual(result[0], "error", result)
+        self.assertIn("Eagle3 草稿头需要选择草稿头文件（.gguf）", result[1])
+        self.assertEqual(self.updates, [])
+        result = self._apply(draft_type="eagle3", mtp=True, mtp_model=str(self.draft),
+                             draft_n_max="")
+        self.assertEqual(result[0], "json", result)
+        written = self._written()
+        self.assertEqual(written["draft_type"], "eagle3")
+        self.assertEqual(written["draft_n_max"], "3")
+
 
 # --------------------------------------------------------------------------- 4. 扫描
 
@@ -429,6 +459,8 @@ class DSparkScanTest(unittest.TestCase):
         self.draft2.write_bytes(_draft_gguf(7))
         self.mtp = self.models_dir / "mtp-Qwen3.5-9B-Q4_K_M.gguf"
         self.mtp.write_bytes(b"mtp")
+        self.eagle3 = self.models_dir / "eagle3-gpt-oss-20b-BF16.gguf"
+        self.eagle3.write_bytes(b"eagle3")
         self.not_mtp = self.models_dir / "Qwen3.5-9B-mtp.gguf"
         self.not_mtp.write_bytes(b"m")
         self._saved = {name: getattr(modelsidecar, name) for name in
@@ -459,6 +491,10 @@ class DSparkScanTest(unittest.TestCase):
         # 扫描沿用旧宽松 MTP 规则：文件名含 mtp 即视为草稿头附件（即使不在开头）
         self.assertTrue(by_name[self.not_mtp.name]["mtp"])
         self.assertFalse(by_name[self.not_mtp.name]["dspark"])
+        self.assertTrue(by_name[self.eagle3.name]["mtp"])
+        self.assertTrue(by_name[self.eagle3.name]["eagle3"])
+        self.assertFalse(by_name[self.eagle3.name]["dspark"])
+        self.assertFalse(by_name[self.main.name]["eagle3"])
 
 
 # --------------------------------------------------------------------------- 5. extra_args
@@ -510,6 +546,13 @@ class DSparkExtraArgsTest(unittest.TestCase):
         self.assertEqual(flags["--spec-type"], ("draft-mtp", "草稿头"))
         self.assertEqual(flags["--spec-draft-model"], ("C:/models/mtp.gguf", "草稿头"))
         self.assertEqual(flags["--spec-draft-n-max"], ("2", "草稿头"))
+
+    def test_eagle3_card_flags(self):
+        flags = extra_args.card_flags(_eff(
+            draft_type="eagle3", mtp_model="C:/models/eagle3-x.gguf", draft_n_max=""))
+        self.assertEqual(flags["--spec-type"], ("draft-eagle3", "草稿头"))
+        self.assertEqual(flags["--spec-draft-model"], ("C:/models/eagle3-x.gguf", "草稿头"))
+        self.assertEqual(flags["--spec-draft-n-max"], ("3", "草稿头"))
 
     def test_alias_labels_are_generic(self):
         for flag in ("--spec-type", "--spec-draft-model", "--spec-draft-n-max",

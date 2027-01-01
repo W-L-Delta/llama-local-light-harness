@@ -80,6 +80,31 @@ class ActiveWeightsTest(unittest.TestCase):
     def test_dense_has_no_active_weights(self):
         self.assertEqual(active_weights_mb(5000, 0, 0, "Llama-7B", "Q4_K_M"), 0)
 
+    def test_glm_shared_expert_and_non_expert_weights_are_counted(self):
+        """GLM-4.7-Flash：64 专家 / 4 激活 + 1 共享，名字无 A?B。
+
+        旧公式 4/64 只折出 ~1.08 GB，速度估高约 2 倍（实测 b13847 ngl=47
+        --n-cpu-moe 43 解码中位 17.5 tok/s）；补 1 个共享专家与 4% 非专家
+        权重后约 2.0 GB，公式给 16.4。
+        """
+        mb = active_weights_mb(17293, 64, 4, "GLM-4.7-Flash Q4_K_M", "Q4_K_M",
+                               shared_experts=1)
+        self.assertAlmostEqual(mb, 17293 * (5 / 64 + 0.04), delta=5)
+        self.assertGreater(mb, 17293 * 4 / 64 * 1.8, "旧口径 4/64 只折出约 1.08 GB")
+        tps, src = estimate_tps(17293, "RTX 5060 Laptop", 47, 47, 43,
+                                active_mb=mb, ram_bw_gbs=44.8)
+        self.assertGreaterEqual(tps, 15.0)
+        self.assertLessEqual(tps, 19.0, f"GLM 预估 {tps} 偏离实测中位 17.5 太多")
+        self.assertIn("专家下 CPU", src)
+
+    def test_qwen_estimate_matches_bench_with_nmoe(self):
+        # Qwen4 35B-A3B 实测（config n_cpu_moe=36, ngl=41）20.5 tok/s
+        mb = active_weights_mb(19566, 256, 8, "Qwen4-35B-A3B Q4_K_M", "Q4_K_M")
+        tps, _ = estimate_tps(19566, "RTX 5060 Laptop", 41, 41, 36,
+                              active_mb=mb, ram_bw_gbs=44.8)
+        self.assertGreaterEqual(tps, 18.5)
+        self.assertLessEqual(tps, 22.5)
+
 
 class GgufMetaTest(unittest.TestCase):
     def test_reader_accepts_expert_used_count(self):
@@ -87,6 +112,13 @@ class GgufMetaTest(unittest.TestCase):
         self.assertIn(".expert_used_count", src)
         # 不能把两个后缀塞进同一个 endswith 的位置参数里
         self.assertNotIn('endswith(".expert_count", ".expert_used_count")', src)
+
+    def test_reader_reads_mla_and_shared_expert_metadata(self):
+        src = (ROOT / "panel" / "core" / "gguf.py").read_text(encoding="utf-8")
+        self.assertIn(".attention.kv_lora_rank", src)
+        self.assertIn(".expert_shared_count", src)
+        self.assertIn('"kv_lora_rank": 0', src)
+        self.assertIn('"expert_shared_count": 0', src)
 
 
 if __name__ == "__main__":

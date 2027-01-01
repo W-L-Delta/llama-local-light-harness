@@ -145,7 +145,15 @@
   // loadState 的所有出口都走这里：先把 state 落到内存，再把 pending 的迁移标记写回服务端。
   // 不写回的话，下一次换浏览器又会被当成「没迁移过」再清一次。
   function finishLoad(st) {
+    const pendingSettings = (state && state.settings && settingsPending()) ? state.settings : null;
     state = st;
+    if (pendingSettings && state && state.settings) {
+      // 整包回载（回合结束/中断轮询/启动时 initAgentRuns/多窗口）拿到的是服务端旧
+      // 设置快照：本地刚点保存但还没确认的 settings 必须盖回去并重投。
+      state.settings = Object.assign({}, state.settings, pendingSettings);
+      dirty = true;
+      save();
+    }
     if (accentMigrationPending) {
       accentMigrationPending = false;
       dirty = true;
@@ -243,6 +251,16 @@
   // normalize() 里发现「这台浏览器还没写过 accent 迁移标记」时会置位，
   // 等 state 真正落到内存（loadState 返回前）再把标记 flush 回服务端。
   let accentMigrationPending = false;
+  // 操作者点「保存」提交设置后，save() 还有 500ms 防抖，且 POST 可能撞 409。
+  // settingsRev 是本地提交的修订号；只有 flush 里那一次 POST 成功才把它记进
+  // settingsAckedRev。确认前任何整包回载/409 回载都必须保留本地 settings，
+  // 否则旧快照会把刚保存的设置覆盖回去，下一拍防抖又把旧值写回服务端。
+  let settingsRev = 0, settingsAckedRev = 0;
+  function settingsPending() { return settingsRev > settingsAckedRev; }
+  function markSettingsPending() {
+    settingsRev += 1;
+    dirty = true;
+  }
   function save() {
     dirty = true;
     clearTimeout(saveTimer);
@@ -252,6 +270,7 @@
     if (!state) return;
     if (!dirty && !immediate) return;
     dirty = false;
+    const sentSettingsRev = settingsRev;
     state.updatedAt = Date.now();
     const snapshot = stateSnapshot();
     try { localStorage.setItem(CACHE_KEY, JSON.stringify(snapshot)); } catch (e) {}
@@ -279,6 +298,8 @@
             }
             return null;
           })();
+          const pendingSettings = (settingsPending() && localState && localState.settings)
+            ? localState.settings : null;
           state = normalize(j.data);
           // 本地刚新建、还没被服务端保存的工作区/会话，在 409 时也要合并回来：
           // 它们不在服务端快照里，否则切到新会话会被旧 active 抢走，新会话也会丢。
@@ -319,11 +340,17 @@
           }
           syncedAt = Number(state.updatedAt) || 0;
           dirty = false;
+          // 设置待确认：409 表示这次写入没成功，本地设置不能被服务端旧快照吞掉，
+          // 合并回来并在下一拍用新的 syncedAt 重新提交。
+          if (pendingSettings && state.settings) {
+            state.settings = Object.assign({}, state.settings, pendingSettings);
+          }
           if (accentMigrationPending) {   // 服务端快照还没带迁移标记：下一拍补写
             accentMigrationPending = false;
             save();
           }
-          if (addedLocal || modelRetry) { // 本地新建的会话/工作区/模型选择要在下一拍补存到服务端
+          if (addedLocal || modelRetry || pendingSettings) {
+            // 本地新建的会话/工作区/模型选择/待确认设置要在下一拍补存到服务端
             dirty = true;
             save();
           }
@@ -339,6 +366,12 @@
       }
       if (!r.ok) throw new Error("HTTP " + r.status);
       syncedAt = Number(state.updatedAt) || 0;
+      settingsAckedRev = Math.max(settingsAckedRev, sentSettingsRev);
+      if (settingsPending()) {
+        // 这次 POST 发出之后操作者又保存了更新的设置：不能因为旧请求成功就把它当成已确认
+        dirty = true;
+        save();
+      }
       setSync(I18N.t("已保存 · {time}", { time: new Date().toLocaleTimeString() }));
       if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
     } catch (e) {
@@ -453,6 +486,7 @@
   window.reloadAfterTurn = reloadAfterTurn;
   window.refreshModelCards = refreshModelCards;
   window.setSync = setSync;
+  window.markSettingsPending = markSettingsPending;
   window.save = save;
   window.flush = flush;
   window.baseForModel = baseForModel;

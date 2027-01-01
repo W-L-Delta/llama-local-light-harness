@@ -341,7 +341,7 @@
 
 /* 自绘下拉：原生 select 的弹出层在 Linux 深色系统主题下会变纯黑，这里统一走主题变量 */
 .tlsel { position: relative; display: inline-flex; vertical-align: middle; max-width: 100%; }
-.tlsel > select { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.tlsel > select { display: none; position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .tlsel-btn { display: inline-flex; align-items: center; justify-content: space-between; gap: 8px;
   width: 100%; max-width: 100%; min-width: 80px; padding: 5px 9px; font-size: 12px; color: var(--text);
   background: var(--field); border: 1px solid var(--line); border-radius: 7px; cursor: pointer; }

@@ -44,7 +44,7 @@
         const m = j.models[k];
         if (!m || !m.alias) return;
         if (m.empty || !m.exists) return;
-        cat.push({ id: m.alias, label: m.display_name || m.label || m.alias, role: k, exists: !!m.exists,
+        cat.push({ id: m.alias, label: m.label || m.alias, role: k, exists: !!m.exists,
                    family: m.family || "", avatar: m.avatar || "",
                    vision: !!m.vision,
                    tools_level: m.tools_level || "off", parallel: m.parallel || 1,

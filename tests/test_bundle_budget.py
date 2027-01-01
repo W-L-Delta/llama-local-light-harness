@@ -23,8 +23,11 @@ WEB = ROOT / "web"
 # 聊天页 = `assets/chat/` 前缀。上限 = 当前实测 + 小余量：超了要么瘦身，要么显式上调并
 # 说明理由；逐次调整记录留在提交历史与交接里，这里只记当前值。
 #
-# 当前实测：web **629,721 B** / 聊天页 **511,186 B**（上限 TOTAL_BUDGET=634,000 /
-# CHAT_BUDGET=515,000，余量约 4,279 B / 3,814 B，约 0.68% / 0.74%）。
+# 当前实测：web **641,663 B** / 聊天页 **522,620 B**（上限 TOTAL_BUDGET=650,000 /
+# CHAT_BUDGET=530,000，余量约 8,337 B / 7,380 B，约 1.3% / 1.4%）。
+# v0.3.2 批次合规上调：显示名/聊天设置保存竞态/侧栏交互修复、移除多余模型提示并新增
+# 历史思考模型归属模块（model-attribution.js 1,278 B）；测试守卫要求公开文本不使用
+# 身份化称呼，相关注释同步改为「操作者」。本次 GPT-OSS/Eagle3 改动不涉及 web/ 源码。
 # 本次增量来自：notify 工具的应用内 toast（init.js 每 4s 拉 /api/notifications 并 toast，约 +1KB）；
 # 之前：选等待状态延迟（agent-status +2.2KB）、拖放文字/图片/文本文件（events-input +3.4KB）、
 # refreshBusyUI 不抢焦点（send.js +0.5KB）、选区延迟定稿/重绘 +4.4KB。更早：引用围栏/裸 URL、
@@ -57,8 +60,8 @@ WEB = ROOT / "web"
 #   均低于 MAX_SINGLE_FILE=40,000；拆出的聊天模块 events-settings.js 26,291 B、context-panel.js
 #   24,282 B、agent-render.js 22,993 B 也都低于上限。
 # 后续新增体积仍需说明理由；优先拆模块/复用，不要堆进单个文件。
-TOTAL_BUDGET = 634_000
-CHAT_BUDGET = 515_000
+TOTAL_BUDGET = 650_000
+CHAT_BUDGET = 530_000
 MAX_SINGLE_FILE = 40_000        # 单个文件上限（现在最大是 assets/chat.css 约 39.4KB）
 
 SOURCE_SUFFIXES = {".js", ".css", ".html"}

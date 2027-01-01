@@ -148,5 +148,25 @@ function sandboxFor(state) {
     ok(env.get("mtpHint").textContent === "", "未勾选且无文件提示应为空：" + env.get("mtpHint").textContent);
   });
 
+  await test("Eagle3：文件名识别、n_max 默认 3、提示与缺失文件", async () => {
+    const state = baseState({ a: model("a") }, "a");
+    const { env, ctx } = sandboxFor(state);
+    env.get("mtpModel").value = "C:\\models\\eagle3-gpt-oss-20b-BF16.gguf";
+    await env.fire(env.get("mtpModel"), "input");
+    ok(env.get("draftType").value === "eagle3", "eagle3 文件名应自动切 Eagle3：" + env.get("draftType").value);
+    ok(env.get("draftNMax").value === "3", "Eagle3 默认 n_max 应为 3：" + env.get("draftNMax").value);
+    ok(env.get("draftTypeHint").textContent.indexOf("--spec-type draft-eagle3") >= 0,
+      "Eagle3 类型提示不对：" + env.get("draftTypeHint").textContent);
+    env.get("mtp").checked = true;
+    env.get("mtpModel").value = "";
+    ctx.renderFormTextsFromState();
+    ok(env.get("mtpHint").textContent === "Eagle3 需要选择草稿头文件",
+      "Eagle3 无文件提示不对：" + env.get("mtpHint").textContent);
+    ctx.fillForm();
+    env.get("draftType").value = "eagle3";
+    await env.fire(env.get("draftType"), "change");
+    ok(env.get("draftNMax").value === "3", "手动切到 Eagle3 后 n_max 应为 3");
+  });
+
   report();
 })();
