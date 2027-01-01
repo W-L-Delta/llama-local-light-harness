@@ -118,10 +118,11 @@
         <div id="maxtokMenu" class="maxtok-menu" role="dialog" aria-labelledby="maxtokMenuTitle" hidden>
           <label class="maxtok-menu-title" id="maxtokMenuTitle" for="maxTokEdit" data-i18n="单轮上限">单轮上限</label>
           <div class="maxtok-edit-row">
-            <input id="maxTokEdit" type="number" min="16" max="32768" step="512" inputmode="numeric">
+            <input id="maxTokEdit" type="number" min="16" max="131072" step="1" inputmode="numeric">
             <button id="maxTokSave" class="maxtok-save" type="button" data-i18n="保存">保存</button>
           </div>
-          <div class="maxtok-menu-hint" data-i18n="16–32768 · 下一条消息生效，无需重启">16–32768 · 下一条消息生效，无需重启</div>
+          <div class="maxtok-chips" id="maxTokChips" role="group" aria-label="快捷档位" data-i18n-aria-label="快捷档位"></div>
+          <div class="maxtok-menu-hint" data-i18n="16–131072（128K）· 下一条消息生效，无需重启">16–131072（128K）· 下一条消息生效，无需重启</div>
         </div>
       </div>
     </div>

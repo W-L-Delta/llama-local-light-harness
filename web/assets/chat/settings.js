@@ -88,6 +88,38 @@
       if (j.chat) chatCfg = j.chat;
     } catch (e) {}
   }
+  const MAXTOK_STEPS = [16, 32, 64, 128, 256, 512, 1024, 2048, 4096,
+                        8192, 16384, 32768, 65536, 131072];
+  function maxtokLabel(v) {
+    return Number(v) >= 1024 ? (Number(v) / 1024) + "K" : String(v);
+  }
+  function syncMaxTokChips() {
+    const input = $("maxTokEdit"), wrap = $("maxTokChips");
+    if (!input || !wrap) return;
+    const cur = String(input.value || "").trim();
+    Array.prototype.forEach.call(wrap.children, (b) => {
+      const on = String(b.getAttribute("data-maxtok") || "") === cur;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+  }
+  function renderMaxTokChips() {
+    const wrap = $("maxTokChips");
+    if (!wrap) return;
+    if (!wrap.children.length) {
+      wrap.innerHTML = MAXTOK_STEPS.map((v) =>
+        '<button type="button" data-maxtok="' + v + '">' + maxtokLabel(v) + "</button>").join("");
+      wrap.addEventListener("click", (e) => {
+        const b = e.target && e.target.closest ? e.target.closest("[data-maxtok]") : null;
+        const input = $("maxTokEdit");
+        if (!b || !input) return;
+        input.value = b.getAttribute("data-maxtok") || "";
+        syncMaxTokChips();
+        try { input.focus(); } catch (e2) {}
+      });
+    }
+    syncMaxTokChips();
+  }
   function maxtokFor(model) {
     const v = Number(cfgMaxTok[model]);
     return v >= 16 ? v : 4096;
@@ -130,6 +162,7 @@
     if (typeof window.closeThinkingMenu === "function") window.closeThinkingMenu();
     const input = $("maxTokEdit");
     if (input) input.value = String(maxtokFor(entry.id));
+    renderMaxTokChips();
     menu.hidden = false;
     btn.setAttribute("aria-expanded", "true");
     const inner = btn.closest(".composer .inner") || menu.parentElement;
@@ -148,8 +181,8 @@
     const input = $("maxTokEdit");
     if (!entry || !entry.role || !input || input.disabled) return;
     const raw = input.value.trim(), n = Number(raw);
-    if (raw === "" || !Number.isInteger(n) || n < 16 || n > 32768) {
-      toast(I18N.t("请输入 16–32768 之间的整数"));
+    if (raw === "" || !Number.isInteger(n) || n < 16 || n > 131072) {
+      toast(I18N.t("请输入 16–131072（128K）之间的整数"));
       try { input.focus(); input.select(); } catch (e) {}
       return;
     }
@@ -279,6 +312,7 @@
   // ---- 显式导出：classic script 之间只通过这份清单通信 ----
   window.loadPanelDefaults = loadPanelDefaults;
   window.maxtokFor = maxtokFor;
+  window.syncMaxTokChips = syncMaxTokChips;
   window.updateMaxtokInfo = updateMaxtokInfo;
   window.editMaxTokens = editMaxTokens;
   window.openMaxTokMenu = openMaxTokMenu;

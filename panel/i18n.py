@@ -24,7 +24,7 @@ EN = {
     "top_p 需在 0..1 之间": "top_p must be between 0 and 1",
     "top_k 需在 0..256 之间": "top_k must be between 0 and 256",
     "repeat_last_n 需在 0..8192 之间": "repeat_last_n must be between 0 and 8192",
-    "max_tokens 需在 16..32768 之间": "max_tokens must be between 16 and 32768",
+    "max_tokens 需在 16..131072 之间": "max_tokens must be between 16 and 131072",
     "启动任务失败": "Failed to start job",
     "启动任务失败（已有操作在进行中）": "Failed to start job (another operation is running)",
     "缺少 enabled 参数": "Missing enabled parameter",

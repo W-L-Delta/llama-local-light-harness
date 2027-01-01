@@ -22,9 +22,9 @@ def post_22_model_request_params(h, path, payload, A):
         try:
             n = int(payload.get("max_tokens") or 0)
         except (TypeError, ValueError):
-            return h._error("max_tokens 需在 16..32768 之间", 400)
-        if not (16 <= n <= 32768):
-            return h._error("max_tokens 需在 16..32768 之间", 400)
+            return h._error("max_tokens 需在 16..131072 之间", 400)
+        if not (16 <= n <= 131072):
+            return h._error("max_tokens 需在 16..131072 之间", 400)
         updates["max_tokens"] = str(n)
     if "think_max_tok" in payload:
         try:

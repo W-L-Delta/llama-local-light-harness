@@ -192,11 +192,16 @@
       if (typeof window.saveMaxTokens === "function") window.saveMaxTokens();
     });
     const input = $("maxTokEdit");
-    if (input) input.addEventListener("keydown", (e) => {
-      if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
-      e.preventDefault();
-      if (typeof window.saveMaxTokens === "function") window.saveMaxTokens();
-    });
+    if (input) {
+      input.addEventListener("input", () => {
+        if (typeof window.syncMaxTokChips === "function") window.syncMaxTokChips();
+      });
+      input.addEventListener("keydown", (e) => {
+        if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
+        e.preventDefault();
+        if (typeof window.saveMaxTokens === "function") window.saveMaxTokens();
+      });
+    }
     document.addEventListener("click", (e) => {
       if (menu.hidden) return;
       if (e.target.closest && (e.target.closest("#maxtokMenu") || e.target.closest("#maxtokInfo"))) return;
