@@ -100,6 +100,11 @@ extra_args = --cpu-moe
 - 新建模型卡弹窗由 `render-card.js` 调用 `tool-surface.js::initNewCardSurface` 注入五维字段，提交
   `tools_source/mode/tier/level/custom/mcp`；`POST /api/models/new` 对带这些键的请求走新五维落盘
   （默认 `tools_source=tlh`、权限 `off`），不带新键的旧请求保持旧 `tools_tier` 行为。
+- 设计 §13.7 的运行内核已先落为独立纯模块（**尚未接入 loop/executor，运行时仍走旧的每工具计数**）：
+  `panel/core/turn_quota.py` 提供线程安全 `TurnQuotaLedger`（`reserve/book_batch/consume/release`，
+  硬底线审批与静态预检失败不扣配额、已开始执行不退还）；`panel/core/tool_parallel.py` 提供保守的
+  只读有限并发计划/有序执行器 `plan_parallel`/`run_parallel`（全部无审批且工具声明 parallel 才启用，
+  否则返回 None 走串行）。接线时还需把账本接入 loop 的回合生命周期与 executor 的审批/取消路径。
 
 完整对照表见 `docs/CONFIG.md` 的「键的读取范围与回退」。
 
