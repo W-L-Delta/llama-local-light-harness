@@ -43,7 +43,7 @@ from typing import Any, Iterator, Mapping, Sequence
 
 from agent.events import Builder, ErrorEvent, Event, MessageDelta, PromptProgress, TurnFinished
 from agent.executor import ExecutionCancelled
-from agent.loop_guard_wire import guard_call, guard_finish_round
+from agent.loop_guard_wire import budget_finish_round, guard_call, guard_finish_round, init_turn_budget
 from agent.loop_parallel import run_parallel_round
 from agent.quota_gate import QuotaGate
 from agent.prompt import (SEP, PromptInput, assemble, build_system, cap_reasoning,
@@ -118,6 +118,7 @@ class _Turn:
         self.max_rounds = max(1, _int_or((limits or {}).get("max_rounds"), view.max_rounds))
         self.quota = QuotaGate(view)
         self.guard = LoopGuard(); self.guard_round = []; self.guard_results = set(); self.guard_stop = False
+        init_turn_budget(self, view, self.max_rounds)
         # 工具变更说明只进 system（assemble 的 perm_note）；**绝不能伪装成 user 消息**，
         # 否则模型会把它当成操作者刚说的新指令，反复确认工具集或把说明当成新要求。
         self.msgs_history: list[dict[str, Any]] = list(history) + [dict(user_message)]
@@ -223,8 +224,8 @@ def _run_rounds(t: _Turn):  # noqa: ANN201 - 生成器，产出协议事件
 
         if (yield from _run_tool_round(t, result)):
             return                      # 工具阶段被取消 / 中断
-        if t.guard_stop:
-            break                       # 循环守卫硬停止：走无工具收尾轮
+        if t.guard_stop or budget_finish_round(t):
+            break                       # 循环守卫/回合预算停止：走无工具收尾轮
 
     # 轮数用尽仍在调工具：强制一轮不带 tools 的收尾，保证一定有回答
     yield from _run_final_round(t)

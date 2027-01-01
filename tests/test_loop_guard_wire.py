@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """循环守卫接线：进度信号采集、软提醒注入与硬停止无工具收尾。"""
 import sys
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -11,9 +12,10 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 from agent.executor import ToolOutcome  # noqa: E402
 from agent.loop_guard_wire import (SOFT_NOTE, STOP_NOTE, guard_call,  # noqa: E402
-                                   guard_finish_round)
+                                   budget_finish_round, guard_finish_round,
+                                   init_turn_budget)
 from agent.transport import StreamEnd  # noqa: E402
-from core.loop_guard import LoopGuard  # noqa: E402
+from core.loop_guard import LoopGuard, TurnBudget  # noqa: E402
 from _agent_loop_helpers import (  # noqa: E402
     TOOLS, FakeExecutor, FakeSession, FakeTransport, call, delta, make_view, run,
 )
@@ -95,6 +97,35 @@ class LoopGuardWireCase(unittest.TestCase):
         guard_finish_round(t)
         self.assertEqual(t.guard.no_progress_rounds, 0)
         self.assertFalse(t.guard_stop)
+
+    def test_turn_budget_defaults_and_exhaustion_note(self):
+        t = _turn()
+        view = SimpleNamespace(tools_tier="tier1", ctx=10)
+        b = init_turn_budget(t, view, 99)
+        self.assertEqual(b.max_rounds, 99)
+        self.assertEqual(b.max_total_tokens, 60)
+        self.assertEqual(b.max_active_ms, 5 * 60 * 1000)
+        t.budget = TurnBudget(max_rounds=99, max_active_ms=0, max_total_tokens=10)
+        t.timing = SimpleNamespace(t0=time.monotonic())
+        t.usage = {"prompt_tokens": 6, "completion_tokens": 5}
+        self.assertTrue(budget_finish_round(t))
+        self.assertEqual(t.budget.total_tokens, 11)
+        self.assertIn("回合预算", t.perm_note)
+
+    def test_budget_exhaustion_breaks_to_no_tools_final_round(self):
+        t = FakeTransport([
+            [StreamEnd(finish_reason="tool_calls", tool_calls=[call("c1")],
+                       usage={"prompt_tokens": 4, "completion_tokens": 4})],
+            [delta("已收尾"), StreamEnd(finish_reason="stop")],
+        ])
+        ex = FakeExecutor([ToolOutcome(ok=True, output="ok")])
+        view = make_view(tool_limits={"read_file": 20, "web_search": 20},
+                         max_rounds=20, ctx=1, tools_tier="tier1")
+        events, _, _ = run(t, executor=ex, session=FakeSession(), view=view, tools=TOOLS)
+        self.assertEqual(len(t.payloads), 2)
+        self.assertNotIn("tools", t.payloads[1])
+        self.assertIn("回合预算", t.payloads[1]["messages"][0]["content"])
+        self.assertEqual(events[-1].message["content"], "已收尾")
 
 
 if __name__ == "__main__":
