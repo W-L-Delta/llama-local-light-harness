@@ -168,6 +168,7 @@ from ctl import (
     trust_from_file,
     trust_suggestion,
 )
+from tool_surface_admin import preview_tool_surface
 from httpbase import PanelHTTPBase, is_client_disconnect
 from ops import OpsMixin
 

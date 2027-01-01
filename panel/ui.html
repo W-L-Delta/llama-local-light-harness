@@ -153,7 +153,7 @@
       </label>
       <span class="help-dot" id="trustToolsHint" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="只对这张卡生效；权限上限是硬闸门，工具档位只决定给模型看哪些工具。" data-i18n-title="只对这张卡生效；权限上限是硬闸门，工具档位只决定给模型看哪些工具。">?</span>
     </div>
-    <div class="trust-tools" style="flex-direction:column;align-items:stretch;gap:6px">
+    <div class="trust-tools" id="legacyTierBox" style="flex-direction:column;align-items:stretch;gap:6px">
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
         <span data-i18n="工具等级">工具等级</span>
         <div class="trust-pills" id="tierPills">
@@ -169,6 +169,50 @@
         <div id="tierTools" style="display:grid;grid-template-columns:repeat(4,minmax(110px,1fr));gap:4px 10px;margin:6px 0"></div>
         <button class="btn" id="tierSave" type="button" data-i18n="保存工具等级">保存工具等级</button>
       </div>
+    </div>
+    <div class="trust-tools" id="toolSurfaceBox" style="flex-direction:column;align-items:stretch;gap:6px">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <span data-i18n="五维工具面">五维工具面</span>
+        <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="来源 / 用途包 / 能力档 / 权限；信任沿用上方设置" data-i18n-title="来源 / 用途包 / 能力档 / 权限；信任沿用上方设置">?</span>
+      </div>
+      <div class="hint" id="tsLegacyNote"></div>
+      <div class="hint" id="tsTrustInfo"></div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+        <label><span data-i18n="来源">来源</span>
+          <select id="tsSource">
+            <option value="tlh" data-i18n="TLH 内置与自定义工具">TLH 内置与自定义工具</option>
+            <option value="mcp" data-i18n="MCP 工具">MCP 工具</option>
+          </select>
+        </label>
+        <label><span data-i18n="用途包">用途包</span>
+          <select id="tsMode">
+            <option value="standard" data-i18n="标准（通用）">标准（通用）</option>
+            <option value="office" data-i18n="办公">办公</option>
+            <option value="code" data-i18n="代码">代码</option>
+            <option value="custom" data-i18n="自定义">自定义</option>
+          </select>
+        </label>
+        <label><span data-i18n="能力档">能力档</span>
+          <select id="tsTier">
+            <option value="tier1" data-i18n="档 1">档 1</option>
+            <option value="tier2" data-i18n="档 2">档 2</option>
+            <option value="tier3" data-i18n="档 3">档 3</option>
+          </select>
+        </label>
+      </div>
+      <div class="hint" data-i18n="自定义模式下能力档仅作参考；MCP 来源整卡替换 TLH 工具面。">自定义模式下能力档仅作参考；MCP 来源整卡替换 TLH 工具面。</div>
+      <div id="tsCustomBox" style="display:none">
+        <div class="hint" data-i18n="自定义工具清单">自定义工具清单</div>
+        <div id="tsCustomTools" style="display:grid;grid-template-columns:repeat(4,minmax(110px,1fr));gap:4px 10px;margin:6px 0"></div>
+      </div>
+      <div id="tsMcpBox" style="display:none">
+        <label style="display:block"><span data-i18n="MCP 工具名（逗号分隔；当前无 MCP 目录）">MCP 工具名（逗号分隔；当前无 MCP 目录）</span>
+          <input id="tsMcpTools" type="text" style="width:100%" placeholder="mcp_tool_a, mcp_tool_b">
+        </label>
+        <div class="hint" data-i18n="当前没有 MCP 工具目录：MCP 来源会解析为空，直到后续批次接入 MCP 注册表。">当前没有 MCP 工具目录：MCP 来源会解析为空，直到后续批次接入 MCP 注册表。</div>
+      </div>
+      <div class="hint" id="tsPreview"></div>
+      <div><button class="btn" id="tsSave" type="button" data-i18n="保存五维设置">保存五维设置</button></div>
     </div>
     <div class="trust-auto" id="trustAuto"></div>
     <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="信任等级决定问不问、每个工具每轮最多自动调几次；工具权限上限决定这张卡最多能用哪些工具；工具等级按模型能力适配给模型看的工具集，不改变权限上限。" data-i18n-title="信任等级决定问不问、每个工具每轮最多自动调几次；工具权限上限决定这张卡最多能用哪些工具；工具等级按模型能力适配给模型看的工具集，不改变权限上限。">?</span>
@@ -700,6 +744,7 @@
 <script src="/ui-assets/ui/recommend-ctx.js"></script>
 <script src="/ui-assets/ui/recommend.js"></script>
 <script src="/ui-assets/ui/dropdown.js"></script>
+<script src="/ui-assets/ui/tool-surface.js"></script>
 <script src="/ui-assets/ui/trust.js"></script>
 <script src="/ui-assets/ui/sandbox.js"></script>
 <script src="/ui-assets/ui/init.js"></script>

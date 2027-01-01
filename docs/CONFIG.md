@@ -447,9 +447,12 @@ draft_n_min =          ; --spec-draft-n-min；空 = 不传（llama.cpp 默认 0�
 
 #### 五维工具面（可选新卡字段，旧卡默认不启用）
 
-系统重构设计第一批/第二批把工具面解析切到 `core.tool_surface`（来源 / 用途包 / 能力档 / 权限 + 信任档回显），
-读侧生效但**控制台/聊天 UI 仍写旧字段**；旧卡完全走保真兼容，不写入下面任一键就保持旧 `tools_tier` /
-`tools_allowed` 行为不变。卡段出现 `tools_source` 或 `tools_mode` 即视为新五维卡：
+系统重构设计第一批/第二批把工具面解析切到 `core.tool_surface`（来源 / 用途包 / 能力档 / 权限 + 信任档回显）。
+控制台「信任与权限 → 五维工具面」可以编辑并保存这组字段（`POST /api/trust` 已接受新键；
+`POST /api/trust/preview` 按候选值预览解析结果，不写配置）。聊天页与控制台其余控件仍读旧字段；
+新建模型卡弹窗仍按旧 `tools_tier` 创建，建好后可在五维工具面面板保存一次切换为新卡。
+旧卡完全走保真兼容，不写入下面任一键就保持旧 `tools_tier` / `tools_allowed` 行为不变；
+卡段出现 `tools_source` 或 `tools_mode` 即视为新五维卡：
 
 | 键 | 取值 | 说明 |
 |---|---|---|
@@ -463,7 +466,9 @@ draft_n_min =          ; --spec-draft-n-min；空 = 不传（llama.cpp 默认 0�
 
 读侧 `build_models` 会给出 `tool_dims`（source/mode/tier/trust/permission/custom_tools/mcp_tools）供
 `agent.view` 解析；`tools_allowed` 对新卡由五维解析生成（不含 `recall_context`，该 meta 工具仍随所有
-TLH 模式、有效权限 ≥ read 自动附带）。现有目录只给现有工具打了用途标签：`search_codebase` 暂代
+TLH 模式、有效权限 ≥ read 自动附带）。五维面板中的权限沿用上方「工具权限上限」下拉、信任沿用上方
+信任等级（旧值映射为 `t1`–`t4`/`custom`）；信任次数账本/审批仍按旧机制运行。
+现有目录只给现有工具打了用途标签：`search_codebase` 暂代
 `search_text`，`grep` 仅保留在旧卡/自定义兼容面；设计新增但尚未实现的工具不在目录，因此
 `standard`/`office`/`code` 的工具面目前是设计清单的**现有工具子集**。
 

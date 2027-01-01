@@ -92,6 +92,11 @@ extra_args = --cpu-moe
   `agent.view` 委托 `core.tool_surface` 五维解析：旧卡经 `core.tool_card` 保真映射为
   TLH `custom` + `tools_allowed`（缺字段时目录全量），结果与旧「档位/自定义 ∩ 权限上限」逐名等价；
   新卡（卡段含 `tools_source`/`tools_mode`）读 `tool_dims`，按来源单选/用途包标签/能力档/有效权限裁剪。
+- 控制台「信任与权限 → 五维工具面」由 `panel/assets/ui/tool-surface.js` 驱动（`trust.js` 的 `renderTrust`
+  调用 `renderToolSurface`）：编辑来源/用途包/能力档/自定义与 MCP 勾选，权限沿用上方选择、信任沿用上方
+  信任等级；旧卡显示保真镜像，保存后写 `tools_source`/`tools_mode`/`tools_tier`/`tools_custom`/`tools_mcp`
+  并切换为新卡。保存走 `ctl.set_trust`（五维字段校验在 `panel/tool_surface_admin.py::apply_surface_fields`），
+  预览走 `POST /api/trust/preview`（同一模块的 `preview_tool_surface`，只读配置与目录，不写配置）。
 
 完整对照表见 `docs/CONFIG.md` 的「键的读取范围与回退」。
 
