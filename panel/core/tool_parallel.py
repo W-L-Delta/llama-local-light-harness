@@ -39,6 +39,9 @@ CATALOG_PARALLEL = {
     "get_time": PARALLEL_READ,
     "env_info": PARALLEL_READ,
     "view_image": PARALLEL_READ,
+    "web_search": PARALLEL_READ,
+    "list_jobs": PARALLEL_READ,
+    "read_output": PARALLEL_READ,
 }
 
 
