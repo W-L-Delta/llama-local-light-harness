@@ -936,7 +936,7 @@ panel/cli.py        无头入口：python -m panel.cli --prompt "..."
 
 ## 2026-12-20：沙箱内部目录与权限提醒可见性
 
-- 沙箱 worker 每次调用在工作区内创建 `.tlh-sandbox-*` 作为私有 TEMP/HOME（`SANDBOX_TMP_PREFIX`，见 `panel/core/sandbox/contract.py`）。这些实现细节不属于操作者工作区：`panel/tools.py` 的 `list_dir` / `glob` / `grep` 与 `panel/agent/runtime.py::listing_text()` 都统一隐藏该前缀，避免模型把正在运行的临时目录当成真实文件、写进已回收的路径。
+- 沙箱 worker 每次调用在工作区内创建 `.tlh-sandbox-*` 作为私有 TEMP/HOME（`SANDBOX_TMP_PREFIX`，见 `panel/core/sandbox/contract.py`）。这些实现细节不属于操作者工作区：`panel/tools.py` 的 `list_dir` / `glob` / `grep` 统一隐藏该前缀，避免模型把正在运行的临时目录当成真实文件、写进已回收的路径。
 - 工具变化提醒只放在唯一的 system prompt（`assemble(perm_note=…)`）；**不再**由 `panel/agent/loop.py::_Turn` 伪装成尾部 temp user 消息（`turn_msgs` 只保留给纯函数调用方/测试，loop 不使用）。2026-12-22 最新会话证实：作为 `role=user` 注入会让模型误以为还需要反复确认工具集；回合计费警告也改为并入 system 的 `perm_note`，不能作为 user 消息。
 
 ## 2026-12-23：新工具（download / checkpoint / 开发辅助 / 提醒 / 定时）

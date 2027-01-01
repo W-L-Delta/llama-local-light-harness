@@ -96,7 +96,7 @@ TOOLS = [
         "name": "write_file",
         "level": "write",
         "approval": True,
-        "desc": "写入文件：默认覆盖；append=true 时追加到末尾（长文分章写用这个，需要批准；写后返回行数与字节数）",
+        "desc": "写入文件：默认覆盖；append=true 时追加到末尾（需要批准；写后返回行数与字节数）",
         "params": {
             "type": "object",
             "properties": {

@@ -11,14 +11,12 @@
 5. `ctx_cut()`           ← `web/assets/chat/pure.js` `ctxCut()`（仍在用）
 
 **纯函数**：不读文件、不读环境变量、不发请求、不 import 面板其它模块。
-目录清单是**输入**（`dir_listing`），由调用方先取好——JS 里的 `buildSystem()` 是 async
-就是因为它在内部 `GET /api/fs`；迁移后取数据留在 IO 层（阶段 1 的 sessions/api）。
+目录清单功能已删除，`build_system()` 不再接收或注入目录内容。
 
 几个刻意保留的"反直觉"行为（改动会让 `tests/test_agent_prompt.py` 的 golden 变红）：
 
-- `perm == "off"` 时目录段与分章段全部跳过；
-- `workspace_folder` 非空但 `include_listing` 为假时，**不会**回落到 `workspace_note`
-  （JS 里是 `if (w.folder) … else if (workspace_note)`）；
+- `perm == "off"` 时不注入工作区异常备注；
+- `workspace_folder` 非空时不会回落到 `workspace_note`（工作区存在时不需要异常备注）；
 - `user_system` 不 trim（纯空白串也会产生一段，从而多一个分隔符），`model_prompt` 才 trim；
 - `sys_override` 是**整体替换**，且结果可能是空串（空 system 是合法状态）；
 - 历史里的 `assistant.interrupted` / `failed` 会被改写成一段说明文字，`meta` 等字段不进请求。
@@ -36,22 +34,8 @@ from typing import Any, Mapping, Sequence
 SEP = "\n\n"
 SUMMARY_PREFIX = "【较早对话的摘要】\n"
 SUMMARY_PREFIX_EN = "[Summary of earlier conversation]\n"
-DIRECTORY_HEADER = "目录内容（顶层，最多 80 项；仅供定位文件，不要主动罗列）：\n"
-DIRECTORY_HEADER_EN = ("Directory contents (top level, up to 80 entries; for locating files only, "
-                       "do not list them proactively):\n")
 WORKSPACE_NOTE_PREFIX = "注意："
 WORKSPACE_NOTE_PREFIX_EN = "Note: "
-CHAPTER_HINT = (
-    "写长文（小说、报告等）请分章：先用 write_file 写第一章，"
-    "之后用 write_file 的 append=true 追加后续章节，不要一次写完整篇。\n"
-    "已写入文件的内容不会保留在对话上下文里；需要引用前面章节时，用 read_file 读回相关部分。"
-)
-CHAPTER_HINT_EN = (
-    "For long-form writing (novels, reports, etc.), write chapter by chapter: use write_file for the first chapter, "
-    "then append subsequent chapters with write_file's append=true; do not write the entire piece at once.\n"
-    "Content already written to files is not kept in the conversation context; to quote earlier chapters, "
-    "use read_file to read them back."
-)
 INTERRUPTED_NOTE = "（操作者中断了这一轮，上面的回答没有写完）"
 INTERRUPTED_NOTE_EN = "(The user interrupted this turn; the answer above was not finished)"
 FAILED_NOTE_PREFIX = "（上一次生成请求失败："
@@ -133,8 +117,6 @@ class PromptInput:
     user_system: str = ""         # settings.system（不 trim）
     perm: str = "off"             # convPerm()：**原始**档位，不是 effectivePerm()
     workspace_folder: str = ""    # ws().folder
-    include_listing: bool = False  # ws().includeListing
-    dir_listing: str = ""         # 已取好的目录清单文本（空 = 不注入）
     workspace_note: str = ""      # toolCfg.workspace_note（仅在没有 folder 时生效）
     sys_override: bool = False    # settings.sysOverride
     sys_override_text: str = ""   # settings.sysOverrideText
@@ -158,16 +140,9 @@ def build_system(inp: PromptInput, *, ignore_override: bool = False) -> str:
         parts.append(inp.user_system)
 
     en = is_en_lang(getattr(inp, "lang", "zh"))
-    perm = str(inp.perm or "off")
-    if perm != "off":
-        if inp.workspace_folder:
-            if inp.include_listing and inp.dir_listing:
-                parts.append((DIRECTORY_HEADER_EN if en else DIRECTORY_HEADER) + inp.dir_listing)
-        elif inp.workspace_note:
-            parts.append((WORKSPACE_NOTE_PREFIX_EN if en else WORKSPACE_NOTE_PREFIX) + inp.workspace_note)
-
-    if perm in ("write", "full"):
-        parts.append(CHAPTER_HINT_EN if en else CHAPTER_HINT)
+    if (str(inp.perm or "off") != "off" and not inp.workspace_folder
+            and inp.workspace_note):
+        parts.append((WORKSPACE_NOTE_PREFIX_EN if en else WORKSPACE_NOTE_PREFIX) + inp.workspace_note)
 
     return SEP.join(parts)
 

@@ -51,10 +51,5 @@ class ProfileDisplayOnlyTest(unittest.TestCase):
         self.assertNotIn("复述工作区路径", body)
         self.assertIn('convPerm() !== "off"', body)   # 工具关闭时不注入工作区提示
 
-    def test_listing_hint_still_says_not_to_volunteer(self):
-        body = between(read("send.js"), "async function buildSystem(", "function autoTitle")
-        self.assertIn("不要主动罗列", body)
-
-
 if __name__ == "__main__":
     unittest.main()
