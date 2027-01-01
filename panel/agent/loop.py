@@ -43,6 +43,7 @@ from typing import Any, Iterator, Mapping, Sequence
 
 from agent.events import Builder, ErrorEvent, Event, MessageDelta, PromptProgress, TurnFinished
 from agent.executor import ExecutionCancelled
+from agent.quota_gate import QuotaGate
 from agent.prompt import (SEP, PromptInput, assemble, build_system, cap_reasoning,
                           is_en_lang, sanitize_answer)
 from agent.transport import StreamAborted, StreamEnd, StreamInterrupted, TransportError
@@ -67,7 +68,6 @@ from agent.loop_messages import (
     _cancel_messages,
     _created_item,
     _failed_message,
-    _limit_of,
     _normalize_call,
     _parse_arguments,
     _payload,
@@ -76,9 +76,6 @@ from agent.loop_messages import (
     _trim_written_args,
 )
 
-# 达到每工具上限后不熔断，改为"每一次调用都要问"（既定）。
-LIMIT_ASK = "本轮 {tool} 已调用 {n} 次（上限 {limit}），继续执行需要你确认"
-LIMIT_ASK_ZERO = "本轮 {tool} 每调用一次都需要确认（上限 0）"
 CANCEL_NOTE = "（已取消：操作者停止）"
 
 FINAL_WARNING = ("【系统提醒】本轮工具回合已达上限，这一轮不允许再调用工具。"
@@ -116,7 +113,7 @@ class _Turn:
         self.chat_template_kwargs = chat_template_kwargs
         self.turn = turn_id or f"t_{next(_TURN_IDS):04d}"
         self.max_rounds = max(1, _int_or((limits or {}).get("max_rounds"), view.max_rounds))
-        self.counts: dict[str, int] = {}       # 本轮每个工具各自的调用次数
+        self.quota = QuotaGate(view)
         # 工具变更说明只进 system（assemble 的 perm_note）；**绝不能伪装成 user 消息**，
         # 否则模型会把它当成操作者刚说的新指令，反复确认工具集或把说明当成新要求。
         self.msgs_history: list[dict[str, Any]] = list(history) + [dict(user_message)]
@@ -319,15 +316,10 @@ def _run_tool_round(t: _Turn, result: _Round):  # noqa: ANN201
         call_event = t.builder.tool_call(call["id"], name, args)
         t.open_calls.append(call_event.call_id)
         yield call_event
-        t.counts[name] = t.counts.get(name, 0) + 1
-        limit = _limit_of(t.view, name)
-        force = ""
-        if limit >= 0 and t.counts[name] > limit:
-            # 0 = 每次都问；n>0 时是第 n+1 次起每次都问
-            force = (LIMIT_ASK_ZERO.format(tool=name) if limit == 0
-                     else LIMIT_ASK.format(tool=name, n=t.counts[name], limit=limit))
+        force, reservation = t.quota.admit(name)
         try:
             outcome = t.executor.run(name, args, signal=t.signal, force_confirm=force)
+            t.quota.seen(outcome, reservation)
             if outcome.pending:
                 # 需要人工审批/操作者回答：先把票据发给前端，再等它回决定（不阻塞事件流）
                 pending = outcome.pending
@@ -349,6 +341,7 @@ def _run_tool_round(t: _Turn, result: _Round):  # noqa: ANN201
                     )
                     outcome = t.executor.resume(pending, signal=t.signal)
         except ExecutionCancelled:
+            t.quota.abandon(reservation)
             pending_calls = assistant_msg["tool_calls"][index + 1:]
             # 当前调用与剩余未执行调用都补取消回执，和 assistant 一起一次落库。
             _persist_round(t.session, assistant_msg,
