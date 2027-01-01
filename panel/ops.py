@@ -13,7 +13,7 @@ from core.drafthead import (DRAFT_TYPES, default_draft_n_max,
                             normalize_draft_type)
 from core.engram import validate_external
 from core.extra_args import apply_guard
-from core.helpers import as_bool
+from core.helpers import as_bool, max_tokens_cap
 from core.jobrunner import JOB
 from core.panelpaths import log
 from core.panelproc import (CACHE_TYPES, health, http_json, loaded_model,
@@ -359,8 +359,9 @@ class OpsMixin:
 
         max_tokens = as_int(payload.get("max_tokens"), -1)
         if max_tokens >= 0:
-            if not 16 <= max_tokens <= 131072:
-                return self._error("max_tokens 需在 16..131072 之间")
+            cap = max_tokens_cap(ctx, parallel)
+            if not 16 <= max_tokens <= cap:
+                return self._error(f"max_tokens 需在 16..{cap} 之间")
             updates.setdefault(section, {})["max_tokens"] = str(max_tokens)
 
         # threads 现在也按卡写（W7-04），改一张卡不影响别的卡，常驻模式只重启这一张

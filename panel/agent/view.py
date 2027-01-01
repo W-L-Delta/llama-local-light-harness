@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping
 
 from core import workspaceroots as wsr
+from core.helpers import max_tokens_cap
 from tools_catalog import DEFAULT_META_TOOL_LIMITS, META_TOOLS
 
 PERM_RANK = {"off": 0, "read": 1, "write": 2, "full": 3}
@@ -157,7 +158,10 @@ def resolve(
         alias=alias,
         tool_limits=limits,
         max_rounds=clamp_rounds(tool_state.get("max_rounds")),
-        max_tokens=_int_or(card.get("max_tokens"), DEFAULT_MAX_TOKENS),
+        max_tokens=min(
+            _int_or(card.get("max_tokens"), DEFAULT_MAX_TOKENS),
+            max_tokens_cap(card.get("ctx"), card.get("parallel")),
+        ),
         tool_names=names,
         all_tools=all_names,
         trust_level=str(card.get("trust") or "standard"),
