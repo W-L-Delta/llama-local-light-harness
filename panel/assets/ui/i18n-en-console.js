@@ -321,7 +321,6 @@ window.UI_I18N_EN_CONSOLE = {
   "沙箱：未知": "Sandbox: unknown",
   "（待确认）": " (needs confirmation)",
   "（已降级）": " (degraded)",
-  "当前模型有尚未应用并重启的修改。切换会丢弃这些修改，仍要切换吗？": "The current model has changes that have not been applied and restarted. Switching will discard them. Switch anyway?",
   "个性化设置": "Personalization",
   "信任与权限": "Trust & permissions",
   "仅作用于当前模型的信任等级、工具权限与工具等级": "Trust level, tool permissions and tool tier for the selected model only",
