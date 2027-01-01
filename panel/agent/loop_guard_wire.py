@@ -12,9 +12,11 @@ loop 在下一轮前 break 进入已有的无工具收尾轮（``_run_final_roun
 """
 from __future__ import annotations
 
+import time
 from typing import Any, Mapping
 
-from core.loop_guard import CallRecord, LoopGuard, canonical_hash, POLLING_TOOLS
+from core.loop_guard import (CallRecord, LoopGuard, TurnBudget, canonical_hash,
+                             defaults_for_tier, POLLING_TOOLS)
 
 WRITE_TOOLS = frozenset({
     "write_file", "edit_file", "apply_patch", "delete_file", "move_file",
@@ -78,3 +80,38 @@ def guard_finish_round(t: Any) -> Any:
         t.perm_note = (str(getattr(t, "perm_note", "") or "") + "\n" + note).strip()
         t.guard_stop = True
     return decision
+
+
+def init_turn_budget(t: Any, view: Any, max_rounds: int) -> TurnBudget:
+    tier = str(getattr(view, "tools_tier", "tier3") or "tier3")
+    ctx = int(getattr(view, "ctx", 0) or 0)
+    budget = defaults_for_tier(tier, ctx)
+    budget.max_rounds = max(1, int(max_rounds or budget.max_rounds))
+    t.budget = budget
+    return budget
+
+
+def budget_finish_round(t: Any) -> bool:
+    """工具轮结束累计 token/活跃时间；超限时写 system 提醒并返回 True。"""
+    budget = getattr(t, "budget", None)
+    if budget is None:
+        return False
+    timing = getattr(t, "timing", None)
+    t0 = float(getattr(timing, "t0", 0.0) or 0.0)
+    active_ms = max(0, int((time.monotonic() - t0) * 1000)) if t0 else 0
+    usage = getattr(t, "usage", None) or {}
+    tokens = 0
+    try:
+        tokens = int(usage.get("prompt_tokens") or 0) + int(usage.get("completion_tokens") or 0)
+    except (TypeError, ValueError):
+        tokens = 0
+    budget.note_round(active_ms=active_ms, tokens=tokens)
+    reason = budget.exhausted()
+    if not reason:
+        return False
+    en = str(getattr(t, "lang", "zh") or "zh").strip().lower().startswith("en")
+    note = ("[Turn budget] Budget exhausted (%s); tool calls are stopped for this turn. "
+            "Summarize with what you have." % reason) if en else (
+            "【回合预算】预算已耗尽（%s），本轮停止继续调用工具，请用已有信息总结。" % reason)
+    t.perm_note = (str(getattr(t, "perm_note", "") or "") + "\n" + note).strip()
+    return True

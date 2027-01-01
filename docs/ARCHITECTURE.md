@@ -121,7 +121,10 @@ extra_args = --cpu-moe
   `panel/agent/loop_guard_wire.py` 为每个工具结果生成近似进度信号（成功写文件类工具→changed、
   结果哈希首次出现→new_information、polling 工具标记；`plan_progress` 暂恒 False），软提醒追加到
   `perm_note`（进入 system，每回合一次），硬停止设置 `guard_stop` 后 loop 走无工具收尾轮。
-  **`TurnBudget` 仍未接入 loop**（当前仍只有原有 `max_rounds` 收尾，没有 active_ms/total_tokens 预算记账）。
+  `TurnBudget` 已接入 loop：`_Turn` 按卡片 `tools_tier` 与 `ctx` 取 `defaults_for_tier()` 默认值
+  （`max_rounds` 仍由现有循环配置覆盖），每个工具轮结束用本轮墙钟耗时与 `usage.prompt_tokens +
+  completion_tokens` 累计；任一预算耗尽时写 `perm_note` 预算提醒并 break 进入无工具收尾轮。
+  active_ms 目前是近似值（包含人工审批/提问等待时间，尚未扣除）；轮数上限仍由原有 for 循环兜底。
 
 完整对照表见 `docs/CONFIG.md` 的「键的读取范围与回退」。
 

@@ -71,6 +71,8 @@ class SessionView:
     vision: bool = False             # 实际服务的模型实例是否报 modalities.vision（运行时叠加，不是静态卡配置）
     perm_ceiling: str = "off"        # 这张模型卡的工具档位上限（会话权限可设置的最大值）
     tool_parallel: Mapping[str, str] = field(default_factory=dict)  # 工具名 → 并发属性
+    ctx: int = 0                     # 卡片上下文窗口（回合 token 预算默认值用）
+    tools_tier: str = "tier3"        # 卡片能力档（回合预算默认值用）
 
 
 def _rank(perm: str) -> int:
@@ -179,6 +181,8 @@ def resolve(
         perm_ceiling=card_ceiling,
         tool_parallel={str(t.get("name")): str(t.get("parallel") or "serial")
                        for t in catalog if isinstance(t, dict) and t.get("name")},
+        ctx=_int_or(card.get("ctx"), 0),
+        tools_tier=str(card.get("tools_tier") or "tier3"),
     )
 
 
