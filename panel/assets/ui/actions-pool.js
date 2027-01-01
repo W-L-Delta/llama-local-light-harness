@@ -125,7 +125,7 @@
       const role = rename.dataset.rename;
       const m = state.data && state.data.models && state.data.models[role];
       if (!m) return;
-      const next = window.prompt(T("给「{label}」改名（留空恢复默认显示名）", { label: m.display_name || m.label || m.alias || role }),
+      const next = window.prompt(T("设置「{label}」在聊天页的显示名（留空恢复默认）", { label: m.label || m.alias || role }),
         m.display_name || "");
       if (next === null) return;
       const name = String(next).trim();
@@ -136,7 +136,7 @@
         });
         const j = await r.json();
         if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
-        toast(T("已改名：{name}", { name: name || m.label || m.alias || role }));
+        toast(T("已保存聊天显示名：{name}", { name: name || m.label || m.alias || role }));
         const box = $("#modelList");
         if (box) box.dataset.sig = "";
         await refresh();
@@ -187,8 +187,12 @@
     const card = ev.target.closest(".model");
     if (!card) return;
     if (card.dataset.role !== state.selected
-      && typeof isFormDirty === "function" && isFormDirty()
-      && !window.confirm(T("当前模型有尚未应用并重启的修改。切换会丢弃这些修改，仍要切换吗？"))) return;
+      && typeof isFormDirty === "function" && isFormDirty()) {
+      if (window.confirm(T("当前模型有未保存的修改。是否先保存这些修改，再切换模型卡？"))) {
+        if (typeof window.doSaveSettings !== "function"
+          || !(await window.doSaveSettings())) return;
+      } else if (!window.confirm(T("不保存这些修改并切换？"))) return;
+    }
     state.selected = card.dataset.role;
     // 「一键推荐已写入（未重启）」只属于写它的那张卡；切卡就清掉。
     if (typeof setApplyNote === "function") setApplyNote("");

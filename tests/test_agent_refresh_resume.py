@@ -65,11 +65,13 @@ class FrontendResumeContractTest(unittest.TestCase):
 
     def test_settings_form_is_not_reset_by_render_while_open(self):
         render = read_chat("render.js")
-        block = render.split("function renderAll()", 1)[1].split("window.renderAll = renderAll", 1)[0]
+        block = render.split("function renderAll(opts)", 1)[1].split("window.renderAll = renderAll", 1)[0]
         self.assertIn("const settingsOpen", block)
         self.assertIn("if (!settingsOpen) fillSettings();", block)
+        self.assertIn("const keepScroll = !!(opts && opts.noScroll) || settingsOpen;", block)
+        self.assertIn("renderChat(keepScroll ? { noScroll: true } : undefined);", block)
         settings = read_chat("events-settings.js")
-        self.assertIn('renderAll(); fillSettings(); connect(); toast(I18N.t("已恢复默认设置"))', settings)
+        self.assertIn('renderAll({ noScroll: true }); fillSettings(); connect(); toast(I18N.t("已恢复默认设置"))', settings)
 
     def test_queue_paused_flag_survives_reload(self):
         self.assertIn("queuePaused: !!c.queuePaused", read_chat("state.js"))

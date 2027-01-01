@@ -24,8 +24,8 @@ TITLE = "TL Harness"
 WMCLASS = "tlh"
 _WINDOWS = []   # create 信号打开的额外窗口，保持引用防止被回收
 
-os.environ.setdefault("WEBKIT_DISABLE_COMPOSITING_MODE", "1")
-os.environ.setdefault("WEBKIT_DISABLE_DMABUF_RENDERER", "1")
+# 默认不要关闭 WebKitGTK 合成/DMA-BUF：会强制软件光栅化（滚动/流式卡顿，backdrop-filter 磨砂失效）；
+# 旧 NVIDIA/混合显卡若确需规避白屏，由操作者启动前显式 export WEBKIT_DISABLE_COMPOSITING_MODE=1 WEBKIT_DISABLE_DMABUF_RENDERER=1。
 
 # GNOME manual 代理下 WebKit 连 127.0.0.1 也走代理而浏览器绕过 localhost，外壳会白屏；先塞
 # NO_PROXY（给 libsoup 等下游看），WebKit 再用 NO_PROXY 模式覆盖（见 main）。

@@ -11,6 +11,9 @@ from core.recommend import (  # noqa: E402
 )
 
 META = {"layers": 32, "heads": 32, "heads_kv": 8, "embd": 4096}
+# GLM-4.7-Flash（deepseek2 / MLA）：47 层、1 个 KV 头、K 为 576 维压缩 latent+rope
+META_MLA = {"layers": 47, "heads": 20, "heads_kv": 1, "embd": 2048,
+            "key_len": 576, "value_len": 512, "kv_lora_rank": 512}
 
 
 class KvCacheTest(unittest.TestCase):
@@ -30,6 +33,39 @@ class KvCacheTest(unittest.TestCase):
 
     def test_buffer_scales_with_ctx(self):
         self.assertAlmostEqual(compute_buffer_mb(32768), 320.0 + 32 * 6.0, places=1)
+
+    def test_mla_cache_has_no_separate_v_cache(self):
+        """llama.cpp b13847 实测：512 cells f16 26.44 MiB，q8_0@32768 898.88 MiB。
+
+        旧公式把 value_length(512) 也算进去、KV 高估近 2 倍，把 GLM-4.7-Flash
+        的推荐从全层+专家卸载误算成只能 ngl=13。
+        """
+        self.assertAlmostEqual(kv_cache_mb(META_MLA, 512, "f16", "f16"), 26.4375, places=2)
+        self.assertAlmostEqual(kv_cache_mb(META_MLA, 32768, "q8_0", "q8_0"), 898.875, places=2)
+        # 同一模型若没有 MLA 标记（普通注意力），V 要另算一份，KV 明显更大
+        plain = dict(META_MLA, kv_lora_rank=0)
+        self.assertGreater(kv_cache_mb(plain, 32768, "q8_0", "q8_0"), 1600.0)
+        self.assertEqual(kv_cache_mb(META_MLA, 32768, "q8_0", "q8_0"),
+                         kv_cache_mb(META_MLA, 32768, "q8_0", "q4_0"),
+                         "MLA 的 V cache 为 0，ctv 不应影响结果")
+
+
+class RecBudgetKvShareTest(unittest.TestCase):
+    def test_kv_gpu_share_is_separate_from_weight_share(self):
+        """--n-cpu-moe 时权重 GPU 份额变小，但注意力层 KV 仍全在显存。"""
+        from core.tuning_recommend import _rec_budget
+        hw = {"vram_total_mb": 8192, "vram_others_mb": 500}
+        split = {"engram_mb": 0, "mode": "none", "gpu_mb": 0.0, "ram_mb": 0.0,
+                 "note": "", "vram_warning": False}
+        b = _rec_budget(hw, 7000, 17293, split, 0.18, 3596, 131072, 0, 0,
+                        7737, True, True, buffer_mb=600, kv_share=1.0)
+        self.assertEqual(b["weights_gpu_mb"], round(17293 * 0.18))
+        self.assertEqual(b["kv_gpu_mb"], 3596)
+        self.assertEqual(b["kv_gpu_mb"], b["kv_mb"])
+        # 不传 kv_share 时保持旧的权重份额口径（兼容调用与旧测试）
+        old = _rec_budget(hw, 7000, 17293, split, 0.18, 3596, 131072, 0, 0,
+                          7737, True, True, buffer_mb=600)
+        self.assertEqual(old["kv_gpu_mb"], round(3596 * 0.18))
 
 
 class OffloadTest(unittest.TestCase):

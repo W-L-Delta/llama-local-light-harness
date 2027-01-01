@@ -141,13 +141,14 @@ def card_flags(effective: dict) -> dict[str, tuple[str | None, str]]:
         if flag and str(value).strip() != "":
             flags[flag] = (str(value), "采样 " + key)
     if effective.get("mtp"):
-        # 草稿头（MTP / DSpark）：同一个开关 + 共享草稿文件，--spec-type 按类型区分。
+        # 草稿头（MTP / DSpark / Eagle3）：同一个开关 + 共享草稿文件，--spec-type 按类型区分。
         draft_type = normalize_draft_type(effective.get("draft_type"))
-        spec_type = "draft-dspark" if draft_type == "dspark" else "draft-mtp"
+        spec_type = {"dspark": "draft-dspark", "eagle3": "draft-eagle3"}.get(
+            draft_type, "draft-mtp")
         flags["--spec-type"] = (spec_type, "草稿头")
         if str(effective.get("mtp_model") or ""):
             flags["--spec-draft-model"] = (str(effective["mtp_model"]), "草稿头")
-        # DSpark 默认跟草稿头 block size（读不到 7）；MTP 保持旧默认 2。
+        # DSpark 默认跟草稿头 block size（读不到 7）；MTP 2；Eagle3 3（llama.cpp 默认）。
         draft_n_max = str(effective.get("draft_n_max") or "").strip()
         if not draft_n_max:
             draft_n_max = default_draft_n_max(draft_type,

@@ -12,7 +12,6 @@
   let recData = null;
 
   const REC_PURPOSES = [["chat", "聊天"], ["code", "代码"], ["longtext", "长文"], ["translate", "翻译"], ["rp", "角色/创意"]];
-  const REC_CTX = [8192, 16384, 32768, 65536, 131072];
   const KV_TYPES = ["f16", "bf16", "q8_0", "q5_1", "q5_0", "q4_1", "q4_0", "iq4_nl"];
   const REC_KV = ["auto", ...KV_TYPES];
   const REC_SESSIONS = [1, 2, 3, 4, 5, 6, 7, 8];
@@ -165,8 +164,6 @@
   }
 
   function recFormHtml(cur, m) {
-    const ctxOpts = REC_CTX.map((v) => '<option value="' + v + '"'
-      + (v === cur.ctx_per ? " selected" : "") + ">" + (v / 1024) + "K</option>").join("");
     const sesOpts = REC_SESSIONS.map((v) => '<option value="' + v + '"'
       + (v === cur.sessions ? " selected" : "") + ">" + (v === 1 ? esc(T("1（单会话）")) : esc(T("{n} 个", { n: v }))) + "</option>").join("");
     const purposes = REC_PURPOSES.map(([v, l]) => '<label class="rec-opt' + (cur.purposes.indexOf(v) >= 0 ? " on" : "")
@@ -178,7 +175,11 @@
       + '<div class="full"><div class="rec-q">' + esc(T("显存 ↔ 质量：")) + '<b id="recQVal">' + cur.quality + "%</b>"
       + '<span class="hint">' + esc(T("（往右更准但更吃显存，往左更省显存）")) + "</span></div>"
       + '<input type="range" id="recQuality" min="0" max="100" step="5" value="' + cur.quality + '" style="width:100%"></div>'
-      + '<div><div class="rec-q">' + esc(T("每个会话上下文")) + '</div><select id="recCtx">' + ctxOpts + "</select></div>"
+      + '<div><div class="rec-q">' + esc(T("每个会话上下文")) + '</div>'
+      + '<input type="number" id="recCtx" min="512" max="1048576" step="1024" value="' + esc(String(cur.ctx_per)) + '">'
+      + '<div class="chips" style="margin-top:6px">' + TLRecCtx.chipsHtml(m.ctx_train) + '</div>'
+      + '<div class="hint" style="margin-top:4px">' + esc(m.ctx_train ? T("模型原生上下文上限：{ctx}", { ctx: TLRecCtx.label(m.ctx_train) }) : T("读不到 GGUF 原生上下文，档位提供 8K–1M")) + '</div>'
+      + '<div class="hint" id="recCtxWarn" style="display:none;color:var(--amber)" aria-live="polite"></div></div>'
       + '<div><div class="rec-q">' + esc(T("同时开几个会话")) + '</div><select id="recSessions">' + sesOpts + "</select></div>"
       + '<div><div class="rec-q">' + esc(T("系统内存预留（GB）")) + '</div>'
       + '<input type="number" id="recRamReserve" min="0" max="256" step="1" value="'
@@ -206,6 +207,13 @@
     });
     const q = $("#recQuality");
     if (q) q.addEventListener("input", () => { $("#recQVal").textContent = q.value + "%"; });
+    const ctxInput = $("#recCtx"), ctxWarn = $("#recCtxWarn");
+    const syncCtxWarn = () => TLRecCtx.syncWarning(ctxInput, ctxWarn, recCard().ctx_train, T);
+    if (ctxInput) ctxInput.addEventListener("input", syncCtxWarn);
+    document.querySelectorAll("#recBody [data-rec-ctx]").forEach((b) => b.addEventListener("click", () => {
+      if (ctxInput) { ctxInput.value = b.dataset.recCtx; syncCtxWarn(); }
+    }));
+    syncCtxWarn();
   }
 
   function bindRecPreview() {
@@ -217,13 +225,6 @@
     });
   }
 
-  // 卡上当前的 ctx 不一定在候选列表里，取「不超过它的最大档」
-  function nearestCtx(v) {
-    let best = REC_CTX[0];
-    REC_CTX.forEach((x) => { if (x <= v) best = x; });
-    return best;
-  }
-
   function openRecommend() {
     const m = recCard();
     if (!m || !m.exists) { toast(T("先选一张有模型文件的卡"), true); return; }
@@ -232,7 +233,7 @@
     recTuneToken++;
     const cur = {
       purposes: ["chat"], quality: 60,
-      ctx_per: nearestCtx(Number(m.ctx) || 32768),
+      ctx_per: Number(m.ctx) || 32768,
       sessions: Math.max(1, Math.min(8, Number(m.parallel) || 1)),
       ram_reserve_gb: 3,
       offload: true, vision: !!m.vision,
@@ -502,6 +503,13 @@
       apply[k] = el.type === "checkbox" ? (el.checked ? "true" : "false") : el.value;
     });
     const proposed = (recData && recData.proposed) || {};
+    const card = ((state.data || {}).models || {})[state.selected] || {};
+    const native = Number(card.ctx_train) || 0;
+    const perCtx = Math.floor((Number(apply.ctx_size) || 0) / Math.max(1, Number(apply.parallel) || 1));
+    if (TLRecCtx.over(perCtx, native)
+        && !confirm(T("每会话上下文 {ctx} 超过模型原生上下文 {native}，可能出现质量下降、速度变慢或运行不稳定。", {
+          ctx: TLRecCtx.label(perCtx), native: TLRecCtx.label(native),
+        }) + "\n\n" + T("仍要写入这张卡吗？"))) return;
     // max_tokens 的入口已移到聊天输入区；一键推荐不能悄悄覆盖操作者在胶囊里改的上限。
     Object.keys(proposed).forEach((k) => { if (k !== "max_tokens" && apply[k] === undefined) apply[k] = proposed[k]; });
     // 兼容尚未重启的旧面板进程：旧 apply_recommend 在缺 max_tokens 时会回落到 16；

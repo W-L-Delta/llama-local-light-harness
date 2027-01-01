@@ -114,7 +114,7 @@ def post_model_file(h, path, payload, A):
     if "mmproj" in low or "projector" in low:
         return h._error("这是视觉投影文件，不能当主模型", 400)
     if looks_like_draft_head_name(low):
-        return h._error("这是草稿头文件，不能当主模型（MTP / DSpark）", 400)
+        return h._error("这是草稿头文件，不能当主模型（MTP / DSpark / Eagle3）", 400)
     sp = A.split_of(target.name)
     if sp and sp[0] != 1:
         return h._error(
@@ -256,10 +256,11 @@ def post_6_models_promote_base(h, path, payload, A):
 def post_7_models_new(h, path, payload, A):
     """新建自建模型卡（W3-13）。
 
-    - 草稿头（MTP / DSpark）：`draft_type` 仅在 payload 带键时写（`mtp` 默认 / `dspark`）。
+    - 草稿头（MTP / DSpark / Eagle3）：`draft_type` 仅在 payload 带键时写（`mtp` 默认 / `dspark` / `eagle3`）。
       MTP（B-06）：`mtp_on=true` 且没有草稿文件 = 启用模型内置 MTP 头（写 `mtp=true`、
-      不写 `mtp_model`），与 `/api/apply`、启动器、推荐一致。DSpark 必须有 `.gguf`
-      草稿头文件；带文件且为 DSpark 时写 `draft_n_max` = 草稿头 block size（读不到 7）。
+      不写 `mtp_model`），与 `/api/apply`、启动器、推荐一致。DSpark / Eagle3 必须有 `.gguf`
+      草稿头文件；带文件且为 DSpark 时写 `draft_n_max` = 草稿头 block size（读不到 7），
+      Eagle3 写默认 3。
     - 外置 Engram（B-07）：`engram_path` 非空时，`engram_mode` **未传**默认写 `ssd`
       （建卡表单没有位置选择，保证选中的外置表建完即生效）；显式传
       `engram_mode=""` 或之后在控制台把位置改回「不启用」= 禁用（读侧忽略
@@ -282,11 +283,11 @@ def post_7_models_new(h, path, payload, A):
         return h._error(f"「{key}」是保留段名，不能当槽位名", 400)
     if key in A.all_roles(values):
         return h._error(f"槽位已存在：{key}", 400)
-    # 草稿头类型（MTP / DSpark）：仅 payload 带键时写入；非法值直接拒绝
+    # 草稿头类型（MTP / DSpark / Eagle3）：仅 payload 带键时写入；非法值直接拒绝
     draft_type_given = "draft_type" in payload
     draft_type_raw = str(payload.get("draft_type") or "").strip()
     if draft_type_given and draft_type_raw.lower() not in DRAFT_TYPES:
-        return h._error(f"草稿头类型只能是 mtp / dspark：{draft_type_raw}", 400)
+        return h._error(f"草稿头类型只能是 mtp / dspark / eagle3：{draft_type_raw}", 400)
     draft_type = draft_type_raw.lower() if draft_type_given else "mtp"
     mm_rel_in = str(payload.get("mmproj") or "").strip()
     if not rel:
@@ -298,7 +299,7 @@ def post_7_models_new(h, path, payload, A):
     if "mmproj" in low or "projector" in low:
         return h._error("这是视觉投影文件，不能当主模型", 400)
     if looks_like_draft_head_name(low):
-        return h._error("这是草稿头文件，不能当主模型（MTP / DSpark）", 400)
+        return h._error("这是草稿头文件，不能当主模型（MTP / DSpark / Eagle3）", 400)
 
     sp = A.split_of(target.name)
     if sp and sp[0] != 1:
@@ -378,15 +379,16 @@ def post_7_models_new(h, path, payload, A):
         mm_norm = str(mm_rel_in).replace("/", A.os.sep).replace("\\", A.os.sep)
         updates[key]["mmproj"] = mm_norm
 
-    # W3-13：建卡时自动发现的草稿头（MTP / DSpark）/ 外置 Engram 表也一并落盘。
+    # W3-13：建卡时自动发现的草稿头（MTP / DSpark / Eagle3）/ 外置 Engram 表也一并落盘。
     # B-06：`mtp_on=true` 且没有草稿文件 = 启用模型内置 MTP 头（仅 MTP；与 /api/apply、
     # 启动器、推荐一致），有文件时才写 mtp_model；DSpark 必须有独立草稿头文件（.gguf）。
     mtp_on_raw = payload.get("mtp_on")
     mtp_on = (None if mtp_on_raw is None
               else str(mtp_on_raw).strip().lower() in ("true", "1", "yes", "on"))
     mtp_rel_in = str(payload.get("mtp") or "").strip()
-    if draft_type == "dspark" and mtp_on is True and not mtp_rel_in:
-        return h._error("DSpark 草稿头需要选择草稿头文件（.gguf）", 400)
+    if draft_type in ("dspark", "eagle3") and mtp_on is True and not mtp_rel_in:
+        draft_label = "Eagle3" if draft_type == "eagle3" else "DSpark"
+        return h._error(f"{draft_label} 草稿头需要选择草稿头文件（.gguf）", 400)
     if mtp_rel_in:
         mt_target = A.resolve_path(mtp_rel_in)
         if not mt_target.is_file() or mt_target.suffix.lower() != ".gguf":
@@ -398,7 +400,9 @@ def post_7_models_new(h, path, payload, A):
         updates[key]["mtp_model"] = str(mtp_rel_in).replace("/", A.os.sep).replace("\\", A.os.sep)
         # 没传开关、但明确给了草稿文件：默认启用；UI 会显式传 true/false
         updates[key]["mtp"] = "true" if (mtp_on is None or mtp_on) else "false"
-        if draft_type == "dspark":
+        if draft_type == "eagle3":
+            updates[key]["draft_n_max"] = default_draft_n_max("eagle3")
+        elif draft_type == "dspark":
             # DSpark 的 --spec-draft-n-max 默认跟草稿头 block size（dflash.block_size），读不到 7
             block = 0
             try:

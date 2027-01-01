@@ -75,7 +75,8 @@ const resetCalls = () => {
     resetCalls();
     await sandbox.loadPanelDefaults();
     assert.strictEqual(sandbox.cfgNames.m1, "Qwen");
-    assert.strictEqual(sandbox.modelCatalog[0].label, "Qwen");
+    assert.strictEqual(sandbox.modelCatalog[0].label, "Model One Long Name",
+                       "modelCatalog.label 保持真实模型名；显示名只在 cfgNames 里");
     assert.strictEqual(calls.renderChat, 1, "应调用 renderChat 以刷新气泡名字行");
     assert.strictEqual(calls.lastRenderOpts && calls.lastRenderOpts.noScroll, true, "重绘不应把正在看的滚动位置拉到底");
     assert.strictEqual(calls.renderSideStatus, 1);

@@ -321,17 +321,16 @@ window.UI_I18N_EN_CONSOLE = {
   "沙箱：未知": "Sandbox: unknown",
   "（待确认）": " (needs confirmation)",
   "（已降级）": " (degraded)",
-  "当前模型有尚未应用并重启的修改。切换会丢弃这些修改，仍要切换吗？": "The current model has changes that have not been applied and restarted. Switching will discard them. Switch anyway?",
   "个性化设置": "Personalization",
   "信任与权限": "Trust & permissions",
   "仅作用于当前模型的信任等级、工具权限与工具等级": "Trust level, tool permissions and tool tier for the selected model only",
   "运行状态与测试": "Status & tests",
   "服务、显存内存与对话测速": "Service, GPU/RAM usage, and chat benchmark",
 
-  // ---------------- 模型卡：就地改名 / 复制模型 ID ----------------
-  "改名": "Rename",
-  "修改这张卡的显示名": "Rename this model card",
+  // ---------------- 模型卡：聊天显示名（不改卡面） / 复制模型 ID ----------------
+  "聊天显示名": "Chat name",
+  "设置聊天页里的模型显示名（不改模型卡名字）": "Set the model name shown in chat (the model card name stays unchanged)",
   "复制模型 ID": "Copy model ID",
-  "给「{label}」改名（留空恢复默认显示名）": "Rename “{label}” (leave blank to restore the default display name)",
-  "已改名：{name}": "Renamed to {name}",
+  "设置「{label}」在聊天页的显示名（留空恢复默认）": "Set the display name for “{label}” in chat (leave blank to restore the default)",
+  "已保存聊天显示名：{name}": "Chat display name saved: {name}",
 };

@@ -55,15 +55,19 @@ class ConsoleRedesignBehaviorTest(unittest.TestCase):
         self.assertIn('if (el.id === "sThinkMax") return;', RF)
         self.assertIn("function isFormDirty()", RF)
         self.assertIn('if (state.applyNote === "recommend") return true;', RF)
-        msg = "当前模型有尚未应用并重启的修改。切换会丢弃这些修改，仍要切换吗？"
+        msg = "当前模型有未保存的修改。是否先保存这些修改，再切换模型卡？"
+        discard = "不保存这些修改并切换？"
         self.assertIn(msg, AP)
+        self.assertIn(discard, AP)
         self.assertIn(f'"{msg}":', EN)
+        self.assertIn(f'"{discard}":', EN)
         guard = "card.dataset.role !== state.selected"
         i = AP.index(guard)
         j = AP.index("state.selected = card.dataset.role;", i)
         self.assertLess(i, j)
         self.assertIn("isFormDirty()", AP[i:j])
-        self.assertIn("!window.confirm(T(", AP[i:j])
+        self.assertIn("window.confirm(T(", AP[i:j])
+        self.assertIn("window.doSaveSettings()", AP[i:j])
 
     def test_harness_summary_is_updated_from_live_state_and_sandbox(self):
         self.assertIn('id="harnessSummary"', UI)
@@ -75,18 +79,24 @@ class ConsoleRedesignBehaviorTest(unittest.TestCase):
         self.assertIn("function sandboxSummary(st)", SANDBOX)
         self.assertIn("sandboxSummary(st);", SANDBOX)
 
-    def test_model_card_drops_duplicate_alias_row_and_adds_inline_rename(self):
+    def test_model_card_name_is_stable_and_chat_display_name_is_scoped(self):
         self.assertNotIn('<div class="m-alias">', RENDER, "模型卡下方重复别名行应删除")
-        self.assertIn("m.display_name || m.label", RENDER, "卡顶部显示名优先用可修改的显示名")
+        self.assertIn("const name = m.label;", RENDER, "模型卡名字用卡自己的名字")
+        self.assertNotIn("m.display_name", RENDER,
+                         "聊天显示名不应出现在模型卡渲染/重绘签名里")
+        self.assertIn('editName.textContent = m.label || m.alias || m.role || "—"', RF,
+                      "右栏「当前编辑」仍是模型卡自己的名字")
+        self.assertIn('$("#sModelName").value = m.display_name || ""', RF,
+                      "个性化设置里的显示名输入仍读写 display_name")
         self.assertIn('data-rename=', RENDER)
         self.assertIn("data-copy=", RENDER, "复制模型 ID 能力保留在顶部操作区")
-        self.assertIn("m.display_name,", RENDER, "显示名变化要进入 renderModels 的重绘签名")
         self.assertIn("const rename = ev.target.closest(\"[data-rename]\")", AP)
         self.assertIn('fetch("/api/model-name"', AP)
-        self.assertIn("window.prompt(T(\"给「{label}」改名（留空恢复默认显示名）\"", AP)
+        self.assertIn("window.prompt(T(\"设置「{label}」在聊天页的显示名（留空恢复默认）\"", AP)
         self.assertIn('box.dataset.sig = ""', AP)
-        for key in ("改名", "修改这张卡的显示名", "复制模型 ID",
-                    "给「{label}」改名（留空恢复默认显示名）", "已改名：{name}"):
+        for key in ("聊天显示名", "设置聊天页里的模型显示名（不改模型卡名字）", "复制模型 ID",
+                    "设置「{label}」在聊天页的显示名（留空恢复默认）",
+                    "已保存聊天显示名：{name}"):
             self.assertIn(f'"{key}":', EN, key)
 
     def test_excess_static_annotations_are_question_mark_help_dots(self):

@@ -13,7 +13,7 @@ from core.drafthead import (DRAFT_TYPES, default_draft_n_max,
                             normalize_draft_type)
 from core.engram import validate_external
 from core.extra_args import apply_guard
-from core.helpers import as_bool
+from core.helpers import as_bool, max_tokens_cap
 from core.jobrunner import JOB
 from core.panelpaths import log
 from core.panelproc import (CACHE_TYPES, health, http_json, loaded_model,
@@ -211,7 +211,7 @@ class OpsMixin:
             # 写进该模型自己的段，互不影响
             updates.setdefault(section, {}).update(sampling)
 
-        # ---- 模型卡高级项：extra_args / 草稿头（MTP / DSpark）（B-10：只在该键出现时写）----
+        # ---- 模型卡高级项：extra_args / 草稿头（MTP / DSpark / Eagle3）（B-10：只在该键出现时写）----
         # 老客户端/最小 payload 只改 ngl/ctx 等基础项时，不能把卡上已有的草稿头/extra_args
         # 清空；与同函数里 draft_*/Engram/卸载 flags 的「带键才写」约定保持一致。
         extra_args = " ".join(str(payload.get("extra_args") or "").split())[:600]
@@ -219,13 +219,13 @@ class OpsMixin:
         mtp_rel = str(payload.get("mtp_model") or "").strip()
         mtp_key = "mtp" in payload
         mtp_model_key = "mtp_model" in payload
-        # 草稿头类型：仅在 payload 带键时写入；只允许 mtp / dspark
+        # 草稿头类型：仅在 payload 带键时写入；只允许 mtp / dspark / eagle3
         draft_type_payload = ""
         if "draft_type" in payload:
             draft_type_raw = str(
                 payload.get("draft_type") if payload.get("draft_type") is not None else "").strip()
             if draft_type_raw.lower() not in DRAFT_TYPES:
-                return self._error(f"草稿头类型只能是 mtp / dspark：{draft_type_raw}")
+                return self._error(f"草稿头类型只能是 mtp / dspark / eagle3：{draft_type_raw}")
             draft_type_payload = draft_type_raw.lower()
         # 生效类型：payload 带键用 payload；否则沿用卡上现值；缺省按 mtp
         draft_type_eff = (draft_type_payload if "draft_type" in payload
@@ -237,9 +237,10 @@ class OpsMixin:
             mtp_path = resolve_path(mtp_rel_eff)
             if not mtp_path.is_file() or mtp_path.suffix.lower() != ".gguf":
                 return self._error("草稿头文件不存在或不是 .gguf：" + mtp_rel_eff)
-        # DSpark 必须有独立草稿头文件（.gguf）；MTP 可以留空使用模型内置 MTP 头
-        if draft_type_eff == "dspark" and mtp_on_eff and not mtp_rel_eff:
-            return self._error("DSpark 草稿头需要选择草稿头文件（.gguf）")
+        # DSpark / Eagle3 必须有独立草稿头文件（.gguf）；MTP 可以留空使用模型内置 MTP 头
+        if draft_type_eff in ("dspark", "eagle3") and mtp_on_eff and not mtp_rel_eff:
+            draft_label = "Eagle3" if draft_type_eff == "eagle3" else "DSpark"
+            return self._error(f"{draft_label} 草稿头需要选择草稿头文件（.gguf）")
         if "extra_args" in payload:
             updates.setdefault(section, {})["extra_args"] = extra_args
         if "draft_type" in payload:
@@ -249,7 +250,7 @@ class OpsMixin:
         if mtp_model_key:
             updates[section]["mtp_model"] = mtp_rel.replace("/", os.sep).replace("\\", os.sep)
 
-        # ---- 草稿头（MTP / DSpark）参数（W7-06）：-td / -tbd / --spec-draft-n-max / --spec-draft-n-min ----
+        # ---- 草稿头（MTP / DSpark / Eagle3）参数（W7-06）：-td / -tbd / --spec-draft-n-max / --spec-draft-n-min ----
         # 只在该键出现时写，老客户端不会抹掉手写值；空线程 = 跟随；n-max 空 = 按类型默认。
         draft_threads = str(payload.get("draft_threads") or "").strip()
         draft_threads_batch = str(payload.get("draft_threads_batch") or "").strip()
@@ -266,7 +267,7 @@ class OpsMixin:
                          else str(_info.get("draft_threads") or ""))
         d_threads_batch_eff = (draft_threads_batch if "draft_threads_batch" in payload
                                else str(_info.get("draft_threads_batch") or ""))
-        # 默认 n-max：MTP 2；DSpark 优先草稿头 block size（dflash.block_size），读不到 7
+        # 默认 n-max：MTP 2；Eagle3 3；DSpark 优先草稿头 block size（dflash.block_size），读不到 7
         draft_block = as_int(_info.get("draft_block_size"), 0)
         if draft_type_eff == "dspark" and mtp_rel_eff and draft_block <= 0:
             try:
@@ -358,8 +359,9 @@ class OpsMixin:
 
         max_tokens = as_int(payload.get("max_tokens"), -1)
         if max_tokens >= 0:
-            if not 16 <= max_tokens <= 32768:
-                return self._error("max_tokens 需在 16..32768 之间")
+            cap = max_tokens_cap(ctx, parallel)
+            if not 16 <= max_tokens <= cap:
+                return self._error(f"max_tokens 需在 16..{cap} 之间")
             updates.setdefault(section, {})["max_tokens"] = str(max_tokens)
 
         # threads 现在也按卡写（W7-04），改一张卡不影响别的卡，常驻模式只重启这一张
@@ -368,6 +370,12 @@ class OpsMixin:
             update_conf(updates)
         except ValueError as exc:
             return self._error(str(exc), 400)
+
+        if as_bool(payload.get("save_only")):
+            return self._json({
+                "ok": True, "written": updates, "saved_only": True,
+                "message": "设置已保存（未重启）；点「应用并重启」生效",
+            })
 
         pool = pool_cfg(parse_conf())
         if pool["enabled"]:
@@ -546,6 +554,10 @@ class OpsMixin:
                 "ctk": str(info.get("ctk") or "").lower(),
                 "ctv": str(info.get("ctv") or "").lower(),
                 "ngl": as_int(info.get("ngl"), 0),
+                # 专家卸载方式也绑定到实测记录：同一张卡 ngl=13 与 ngl=47 + n-cpu-moe
+                # 的实测速度不能互相冒充（_rec_speed 会核对）。
+                "cpu_moe": bool(info.get("cpu_moe")),
+                "n_cpu_moe": as_int(info.get("n_cpu_moe"), 0),
                 "flash_attn": bool(info.get("flash_attn")),
                 "ubatch_size": str(info.get("ubatch_size") or ""),
                 "threads": as_int(info.get("threads"), 0),

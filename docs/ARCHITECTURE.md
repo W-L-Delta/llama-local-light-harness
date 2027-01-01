@@ -33,6 +33,8 @@ Windows 上是三个进程，职责清楚：
 Linux 没有 `tlh.exe`：桌面入口 `scripts/open-tlh.sh` 优先启动 `shell/tlh_shell.py`
 （GTK3 + WebKit2 原生窗口，文件锁 `shell/shell.lock`、日志 `shell/shell.log`）；GTK/WebKit2
 不可用或启动失败时回退 `open-panel.sh`（面板 + 默认浏览器）。面板与 llama-server 的职责不变。
+外壳默认让 WebKitGTK 走硬件合成/DMA-BUF（不再设 `WEBKIT_DISABLE_COMPOSITING_MODE` / `WEBKIT_DISABLE_DMABUF_RENDERER`，
+否则滚动/流式卡顿且 `backdrop-filter` 磨砂失效）；旧 NVIDIA/混合显卡确需规避白屏时由操作者启动前显式 export 这两个变量。
 
 ## 数据流
 
@@ -141,7 +143,7 @@ llama.cpp 支持把一个大模型拆成 *-00001-of-00002.gguf / *-00002-of-0000
 - Windows 外壳用 `Global\TLH.Shell` 命名 Mutex 做单实例（W4-25）；第二次启动
   只把已有主窗口恢复（若最小化）并前置，然后自行退出
 
-### 草稿头（MTP / DSpark）与 extra_args（按卡）
+### 草稿头（MTP / DSpark / Eagle3）与 extra_args（按卡）
 
 两者都是「这一个模型卡自己的启动参数」，写在卡段里（base 是 `[gpu]`）。MTP 与 DSpark 都是草稿头、互斥；TLH 把「文件 + 开关」合并成一套草稿头：**一个开关 `mtp`（历史键名）、一个类型 `draft_type`（`mtp` 默认 / `dspark`）、一个共享草稿头文件 `mtp_model`（历史键名）**——`mtp` / `mtp_model` 现在分别表示「草稿头开关」「草稿头文件」，不再只指 MTP。
 
@@ -162,10 +164,10 @@ extra_args = --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU
 - 草稿参数按卡（W7-06）：`draft_threads` → `--threads-draft`（空 = 跟随 `--threads`）；`draft_threads_batch` → `--threads-batch-draft`（空 = 跟随草稿线程）；`draft_n_min` → `--spec-draft-n-min`（空 = 不传，llama.cpp 默认 0）；`draft_n_max` → `--spec-draft-n-max`（配置空值：启动器 MTP 2 / DSpark 7；面板默认 MTP 2 / DSpark block size 否则 7）；只在草稿头开启时发出，`extra_args` 仍最后追加并覆盖。`mtp` / `mtp_model` / `draft_type` / `draft_*` 都只读各自卡段（base 读 `[gpu]`），自建卡不回落 `[gpu]`（B-02）。
 - 写了 `mtp_model` 但文件不存在：启动器跳过整段草稿头并在日志里提示（不让服务直接起不来）；面板读侧按未开启处理。新建卡与 `/api/apply` 会校验草稿文件并拒绝，错误统一为 `草稿头文件不存在或不是 .gguf：<path>`；新建卡还会拒绝把投影/Engram 附件当草稿头（`这看起来是投影/Engram 附件，不能当草稿头文件：<rel>`）。
 - `extra_args` 原样拼在命令行末尾（在 `[extra] args` 之后），最后出现的参数生效。
-- 控制台右栏「文件」模块直接改这些项（`#draftType` 选类型 + `#mtp` 开关 + `#mtpModel` 共享文件 + 草稿线程/批处理/token 上下限），保存走 `/api/apply`，会重启该模型。`/api/apply` 的 `mtp` / `mtp_model` / `draft_type` / `extra_args` 为**带键才写**（B-10）：只改 ngl/ctx 的最小请求不会清掉卡上原有草稿头开关 / 类型 / 草稿文件 / `draft_*` / `extra_args`，冲突检测按生效值进行。`draft_type` 只允许 `mtp` / `dspark`，非法返回 400 `草稿头类型只能是 mtp / dspark：<raw>`；生效类型取 payload（带键）否则卡上现值否则 `mtp`；DSpark 开启而无草稿文件返回 400；生效默认 `draft_n_max` 参与 min<=max 校验。
+- 控制台右栏「文件」模块直接改这些项（`#draftType` 选 `mtp` / `dspark` / `eagle3` + `#mtp` 开关 + `#mtpModel` 共享文件 + 草稿线程/批处理/token 上下限），保存走 `/api/apply`，会重启该模型。`/api/apply` 的 `mtp` / `mtp_model` / `draft_type` / `extra_args` 为**带键才写**（B-10）：只改 ngl/ctx 的最小请求不会清掉卡上原有草稿头开关 / 类型 / 草稿文件 / `draft_*` / `extra_args`，冲突检测按生效值进行。`draft_type` 只允许 `mtp` / `dspark` / `eagle3`，非法返回 400 `草稿头类型只能是 mtp / dspark / eagle3：<raw>`；生效类型取 payload（带键）否则卡上现值否则 `mtp`；DSpark / Eagle3 开启而无草稿文件返回 400；生效默认 `draft_n_max` 参与 min<=max 校验（MTP 2 / Eagle3 3 / DSpark block size 或 7）。
 - `build_models` 同时下发 `mtp/mtp_wanted/mtp_ok/mtp_size`、`draft_type`、`draft_block_size` 与 `draft_threads` / `draft_threads_batch` / `draft_n_max` / `draft_n_min`。`mtp` 是生效状态：MTP = `wanted && (无文件 || 文件存在)`，DSpark = `wanted && 文件存在`；`draft_n_max` 配置为空时按类型给默认（MTP 2；DSpark block/7）。一键推荐在 `mtp = true` 且配了独立草稿文件时按 `mtp_size` 全额预留显存（`recommend_card` 的 `budget.mtp_mb` / `peak_mb`，底层 `need_mb(..., draft_mb=)`；默认 `--spec-draft-ngl auto` 跟主模型上卡，所以保守按全部上卡算；草稿文件存在但草稿头未开启则不计；DSpark 也走 `mtp=true` + `mtp_size`；内置 MTP 头无文件不计）。实例显存粗估也按同一口径计入（「调参参考」卡已从界面删除，`/api/tuning-reference` 后端建议接口仅保留，当前无前端轮询）。调参备注按类型：MTP 保持含「MTP」的说明；DSpark 显示 `DSpark 草稿头约占 <n> MiB 显存（已计入推荐预算）`。
-- 扫描与主模型排除：`modelcards_scan._gguf_entry` 把文件名含 `dspark` 的 `.gguf` 与旧 MTP 规则一样视为草稿头附件（`"mtp": true`，并加 `"dspark": is_dspark`）；主模型下拉过滤 `f.mtp`；新建/更换主模型拒绝草稿头文件（MTP 或 DSpark），错误 `这是草稿头文件，不能当主模型（MTP / DSpark）`。文件选择器标题改为「选择草稿头文件」（kind 仍 `mtp`）。
-- 新建卡弹窗（`render-card.js`）统一用草稿头文案：`草稿头文件（可选，DSpark 需选）`、`启用草稿头`、`不使用草稿头`，新增类型选择 `#nmDraftType`（MTP / DSpark）。`mtp_on=true` 不带草稿文件合法（内置 MTP，B-06）；DSpark 选到文件后才能启用、无文件时提示 `DSpark 需要选择草稿头文件`；自动配对命中 DSpark 文件时自动切到 DSpark；submit payload 带 `draft_type`；`draft_type` 只在带键时写，旧 payload 行为不变。
+- 扫描与主模型排除：`modelcards_scan._gguf_entry` 把文件名含 `dspark` / `eagle3` 的 `.gguf` 与旧 MTP 规则一样视为草稿头附件（`"mtp": true`，并加 `"dspark": is_dspark`、`"eagle3": is_eagle3`）；主模型下拉过滤 `f.mtp`；新建/更换主模型拒绝草稿头文件（MTP / DSpark / Eagle3），错误 `这是草稿头文件，不能当主模型（MTP / DSpark / Eagle3）`。文件选择器标题改为「选择草稿头文件」（kind 仍 `mtp`）。
+- 新建卡弹窗（`render-card.js`）统一用草稿头文案：`草稿头文件（可选；Eagle3 / DSpark 需选）`、`启用草稿头`、`不使用草稿头`，类型选择 `#nmDraftType`（MTP / DSpark / Eagle3）。`mtp_on=true` 不带草稿文件合法（内置 MTP，B-06）；DSpark / Eagle3 选到文件后才能启用、无文件时分别提示 `DSpark 需要选择草稿头文件` / `Eagle3 需要选择草稿头文件`；自动配对命中 DSpark / Eagle3 文件时自动切到对应类型；submit payload 带 `draft_type`；`draft_type` 只在带键时写，旧 payload 行为不变。
 
 ### Engram（按卡，B-07）
 
@@ -424,17 +426,17 @@ AI 还在回答时，操作者继续输入并点发送（或 Ctrl+Enter）不会
 
 ### 控制台改版二次细化（2026-12-22）：模型卡去重 / 就地改名 / 问号圈
 
-- `render.js::renderModels` 顶部名称改为 `m.display_name || m.label`（此前只看 `m.label`，改名不改卡面）；重绘签加入 `label/display_name`。删除下方 `.m-alias` 重复行；`复制`（模型 ID）和新增 `改名` 入口移到 `.m-top-actions`，紧挨 quant 徽章；卡片不再出现两遍名字。`actions-pool.js` 委托 `[data-rename]`：`window.prompt(T("给「{label}」改名（留空恢复默认显示名）"), m.display_name||"")` → `POST /api/model-name {role,name}` → toast → `#modelList.dataset.sig=""` + `refresh()`（让 `renderModels` 重建）→ selected 卡同步 `#sModelName`、`renderFormTextsFromState`；`#editModelName` 也改成优先 `display_name`。错误走既有 `保存失败：{msg}` toast。原个性化设置里的 `#sModelName` 自动保存入口保留。`display_name` 改名后已打开的聊天页头像旁名字行的即时刷新见下一节。
+- `render.js::renderModels` 顶部名称改为 `m.display_name || m.label`（此前只看 `m.label`，改名不改卡面）；重绘签加入 `label/display_name`。删除下方 `.m-alias` 重复行；`复制`（模型 ID）和新增 `改名` 入口移到 `.m-top-actions`，紧挨 quant 徽章；卡片不再出现两遍名字。`actions-pool.js` 委托 `[data-rename]`：`window.prompt(T("给「{label}」改名（留空恢复默认显示名）"), m.display_name||"")` → `POST /api/model-name {role,name}` → toast → `#modelList.dataset.sig=""` + `refresh()`（让 `renderModels` 重建）→ selected 卡同步 `#sModelName`、`renderFormTextsFromState`；`#editModelName` 也改成优先 `display_name`。错误走既有 `保存失败：{msg}` toast。原个性化设置里的 `#sModelName` 自动保存入口保留。（2026-12-28 最终修正：卡面/右栏/入口恢复用卡自己的 `label` 与「聊天显示名」，`display_name` 只留气泡头像旁名字行；见下一节。）
 - **注释收成问号圈**：`panel/ui.html` 把 35 个静态说明 `.hint`/`.trust-note`（卡片/分组说明、参数提示、文件/采样/额外参数/联网备选/沙盒说明/审计说明、maxRounds 解释等）改成 `<span class="help-dot" role="button" tabindex="0" aria-expanded="false" title="完整说明" data-i18n-title="完整说明">?</span>`。`data-i18n-title` 让共享 I18N 在切换语言时翻译浮层文本；`aria-label`/`?` 保持小圆形图标。`trustToolsHint`/`samplingHint` 这类 JS 会写说明的也改成 help-dot：trust.js / render-form.js 改设 `.title`，不再写 textContent。保存结果、autosave 状态、当前模型/运行状态、错误、计算后的 hint 等动态状态仍直接显示（`applyNote/thinkMaxHint/visionHint/mtpHint/draftTypeHint/engramStatus/promptHint/trustWho/tierLine/...`）。
 - `tooltip.js` 保留原 hover `[title]/[data-tip]` 主题化浮层，并增加点击固定的 `.help-dot`：捕获阶段 click 阻止 summary/label 触发，`togglePinned` 展开/收起，`aria-expanded` 同步；Enter/Space 键盘可开，Esc、点外面或再次点击关闭；hover hide 不关闭 pinned；`busy` 等状态动态文本不受影响。`.tip` 改为可换行（max-width 380px、圆角12、line-height1.65）以显示长说明；`ui-console.css`（拆分前在 ui.css）含 `.help-dot` 小圆及 focus-visible、`.m-rename`/`.m-top-actions`、模型卡键盘焦点环与 `prefers-reduced-motion` 降级。
 - 测试：`tests/test_console_redesign.py` 新增去重/改名/help-dot 守卫；`test_browser_sse_smoke` 的 `console-redesign` 模式新增真实点击问号圈（打开 aria-expanded=true/tip 可见含说明，再点关闭）和真实 `/api/model-name` 改名（临时 base 假卡：旧名字→新名字、`.m-alias` 0、改名/复制入口存在、`sModelName` 同步），继续全绿。
 
 ### 修正（2026-12-27）：聊天显示名即时刷新 / loop 层数 / 开头 think 块折叠
 
-- **显示名只改聊天气泡头像旁的名字行，不改模型下拉**：气泡名字行（`addRow` 的 `.name`）用 `nameFor()` 现算，依赖 `cfgNames` / `modelCatalog.label`；**聊天页顶部模型下拉（`#model`）显示模型 id（`c.id`）**，`render.js` 的选项文本与 `modelListSignature` 都不含 `cfgNames`/`display_name`（pool 兜底路径同），所以控制台改显示名不会把下拉变成「Qwen」或触发下拉重建。此前已打开的对话页在控制台改「显示名」后，经 focus/软刷新重新拉 `/api/state` 只更新了变量，已画好的气泡 DOM 还是旧名（截图里头像旁仍是旧卡名）。`web/assets/chat/settings.js::loadPanelDefaults` 现在记录上一轮 `cfgNames` + `modelCatalog` 的 `[id,label]` 签名，首轮加载后若名字口径真的变化，只调用 `renderChat({ noScroll: true })` 重绘气泡名字行并刷新 `renderSideStatus()`（侧栏状态标题用 `nameFor()`）；不调用 `connect()`。未变化时不额外重绘，流式回答中由 `renderChat` 的 busy 守卫跳过、收尾重绘按新名。控制台 `render.js` 的 `display_name || label` 卡面、右栏 `#editModelName`、`改名` 入口及 `/api/model-name` 字段维持原行为（本轮早先「只改卡面、显示名不碰模型卡」的尝试已回退）。
+- **显示名只改聊天气泡头像旁的名字行**：控制台 `panel/assets/ui/render.js::renderModels` 卡面用 `m.label`（重绘签名移除 `display_name`）；`render-form.js::#editModelName` 用 `m.label || m.alias || m.role`；`actions-pool.js` 改名 prompt 的 `{label}` 用 `m.label`；入口文案为「聊天显示名」。聊天页：`render-msg.js::nameFor()` 仍读 `cfgNames`（display_name）但只被 `addRow()` 的 `.name` 与头像 title 使用；`settings.js::modelCatalog.label` 保持真实模型名 `m.label || m.alias`；新增 `modelNameFor()` 供 `renderSidebar::renderSideStatus()` 的侧栏状态标题与 `events-model.js` 的 toast/未载入提示使用；**顶部模型下拉（`#model`）显示模型 id `c.id`**，`render.js` 的选项文本与 `modelListSignature` 都不含 `cfgNames`/`display_name`（pool 兜底路径同），改显示名不重建下拉、不把下拉变成「Qwen」。`web/assets/chat/settings.js::loadPanelDefaults` 记录上一轮 `cfgNames` + `modelCatalog` 的 `[id,label]` 签名，首轮加载后若名字口径变化，调用 `renderChat({ noScroll: true })` 重绘气泡名字行并刷新 `renderSideStatus()`；不调用 `connect()`；未变化不重绘，流式回答中由 `renderChat` busy 守卫跳过、收尾重绘按新名。`/api/model-name` / sidecar `display_name` 存储未改；本轮早先「让控制台卡面/右栏跟着显示名变」和「显示名只改卡面」的两次尝试都已回退。
 - **loop 模型的有效层数**：`core/gguf.py::gguf_meta` 读 `*.num_loops`、`*.loop.start/end/count` 后按 llama.cpp `hparams.n_layer()` 同口径展开：Nanbeige 整栈 `block_count × num_loops`（22 × 2 = 44）；Inkling 只重复核心段 `[loop.start, loop.end)`（24 + (18-6) × (3-1) = 48）。`layers` 与 `heads_kv_layers` / `sliding_window_pattern` 按访问顺序展开，`layer_count()` / KV 估算 / 满层 ngl / MoE 候选 / 调参器都因此拿到有效层数。恶意/损坏布局（次数/层数超限、起止非法）不展开，不按元数据分配超大数组。
 - **content 里的开头 `<think>` 块**：`panel/agent/thinktags.py::LeadThinkSplitter` 在 `HttpTransport.stream()` 中把 `content` 最开头的 `<think>…</think>` 折成 `reasoning` 增量，随后正文仍走 `content`。只认开头（正文中间出现的标签原样保留），支持标签跨 SSE 分片与大小写，流结束会 flush 半截标签；上游已给 `reasoning_content` 时不做内联拆分；`_deltas()` 仍是纯函数，拆分只在 `stream()` 里做。
-- 测试：新增 `tests/test_loop_models.py`、`tests/test_think_tags.py`、`tests/js/chat_display_name_refresh.test.cjs`（首轮不重绘、名字未变不重绘、display_name 改/清空与 label 变化触发 `renderChat({noScroll:true})`+下拉/侧栏刷新、仅 trust 变化不重绘）。真机实测：Nanbeige4.2-3B-Q8_0 在 llama.cpp b13721 报 `n_layer=44`、KV 512 cells f16 = 88 MiB；Inkling-2-Mini 报 `n_layer=48`、KV 512 cells f16 = 96 MiB；Nanbeige `/v1/chat/completions` 流的 `delta.content` 以 `<think>` 开头，经 `HttpTransport` 后 261 字进 reasoning、正文只剩 `\n\n5`。
+- 测试：新增 `tests/test_loop_models.py`、`tests/test_think_tags.py`、`tests/js/chat_display_name_refresh.test.cjs`（首轮不重绘、名字未变不重绘、display_name 改/清空与 label 变化触发 `renderChat({noScroll:true})` + `renderSideStatus`、connect=0、仅 trust 变化不重绘；modelCatalog.label 保持真实名）、`chat_model_poll.test.cjs`（下拉文本为 c.id、显示名不进签名）、`test_chat_agent_render_js.py`（nameFor 只服务气泡、modelNameFor 用于侧栏/toast）。真机实测：Nanbeige4.2-3B-Q8_0 在 llama.cpp b13721 报 `n_layer=44`、KV 512 cells f16 = 88 MiB；Inkling-2-Mini 报 `n_layer=48`、KV 512 cells f16 = 96 MiB；Nanbeige `/v1/chat/completions` 流的 `delta.content` 以 `<think>` 开头，经 `HttpTransport` 后 261 字进 reasoning、正文只剩 `\n\n5`。
 
 ### 聊天设置四栏模块 + 全局默认背景（2026-12-23）
 
@@ -493,7 +495,7 @@ AI 还在回答时，操作者继续输入并点发送（或 Ctrl+Enter）不会
     `i18n-en.js` 后半 → `i18n-en-console.js`（`ui/i18n.js` 注册 `UI_I18N_EN` + `UI_I18N_EN_CONSOLE` 两份词表）。
   - Python 生产：`tools.py` → 门面 + `tools_common`（门面延迟引用）/`tools_fs`（文件类）/`tools_exec`
     （命令·系统·网络类）；`modelcards_build.py` → 门面 + `modelcards_roles`（槽位/角色）/`modelcards_fields`
-    （身份/视觉/草稿头（MTP / DSpark）/Engram/采样/工具档位字段）；`agent/loop.py` → 编排 + `loop_messages.py`（消息形状/payload）
+    （身份/视觉/草稿头（MTP / DSpark / Eagle3）/Engram/采样/工具档位字段）；`agent/loop.py` → 编排 + `loop_messages.py`（消息形状/payload）
     + 新 `agent/http_support.py`（SSE/订阅/准入后截断/失败收尾）；`core/tuning.py` → `core/tuning_reference.py`
     （参考条目组装）+ `tuning_calc.card_parts_mb`；`core/panelsess.py` → `core/panelsess_io.py`（读重试/损坏备份/
     冲突异常）；新增 `core/webproxy.py`（web_fetch 渲染校验代理）、`core/background_limits.py`（后台任务终态上限/日志打开加固）、
@@ -786,7 +788,8 @@ panel/cli.py        无头入口：python -m panel.cli --prompt "..."
 可回读；模型摘要只压真正旧的已完成对话，输入带工具预览与 ref、结构化槽位、语言跟随、长度随上下文动态，
 并记录可回滚的元数据/历史；聊天页「上下文」面板可看摘要/历史/归档原文。**本轮不包含**真实 usage 预算/
 成本门控、前缀缓存实验、阶段折叠（属下一批）；摘要仍拼进唯一 system 消息，不改 `role:user`，
-`sum_threshold` / `sum_keep` / `ctxUsed` 的触发语义不变。
+`sum_threshold` / `ctxUsed` 的触发语义不变；`sum_keep` 不足以覆盖历史提问轮数时（2027-01-01 修正）自动/手动摘要都收窄为「至少保留最后一轮」，
+不再把 `cut` 算成 0 导致长会话永远提示没有可摘要内容。
 
 ### 数据流（归档、回读与摘要）
 
@@ -806,6 +809,13 @@ panel/cli.py        无头入口：python -m panel.cli --prompt "..."
   → 聊天页「上下文」面板：GET /api/agent/context（当前摘要/元信息/历史/归档索引/占用）
       / GET /api/agent/archive（分页查看原文，只读）/ POST /api/agent/summary/rollback（恢复历史摘要）
 ```
+
+`summarize.effective_keep(history, keep)` 只收窄传给 `split_index` 的保留提问轮数：`n_user` 个提问轮时取
+`min(keep, max(1, n_user - 1))`；只有 1 个提问轮仍无内容可摘要（保留原文）。历史只有 2 个 user 轮、
+中间有几十次工具调用的长会话（如 live `46wbblf5`，27 条消息）现在会压缩第一轮、保留最后一轮。
+摘要请求的 `request_payload` 支持可选 `chat_template_kwargs`：`runtime.thinking_off_kwargs(view)` 按模型卡模板能力
+只在支持关闭思考时传（如 `{"enable_thinking": false}`），纯 `reasoning_effort` 模板不传 off（避免 llama-server 500），
+无思考变量的模型行为不变；这样减少思考耗尽 `max_tokens` 后正文为空的风险。
 
 ### 归档与 `recall_context`
 
@@ -938,4 +948,3 @@ panel/cli.py        无头入口：python -m panel.cli --prompt "..."
 - 通知：`tools_extras._tool_notify` → `core.notifications.notify`（限频 + `panel/data/notifications.json` 待展示队列 + daemon best-effort 系统通知）；`panel/api/get_routes.py` 新增 `GET /api/notifications?conv=…`（pop_pending）；`web/assets/chat/init.js` 启动/每 4s/focus 轮询当前会话并 `toast(message)`。前端 bundle 预算相应更新（`tests/test_bundle_budget.py`）。
 - 控制台：`[tools] download_max_mb`（1–4096，默认 512）；`ctl.apply_tool_config` 校验并写配置、`build_state` 暴露 `downloadMaxMb`；`panel/ui.html` 在「harness 功能（全局）」增加「下载大小上限（全局）」输入/保存；`panel/assets/ui/trust.js` 读取/保存（`POST /api/tools/config {download_max_mb}`）；`i18n-en-console.js` 补英文；`test_permission_ui.py` 加静态守卫。
 - 测试：`test_download_file_2026_12_23.py`（本地 HTTP 服务 + SSRF/重定向/上限/原子写/配置）、`test_run_tests_2026_12_23.py`、`test_checkpoints_2026_12_23.py`、`test_schedule_tools_2026_12_23.py`、`test_devread_tools_2026_12_23.py`、`test_extras_tools_2026_12_23.py`、`test_new_tools_integration_2026_12_23.py`（approval add、ctl 快照→undo、run_tests 注入、通知 API）。运行 `python -m unittest`。
-

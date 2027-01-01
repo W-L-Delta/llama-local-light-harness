@@ -27,8 +27,10 @@
       el.setAttribute("tabindex", "0");
       el.setAttribute("role", "button");
       el.setAttribute("aria-label", wsNameText(w));
+      if (typeof window.sidebarBindDrag === "function") window.sidebarBindDrag(el, "ws", w.id);
       bindActivate(el, (ev) => {
         if (ev.target && ev.target.closest && ev.target.closest(".ren,.del")) return;
+        if (window.sidebarJustDragged && window.sidebarJustDragged()) return;
         if (w.id === state.activeWs) return;
         saveDraft();
         // 切工作区不中止模型回答；答完的会话仍在后台运行，回来可继续看实时内容。
@@ -255,8 +257,10 @@
       el.setAttribute("tabindex", "0");
       el.setAttribute("role", "button");
       el.setAttribute("aria-label", I18N.t("会话：{name}", { name: convTitleText(c) }));
+      if (typeof window.sidebarBindDrag === "function") window.sidebarBindDrag(el, "conv", c.id);
       bindActivate(el, (ev) => {
         if (ev.target && ev.target.closest && ev.target.closest(".ren,.del")) return;
+        if (window.sidebarJustDragged && window.sidebarJustDragged()) return;
         if (c.id === state.activeConv) return;
         saveDraft();
         // 切会话不中止模型回答；发送准入由 canStartTurn 按模型/加载状态拦截。
@@ -330,7 +334,7 @@
     const title = $("sideStatusTitle"), tag = $("sideStatusTag"), dot = $("sideStatusDot");
     if (!title && !tag && !dot) return;
     const live = !!($("dot") && $("dot").classList.contains("on"));
-    const modelName = modelId ? ((typeof window.nameFor === "function") ? window.nameFor(modelId) : modelId) : "";
+    const modelName = modelId ? ((typeof window.modelNameFor === "function") ? window.modelNameFor(modelId) : modelId) : "";
     if (title) {
       title.textContent = modelName || "llama-server";
       title.title = modelName || "llama-server";
@@ -475,9 +479,8 @@
     chipFolder.innerHTML = ICON_FOLDER + "<span>" + esc(w.folder || I18N.t("未设置")) + "</span>";
     chipFolder.title = (w.folder || I18N.t("未设置")) + (w.legacy ? I18N.t("（旧路径，可在设置里迁移）") : I18N.t("（只读；总工作区在设置里改）"));
 
-    // 会话绑定的模型 vs 服务端当前模型
+    // 模型下拉优先显示会话绑定的模型（不再显示「原用/当前不同」提示）
     const sel = $("model");
-    const warn = $("modelWarn");
     const bound = c.model || "";
     if (sel && bound) {
       const has = Array.prototype.some.call(sel.options, (o) => o.value === bound);
@@ -487,16 +490,6 @@
         // 导致请求发到 Y、权限/工具上限却按 X 算（8 秒轮询窗口内可越权）。
         if (poolCfg && poolCfg.enabled) window.modelId = bound;
       }
-      if (bound && modelId && bound !== modelId) {
-        warn.setAttribute("data-i18n-dynamic", "1");
-        warn.style.display = "";
-        warn.textContent = I18N.t("≠ 原用 {name}", { name: bound });
-        warn.title = I18N.t("本会话之前用的是「{prev}」，当前服务端加载的是「{cur}」", { prev: bound, cur: modelId });
-      } else {
-        warn.style.display = "none";
-      }
-    } else if (warn) {
-      warn.style.display = "none";
     }
     updatePermChip();   // 换模型后工具上限/联网跟着这张卡变
     updateMaxtokInfo();

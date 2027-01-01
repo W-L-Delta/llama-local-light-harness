@@ -96,7 +96,6 @@ I18N.register({
   "本会话的工具权限": "Tool permission for this session",
   "添加图片或文本文件（也可直接粘贴或拖入）": "Attach image or text file (paste or drop)",
   "点击关闭": "Click to close",
-  "≠ 本会话原模型": "≠ original model for this chat",
   "已恢复默认设置": "Defaults restored",
   "设置已保存": "Settings saved",
   "未设置总工作区，可稍后在设置里补选": "No total workspace set; choose one in Settings later",
@@ -169,9 +168,6 @@ I18N.register({
   "界面语言。技术日志、模型输出和部分动态技术文案仍保留原文。":
     "UI language. Raw logs, model output and some dynamic technical text remain in their source language.",
   "会话 · {name}": "Chats · {name}",
-  "≠ 原用 {name}": "≠ originally {name}",
-  "本会话之前用的是「{prev}」，当前服务端加载的是「{cur}」":
-    "This conversation used “{prev}”; the server currently has “{cur}”.",
   "请求失败：{msg}": "Request failed: {msg}",
   "（空回复，可能是 max_tokens 太小被思考吃光）":
     "(Empty reply; max_tokens may be too small and consumed by reasoning.)",
@@ -472,10 +468,12 @@ I18N.register({
   "已保存：下一条消息生效（无需重启）": "Saved: takes effect on the next message (no restart needed)",
   "保存失败：{msg}": "Save failed: {msg}",
   "修改单轮回答 token 数上限": "Change max tokens per reply",
-  "请输入 16–32768 之间的整数": "Enter an integer between 16 and 32768",
+  "请输入 16–{max} 之间的整数": "Enter an integer between 16 and {max}",
   "点击修改单轮回答 token 数上限（下一条消息生效，无需重启）": "Click to change max tokens per reply (next message, no restart)",
   "单轮上限": "Reply token limit",
-  "16–32768 · 下一条消息生效，无需重启": "16–32768 · takes effect on the next message, no restart",
+  "16–131072（128K）· 下一条消息生效，无需重启": "16–131072 (128K) · takes effect on the next message, no restart",
+  "最多 {max}（受当前上下文限制，硬上限 128K）· 下一条消息生效，无需重启": "Max {max} (limited by the current context, hard cap 128K) · takes effect on the next message, no restart",
+  "快捷档位": "Quick presets",
   "当前没有可用模型": "No model available",
   "模型想问你：": "The model asks:",
   "输入你的回答…": "Type your answer…",

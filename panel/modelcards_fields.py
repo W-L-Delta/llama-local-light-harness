@@ -117,11 +117,12 @@ def _vision_fields(values: dict, role: str, rel: str, path) -> dict:
 
 
 def _mtp_fields(values: dict, section: str) -> dict:
-    """草稿头（投机解码）：MTP / DSpark 共用开关与草稿文件。
+    """草稿头（投机解码）：MTP / DSpark / Eagle3 共用开关与草稿文件。
 
     - 旧键 `mtp` / `mtp_model` 继续表示草稿头开关 / 共享草稿头文件；
-      `draft_type` = mtp（默认）或 dspark。
-    - MTP 可以没有独立文件（使用模型内置 MTP 头）；DSpark 必须有文件，缺文件不能启用。
+      `draft_type` = mtp（默认）、dspark 或 eagle3。
+    - MTP 可以没有独立文件（使用模型内置 MTP 头）；DSpark / Eagle3 必须有独立文件，
+      缺文件不能启用（Eagle3 没有内置头）。
     - 配了草稿文件但文件不存在一律当作关闭（沿用旧行为）。
     """
     draft_type = normalize_draft_type(cfg_get(values, section, "draft_type", ""))
@@ -137,15 +138,15 @@ def _mtp_fields(values: dict, section: str) -> dict:
             draft_block_size = max(0, as_int(meta.get("draft_block_size"), 0))
         except Exception:  # noqa: BLE001  读不到元数据只影响默认 n-max，不影响出卡
             draft_block_size = 0
-    if draft_type == "dspark":
-        # DSpark 必须有独立草稿文件才能启用（无文件不能靠内置头）
+    if draft_type in ("dspark", "eagle3"):
+        # DSpark / Eagle3 必须有独立草稿文件才能启用（无文件不能靠内置头）
         mtp_on = bool(mtp_wanted and mtp_ok)
     else:
         # MTP：无文件 = 模型内置 MTP 头，合法；配了文件但不存在才关闭
         mtp_on = bool(mtp_wanted and (not mtp_rel or mtp_ok))
     draft_n_max_raw = str(cfg_get(values, section, "draft_n_max", "") or "").strip()
     return {
-        # 草稿头（MTP / DSpark）：开关 + 类型 + 共享草稿文件；
+        # 草稿头（MTP / DSpark / Eagle3）：开关 + 类型 + 共享草稿文件；
         # mtp_size 给前端算显存提示/一键推荐计入（mtp=true 即含草稿头占用）
         "mtp": mtp_on,
         "mtp_wanted": bool(mtp_wanted),
@@ -158,7 +159,7 @@ def _mtp_fields(values: dict, section: str) -> dict:
         # W7-06：按卡的草稿线程 / spec-draft token 参数（空 = 跟随/默认）
         "draft_threads": str(cfg_get(values, section, "draft_threads", "") or "").strip(),
         "draft_threads_batch": str(cfg_get(values, section, "draft_threads_batch", "") or "").strip(),
-        # 配置里有非空值就原样保留；否则按类型给默认（MTP 2；DSpark block size / 7）
+        # 配置里有非空值就原样保留；否则按类型给默认（MTP 2 / Eagle3 3 / DSpark block size / 7）
         "draft_n_max": draft_n_max_raw or default_draft_n_max(draft_type, draft_block_size),
         "draft_n_min": str(cfg_get(values, section, "draft_n_min", "") or "").strip(),
     }

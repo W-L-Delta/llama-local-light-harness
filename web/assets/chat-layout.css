@@ -206,6 +206,8 @@ main { --tlh-chat-width: 860px; }
   color: var(--text);
   background: linear-gradient(135deg, var(--accent-soft), var(--accent-faint));
   box-shadow: 0 4px 18px rgba(15, 23, 42, .035);
+  -webkit-backdrop-filter: blur(18px) saturate(1.35);
+  backdrop-filter: blur(18px) saturate(1.35);
   line-height: 1.72;
 }
 .bub .ask-row {
@@ -278,3 +280,17 @@ main { --tlh-chat-width: 860px; }
 .bub .turn-pending-bar > i { display: block; width: 0%; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--accent), var(--accent-strong)); transition: width .18s linear; }
 .bub .turn-pending-pct { flex: 0 0 auto; min-width: 3.4ch; text-align: right; color: var(--dim2); font-family: var(--mono); font-size: 11px; font-variant-numeric: tabular-nums; line-height: 1.35; }
 @media (prefers-reduced-motion: reduce) { .bub .turn-pending-bar > i { transition: none; } }
+
+/* ---- 侧栏：界面文字不可选中；工作区/会话行可拖拽排序 ---- */
+#sidebar, #sidebar * { -webkit-user-select: none; user-select: none; }
+#sidebar .ws { position: relative; }
+#sidebar .drag-sortable { cursor: grab; }
+#sidebar .drag-sortable:active { cursor: grabbing; }
+#sidebar .ws.dragging, #sidebar .conv.dragging { opacity: .42; }
+#sidebar .ws.drop-before::before, #sidebar .ws.drop-after::after,
+#sidebar .conv.drop-before::before, #sidebar .conv.drop-after::after {
+  content: ""; position: absolute; left: 8px; right: 8px; height: 2px; border-radius: 2px;
+  background: var(--accent); pointer-events: none; z-index: 3;
+}
+#sidebar .ws.drop-before::before, #sidebar .conv.drop-before::before { top: -1px; }
+#sidebar .ws.drop-after::after, #sidebar .conv.drop-after::after { top: auto; bottom: -1px; }

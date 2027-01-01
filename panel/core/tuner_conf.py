@@ -264,7 +264,7 @@ def _gate_context(values: dict, role: str, info: dict, meta: dict, hw: dict,
     ctv = str(info.get("ctv") or "q8_0")
     split = engram_budget(info)
     weights_mb = float(split["weights_mb"])
-    draft_mb = mtp_mb(info)
+    draft_mb = mtp_mb(info, meta, as_int(info.get("ctx"), 0))
     cur = card_settings(values, role)
     mmproj_mb = 0.0
     if info.get("vision_ok") and info.get("mmproj") and cur.get("vision"):
@@ -272,7 +272,7 @@ def _gate_context(values: dict, role: str, info: dict, meta: dict, hw: dict,
         mmproj_mb = image_size(p) / (1024 * 1024) if p.exists() else 0.0
     avail = int(hw.get("vram_free_mb") or 0)
     ngl = int(info.get("ngl") or layers) or layers
-    base_buffer = compute_buffer_mb(ctx)
+    base_buffer = compute_buffer_mb(ctx, meta)
 
     def need(p: dict, *, cache: float | None = None, ubatch: int | None = None) -> float:
         p = normalized_params(p)

@@ -29,6 +29,7 @@
     }, 900);
   }
 
+  let applyIntent = "restart";
   async function doApply() {
     const payload = {
       model: state.selected,
@@ -82,36 +83,57 @@
       draft_n_min: $("#draftNMin").value.trim(),
     };
     const d = state.data || {};
+    const card = ((d.models || {})[state.selected]) || {};
+    const nativeCtx = Number(card.ctx_train) || 0;
+    const perCtx = Math.floor(payload.ctx / Math.max(1, payload.parallel || 1));
+    const numText = (n) => (typeof fmtNum === "function" ? fmtNum(n) : String(n));
+    const saveOnly = applyIntent === "save";
     const pool = d.pool || {};
     const inst = (pool.instances || {})[state.selected] || null;
     const inPool = !!(pool.models || []).includes(state.selected);
     const poolMode = !!pool.enabled && (pool.models || []).length > 0;
-    let tip;
-    if (poolMode) {
-      const where = inPool
-        ? T("常驻实例 :{port}{state}", {
-            port: inst ? inst.port : "?",
-            state: inst && inst.running ? T("（运行中，重启后生效）") : T("（未运行，会启动它）"),
-          })
-        : T("不在常驻集合（只写配置，不重启任何服务）");
-      tip = T("将写入配置：\n模型 {model} · ngl {ngl} · ctx {ctx}\n\n常驻模式：{where}\n8080 单实例不受影响。继续？", {
-        model: state.selected, ngl: payload.ngl, ctx: payload.ctx, where,
-      });
+    let tip = "";
+    if (saveOnly) {
+      if (nativeCtx > 0 && perCtx > nativeCtx) {
+        tip = T("每会话上下文 {ctx} 超过模型原生上下文 {native}，可能出现质量下降、速度变慢或运行不稳定。", {
+          ctx: numText(perCtx), native: numText(nativeCtx),
+        }) + "\n\n" + T("仍要保存这些设置吗？");
+      }
     } else {
-      tip = T("将写入配置并重启服务：\n模型 {model} · ngl {ngl} · ctx {ctx}\n\n当前服务会短暂中断。继续？", {
-        model: state.selected, ngl: payload.ngl, ctx: payload.ctx,
-      });
+      if (poolMode) {
+        const where = inPool
+          ? T("常驻实例 :{port}{state}", {
+              port: inst ? inst.port : "?",
+              state: inst && inst.running ? T("（运行中，重启后生效）") : T("（未运行，会启动它）"),
+            })
+          : T("不在常驻集合（只写配置，不重启任何服务）");
+        tip = T("将写入配置：\n模型 {model} · ngl {ngl} · ctx {ctx}\n\n常驻模式：{where}\n8080 单实例不受影响。继续？", {
+          model: state.selected, ngl: payload.ngl, ctx: payload.ctx, where,
+        });
+      } else {
+        tip = T("将写入配置并重启服务：\n模型 {model} · ngl {ngl} · ctx {ctx}\n\n当前服务会短暂中断。继续？", {
+          model: state.selected, ngl: payload.ngl, ctx: payload.ctx,
+        });
+      }
+      if (nativeCtx > 0 && perCtx > nativeCtx) {
+        tip = T("每会话上下文 {ctx} 超过模型原生上下文 {native}，可能出现质量下降、速度变慢或运行不稳定。", {
+          ctx: numText(perCtx), native: numText(nativeCtx),
+        }) + "\n\n" + tip;
+      }
     }
-    if (!confirm(tip)) return;
+    if (!saveOnly || tip) {
+      if (!confirm(tip)) return;
+    }
     const logEl = $("#jobLog");
     try {
       // 上一次的「无任务」提示作废，避免和本次结果混在一起
       state.jobNote = "";
       logEl.classList.remove("empty");
       logEl.textContent = T("正在写入配置…");
+      const reqBody = saveOnly ? { ...payload, save_only: true } : payload;
       let r;
       try {
-        r = await api("/api/apply", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+        r = await api("/api/apply", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(reqBody) });
       } catch (e) {
         // 额外启动参数与卡片参数冲突：后端先给 409 + 冲突列表，确认后带 force 重发
         if (!(e && e.status === 409 && e.body && e.body.need_confirm)) throw e;
@@ -120,9 +142,23 @@
           logEl.textContent = T("已取消：没有写入配置，也没有重启。");
           return;
         }
-        r = await api("/api/apply", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...payload, force: true }) });
+        r = await api("/api/apply", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...reqBody, force: true }) });
       }
-      if (r && r.message) toast(r.message);
+      if (r && r.message && !saveOnly) toast(r.message);
+      if (saveOnly) {
+        await refresh();
+        if (state.data) fillForm();
+        if (typeof setApplyNote === "function") setApplyNote("saved");
+        const doneText = T("设置已保存（未重启）；点「应用并重启」生效");
+        state.jobNote = doneText;
+        logEl.classList.remove("empty");
+        logEl.textContent = doneText;
+        const stateEl = $("#jobState");
+        if (stateEl) stateEl.textContent = T("上次操作成功");
+        const timeEl = $("#jobTime");
+        if (timeEl) timeEl.textContent = "";
+        return true;
+      }
       if (r && r.job && r.job.running) {
         state.data.job = { running: true, kind: r.job.kind || "apply", elapsed: 0, output: [T("正在写入配置…"), T("启动 llama-server…")] };
         renderStatus();
@@ -143,6 +179,7 @@
         const timeEl = $("#jobTime");
         if (timeEl) timeEl.textContent = "";
       }
+      return true;
     } catch (e) {
       // 同步/写配置失败也要落到 jobLog：只弹 toast 的话日志区会一直停在「正在写入配置…」
       const failText = T("失败：{msg}", { msg: e.message });
@@ -155,6 +192,11 @@
       if (timeEl) timeEl.textContent = "";
       toast(e.message, true);
     }
+  }
+
+  async function doSaveSettings() {
+    applyIntent = "save";
+    try { return await doApply(); } finally { applyIntent = "restart"; }
   }
 
   async function doRestart() {
@@ -250,6 +292,9 @@
 
   // ---- 事件绑定：应用 / 重启 / 停止 / 测试 / 日志 / 保活 ----
   $("#btnApply").addEventListener("click", doApply);
+  const btnSave = $("#btnSave");
+  if (btnSave) btnSave.addEventListener("click", doSaveSettings);
+  window.doSaveSettings = doSaveSettings;
 
   $("#btnRestart").addEventListener("click", doRestart);
   $("#btnStop").addEventListener("click", doStop);

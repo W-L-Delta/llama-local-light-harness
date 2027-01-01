@@ -184,7 +184,7 @@
       <label><b data-i18n="显示名">显示名</b><span class="k" data-i18n="对话里显示的名字">对话里显示的名字</span></label>
       <div class="ctl">
         <input id="sModelName" type="text" maxlength="40" placeholder="留空则用模型 id，例如：小南" data-i18n-placeholder="留空则用模型 id，例如：小南" style="width:240px">
-        <span class="hint" id="nameHint" data-i18n="改完自动保存；对话程序的头像、模型列表、模型列表都会用它">改完自动保存；对话程序的头像、模型列表、模型列表都会用它</span>
+        <span class="hint" id="nameHint" data-i18n="只在聊天页生效；改完自动保存">只在聊天页生效；改完自动保存</span>
       </div>
     </div>
 
@@ -252,6 +252,7 @@
       <div class="action-controls">
         <span class="hint" id="applyNote" data-i18n="改动写入 llama.conf.ini 后重启服务">改动写入 llama.conf.ini 后重启服务</span>
         <button class="btn" id="btnRecommend" type="button" title="按这台机器的硬件和你这张卡的用途，给出一套参数" data-i18n-title="按这台机器的硬件和你这张卡的用途，给出一套参数" data-i18n="一键调参">一键调参</button>
+        <button class="btn" id="btnSave" type="button" title="只写入 llama.conf.ini，不重启服务" data-i18n-title="只写入 llama.conf.ini，不重启服务" data-i18n="保存设置">保存设置</button>
         <button class="primary" id="btnApply" data-i18n="应用并重启">应用并重启</button>
       </div>
     </div>
@@ -308,6 +309,7 @@
               <button data-ctx="8192">8k</button><button data-ctx="16384">16k</button><button data-ctx="32768">32k</button><button data-ctx="65536">64k</button>
               <button data-ctx="131072">128k</button><button data-ctx="262144">256k</button><button data-ctx="524288">512k</button><button data-ctx="1048576">1m</button>
             </div>
+            <div class="hint" id="ctxMaxHint" aria-live="polite" style="display:none;color:var(--amber)"></div>
           </div>
           <div class="field param-cell">
             <label><b data-i18n="思考长度上限">思考长度上限</b><span class="k">think_max_tok</span></label>
@@ -443,7 +445,7 @@
 
       <div class="file-item" id="mtpItem">
         <div class="file-head">
-          <div class="file-title"><b data-i18n="草稿头（投机解码）">草稿头（投机解码）</b><span class="k">--spec-type draft-mtp | draft-dspark</span></div>
+          <div class="file-title"><b data-i18n="草稿头（投机解码）">草稿头（投机解码）</b><span class="k">--spec-type draft-mtp | draft-dspark | draft-eagle3</span></div>
           <div class="file-switch">
             <label class="switch"><input type="checkbox" id="mtp"><span class="track"></span><span class="lbl" id="mtpLbl" data-i18n="关闭">关闭</span></label>
             <span class="hint" id="mtpHint">—</span>
@@ -455,6 +457,7 @@
             <select id="draftType" style="min-width:140px">
               <option value="mtp">MTP</option>
               <option value="dspark">DSpark</option>
+              <option value="eagle3">Eagle3</option>
             </select>
           </div>
           <div class="hint" id="draftTypeHint" data-i18n="MTP：可用模型内置 MTP 头（文件留空）或独立 MTP 文件；--spec-type draft-mtp">MTP：可用模型内置 MTP 头（文件留空）或独立 MTP 文件；--spec-type draft-mtp</div>
@@ -462,7 +465,7 @@
         <div class="field param-cell">
           <label><b data-i18n="草稿头文件">草稿头文件</b><span class="k">--spec-draft-model</span></label>
           <div class="ctl">
-            <input id="mtpModel" placeholder="D:\Temp\Qwen3.5-0.8B-DSpark.gguf（MTP 可留空=内置头；DSpark 必选）" data-i18n-placeholder="D:\Temp\Qwen3.5-0.8B-DSpark.gguf（MTP 可留空=内置头；DSpark 必选）" style="flex:1">
+            <input id="mtpModel" placeholder="D:\Temp\Qwen3.5-0.8B-DSpark.gguf（MTP 可留空=内置头；DSpark / Eagle3 必选）" data-i18n-placeholder="D:\Temp\Qwen3.5-0.8B-DSpark.gguf（MTP 可留空=内置头；DSpark / Eagle3 必选）" style="flex:1">
             <button class="btn ghost" id="btnPickMtp" type="button" data-i18n="浏览…">浏览…</button>
           </div>
           <div class="hint" id="mtpVramHint">—</div>
@@ -478,7 +481,7 @@
           <div class="field param-cell">
             <label><b data-i18n="草稿头 token">草稿头 token</b><span class="k">--spec-draft-n-max / --spec-draft-n-min</span></label>
             <div class="ctl">
-              <input type="number" id="draftNMax" min="1" max="256"><span class="hint" data-i18n="最多（留空=2；DSpark 按 block size，常见 7）">最多（留空=2；DSpark 按 block size，常见 7）</span>
+              <input type="number" id="draftNMax" min="1" max="256"><span class="hint" data-i18n="最多（留空=按类型：MTP 2 / Eagle3 3 / DSpark 7 或 block size）">最多（留空=按类型：MTP 2 / Eagle3 3 / DSpark 7 或 block size）</span>
               <input type="number" id="draftNMin" min="0" max="256"><span class="hint" data-i18n="最少（留空=0）">最少（留空=0）</span>
             </div>
           </div>
@@ -694,6 +697,7 @@
 <script src="/ui-assets/ui/actions-pool.js"></script>
 <script src="/ui-assets/ui/actions-audit.js"></script>
 <script src="/ui-assets/ui/actions.js"></script>
+<script src="/ui-assets/ui/recommend-ctx.js"></script>
 <script src="/ui-assets/ui/recommend.js"></script>
 <script src="/ui-assets/ui/dropdown.js"></script>
 <script src="/ui-assets/ui/trust.js"></script>

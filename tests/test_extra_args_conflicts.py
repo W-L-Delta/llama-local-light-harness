@@ -218,6 +218,15 @@ class ApplyConflictTest(unittest.TestCase):
         self.assertTrue(result[1]["need_confirm"])
         self.assertEqual(self.updates, [])
 
+    def test_save_only_writes_without_starting_job(self):
+        with mock.patch.object(ops.JOB, "start") as start:
+            result = self._apply("", save_only=True)
+            self.assertEqual(result[0], "json", result)
+            self.assertEqual(result[2], 200)
+            self.assertTrue(result[1].get("saved_only"))
+            self.assertEqual(self.updates[0]["gpu"]["n_gpu_layers"], "40")
+            start.assert_not_called()
+
 
 class RecommendApplyConflictTest(unittest.TestCase):
     """一键推荐写入也走同一套确认（/api/recommend/apply）。"""

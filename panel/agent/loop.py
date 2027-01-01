@@ -292,6 +292,7 @@ def _run_tool_round(t: _Turn, result: _Round):  # noqa: ANN201
     assistant_msg: dict[str, Any] = {
         "role": "assistant",
         "content": sanitize_answer(result.answer),
+        "model": t.view.alias,
         "tool_calls": [_normalize_call(c, i) for i, c in enumerate(result.calls)],
     }
     if result.reasoning:
