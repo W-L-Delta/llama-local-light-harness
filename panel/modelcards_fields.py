@@ -262,6 +262,12 @@ def _policy_fields(values: dict, role: str, section: str, vision_ok: bool) -> di
         "trust_ask": tp["ask"],
         "trust_limits": tp["limits"],
         "trust_explicit": tp["explicit"],
+        "budget_max_active_ms": max(0, as_int(cfg_get(
+            values, section, "max_active_ms",
+            cfg_get(values, "tools", "max_active_ms", "")), 0)),
+        "budget_max_total_tokens": max(0, as_int(cfg_get(
+            values, section, "max_total_tokens",
+            cfg_get(values, "tools", "max_total_tokens", "")), 0)),
     }
 
 

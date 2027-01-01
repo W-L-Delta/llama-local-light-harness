@@ -15,6 +15,7 @@ from agent.executor import ToolOutcome  # noqa: E402
 from agent.loop_guard_wire import (SOFT_NOTE, STOP_NOTE, guard_call,  # noqa: E402
                                    budget_finish_round, guard_finish_round,
                                    init_turn_budget, wait_call)
+import modelcards_build  # noqa: E402
 from agent.transport import StreamEnd  # noqa: E402
 from core.loop_guard import LoopGuard, TurnBudget  # noqa: E402
 from _agent_loop_helpers import (  # noqa: E402
@@ -112,6 +113,20 @@ class LoopGuardWireCase(unittest.TestCase):
         self.assertTrue(budget_finish_round(t))
         self.assertEqual(t.budget.total_tokens, 11)
         self.assertIn("回合预算", t.perm_note)
+
+    def test_turn_budget_card_overrides(self):
+        t = _turn()
+        view = SimpleNamespace(tools_tier="tier1", ctx=10,
+                               budget_max_active_ms=1234,
+                               budget_max_total_tokens=5678)
+        b = init_turn_budget(t, view, 99)
+        self.assertEqual(b.max_active_ms, 1234)
+        self.assertEqual(b.max_total_tokens, 5678)
+        policy = modelcards_build._policy_fields(
+            {"gpu": {"max_active_ms": "4321", "max_total_tokens": "8765"}},
+            "base", "gpu", False)
+        self.assertEqual(policy["budget_max_active_ms"], 4321)
+        self.assertEqual(policy["budget_max_total_tokens"], 8765)
 
     def test_budget_exhaustion_breaks_to_no_tools_final_round(self):
         t = FakeTransport([

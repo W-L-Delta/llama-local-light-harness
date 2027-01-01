@@ -124,6 +124,7 @@ extra_args = --cpu-moe
   `TurnBudget` 已接入 loop：`_Turn` 按卡片 `tools_tier` 与 `ctx` 取 `defaults_for_tier()` 默认值
   （`max_rounds` 仍由现有循环配置覆盖），每个工具轮结束用本轮墙钟耗时与 `usage.prompt_tokens +
   completion_tokens` 累计；任一预算耗尽时写 `perm_note` 预算提醒并 break 进入无工具收尾轮。
+  卡段 `max_active_ms` / `max_total_tokens`（缺省回落 `[tools]` 同名键）可覆盖默认 active/token 预算。
   active_ms 由 `wait_call()` 在 `executor.resume/resume_ask` 前后累计人工等待并从该轮墙钟扣除；
   最终回答轮也通过 `_finish_answer` 调用 `budget_finish_round` 计入 usage；轮数上限仍由原有 for 循环兜底。
 

@@ -73,6 +73,8 @@ class SessionView:
     tool_parallel: Mapping[str, str] = field(default_factory=dict)  # 工具名 → 并发属性
     ctx: int = 0                     # 卡片上下文窗口（回合 token 预算默认值用）
     tools_tier: str = "tier3"        # 卡片能力档（回合预算默认值用）
+    budget_max_active_ms: int = 0    # 卡段 max_active_ms 覆盖（0 = 用 tier 默认）
+    budget_max_total_tokens: int = 0  # 卡段 max_total_tokens 覆盖（0 = 用 ctx×tier）
 
 
 def _rank(perm: str) -> int:
@@ -183,6 +185,8 @@ def resolve(
                        for t in catalog if isinstance(t, dict) and t.get("name")},
         ctx=_int_or(card.get("ctx"), 0),
         tools_tier=str(card.get("tools_tier") or "tier3"),
+        budget_max_active_ms=_int_or(card.get("budget_max_active_ms"), 0),
+        budget_max_total_tokens=_int_or(card.get("budget_max_total_tokens"), 0),
     )
 
 
