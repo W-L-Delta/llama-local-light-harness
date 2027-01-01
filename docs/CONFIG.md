@@ -26,6 +26,8 @@
 
 > `[tools] ceiling`（本机上限）已于 2026-12-15 删除：旧配置里残留该键会被忽略；
 > 单卡上限写卡段 `tools_level`，未写时回落 `[tools] level`。
+> 回合预算可按卡段 `max_active_ms` / `max_total_tokens` 覆盖（缺省回落 `[tools]` 同名键；
+> 仍为 0/缺省时用卡片 tier/ctx 推导的默认值）。
 
 ### `[pool]` 多模型常驻（2026-12-15 校正）
 

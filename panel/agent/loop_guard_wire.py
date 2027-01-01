@@ -87,6 +87,12 @@ def init_turn_budget(t: Any, view: Any, max_rounds: int) -> TurnBudget:
     ctx = int(getattr(view, "ctx", 0) or 0)
     budget = defaults_for_tier(tier, ctx)
     budget.max_rounds = max(1, int(max_rounds or budget.max_rounds))
+    active_override = int(getattr(view, "budget_max_active_ms", 0) or 0)
+    tokens_override = int(getattr(view, "budget_max_total_tokens", 0) or 0)
+    if active_override > 0:
+        budget.max_active_ms = active_override
+    if tokens_override > 0:
+        budget.max_total_tokens = tokens_override
     t.budget = budget
     return budget
 
