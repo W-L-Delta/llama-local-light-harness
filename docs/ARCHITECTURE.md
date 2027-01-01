@@ -114,6 +114,11 @@ extra_args = --cpu-moe
   `web_fetch` 因可能启动无头 Edge 渲染仍为 `serial`），其余（写/执行/重型网络/交互/MCP/未知）默认
   `serial`；`SessionView.tool_parallel`
   从目录下发该映射。
+- 设计 §15.1 的循环守卫与预算目前是独立纯内核（**尚未接入 loop**）：`panel/core/loop_guard.py`
+  提供 `LoopGuard`（最近 8 次调用、窗口 6；同一工具+参数重复 ≥2 软提醒、≥3 硬停止；连续无进展
+  2 轮软提醒、4 轮硬停止；`changed/new_information/plan_progress` 为进度信号，轮询类有新信息不算重复）
+  与 `TurnBudget`（`max_rounds`/`max_active_ms`/`max_total_tokens`，`defaults_for_tier()` 给 T1–T4 初值）。
+  接线时还需由 loop 为每个工具结果填确定性进度信号并处理软提醒注入/硬停止无工具收尾。
 
 完整对照表见 `docs/CONFIG.md` 的「键的读取范围与回退」。
 
