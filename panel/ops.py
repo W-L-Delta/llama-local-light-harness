@@ -359,8 +359,8 @@ class OpsMixin:
 
         max_tokens = as_int(payload.get("max_tokens"), -1)
         if max_tokens >= 0:
-            if not 16 <= max_tokens <= 32768:
-                return self._error("max_tokens 需在 16..32768 之间")
+            if not 16 <= max_tokens <= 131072:
+                return self._error("max_tokens 需在 16..131072 之间")
             updates.setdefault(section, {})["max_tokens"] = str(max_tokens)
 
         # threads 现在也按卡写（W7-04），改一张卡不影响别的卡，常驻模式只重启这一张
