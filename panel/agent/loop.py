@@ -320,7 +320,7 @@ def _run_tool_round(t: _Turn, result: _Round):  # noqa: ANN201
         call_event = t.builder.tool_call(call["id"], name, args)
         t.open_calls.append(call_event.call_id)
         yield call_event
-        force, reservation = t.quota.admit(name)
+        force, reservation = t.quota.admit(name, args)
         try:
             outcome = t.executor.run(name, args, signal=t.signal, force_confirm=force)
             t.quota.seen(outcome, reservation)

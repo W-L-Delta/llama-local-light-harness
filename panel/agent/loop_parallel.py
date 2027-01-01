@@ -50,6 +50,9 @@ def run_parallel_round(t: Any, assistant_msg: dict[str, Any],
     if any(name == "view_image" and not bool(getattr(view, "vision", False))
            for name in names):
         return None
+    if any(not t.quota.args_valid(name, args)
+           for _call, name, args in parsed):
+        return None
     attrs = dict(getattr(view, "tool_parallel", {}) or {})
     plan = plan_parallel(names, attrs, approvals=[False] * len(names),
                          max_workers=DEFAULT_MAX_WORKERS)

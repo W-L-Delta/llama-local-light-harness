@@ -110,6 +110,20 @@ class LoopParallelCase(unittest.TestCase):
         self.assertEqual(ex.max_active, 1)
         self.assertEqual(len(ex.calls), 2)
 
+    def test_invalid_args_fall_back_to_serial_without_consuming_quota(self):
+        t = FakeTransport([
+            [StreamEnd(finish_reason="tool_calls", tool_calls=[
+                call("c1", "read_file", "{}"),
+                call("c2", "read_file", '{"path":"b"}')])],
+            [StreamEnd(finish_reason="stop")],
+        ])
+        ex = TimedExec()
+        view = self._view(tool_limits={"read_file": 1, "web_search": 10})
+        _, _, _ = run(t, executor=ex, session=FakeSession(), view=view, tools=TOOLS)
+        self.assertEqual(ex.max_active, 1, "非法参数不得进入并发批次")
+        self.assertEqual(ex.forced, ["", ""],
+                         "缺失必填参数的调用不扣配额，第二次合法调用仍免询问")
+
     def test_catalog_and_view_expose_parallel_attrs(self):
         by_name = {t["name"]: t for t in tools.catalog("full")}
         self.assertEqual(by_name["read_file"]["parallel"], "parallel-read")
