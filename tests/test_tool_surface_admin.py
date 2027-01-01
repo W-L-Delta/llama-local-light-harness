@@ -223,6 +223,10 @@ class SurfaceUiStaticTest(unittest.TestCase):
         for key in ("五维工具面", "保存五维设置", "将解析为 {n} 个工具：{names}",
                     "五维工具设置已保存", "T1 谨慎", "T4 充裕"):
             self.assertIn('"%s"' % key, en)
+        self.assertIn("tsMaxActiveMs", self.ui)
+        self.assertIn("tsMaxTotalTokens", self.ui)
+        self.assertIn("max_active_ms: d.max_active_ms", self.js)
+        self.assertIn("max_total_tokens: d.max_total_tokens", self.js)
 
     def test_preview_route_registered(self):
         from api import post_sys

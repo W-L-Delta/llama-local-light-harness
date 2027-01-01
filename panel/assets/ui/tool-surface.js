@@ -109,6 +109,8 @@
       mcp_tools: mcpEl
         ? mcpEl.value.split(",").map((s) => s.trim()).filter(Boolean)
         : base.mcp_tools,
+      max_active_ms: Number(($("#tsMaxActiveMs") || {}).value || 0),
+      max_total_tokens: Number(($("#tsMaxTotalTokens") || {}).value || 0),
     };
   }
 
@@ -204,6 +206,10 @@
         perm: T(TRUST_TOOLS_TEXT[cur.permission] || cur.permission),
       });
     }
+    const bma = $("#tsMaxActiveMs");
+    if (bma && document.activeElement !== bma) bma.value = String(m.budget_max_active_ms || 0);
+    const bmt = $("#tsMaxTotalTokens");
+    if (bmt && document.activeElement !== bmt) bmt.value = String(m.budget_max_total_tokens || 0);
     if (window.TLSelect && typeof TLSelect.sync === "function") {
       [sourceEl, modeEl, tierEl, $("#trustTools")].forEach((el) => {
         if (el) TLSelect.sync(el);
@@ -239,6 +245,8 @@
           tools_level: d.permission,
           tools_custom: d.custom_tools,
           tools_mcp: d.mcp_tools,
+          max_active_ms: d.max_active_ms,
+          max_total_tokens: d.max_total_tokens,
         }),
       });
       tsDraft = null;

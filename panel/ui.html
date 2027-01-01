@@ -212,6 +212,14 @@
         <div class="hint" data-i18n="当前没有 MCP 工具目录：MCP 来源会解析为空，直到后续批次接入 MCP 注册表。">当前没有 MCP 工具目录：MCP 来源会解析为空，直到后续批次接入 MCP 注册表。</div>
       </div>
       <div class="hint" id="tsPreview"></div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+        <label><span data-i18n="活动时间上限（毫秒，0=默认）">活动时间上限（毫秒，0=默认）</span>
+          <input id="tsMaxActiveMs" type="number" min="0" max="86400000" step="1000" style="width:130px">
+        </label>
+        <label><span data-i18n="总 token 上限（0=默认）">总 token 上限（0=默认）</span>
+          <input id="tsMaxTotalTokens" type="number" min="0" max="1000000000" step="1000" style="width:130px">
+        </label>
+      </div>
       <div><button class="btn" id="tsSave" type="button" data-i18n="保存五维设置">保存五维设置</button></div>
     </div>
     <div class="trust-auto" id="trustAuto"></div>
