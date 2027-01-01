@@ -129,6 +129,7 @@
     if (!wrap) return;
     const cap = maxtokCapFor(String(window.modelId || ""));
     const steps = maxtokSteps(cap);
+    wrap.setAttribute("aria-label", I18N.t("快捷档位"));
     const sig = cap + ":" + steps.join(",");
     if (wrap.dataset.sig !== sig || !wrap.children.length) {
       wrap.dataset.sig = sig;

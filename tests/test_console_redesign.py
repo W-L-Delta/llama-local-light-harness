@@ -55,15 +55,19 @@ class ConsoleRedesignBehaviorTest(unittest.TestCase):
         self.assertIn('if (el.id === "sThinkMax") return;', RF)
         self.assertIn("function isFormDirty()", RF)
         self.assertIn('if (state.applyNote === "recommend") return true;', RF)
-        msg = "当前模型有尚未应用并重启的修改。切换会丢弃这些修改，仍要切换吗？"
+        msg = "当前模型有未保存的修改。是否先保存这些修改，再切换模型卡？"
+        discard = "不保存这些修改并切换？"
         self.assertIn(msg, AP)
+        self.assertIn(discard, AP)
         self.assertIn(f'"{msg}":', EN)
+        self.assertIn(f'"{discard}":', EN)
         guard = "card.dataset.role !== state.selected"
         i = AP.index(guard)
         j = AP.index("state.selected = card.dataset.role;", i)
         self.assertLess(i, j)
         self.assertIn("isFormDirty()", AP[i:j])
-        self.assertIn("!window.confirm(T(", AP[i:j])
+        self.assertIn("window.confirm(T(", AP[i:j])
+        self.assertIn("window.doSaveSettings()", AP[i:j])
 
     def test_harness_summary_is_updated_from_live_state_and_sandbox(self):
         self.assertIn('id="harnessSummary"', UI)
