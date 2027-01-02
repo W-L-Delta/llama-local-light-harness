@@ -217,7 +217,10 @@ class LinuxCommonLoraTest(LauncherLoraBase):
         self.assertIn("LoRA", proc.stderr + proc.stdout)
 
 
-@unittest.skipUnless(HAS_LAUNCHERS, "需要 bash + PowerShell，且当前分支带 Linux 启动器")
+# 对照测试要在真实 POSIX 环境跑 Linux 启动器；linux 分支的 Windows CI 也有 start-llama.sh，
+# 但 Git Bash 无法按 Linux 语义使用 Windows 的 .cmd 假引擎与 C:\ 路径，故仅在非 Windows 跑。
+@unittest.skipUnless(HAS_LAUNCHERS and os.name != "nt",
+                     "需要在 POSIX 下用 bash 实际运行 Linux 启动器（Windows 的 Git Bash 仅跑公共脚本注入测试）")
 class LoraLauncherParityTest(LauncherLoraBase):
     def test_lora_args_match_between_ps_and_sh(self):
         conf = self.write_conf(on=True)
