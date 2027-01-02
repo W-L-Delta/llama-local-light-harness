@@ -56,6 +56,7 @@
     btn.title = "适用于 stdio；先填写工作区根；只填表单，不自动保存/启用/发现";
     hint.id = "mcpComponentHint"; hint.className = "hint"; hint.textContent = "—";
     line.appendChild(btn); row.appendChild(line); row.appendChild(hint); label.insertAdjacentElement("afterend", row);
+    if (window.MCPComponentEntries) window.MCPComponentEntries.attach(line, row);
   }
   function mcpComponentRows(data) {
     const index = Array.isArray(data && data.index) ? data.index : [], comps = data && data.snapshot && data.snapshot.components;
@@ -77,7 +78,8 @@
       let list; try { list = await postJson("/api/components/list", {}); }
       catch (err) { componentHint(T("组件接口不可用，已降级为手动填写。")); return; }
       const choices = mcpComponentRows(list); if (!choices.length) { componentHint(T("未发现已安装/active 的 MCP 组件；可手动填写。")); return; }
-      const chosen = choices.find((row) => componentServerId(row.id) === editingId) || choices[0];
+      const picked = q("mcpComponentSelect"), pickedId = picked ? String(picked.value || "") : "";
+      const chosen = choices.find((row) => row.id === pickedId) || choices.find((row) => componentServerId(row.id) === editingId) || choices[0];
       const data = await postJson("/api/components/mcp-suggestion", { id: chosen.id, roots: roots }), sug = (data && data.suggestion) || {}, server = sug.server || {};
       const command = Array.isArray(server.command) ? server.command.map(String).filter(Boolean) : [];
       if (!command.length) throw new Error("建议缺少可用的 command；请手动填写。");

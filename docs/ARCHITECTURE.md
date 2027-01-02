@@ -1213,8 +1213,9 @@ token 的估算不变。
 - **组件/更新**：`component_package*.py`/`component_restart_schema.py` 支持 node-package/python-package
   隔离安装（内容寻址 blob、SHA/SRI、包名校验、不跑 npm/pip/setup、组件自己的 `node_modules`/
   `site-packages`、依赖 blob 引用保护）；索引补齐 `mcp.filesystem` v3.0.0 与 `tlh` v0.3.1；
-  `mcp-config` 只在版本目录写建议文件，`/api/components/mcp-suggestion` 只读返回 command/roots/
-  profile=read/steps；MCP 管理页「从组件填充」只填 stdio 表单，不保存/启用/发现。TLH 更新：
+  `mcp-config` 只在版本目录写建议文件，`/api/components/mcp-suggestion` 只读返回 `entry`/command/roots/
+  profile=read/steps；MCP 管理页编辑区 `mcp-component-entries.js` 下拉列出已安装 active MCP 组件及只读
+  入口路径，选定后「从组件填充」只填 stdio 表单，不保存/启用/发现。TLH 更新：
   `update_assistant_apply.py` 提供跨进程锁、等待退出、结果侧车；`post_update*.py` 提供
   `/api/components/update/status|check|stage|prepare|apply`；check/status 只读、check 只查本地索引，
   apply 必须 `confirm=true` 且等待当前面板 PID 退出；`update-assistant.js`/`i18n-en-update.js` 仅在
