@@ -31,7 +31,7 @@ from .component_state import RegistryState
 
 READ_ATTEMPTS = 6
 READ_RETRY_DELAY = 0.02
-_RESERVED_DIRS = frozenset({"cache", ".locks"})
+_RESERVED_DIRS = frozenset({"cache", ".locks", "runtimes"})
 
 
 class ComponentStore:
@@ -83,6 +83,12 @@ class ComponentStore:
     def new_part_path(self) -> Path:
         self.parts_dir.mkdir(parents=True, exist_ok=True)
         return self.parts_dir / f"{uuid.uuid4().hex}.part"
+
+    def part_path(self, component_id: str, sha256: str) -> Path:
+        """按 (组件, 内容哈希) 固定下载临时文件，跨重试可续传；同组件安装由组件锁串行。"""
+        self.parts_dir.mkdir(parents=True, exist_ok=True)
+        owner = validate_component_id(component_id) if component_id else "shared"
+        return self.parts_dir / f"{owner}-{normalize_sha256(sha256, required=True)}.part"
 
     def blob_path(self, sha256: str) -> Path:
         return self.blobs_dir / normalize_sha256(sha256, required=True)

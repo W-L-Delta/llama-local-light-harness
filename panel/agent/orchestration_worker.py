@@ -192,7 +192,7 @@ def run_worker(t: Any, controller: Any, worker: AgentNode, *,
                     if pending and str((pending or {}).get("kind") or "") == "approval" \
                             and callable(resume):
                         reason = str(pending.get("reason") or "")
-                        controller.approval_pending(call_id, worker.id, name, reason)
+                        controller.approval_pending(call_id, worker.id, name, reason, pending)
                         yield t.builder.emit(
                             ToolApproval, agent_id=worker.id, call_id=call_id, name=name,
                             arguments=args, ticket=str(pending.get("ticket") or ""),

@@ -42,6 +42,7 @@ TOOL_IDS = (
 COMPONENT_IDS = (
     "componentsDownload", "componentsHint", "componentsList",
     "componentsReload", "componentsError",
+    "componentsMirrorOrder", "componentsMirrorSave",
 )
 
 

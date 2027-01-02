@@ -15,6 +15,9 @@ L0 = "L0"
 # 文件工具/目录清单必须隐藏它，否则模型会把正在运行的临时目录当成真实工作区内容。
 SANDBOX_TMP_PREFIX = ".tlh-sandbox-"
 LEVELS = ("L1", "L2", "L3")
+# 执行档案：workspace 是现有触宿主机工具的默认行为；readonly 额外要求工作区只读、
+# 私有临时目录可写、禁网与内存配额（由平台 adapter 原生落实，不支持时 fail-closed）。
+PROFILES = ("workspace", "readonly")
 
 # 隔离强度：每一级都是最低保证；平台原生机制顺带更严没问题。
 LEVEL_REQUIRES: dict[str, tuple[str, ...]] = {
@@ -96,6 +99,8 @@ class RunSpec:
     permission: str          # 工具权限档位（off/read/write/full）；worker 里的 tools.run 要用
     sandbox_level: str       # 实际生效的隔离级别（L1/L2/L3）
     timeout: float = 120.0
+    profile: str = "workspace"   # workspace / readonly
+    memory_mb: int = 0           # >0 时落为平台内存配额（MiB）；0 表示沿用平台默认
 
 
 class SandboxBackend(Protocol):

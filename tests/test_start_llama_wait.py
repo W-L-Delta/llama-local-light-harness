@@ -78,6 +78,15 @@ SERVER_ALIVE = r"""#!/usr/bin/env bash
 sleep 30
 """
 
+LEASE_HELPER = r"""
+import sys
+action = sys.argv[1] if len(sys.argv) > 1 else ""
+if action == "acquire":
+    print("test-lease")
+elif action == "release":
+    print('{"ok": true}')
+"""
+
 
 def _write_exe(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -111,6 +120,8 @@ class WaitReadyFastFailTest(unittest.TestCase):
         self.config_home = self.tmp / "config"
         self.config_home.mkdir()
         self.pid_file = self.root / "logs" / "llama-server.pid"
+        self.lease_helper = self.tmp / "lease_helper.py"
+        self.lease_helper.write_text(LEASE_HELPER, encoding="utf-8")
 
     def _run(self, server_text: str, wait_timeout: int):
         _write_exe(self.root / "bin" / "cpu" / "llama-server", server_text)
@@ -122,6 +133,7 @@ class WaitReadyFastFailTest(unittest.TestCase):
             "XDG_CONFIG_HOME": str(self.config_home),
             "LLAMA_WAIT_READY_TIMEOUT": str(wait_timeout),
             "FAKE_SYSTEMCTL_LOG": str(self.tmp / "systemctl.log"),
+            "TLH_MODEL_LEASE_HELPER": str(self.lease_helper),
         })
         started = time.monotonic()
         proc = subprocess.run(

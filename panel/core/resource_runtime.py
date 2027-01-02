@@ -7,6 +7,7 @@ loop/executor 只需调用这里的 helper；测试可 reset() 或注入 governo
 """
 from __future__ import annotations
 
+import os
 import threading
 import time
 import uuid
@@ -19,6 +20,7 @@ from core.resource_governor import (
     ResourceGovernor, classify_tool_pool,
 )
 from core import resource_estimates
+from core import resource_shared
 
 _LOCK = threading.Lock()
 _GOVERNOR: ResourceGovernor | None = None
@@ -61,18 +63,27 @@ _RESERVE_KEYS = {
 class GovernorLease:
     """租约与其所属治理器的句柄；释放走保存的治理器，避免切换单例时泄露。"""
 
-    __slots__ = ("lease", "governor", "waited_ms")
+    __slots__ = ("lease", "governor", "waited_ms", "shared_lease_id")
 
     def __init__(self, lease: Any, governor: Any, waited_ms: int = 0) -> None:
         self.lease = lease
         self.governor = governor
         self.waited_ms = max(0, int(waited_ms or 0))
+        self.shared_lease_id = ""
 
     def release(self) -> bool:
         try:
-            return bool(self.governor.release(self.lease))
+            released = bool(self.governor.release(self.lease))
         except Exception:  # noqa: BLE001 - 释放失败不影响主流程收尾
-            return False
+            released = False
+        shared_id = self.shared_lease_id
+        if shared_id:
+            self.shared_lease_id = ""
+            try:
+                resource_shared.release(shared_id)
+            except Exception:  # noqa: BLE001 - 共享账本清理失败不阻断释放
+                pass
+        return released
 
 
 def _read_resource_config() -> tuple[dict[str, int], dict[str, int], dict[str, Any]]:
@@ -167,6 +178,11 @@ def set_governor(value: ResourceGovernor | None) -> None:
 def reset() -> None:
     global _GOVERNOR, _GOVERNOR_META
     _release_all_model_loads()
+    _PROBE_REFRESH["at"] = -PROBE_REFRESH_SECONDS
+    try:
+        resource_shared.release_pid(os.getpid())
+    except Exception:  # noqa: BLE001 - 清理共享账本失败不阻断测试/重载
+        pass
     with _LOCK:
         old, _GOVERNOR, _GOVERNOR_META = _GOVERNOR, None, None
     if old is not None:
@@ -209,6 +225,39 @@ def release_bucket(bucket: str) -> None:
 
 def holds_bucket(bucket: str) -> bool:
     return int(_held_buckets().get(str(bucket or ""), 0)) > 0
+
+
+def holds_any_bucket() -> bool:
+    """当前线程是否已经在某个资源租约内（用于直接工具入口避免重复取租约）。"""
+    return bool(_held_buckets())
+
+
+DIRECT_TOOL_TIMEOUT_MS = 5000
+
+
+@contextmanager
+def tool_gate(tool: str, *, args: Any = None, workspace: str = "", level: str = "",
+              owner: str = "background", timeout_ms: int | None = None):
+    """直接工具入口的统一池/字节门；已在租约内（Executor/后台任务）时直接放行。
+
+    估算失败按 0 字节处理，池互斥仍生效；调用方负责把 ResourceGovernorError 转成失败结果。
+    """
+    if holds_any_bucket() or os.environ.get("TLH_SANDBOX_WORKER") == "1":
+        yield None
+        return
+    try:
+        need = resource_estimates.estimate_tool_bytes(tool, args or {}, workspace, level)
+    except Exception:  # noqa: BLE001 - 估算失败只按 0 字节处理
+        need = {}
+    lease = acquire_tool(tool, call_id="", turn_id="", agent_id="background", owner=owner,
+                         timeout_ms=DIRECT_TOOL_TIMEOUT_MS if timeout_ms is None else timeout_ms,
+                         ram_bytes=int(need.get("ram_bytes") or 0),
+                         vram_bytes=int(need.get("vram_bytes") or 0),
+                         disk_bytes=int(need.get("disk_bytes") or 0))
+    hold_bucket(lease.pool)
+    try: yield lease
+    finally:
+        release_bucket(lease.pool); release(lease)
 
 
 def _note_wait(ms: int) -> None:
@@ -276,9 +325,11 @@ def background_lease(job_id: Any, *, timeout_ms: int | None = None,
         request_id=background_request_id(job_id), agent_id="background",
         timeout_ms=timeout_ms, ram_bytes=ram_bytes, disk_bytes=disk_bytes,
         track_wait=False)
+    hold_bucket("background")
     try:
         yield handle
     finally:
+        release_bucket("background")
         handle.release()
 
 
@@ -337,13 +388,16 @@ def model_load_plan(role: str, *, values: Any = None, info: Any = None) -> dict[
 def acquire_model_load(role: str, *, plan: dict[str, Any] | None = None,
                        values: Any = None, info: Any = None,
                        owner: str = "background", timeout_ms: int | None = None,
-                       request_id: str = "") -> GovernorLease | None:
+                       request_id: str = "", slot: str = "load",
+                       source: str = "panel", ttl_seconds: float = 0.0,
+                       replace: bool = False) -> GovernorLease | None:
     """模型加载/切换/重启的字节租约；返回 None 表示估算信息不足、仅跳过字节准入。
 
     硬件探测缺少 VRAM 时把显存需求并入 RAM（保守回退），不静默驱逐任何已加载模型。
     调用方成功加载后用 ``remember_model_load`` 保留租约，卸载时 ``release_model_load``。
     """
     key = str(role or "").strip().lower() or "default"
+    slot_key = str(slot or "load").strip().lower() or "load"
     plan_data = dict(plan) if isinstance(plan, Mapping) else model_load_plan(
         key, values=values, info=info)
     if not plan_data.get("known"):
@@ -361,19 +415,36 @@ def acquire_model_load(role: str, *, plan: dict[str, Any] | None = None,
     timeout = MODEL_LOAD_TIMEOUT_MS if timeout_ms is None else timeout_ms
     started = time.monotonic()
     try:
-        lease = used.acquire(
-            "model", key="load:" + key, priority=priority_for(owner), turn_id="",
-            agent_id="background", request_id=rid, timeout_ms=timeout,
-            ram_bytes=ram, vram_bytes=vram, disk_bytes=0)
+        shared = resource_shared.acquire(
+            key, slot=slot_key, ram_bytes=ram, vram_bytes=vram,
+            resources=used.snapshot()["resources"], source=source,
+            request_id=rid, timeout_ms=timeout, ttl_seconds=ttl_seconds, use_total=replace)
     except Exception:
         _note_wait(int((time.monotonic() - started) * 1000))
         raise
-    waited = int(getattr(lease, "waited_ms", 0) or 0)
+    remaining = max(0.0, float(timeout) - (time.monotonic() - started) * 1000.0)
+    ram, vram = shared.ram_bytes, shared.vram_bytes
+    try:
+        lease = used.acquire(
+            "model", key=f"{slot_key}:{key}", priority=priority_for(owner), turn_id="",
+            agent_id="background", request_id=rid, timeout_ms=remaining,
+            ram_bytes=ram, vram_bytes=vram, disk_bytes=0, use_total=replace)
+    except Exception:
+        try:
+            resource_shared.release(shared.lease_id)
+        except Exception:  # noqa: BLE001 - 失败清理交给 TTL/PID 判活
+            pass
+        _note_wait(int((time.monotonic() - started) * 1000))
+        raise
+    waited = int(getattr(lease, "waited_ms", 0) or 0) + int(shared.waited_ms)
     _note_wait(waited)
     plan_data["admitted_ram_bytes"] = ram
     plan_data["admitted_vram_bytes"] = vram
     plan_data["waited_ms"] = waited
-    return GovernorLease(lease, used, waited)
+    plan_data["shared_lease_id"] = shared.lease_id
+    handle = GovernorLease(lease, used, waited)
+    handle.shared_lease_id = shared.lease_id
+    return handle
 
 
 def remember_model_load(role: str, lease: GovernorLease | None) -> None:
@@ -464,9 +535,12 @@ def _config_payload(data: dict[str, Any], meta: dict[str, Any] | None) -> dict[s
                   if isinstance(item, Mapping)}
     reserves = {kind: (resources.get(kind) or {}).get("reserve")
                 for kind in ("ram", "vram", "disk")}
+    probe = {key: resources.get(key)
+             for key in ("source", "vram_source", "probe_error", "probe")}
     if meta is None:
         return {"source": "injected", "section": "tools", "parse_error": "", "errors": [],
-                "keys": {}, "effective": {"pool_capacities": capacities, "reserves": reserves}}
+                "keys": {}, "effective": {"pool_capacities": capacities, "reserves": reserves},
+                "probe": probe}
     defaults = data.get("capacity_defaults") or {}
     keys: dict[str, Any] = {}
     for key, item in (meta.get("keys") or {}).items():
@@ -487,14 +561,32 @@ def _config_payload(data: dict[str, Any], meta: dict[str, Any] | None) -> dict[s
     return {"source": meta.get("source", "config"), "section": "tools",
             "parse_error": meta.get("parse_error", ""), "errors": list(meta.get("errors") or []),
             "keys": keys,
-            "effective": {"pool_capacities": capacities, "reserves": reserves}}
+            "effective": {"pool_capacities": capacities, "reserves": reserves},
+            "probe": probe}
+
+
+PROBE_REFRESH_SECONDS = 5.0
+_PROBE_REFRESH = {"at": 0.0}
 
 
 def snapshot() -> dict[str, Any]:
-    data = governor().snapshot()
+    active = governor()
+    now = time.monotonic()
+    if now - float(_PROBE_REFRESH.get("at") or 0.0) >= PROBE_REFRESH_SECONDS:
+        _PROBE_REFRESH["at"] = now
+        try:
+            active.refresh_probe()
+        except Exception:  # noqa: BLE001 - 刷新失败保留上次探测结果
+            pass
+    data = active.snapshot()
     with _LOCK:
         meta = _GOVERNOR_META
     data["config"] = _config_payload(data, meta)
+    data["probe"] = data.get("resources", {}).get("probe", {})
+    try:
+        data["shared_model_loads"] = resource_shared.snapshot()
+    except Exception as exc:  # noqa: BLE001 - 共享账本失败不能让状态接口 500
+        data["shared_model_loads"] = {"leases": [], "error": f"{type(exc).__name__}: {exc}"}
     try:
         from core.tool_parallel import parallel_policy_snapshot
 

@@ -526,6 +526,8 @@ try {
     $waitUntil = (Get-Date).AddSeconds(15)
     while ((Test-Health $port) -and (Get-Date) -lt $waitUntil) { Start-Sleep -Milliseconds 300 }
 
+    $modelLeaseId = Request-ModelLoadLease -Role $role
+    try {
     Say ("启动 llama-server  role=" + $role + "  model=" + (Split-Path -Leaf $modelPath))
     Say ("  ctx=" + $ctx + " ngl=" + $ngl + " kv=" + $ctk + "/" + $ctv + " fa=" + $fa + " threads=" + $threads + " parallel=" + $parallel)
     Write-Guard ("start role=" + $role + " ctx=" + $ctx + " ngl=" + $ngl + " kv=" + $ctk + "/" + $ctv)
@@ -583,6 +585,9 @@ try {
         exit 1
     }
     exit $code
+    } finally {
+        Release-ModelLoadLease -LeaseId $modelLeaseId
+    }
 } catch {
     Say ("错误: " + $_.Exception.Message)
     Write-Guard ("error: " + $_.Exception.Message)

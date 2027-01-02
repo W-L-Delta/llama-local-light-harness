@@ -532,6 +532,9 @@ TLH 模式、有效权限 ≥ read 自动附带）。五维面板中的权限沿
 | `TLH_SYSTEMD_SCOPE` | 面板控制 llama-server 时强制 `user` / `system` / `none`（排障/测试用） |
 | `TLH_COMPONENTS_INDEX` | 组件索引 JSON 路径（默认 `panel/components.index.json`） |
 | `TLH_COMPONENTS_DIR` | 组件安装根目录（默认 `<TLH 安装根>/components`） |
+| `TLH_COMPONENTS_MIRROR_ORDER` | 组件备用镜像尝试顺序（逗号/分号/空白分隔的主机名或 URL 前缀；优先于 `[components] mirror_order`，留空回退配置/索引顺序） |
+| `TLH_UPDATE_CHECK_NETWORK` | 设为真值（1/true/yes）时组件/TLH 更新检查默认可联网查询上游；默认关闭，单次请求 `network:false` 可覆盖关闭 |
+| `TLH_RESOURCE_STATE_DIR` | 跨进程模型加载租约账本目录（默认 `panel/data`；文件 `model-load-leases.json` + `.lock`） |
 | `LLAMA_ORCHESTRATION_DIR` | 编排运行状态存储目录（默认 `panel/data/orchestration`） |
 | `TLH_TRUST_CALIBRATION_FILE` | 可选本地信任校准模型 JSON 路径（默认不加载/不拟合） |
 | `TLH_TRUST_CALIBRATION_LOG` | 可选本地脱敏校准日志 JSON 路径（默认不记录） |
@@ -625,7 +628,9 @@ python panel\app.py --port 8091
 - **存储**：`panel/data/custom-tools/<slug>/tool.json`（manifest v1）+ `tool.py`；工具名固定
   `custom_<slug>`，与内置工具重名/非法名称/符号链接/联接/超限文件都会被拒绝。manifest 字段见
   `panel/core/custom_tools_schema.py`（`schema`、`name`、`permission`、`suggested`、`timeout_ms`、
-  `output_chars`、`enabled`、`writes`、`params` 等）。
+  `output_chars`、`enabled`、`writes`、`params`、`sandbox_profile`、`memory_mb` 等）。`sandbox_profile`
+  缺省时有 `writes.params` 或 `writes.snapshot=true` 推导为 `workspace`，否则 `readonly`；显式 `readonly`
+  与 writes/snapshot 互斥。`memory_mb` 为 128..4096（MiB），默认 512。
 - **权限与信任**：`permission` 只接受 `full`；T1–T4 免询问次数均为 0。`writes.params` /
   `writes.snapshot` 已落地：动态调用执行前按声明路径解析工作区内目标，只有 `snapshot=true` 才调用
   checkpoints 建快照，**快照失败拒绝执行、不伪报成功**；新建目标、目录、越界路径与超限文件不建快照，
@@ -637,7 +642,12 @@ python panel\app.py --port 8091
   manifest/源码（校验时解析 AST），不 import/exec `tool.py`；控制台「我的工具」的试运行也走同一
   沙箱执行链。
 - **管理 API**：`/api/custom-tools/list|get|create|update|set-enabled|delete|trial-run`。
-- **边界**：仍未实现只读沙箱档案、内存配额与跨进程锁；快照只覆盖 `writes.params` 声明的工作区路径，
+- **隔离与锁**：`sandbox_profile=readonly`（工作区只读+私有 TEMP 可写+禁网）或 `workspace`（工作区可写），
+  `memory_mb` 配额由沙箱执行；Windows 用只读 AppContainer+Job 内存上限，Linux 用 Landlock/seccomp+RLIMIT_AS
+  （每进程地址空间，非 cgroup/进程树合计）；能力不足/沙箱关闭时 fail-closed，不回落面板进程。数据根
+  `.custom-tools.lock` 跨进程文件锁串行化读写，超时 `tool_locked`/API 409。执行结果/审计含
+  `sandbox_profile`、`memory_mb`、`isolation{...}`；权限仍固定 `full`、四档免询问 0，不能宣传为只读安全。
+- **边界**：无 CPU/磁盘配额与 Linux 进程树合计内存；快照只覆盖 `writes.params` 声明的工作区路径，
   不是通用文件追踪。`suggested` 只生成目录 `tags` 作为元数据/筛选提示，不会自动写入模型卡。
   `tools_custom_extra` 默认空，需卡片显式列出才可能进入标准/办公/代码工具面，不会自动注入或覆盖内置；
   `custom` 模式忽略该字段。manifest 已支持可选 `exclusive_group`/`overlaps` 关系元数据；无效或冲突
@@ -672,11 +682,10 @@ python panel\app.py --port 8091
   `secret:NAME`（`SecretStore`）；明文会被拒绝。`core/source_runtime.py` 给 MCP runtime 注入
   SecretStore 查询函数，值只在启动/调用时放进内存，日志与错误文本脱敏。
 - **管理 API**：`/api/mcp/list|get|add|update|set-enabled|remove|discover|rediscover|profile-status|profile-support`。
-- **边界**：默认不发送 `sampling` / `roots` / `elicitation`（server→client 回调默认拒绝）；每个
+- **边界**：默认不发送 `sampling` / `roots` / `elicitation`（server→client 请求默认回 -32601，仅注入处理器并显式声明能力时处理）；`http` 初始化后另开独立 GET 事件流监听通知/请求，断线按退避重连并携带 `Last-Event-ID`，405/4xx 停止；每个
   server 并发上限默认 1（由 ResourceGovernor 排队）；`idle_timeout_s` 只清 TLH 启动的本地 stdio
   进程树/管道/temp，活跃调用不被杀，下次按需重启；`http` 带会话 ID 时在 `close()` 尽力发送 HTTP
-  DELETE 显式终止会话（可选 `MCP-Protocol-Version`；405/非 2xx/网络失败忽略，不阻断本地清理）；
-  仍不支持 Streamable HTTP 独立 GET 服务端监听、自动重连/`Last-Event-ID`（旧版 HTTP+SSE 的 GET endpoint 流程已支持）；
+  DELETE 显式终止会话（可选 `MCP-Protocol-Version`；405/非 2xx/网络失败忽略，不阻断本地清理；旧版 HTTP+SSE 的 GET endpoint 流程已支持）；
   MCP 工具 T1–T4 免询问默认 0、`meta=false`。
 
 ### 凭据存储（SecretStore）
@@ -693,22 +702,41 @@ python panel\app.py --port 8091
   （`node-package`，官方 npm 包 `@modelcontextprotocol/server-filesystem@3.0.0`，主包 + 12 个依赖的
   真实 URL/size/SHA-256/npm SRI，`node>=24`，变体 `any-any-node24`，入口
   `node_modules/@modelcontextprotocol/server-filesystem/dist/index.js`，`postInstall: ["mcp-config"]`）；
+  `mcp.episoda` v1.1.2（PyPI `episoda-core-mcp` wheel，`python-package`，入口
+  `site-packages/episoda_core_mcp/server.py`，社区第三方，默认 DB 在当前账号主目录、需 `ENGRAM_DB_PATH`）；
   `tlh` v0.3.1 的 `win-x64`、`linux-x64`（真实 GitHub 资产大小/SHA-256，`restart` 元数据说明
   `restart` 元数据标记 `entry` 仅作安装/布局校验（Windows 包为 `setup.ps1`）、不是隐式启动器；实际启动器优先已有 `chat-app/tlh.exe`（Windows）或 `scripts/open-tlh.sh`（Linux））。组件安装根目录默认 `<TLH 安装根>/components`（`TLH_COMPONENTS_DIR` 可覆盖）。
-  容器安装与真实 python MCP 条目仍未加入。
+  顶层 `runtimes` 收录托管 Node `24.21.0` 的 win-x64/linux-x64 真实资产；容器安装已支持受控
+  `docker`/`podman` 拉取+inspect（必须 `image@sha256:<64hex>` 固定引用且与变体 sha256 一致；不启动容器/不挂载宿主目录/
+  不加特权；本机无运行时则 `ContainerRuntimeUnavailable`）；Python 运行时当前仅探测本机可用版本，未加入固定公开归档条目。
 - **镜像与回退**：默认索引为 GitHub 资产（llama.cpp 三变体、`tlh` win/linux）配置
   `https://gh-proxy.com/`、`https://gh-proxy.org/` 两个加速镜像，为 `mcp.filesystem` 主包与
   12 个依赖配置 `https://registry.npmmirror.com/`；`url` 仍保留官方源，`mirrors` 存同文件镜像 URL，
-  复用同一 size/SHA-256/SRI。下载按 `url → mirrors` 顺序尝试：连接/下载失败或大小/SHA-256 不匹配都会
-  继续尝试下一个源，每个候选都必须通过校验才写入内容寻址缓存并记录实际来源 URL；全部失败时列出各来源
-  原因。镜像仍是第三方服务，完整性由固定哈希兜底。
+  复用同一 size/SHA-256/SRI。下载始终先试官方 `url`，再按**生效镜像顺序**尝试备用镜像：连接/下载失败或
+  大小/SHA-256 不匹配都会继续尝试下一个源，每个候选都必须通过校验才写入内容寻址缓存并记录实际来源 URL；
+  全部失败时列出各来源原因。镜像仍是第三方服务，完整性由固定哈希兜底。
+- **镜像顺序配置**：`[components] mirror_order`（例如 `gh-proxy.org, gh-proxy.com,
+  registry.npmmirror.com`）持久化备用镜像的优先顺序；聊天设置 →「文件选取」→「组件与下载」的
+  `mirror_order` 输入框可编辑并点「保存」（`POST /api/components/mirror-order`：空 body 只读返回生效
+  顺序，`{"order": "主机名或 URL 前缀列表"}` 保存，`{"reset": true}` 清空；清空输入框后保存即恢复默认；
+  保存前备份配置，未知主机名返回 400 且不写入）。顺序优先级为环境变量
+  `TLH_COMPONENTS_MIRROR_ORDER` > 配置
+  `[components] mirror_order` > 索引原顺序；环境变量生效时输入框回填其值，保存配置不会改写环境变量。
+  令牌可以是镜像主机名（如 `gh-proxy.org`）或 URL 前缀（如 `https://gh-proxy.org/`）；未列出的镜像不会
+  被禁用，仍按索引原顺序排在已列镜像之后。官方 `url` 永远第一，固定 size/SHA-256/SRI 校验与失败换源
+  逻辑不变；该配置只影响下载尝试顺序（含 TLH 更新检查展示的链接顺序），不改变更新检查默认仍只读本地索引（可选联网见下）。
 - **安装/状态**：`archive`（zip/tar，含 `tar.gz`）、`link-only`、`node-package`、`python-package`。
   `node-package` / `python-package` 做**隔离安装**：主包/依赖下载到内容寻址 blob 并校验 SHA-256 与可选
   SRI，安全解压到该组件版本目录自己的 `node_modules`/`site-packages`，校验包 name/version；不执行
   `npm`/`pip`/`setup` 脚本，不污染全局路径；复用 active/previous 原子切换、回滚、pin、清理、锁与
-  依赖 blob 引用保护。运行时本体（Node/Python）不自动安装，`mcp.filesystem` 的 `runtime.node>=24`
-  需本机 PATH 提供。控制台设置 →「文件选取」→「组件与下载」调用
-  `/api/components/list|install|rollback|cleanup|uninstall|pin|link`。
+  依赖 blob 引用保护。运行时本体可由 `component_runtime.py` 按顶层 `runtimes` 获取到
+  `<components>/runtimes/<name>/versions/...`（独立 `state.json`、不改 PATH/系统目录，托管运行时存在时
+  解析命令首项替换；`ComponentManager(runtime_auto=True)` 安装预检启用，失败降级；面板现有
+  `/api/components/install` 默认不开启自动预检，显式 API `/api/components/runtimes/status|install`；
+  `mcp.filesystem` 的 `runtime.node>=24` 未托管时仍回退本机 PATH）。Python 运行时无固定归档条目。
+  容器安装状态 `/api/components/container/status`；`installType=container` 签名策略默认 digest，`required` 需注入
+  container_verifier 否则 fail-closed；卸载/回滚不自动删除已拉取镜像（仅失败拉取清理）。聊天设置 →「文件选取」→
+  「组件与下载」调用 `/api/components/list|install|rollback|cleanup|uninstall|pin|link`。
 - **MCP 组件建议**：`mcp-config` postInstall 只在组件版本目录生成 `mcp.config.suggested.json`，
   **不写 MCP 配置、不注入工具/卡片、不改信任/权限**。只读 API `/api/components/mcp-suggestion`
   返回启动命令、建议 roots、`executionProfile=read`、步骤/备注；控制台 MCP 管理页可「从组件填充」，
@@ -717,14 +745,24 @@ python panel\app.py --port 8091
   `panel/api/post_update*.py` + 共享 `panel/assets/ui/update-assistant.js`（仅在聊天设置「组件与下载」
   提供 TLH 更新卡片；控制台不保留入口，英文词条在 `i18n-en-update.js`）。API：`/api/components/update/status|check|stage|prepare|apply`。
   `status` 只读（本地版本读安装根 `pyproject.toml`、组件索引 TLH 条目、暂存侧车、结果/备份）；`check`
-  只读且只查本地索引、不联网；`stage` 下载并校验暂存；`prepare` 写退出后计划；`apply` 必须
+  默认只读本地索引、不联网；body `{"network": true}` 或环境变量 `TLH_UPDATE_CHECK_NETWORK=1` 可实时查询
+  GitHub Releases/tags 与 npm registry，返回 `upstream` 报告（超时/失败降级；远端版本不生成 size/SHA，
+  不能绕过本地索引固定哈希，远端独有版本仍不能 stage）；`stage` 下载并校验暂存（支持后台任务进度/取消）；
+  `prepare` 写退出后计划；`apply` 必须
   `confirm=true`，等待当前面板 PID 退出后由外部助手执行替换。当前仓库/索引同为 0.3.1，UI 显示已是最新。
   外部助手带跨进程更新锁、结果/侧车、备份、替换、健康失败回滚与重启；**重启/健康分离**：启动器缺失或
   启动失败不回滚已通过健康检查的更新，返回 `needsManualStart`/重启提示。临时安装根的真实外部助手子进程
   e2e 已通过（真实 `panel/core` 副本、真实 apply 脚本、备份/替换/静态健康/临时启动器/回滚/超时/锁/
   跨安装根）；**真实 live TLH 外壳退出、真实发布 zip 替换、真实浏览器/服务重启探测未验收**。
-- **边界**：只有 SHA-256/SRI 校验，没有签名验证、断点续传、后台进度或取消 UI；`container` 不执行
-  运行时安装；真实 python MCP 条目未加入；TLH 更新不自动进入替换流程。
+- **下载/验签/进度**：默认下载器对已有 `.part` + `.part.json`（ETag/Last-Modified/大小）使用 `Range`/`If-Range`
+  断点续传，校验 206 `Content-Range`、200 回退截断、416 重试与最终 SHA-256/size；弱 ETag/无校验器不续传。
+  索引变体可声明 `signature: {algorithm:"rsa-sha256", publicKey:<PEM>, signature:<base64>, keyId?}`（RSASSA-PKCS1-v1_5+SHA-256，
+  RSA>=2048），无声明或未校验前状态为 `unverified`，校验失败 fail-closed；`register_verifier` 可扩展算法。
+  组件安装/TLH 暂存可走 `/api/components/tasks/start|status|cancel` 后台任务（`.tasks/*.json` 侧车，重启后未结束报
+  `interrupted`，取消由内核释放租约并清理临时文件）；聊天设置「组件与下载」与 TLH 更新卡片显示进度/取消。
+- **边界**：上游签名材料当前索引未提供（真实组件均显示未验签）；注入 `fetch` 不支持 Range；面板重启不自动恢复
+  运行中下载线程；容器需本机 docker/podman，当前无真实成功 e2e，未实现容器启动/卷挂载/私有 registry 认证/内置
+  cosign 验证；Python 运行时固定归档条目缺失；TLH 更新不自动进入替换流程。
 
 ## 编排与资源治理（P0）
 
@@ -735,13 +773,17 @@ python panel\app.py --port 8091
   最多 4、带超时/取消，worker 不能写文件或执行命令。worker 的待审批调用以生成式事件泵进入根事件流，
   `tool.approval` 归属 worker id 与格式化 call_id；批准带票据继续，拒绝/超时/票据失效会回交拒绝结果；
   父取消/worker 超时级联，超限 `force_confirm` 仍走审批，不绕过权限/配额/审计/预算。审批归属写入
-  `ConversationRun.approvals`（`pending/approved/denied/timeout/gone/cancelled/skipped`，重启未决置
-  `cancelled`）。
-- **显式中断恢复**：`POST /api/orchestration/resume` 仅续跑 `plan_execute` 且有剩余步骤的
-  `interrupted`/`cancelled` 运行：修复未闭合工具调用为取消回执、拒绝非末尾悬空、不重放已完成/有副作用
-  步骤；新回合使用独立预算，父预算只写入 `resume_info` 审计；同一父运行只续跑一次；`manager_worker`
-  只能放弃。`POST /api/orchestration/abandon` 标记计划取消且不可再续跑。控制台需二次确认，服务端再次
-  校验状态/策略/父运行/会话；续跑不会恢复进行中的流式输出或单个工具执行，票据不持久化。
+  `ConversationRun.approvals`（`pending/approved/denied/timeout/gone/cancelled/skipped`）；活跃票据/墓碑
+  持久化在 `approval-tickets.json`（与 `approval-state.json` 同目录，签发/决定/核销原子落盘、落盘失败
+  fail-closed，重启后可继续批准/拒绝、过期/父取消/续跑撤销，未过期 pending 恢复为 pending）。
+- **显式中断恢复**：`POST /api/orchestration/resume` 支持 `plan_execute` 有剩余步骤或 `manager_worker`
+  带 worker 的 `interrupted`/`cancelled` 运行：修复未闭合工具调用为取消回执、拒绝非末尾悬空、不重放
+  已完成/有副作用步骤与已完成 worker 结果，只重跑未完成 worker（同 worker id/审批归属）；新回合与父
+  运行共享预算计数（`budget_policy = shared_parent_budget`，继承父已用/上限/用量并在父剩余额度上累加，
+  父记录不改写）；父预算已耗尽时 409（`budget_exhausted`）拒绝续跑，无父预算快照的旧记录回落新回合预算；
+  同一父运行只续跑一次。`POST /api/orchestration/abandon` 标记计划/worker 取消且不可再续跑。控制台需
+  二次确认，服务端再次校验状态/策略/父运行/会话；续跑不会恢复进行中的流式输出、单个工具/worker 内部
+  状态，已返回部分流式文本只保留历史不重新下发；取消回执不算已完成工具。
   状态在 `GET /api/state.orchestration`（含计划、worker、预算、`approvals`、续跑信息）；控制台
   「编排详情与续跑」面板展示步骤/证据/重规划、worker 父子/状态/预算/摘要、审批归属与续跑信息，聊天页
   有事件 v2 的可折叠动态展示并显示 worker 审批归属。
@@ -756,12 +798,20 @@ python panel\app.py --port 8091
   余量；KV 不乘槽位，GPU/CPU 分；VRAM 不可探测时保守并入 RAM；RAM 不可探测时 fail-closed）。
   `resource_runtime.acquire_model_load/model_load_plan/remember/release/model_load_roles` 使用
   `model` 池的 `load:<role>` key；`JobRunner` 在启动/停止/切卡/池操作前先释放旧角色再申请新租约，
-  准入失败不启动脚本，成功后保留租约。控制台启停/切卡经 JobRunner。**边界**：精调/保活/更新脚本与外部
-  直接启动未接入；租约只在本进程内；真实硬件 VRAM 探测未接入（保守 RAM 回退）；未实际启动
-  llama-server 或做真实模型加载验收。
+  准入失败不启动脚本，成功后保留租约。真实只读 VRAM/内存/磁盘探测由 `resource_probe.py` 提供
+  （nvidia-smi argv + 超时，失败降级为未知并保守回退 RAM，`/api/state.resources.probe` 暴露来源/状态/错误）；
+  共享租约账本 `panel/data/model-load-leases.json` + `.lock`（`TLH_RESOURCE_STATE_DIR` 可覆盖）用跨进程
+  文件锁 + 原子写，按 role/slot 互斥与 RAM/VRAM 字节准入；启动器临时记录 300s TTL，损坏时 fail-closed。
+  `JobRunner` 对切卡/重启按资源总量预检（旧实例仍占显存），精调运行期申请 `slot=tune` 租约，保活/`start-llama`
+  启动器经 `panel/resource_lease_cli.py` 申请/释放，TLH 更新脚本在仍有模型加载时返回 `blocked`/`manualRequired`；
+  `sandbox.run_tool`/`tools.run` 直接路径也经 `resource_runtime.tool_gate` 估算并申请工具池，后台/定时已有
+  `background` 租约时不重复门控。**边界**：直接绕过启动脚本运行 llama-server 无法拦截；无 nvidia-smi/非 NVIDIA
+  仅降级未知（无 AMD/Intel 探测）；共享租约轮询式非严格 FIFO，面板异常卡住需 `resource_lease_cli.py status/release`；
+  Linux 启动器门控在共享 `start-llama-common.sh`，未真机 Linux 实测；真实模型加载/切卡/更新重启仍需 live 验收。
 - **Office/PDF/归档字节准入**：`export_pdf`、Office 创建/编辑、`archive` 创建/解包的估算作为 heavy 工具池
-  租约的 RAM/disk 字节传入 Executor 全局限流，小任务正常通过；直接工具函数/调试路径不经过 executor
-  字节门，估算存在执行前文件变化的时间窗。
+  租约的 RAM/disk 字节传入 Executor 全局限流，小任务正常通过；直接 `tools.run`/`sandbox.run_tool` 路径也经
+  `tool_gate` 申请工具池租约（后台/定时不重复门控）；直接调用 `sandbox.engine.run_tool` 的内部路径不在包装内，
+  估算存在执行前文件变化的时间窗。
 - **后台任务估算**：`resource_background_ram_mb` 默认 32（1..4096，按命令特征增量）并受
   `resource_background_ram_max_mb` 默认 512（1..65536）封顶；磁盘按日志上限（后台 `MAX_LOG_BYTES`
   1,000,000，或定时 8MB 临时日志）+64KB。后台与定时命令已接入，内存不足会排队/拒绝。
@@ -779,8 +829,8 @@ python panel\app.py --port 8091
   `resources`、`summary` 与 `parallel`。控制台「资源与并发」折叠区（`resource-status.js`、
   `ui.html#resourceStatusGroup`）包含只读状态/队列与并发策略展示，以及可编辑的容量配置区；只读区
   默认折叠、展开或点「刷新」读取 `/api/state`，不写配置、不申请/释放租约、不改权限或审批。
-- **边界**：模型加载只接 JobRunner 的启停/切卡/池操作路径，外部直接启动或精调/保活/更新脚本未接入；
-  字节准入仍是**估算**，没有真实 VRAM 探测与实际模型加载验收；租约只在进程内。
+- **边界**：模型加载已接 JobRunner、精调、保活/启动器与更新重启检查；直接绕过启动脚本的 llama-server
+  无法拦截；字节准入仍是**估算**且有执行前文件变化时间窗；真实 VRAM 探测未替代估算，实际模型加载/切卡未在 live 验收。
 
 ## 配置 schema v2 与迁移（P0/P1）
 

@@ -37,6 +37,13 @@ from core.tool_relations import (
     normalize_exclusive_group,
     normalize_overlaps,
 )
+from core.custom_tools_policy import (
+    DEFAULT_MEMORY_MB,
+    MAX_MEMORY_MB,
+    MIN_MEMORY_MB,
+    SANDBOX_PROFILES,
+    default_sandbox_profile,
+)
 
 __all__ = ["validate_manifest"]
 
@@ -159,8 +166,8 @@ def validate_manifest(data: Any, *, dir_slug: str | None = None,
 
     raw_permission = data.get("permission", PERMISSION)
     if not isinstance(raw_permission, str) or raw_permission.strip().lower() != PERMISSION:
-        add("permission", "permission 只能是 full：自定义代码在沙箱里可写，没有只读档案，"
-                          "不能在 manifest 里自降权限")
+        add("permission", "permission 只能是 full：自定义代码需要 full 权限与逐次确认；"
+                          "工作区只读由 sandbox_profile=readonly 控制，不能在 manifest 里自降权限")
 
     modes: list[str] = []
     min_tier = MIN_TIER
@@ -249,6 +256,29 @@ def validate_manifest(data: Any, *, dir_slug: str | None = None,
             if pname not in props:
                 add("writes.params", f"writes.params 引用了不存在的顶层参数：{pname}")
 
+    declared_profile = data.get("sandbox_profile")
+    if declared_profile is None:
+        sandbox_profile = default_sandbox_profile(write_params, wants_snapshot)
+    elif (isinstance(declared_profile, str)
+          and declared_profile.strip().lower() in SANDBOX_PROFILES):
+        sandbox_profile = declared_profile.strip().lower()
+    else:
+        add("sandbox_profile",
+            "sandbox_profile 只能是 readonly（工作区只读、私有临时目录可写、禁网）或 "
+            "workspace（工作区可写）；缺省时声明了写入的工具为 workspace，否则为 readonly")
+        sandbox_profile = default_sandbox_profile(write_params, wants_snapshot)
+    if sandbox_profile == "readonly" and (write_params or wants_snapshot):
+        add("sandbox_profile",
+            "只读档案不能声明 writes.params 或 writes.snapshot；需要写工作区请显式设为 workspace")
+
+    memory_mb = DEFAULT_MEMORY_MB
+    raw_memory = data.get("memory_mb", DEFAULT_MEMORY_MB)
+    if (isinstance(raw_memory, bool) or not isinstance(raw_memory, int)
+            or not (MIN_MEMORY_MB <= raw_memory <= MAX_MEMORY_MB)):
+        add("memory_mb", f"memory_mb 必须是 {MIN_MEMORY_MB}..{MAX_MEMORY_MB} 的整数（单位 MiB）")
+    else:
+        memory_mb = raw_memory
+
     version = 1
     raw_version = data.get("version", 1)
     if isinstance(raw_version, bool) or not isinstance(raw_version, int) or raw_version < 1:
@@ -282,6 +312,8 @@ def validate_manifest(data: Any, *, dir_slug: str | None = None,
         "output_chars": output_chars,
         "enabled": enabled,
         "writes": {"params": write_params, "snapshot": wants_snapshot},
+        "sandbox_profile": sandbox_profile,
+        "memory_mb": memory_mb,
         "exclusive_group": exclusive_group,
         "overlaps": overlaps,
         "version": version,

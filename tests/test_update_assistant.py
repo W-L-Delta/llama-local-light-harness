@@ -6,12 +6,14 @@
 """
 import hashlib
 import json
+import os
 import stat
 import sys
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "panel"))
@@ -164,6 +166,18 @@ class TlhUpdateCase(unittest.TestCase):
 
 
 class SemVerAndCheckTests(TlhUpdateCase):
+    def test_check_links_follow_configured_mirror_order(self):
+        good = self.tlh_archive("tlh-0.4.0.zip", "new")
+        m1 = "https://gh-proxy.com/tlh.zip"
+        m2 = "https://gh-proxy.org/tlh.zip"
+        index = make_index([version_entry(
+            "0.4.0", {VARIANT: variant_spec(good, mirrors=[m1, m2])})])
+        self.manager_for(index, {})
+        with mock.patch.dict(os.environ, {"TLH_COMPONENTS_MIRROR_ORDER": "gh-proxy.org"}):
+            result = self.assistant.check("0.3.1", index)
+        self.assertEqual(result["latest"]["links"][VARIANT]["mirrors"], [m2, m1])
+        self.assertEqual(result["latest"]["variants"][0]["mirrors"], [m2, m1])
+
     def test_semver_ordering_and_non_version_tags(self):
         self.assertEqual(compare_semver("0.4.0", "0.3.10"), 1)
         self.assertEqual(compare_semver("1.0.0", "1.0.0-rc.1"), 1)

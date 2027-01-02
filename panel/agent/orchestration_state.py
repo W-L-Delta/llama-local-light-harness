@@ -20,7 +20,7 @@ PLAN_STATUSES = ("planning", "plan_ready", "executing", "verifying", "replanning
                  "done", "failed", "cancelled", "interrupted")
 STEP_STATUSES = ("pending", "running", "done", "failed", "skipped", "interrupted")
 AGENT_STATUSES = ("queued", "running", "done", "failed", "cancelled", "interrupted")
-RUN_STATUSES = ("idle", "model_round", "tool_batch", "planning", "plan_ready",
+RUN_STATUSES = ("idle", "running", "model_round", "tool_batch", "planning", "plan_ready",
                 "executing", "verifying", "dispatching", "workers_running",
                 "collecting", "reviewing", "replanning", "finalizing", "done",
                 "failed", "cancelled", "interrupted")
@@ -283,6 +283,7 @@ class ConversationRun:
     usage: dict[str, Any] = field(default_factory=dict)
     unclosed_calls: list[str] = field(default_factory=list)
     interrupted_calls: list[str] = field(default_factory=list)
+    completed_calls: list[str] = field(default_factory=list)
     approvals: list[dict[str, Any]] = field(default_factory=list)
     resume_info: dict[str, Any] = field(default_factory=dict)
     abandoned: bool = False
@@ -357,15 +358,19 @@ class ConversationRun:
             worker.cancel()
         self.touch()
 
-    def note_approval(self, call_id: str, agent: str, name: str, reason: str = "") -> None:
-        """记录一次待审批及其归属 agent；同一 call_id 覆盖旧记录并保留先后顺序。"""
+    def note_approval(self, call_id: str, agent: str, name: str, reason: str = "",
+                      *, ticket: str = "", expires_at: float = 0.0) -> None:
+        """记录一次待审批、归属 agent 与票据元数据；同一 call_id 覆盖旧记录。"""
         key = str(call_id or "")
         if not key:
             return
         self.approvals = [item for item in self.approvals if item.get("call_id") != key]
-        self.approvals.append({"call_id": key, "agent": str(agent or "root"),
-                               "name": str(name or ""), "reason": str(reason or ""),
-                               "decision": "pending", "at": _now()})
+        record = {"call_id": key, "agent": str(agent or "root"),
+                  "name": str(name or ""), "reason": str(reason or ""),
+                  "decision": "pending", "at": _now(),
+                  "ticket": str(ticket or ""),
+                  "expires_at": float(expires_at or 0.0)}
+        self.approvals.append(record)
         self.approvals = self.approvals[-50:]
         self.touch()
 
@@ -397,8 +402,13 @@ class ConversationRun:
                 item["decision"] = "cancelled"
         self.touch()
 
-    def recover_interrupted(self) -> dict[str, Any]:
-        """进程重启恢复：未完成步骤/worker 置 interrupted，不自动重放工具。"""
+    def recover_interrupted(self, *, ticket_states: dict[str, str] | None = None) -> dict[str, Any]:
+        """进程重启恢复：未完成步骤/worker 置 interrupted，不自动重放工具。
+
+        ``ticket_states`` 来自审批票据存储（pending/allow/deny/timeout/used/gone）：
+        仍 pending 且未过期的审批保持 pending 供重启后继续决定；已决定/过期/失效的
+        同步为对应决策。未提供时保留带未过期票据的 pending 记录，其余按取消处理。
+        """
         changed = []
         if self.plan is not None:
             for step in self.plan.steps:
@@ -418,13 +428,42 @@ class ConversationRun:
             self.status = "interrupted"
             changed.append("run")
         self.interrupted_calls = sorted(set(self.interrupted_calls) | set(self.unclosed_calls))
-        for item in self.approvals:
-            if item.get("decision") == "pending":
-                item["decision"] = "cancelled"
-                changed.append("approval:" + str(item.get("call_id") or ""))
+        changed.extend(self.sync_approvals(ticket_states))
         self.termination = "interrupted"
         self.touch()
         return {"changed": changed, "unclosed_calls": list(self.unclosed_calls)}
+
+    def sync_approvals(self, ticket_states: dict[str, str] | None = None) -> list[str]:
+        """把 pending 审批与票据状态同步；仍 pending 且未过期的票据保留待决定。"""
+        states = ticket_states if isinstance(ticket_states, dict) else None
+        changed: list[str] = []
+        now = time.time()
+        for item in self.approvals:
+            if item.get("decision") != "pending":
+                continue
+            ticket = str(item.get("ticket") or "")
+            try:
+                expires = float(item.get("expires_at") or 0)
+            except (TypeError, ValueError):
+                expires = 0.0
+            if states is not None:
+                state = str(states.get(ticket) or "") if ticket else ""
+                if state == "pending":
+                    continue
+                decision = {"allow": "approved", "deny": "denied",
+                            "timeout": "timeout", "used": "gone",
+                            "gone": "gone"}.get(state, "")
+                if decision:
+                    item["decision"] = decision
+                    changed.append("approval:" + str(item.get("call_id") or ""))
+                    continue
+            if ticket and (expires <= 0 or expires > now):
+                continue
+            item["decision"] = "cancelled"
+            changed.append("approval:" + str(item.get("call_id") or ""))
+        if changed:
+            self.touch()
+        return changed
 
     def touch(self) -> None:
         self.updated_at = _now()
@@ -441,6 +480,7 @@ class ConversationRun:
                 "budget": dict(self.budget), "usage": dict(self.usage),
                 "unclosed_calls": list(self.unclosed_calls),
                 "interrupted_calls": list(self.interrupted_calls),
+                "completed_calls": list(self.completed_calls),
                 "approvals": [dict(item) for item in self.approvals],
                 "resume_info": dict(self.resume_info),
                 "abandoned": bool(self.abandoned), "resumed_by": self.resumed_by,
@@ -463,6 +503,7 @@ class ConversationRun:
                   budget=dict(data.get("budget") or {}), usage=dict(data.get("usage") or {}),
                   unclosed_calls=[str(x) for x in data.get("unclosed_calls") or []],
                   interrupted_calls=[str(x) for x in data.get("interrupted_calls") or []],
+                  completed_calls=[str(x) for x in data.get("completed_calls") or []],
                   approvals=[dict(item) for item in data.get("approvals") or []
                              if isinstance(item, dict)],
                   resume_info=dict(data.get("resume_info") or {}),

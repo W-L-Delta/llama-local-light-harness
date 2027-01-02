@@ -356,10 +356,14 @@ class InstallFlowTests(ComponentCase):
         self.assertEqual(resolved.command, ("node", str(Path(node_result.path) / "index.js")))
         container_index = {"schemaVersion": 1, "components": [{
             "id": ID, "versions": [{"version": "1.0.0", "variants": {
-                "win-x64-cpu": {"installType": "container", "entry": ""}}}]}]}
+                "win-x64-cpu": {
+                    "installType": "container",
+                    "container": {"image": "example.invalid/demo@sha256:" + "a" * 64},
+                }}}]}]}
         container_mgr, _ = self.manager(container_index, fetch_map={},
-                                        root=self.tmp / "container-root")
-        with self.assertRaises(E.UnsupportedInstallType):
+                                        root=self.tmp / "container-root",
+                                        container_which=lambda name: "")
+        with self.assertRaises(E.ContainerRuntimeUnavailable):
             container_mgr.install(ID, "1.0.0", WIN)
         self.assertEqual(container_mgr.snapshot()["components"], {})
 

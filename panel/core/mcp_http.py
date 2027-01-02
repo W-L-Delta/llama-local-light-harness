@@ -7,14 +7,17 @@
   ``application/json``，也可以是 ``text/event-stream``（按请求 id 取结果）。
   会话 ID 存在时，``close()`` 会尽力发送一次 HTTP ``DELETE`` 显式终止会话
   （服务端 405、其他非 2xx 或网络失败忽略，本地状态照常清理）。
+  初始化成功后另开独立 GET 事件流接收服务端通知/请求；断线按退避重连并携带
+  ``Last-Event-ID``，405/其他 4xx 或非事件流响应视为服务端不提供该流。
+  服务端请求默认回 ``-32601``；只有注入 ``server_request_handler`` 并显式传入
+  ``client_capabilities`` 时才启用对应能力，默认不声明 sampling/roots/elicitation。
 - ``transport=sse``：旧版 HTTP+SSE：先 GET 事件流，等待 ``endpoint`` 事件，
   再把 JSON-RPC POST 到同源 endpoint，响应从事件流读取。
 - 两条路径都沿用 net 的已校验 IP 直连、不跟随重定向、总时限与
   ``Mcp-Session-Id``；配置 headers 只认引用，解析值只在内存并参与脱敏。
 
-明确不支持：Streamable HTTP 的独立 GET 事件监听、断线自动重连/
-``Last-Event-ID`` 续传、服务端发起的 sampling/roots/elicitation 回调。
-服务端发来的 ``method`` 一律不执行；请求只按本地白名单调用。
+服务端发来的 ``method`` 不会直接执行本地逻辑；只有显式注入的处理器才处理
+服务端请求，请求只按本地白名单调用。
 """
 from __future__ import annotations
 
@@ -39,6 +42,7 @@ from core.mcp_protocol import (CLIENT_INFO, MAX_LIST_PAGES, MAX_RESPONSE_BYTES,
 from core.mcp_refs import redact_text
 from core.mcp_sse import SseParser, StreamPump
 from core.mcp_sse_client import LegacySseMixin
+from core.mcp_http_events import StreamableEventMixin
 
 
 def _resolve_addrs(host: str, port: int) -> list[str]:
@@ -56,7 +60,7 @@ def _resolve_addrs(host: str, port: int) -> list[str]:
     return addrs
 
 
-class HttpMcpClient(LegacySseMixin):
+class HttpMcpClient(StreamableEventMixin, LegacySseMixin):
     """MCP 远端 HTTP JSON-RPC 与 SSE 传输客户端。"""
 
     TERMINATE_TIMEOUT = 2.0
@@ -64,7 +68,9 @@ class HttpMcpClient(LegacySseMixin):
     def __init__(self, config: Mapping[str, Any], *,
                  environ: Mapping[str, str] | None = None,
                  secret_lookup: Callable[[str], str | None] | None = None,
-                 max_response_bytes: int = MAX_RESPONSE_BYTES):
+                 max_response_bytes: int = MAX_RESPONSE_BYTES,
+                 server_request_handler: Callable[[str, Mapping[str, Any]], Any] | None = None,
+                 client_capabilities: Mapping[str, Any] | None = None):
         self._config = dict(config)
         self._server = str(config.get("id") or "mcp")
         self._transport = str(config.get("transport") or "http").strip().lower()
@@ -97,6 +103,7 @@ class HttpMcpClient(LegacySseMixin):
         self._legacy_stop: threading.Event | None = None
         self._legacy_error: Exception | None = None
         self.ignored_server_messages = 0
+        self._init_event_state(server_request_handler, client_capabilities)
 
     @property
     def mode(self) -> str:
@@ -135,7 +142,8 @@ class HttpMcpClient(LegacySseMixin):
                     self._open_legacy_locked(timeout=timeout, cancel=cancel)
                 result = self._rpc_locked(
                     "initialize",
-                    {"protocolVersion": PROTOCOL_VERSION, "capabilities": {},
+                    {"protocolVersion": PROTOCOL_VERSION,
+                     "capabilities": dict(self._client_capabilities),
                      "clientInfo": dict(CLIENT_INFO)},
                     timeout=timeout, cancel=cancel)
                 if not isinstance(result, Mapping):
@@ -147,6 +155,8 @@ class HttpMcpClient(LegacySseMixin):
                     "notifications/initialized", timeout=timeout, cancel=cancel)
                 self._initialized = True
                 self._init_result = dict(result)
+                if self._transport == "http":
+                    self._start_event_stream_locked()
                 return copy.deepcopy(self._init_result)
             except Exception:
                 if self._transport == "sse":
@@ -194,6 +204,7 @@ class HttpMcpClient(LegacySseMixin):
                 timeout=timeout, cancel=cancel)
 
     def close(self) -> None:
+        self._stop_event_stream()
         with self._op_lock:
             if self._transport == "sse":
                 self._close_legacy_locked()
@@ -203,6 +214,7 @@ class HttpMcpClient(LegacySseMixin):
             self._init_result = None
             self._session_id = ""
             self._protocol_version = ""
+            self._event_stream = None
 
     def _delete_session_locked(self) -> None:
         """Streamable HTTP 终止会话：尽力发送一次 DELETE，任何失败都不抛出。"""

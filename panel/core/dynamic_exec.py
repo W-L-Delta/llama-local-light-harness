@@ -33,6 +33,8 @@ def _custom_result(name: str, result: Mapping[str, Any]) -> dict[str, Any]:
         "permission": "full", "exit_code": result.get("exit_code"),
         "elapsed_ms": result.get("elapsed_ms"), "truncated": bool(result.get("truncated")),
         "audit": result.get("audit"), "artifacts": artifacts, "mutating": True,
+        "sandbox_profile": result.get("sandbox_profile"),
+        "isolation": result.get("isolation"),
     }
     if isinstance(result.get("snapshot"), Mapping):
         meta["snapshot"] = dict(result["snapshot"])
@@ -103,4 +105,5 @@ def audit_result(name: str, result: Mapping[str, Any], *, level: str, role: str,
                       "level": level, "role": role, "workspace": workspace,
                       "meta": {k: meta.get(k) for k in
                                ("source", "server", "tool", "profile", "exit_code",
-                                "elapsed_ms", "audit") if k in (meta or {})}})
+                                "elapsed_ms", "audit", "sandbox_profile")
+                               if k in (meta or {})}})

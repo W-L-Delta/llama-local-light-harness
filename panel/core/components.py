@@ -5,7 +5,8 @@
 ``components`` 根目录。设计基线为 TLH 系统重构设计 §12 与 §14.2 第 7 条。
 
 边界（明确不做）：
-- container 安装不执行 docker / 拉取镜像（抛 UnsupportedInstallType）；
+- container 安装只执行受控的 docker/podman pull 与 image inspect，不启动容器、
+  不挂载宿主目录、不自动提权；无运行时 fail-closed；镜像摘要必须固定；
 - node-package / python-package 只解压预打包归档，不运行 npm / pip 联网解析依赖；
 - link-only 只登记绑定，不复制/不删除外部文件；未提供哈希绑定时为 verified=False；
 - tlh 自更新只做“暂存新版本 + 切换 active/previous + 回滚”状态，不替换运行中的 exe；
@@ -23,25 +24,27 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from .component_archive import safe_extract, verify_layout
+from .component_container import ComponentContainerMixin, _default_container_exec
 from .component_errors import (
     ComponentError, ComponentNotInstalled, ComponentSpecError,
-    ChecksumMismatch, DownloadError, DownloadTooLarge, InstallCancelled,
     InstallVerificationError, LinkError, PostInstallError,
-    ResourceUnavailable, SizeMismatch, SourceError, UnsupportedInstallType,
-    VariantMismatch, VersionConflict,
+    ResourceUnavailable, UnsupportedInstallType, VariantMismatch, VersionConflict,
 )
-from .component_fetch import default_download, validate_source_url
+from .component_download import ComponentDownloadMixin, report_progress
 from .component_index import ComponentIndex, check_requires, normalize_hardware, variant_matches
 from .component_model import (
     ARCHIVE_TYPES, DOWNLOAD_TYPES, ActiveRef, DEFAULT_DOWNLOAD_TIMEOUT,
     DEFAULT_LOCK_TIMEOUT, DEFAULT_MAX_DOWNLOAD_BYTES, DEFAULT_MAX_ENTRIES,
     DEFAULT_MAX_ENTRY_BYTES, DEFAULT_MAX_EXTRACTED_BYTES, InstallContext, InstallResult,
     PACKAGE_TYPES, ResolvedComponent, RollbackResult, detect_platform, expand_path,
-    is_cancelled, normalize_arch, normalize_platform, raise_if_cancelled,
+    normalize_arch, normalize_platform, raise_if_cancelled,
     split_relative_path, validate_component_id, validate_variant, validate_version,
 )
 from .component_ops import ComponentMaintenanceMixin
 from .component_link import ComponentLinkMixin
+from .component_runtime import (
+    ComponentRuntimeMixin, default_runtime_probe, default_runtime_which,
+)
 from .component_package import (
     ComponentPackageMixin, builtin_post_install, cleanup_created_blobs, place_package,
 )
@@ -55,7 +58,9 @@ def _positive_int(name: str, value: Any) -> int:
     return value
 
 
-class ComponentManager(ComponentMaintenanceMixin, ComponentLinkMixin, ComponentPackageMixin):
+class ComponentManager(ComponentDownloadMixin, ComponentRuntimeMixin,
+                       ComponentContainerMixin, ComponentMaintenanceMixin,
+                       ComponentLinkMixin, ComponentPackageMixin):
     """组件管理内核；所有公开方法线程安全（维护锁跨进程串行化变更）。"""
 
     def __init__(self, root=None, index=None, *, tlh_version=None, hardware=None,
@@ -66,7 +71,9 @@ class ComponentManager(ComponentMaintenanceMixin, ComponentLinkMixin, ComponentP
                  max_extracted_bytes: int = DEFAULT_MAX_EXTRACTED_BYTES,
                  max_entry_bytes: int = DEFAULT_MAX_ENTRY_BYTES,
                  lock_timeout: float = DEFAULT_LOCK_TIMEOUT,
-                 download_timeout: float = DEFAULT_DOWNLOAD_TIMEOUT):
+                 download_timeout: float = DEFAULT_DOWNLOAD_TIMEOUT,
+                 runtime_probe=None, runtime_which=None, runtime_auto: bool = False,
+                 container_which=None, container_exec=None, container_verifier=None):
         from .component_model import default_components_root
 
         self.root = (expand_path(root) if root is not None
@@ -109,6 +116,22 @@ class ComponentManager(ComponentMaintenanceMixin, ComponentLinkMixin, ComponentP
             raise ComponentSpecError("download_timeout 必须是正数")
         self._lock_timeout = float(lock_timeout)
         self._download_timeout = float(download_timeout)
+        if runtime_probe is not None and not callable(runtime_probe):
+            raise ComponentSpecError("runtime_probe 注入必须是可调用对象")
+        if runtime_which is not None and not callable(runtime_which):
+            raise ComponentSpecError("runtime_which 注入必须是可调用对象")
+        if container_which is not None and not callable(container_which):
+            raise ComponentSpecError("container_which 注入必须是可调用对象")
+        if container_exec is not None and not callable(container_exec):
+            raise ComponentSpecError("container_exec 注入必须是可调用对象")
+        if container_verifier is not None and not callable(container_verifier):
+            raise ComponentSpecError("container_verifier 注入必须是可调用对象")
+        self._runtime_probe = runtime_probe or default_runtime_probe
+        self._runtime_which = runtime_which or default_runtime_which
+        self._runtime_auto = bool(runtime_auto)
+        self._container_which_fn = container_which
+        self._container_exec = container_exec or _default_container_exec
+        self._container_verifier = container_verifier
 
     # ---- 锁 / 状态辅助 ----
     @contextmanager
@@ -178,6 +201,7 @@ class ComponentManager(ComponentMaintenanceMixin, ComponentLinkMixin, ComponentP
                                    command=tuple(rec.command))
         command = self._expand_command(rec.command, entry_path,
                                        base if base.is_dir() else base.parent)
+        command = self._runtime_command(self._container_command_for_resolve(rec, command))
         return ResolvedComponent(
             component_id=cid, version=ref.version, variant=ref.variant,
             install_type=rec.install_type, path=base, entry=entry_path,
@@ -214,7 +238,7 @@ class ComponentManager(ComponentMaintenanceMixin, ComponentLinkMixin, ComponentP
 
     # ---- 安装 ----
     def install(self, component_id, version=None, variant=None, *, cancel=None,
-                post_install=None) -> InstallResult:
+                post_install=None, progress=None) -> InstallResult:
         """安装/切换到显式版本与变体；重复调用同目标是幂等的。"""
         cid = validate_component_id(component_id)
         ver = self._select_version(cid, version)
@@ -222,10 +246,8 @@ class ComponentManager(ComponentMaintenanceMixin, ComponentLinkMixin, ComponentP
         spec = self.index.variant(cid, ver, var)
         self._check_variant(spec, cid, ver, var)
         if spec.install_type == "container":
-            raise UnsupportedInstallType(
-                f"组件 {cid} 变体 {var} 是 container：本内核不执行 docker 拉取/启动；"
-                "请由外部容器运行时准备后使用 link-only 或先手工安装",
-                details={"component": cid, "version": ver, "variant": var})
+            return self._install_container(cid, ver, var, spec, cancel=cancel,
+                                           post_install=post_install, progress=progress)
         if spec.install_type == "link-only":
             raise LinkError(
                 f"变体 {var} 是 link-only：必须用 link() 绑定已有的本地路径，不会下载",
@@ -235,12 +257,16 @@ class ComponentManager(ComponentMaintenanceMixin, ComponentLinkMixin, ComponentP
                 f"组件 {cid} 变体 {var} 的 installType={spec.install_type} 不支持",
                 details={"component": cid, "version": ver, "variant": var})
         raise_if_cancelled(cancel)
+        report_progress(progress, "starting", 0, spec.size, component=cid,
+                        version=ver, variant=var)
         new_ref = ActiveRef(ver, var)
         with self._guard([cid]) as state:
             check_requires(spec.requires, tlh_version=self._tlh_version,
                            hardware=self._hardware,
                            active_versions=self._active_versions(state), component_id=cid,
                            version=ver, variant=var)
+            if self._runtime_auto and spec.install_type in PACKAGE_TYPES:
+                self._runtime_command_preflight(spec, cancel, progress)
             comp = state.components.get(cid)
             existing = comp.record(ver, var) if comp is not None else None
             target_dir = self.store.version_dir(cid, ver, var)
@@ -264,6 +290,8 @@ class ComponentManager(ComponentMaintenanceMixin, ComponentLinkMixin, ComponentP
                     target_dir, files=tuple(existing.files), entry=existing.entry,
                     command=tuple(existing.command))
                 if comp is not None and comp.active == new_ref:
+                    report_progress(progress, "done", spec.size, spec.size, component=cid,
+                                    version=ver, variant=var, reused=True)
                     return InstallResult(
                         cid, ver, var, existing.install_type, str(target_dir),
                         str(reuse_entry), bool(existing.verified),
@@ -277,7 +305,10 @@ class ComponentManager(ComponentMaintenanceMixin, ComponentLinkMixin, ComponentP
                 if reuse_dir:
                     record = existing
                 else:
-                    blob_sha, blob_path, blob_created, used_url = self._ensure_blob(spec, cancel, cid)
+                    blob_sha, blob_path, blob_created, used_url = self._ensure_blob(
+                        spec, cancel, cid, progress=progress)
+                    report_progress(progress, "extract", spec.size, spec.size,
+                                    component=cid, version=ver, variant=var)
                     self._place_version(cid, ver, var, spec, blob_path, cancel, created_blobs)
                     created_dir = True
                     record = self._new_record(spec, used_url, blob_sha)
@@ -291,6 +322,8 @@ class ComponentManager(ComponentMaintenanceMixin, ComponentLinkMixin, ComponentP
                     previous=previous_ref, required_files=tuple(record.files),
                     command=tuple(record.command))
                 self._run_post_install(spec, ctx, post_install, cancel)
+                report_progress(progress, "install", spec.size, spec.size,
+                                component=cid, version=ver, variant=var)
                 new_state = copy.deepcopy(state)
                 new_comp = new_state.components.get(cid)
                 if new_comp is None:
@@ -312,6 +345,8 @@ class ComponentManager(ComponentMaintenanceMixin, ComponentLinkMixin, ComponentP
                     "source": dict(record.source), "newDirectory": created_dir,
                     "switched": switched, "previous": old_active.as_dict() if old_active else None,
                 })
+                report_progress(progress, "done", spec.size, spec.size, component=cid,
+                                version=ver, variant=var)
                 return InstallResult(
                     cid, ver, var, record.install_type, str(base), str(entry_path),
                     bool(record.verified), installed=created_dir, reused=reuse_dir,
@@ -342,6 +377,14 @@ class ComponentManager(ComponentMaintenanceMixin, ComponentLinkMixin, ComponentP
             source["cached"] = True
         if spec.mirrors:
             source["mirrors"] = list(spec.mirrors)
+        if getattr(spec, "signature", None):
+            from .component_signature import STATUS_VERIFIED
+            source["signature"] = {"declared": True, "status": STATUS_VERIFIED,
+                                   "algorithm": str(spec.signature.get("algorithm") or ""),
+                                   "keyId": str(spec.signature.get("keyId") or "")}
+        else:
+            source["signature"] = {"declared": False, "status": "unverified",
+                                   "algorithm": "", "keyId": ""}
         deps = [dep.sha256 for dep in getattr(spec, "dependencies", ())]
         return InstalledRecord(
             sha256=spec.sha256, size=spec.size, install_type=spec.install_type,
@@ -381,7 +424,11 @@ class ComponentManager(ComponentMaintenanceMixin, ComponentLinkMixin, ComponentP
 
         declared = max(0, int(spec.size or 0))
         if declared <= 0:
-            download, extracted = self._max_download_bytes, self._max_extracted_bytes
+            if spec.install_type == "container":
+                # 镜像大小安装前未知：用保守估计申请，避免按通用 8 GiB/16 GiB 上限占位。
+                download, extracted = 512 * 1024 ** 2, 1024 ** 3
+            else:
+                download, extracted = self._max_download_bytes, self._max_extracted_bytes
         else:
             download = declared
             extracted = (declared if spec.install_type == "single-binary" else
@@ -399,105 +446,6 @@ class ComponentManager(ComponentMaintenanceMixin, ComponentLinkMixin, ComponentP
                 f"资源准入未通过，组件安装未开始：{exc}",
                 details={"component": component_id, "phase": phase,
                          "ramBytes": ram, "diskBytes": disk}) from exc
-
-    def _fetch_to_part(self, spec, part: Path, url: str, cancel) -> None:
-        limit = self._max_download_bytes
-        if spec.size > limit:
-            raise DownloadTooLarge(
-                f"索引声明的来源大小 {spec.size} 超过下载上限 {limit}；拒绝下载",
-                details={"url": url, "size": spec.size, "limit": limit})
-        if spec.size and spec.size < limit:
-            limit = spec.size
-        raise_if_cancelled(cancel)
-        if self._fetch is not None:
-            try:
-                self._fetch(url, part, max_bytes=limit, cancel=cancel)
-            except ComponentError:
-                raise
-            except Exception as exc:  # noqa: BLE001 - 注入下载器异常转下载错误
-                if is_cancelled(cancel):
-                    raise InstallCancelled("安装已取消") from exc
-                raise DownloadError(
-                    f"下载失败：{url}：{type(exc).__name__}: {exc}",
-                    details={"url": url}) from exc
-        else:
-            default_download(url, part, max_bytes=limit, cancel=cancel, opener=self._opener,
-                             timeout=self._download_timeout)
-        raise_if_cancelled(cancel)
-        if not part.is_file():
-            raise DownloadError(f"下载没有生成临时文件：{url}", details={"url": url})
-        try:
-            size = part.stat().st_size
-        except OSError as exc:
-            raise DownloadError(f"无法读取下载临时文件：{exc}", details={"url": url}) from exc
-        if size > limit:
-            raise DownloadTooLarge(
-                f"下载内容 {size} 字节超过上限 {limit}", details={"url": url})
-        if spec.size and size != spec.size:
-            raise SizeMismatch(
-                f"来源大小校验失败（期望 {spec.size}，实际 {size}）：{url}",
-                details={"url": url, "expected": spec.size, "actual": size})
-
-    def _ensure_blob(self, spec, cancel, component_id: str = "") -> tuple[str, Path, bool, str]:
-        """返回 (sha, blob 路径, 本次是否新建 blob, 实际使用的来源 URL)。"""
-        blob = self.store.blob_path(spec.sha256)
-        if blob.is_file() and not blob.is_symlink():
-            try:
-                same_size = blob.stat().st_size == spec.size
-                if same_size and self.store.sha256_file(blob, cancel=cancel) == spec.sha256:
-                    return spec.sha256, blob, False, ""
-            except InstallCancelled:
-                raise
-            except OSError:
-                pass
-        urls = [spec.url] + [m for m in spec.mirrors if m and m != spec.url]
-        lease = self._resource_lease(spec, "download", component_id)
-        part = self.store.new_part_path()
-        errors: list[dict] = []
-        try:
-            for url in urls:
-                raise_if_cancelled(cancel)
-                try:
-                    part.unlink()
-                except OSError:
-                    pass
-                try:
-                    validate_source_url(url)
-                    self._fetch_to_part(spec, part, url, cancel)
-                    actual = self.store.sha256_file(part, cancel=cancel)
-                    if actual != spec.sha256:
-                        raise ChecksumMismatch(
-                            f"来源 SHA-256 校验失败（期望 {spec.sha256}，实际 {actual}）：{url}",
-                            details={"url": url, "expected": spec.sha256, "actual": actual})
-                    if part.stat().st_size != spec.size:
-                        raise SizeMismatch(f"来源大小校验失败：{url}", details={"url": url})
-                except InstallCancelled:
-                    raise
-                except (ChecksumMismatch, SizeMismatch) as exc:
-                    errors.append({"url": url, "code": exc.code, "error": str(exc)})
-                    if url == urls[-1]: raise
-                except (SourceError, DownloadError) as exc:
-                    errors.append({"url": url, "code": exc.code, "error": str(exc)})
-                    continue
-                try:
-                    blob.parent.mkdir(parents=True, exist_ok=True)
-                    os.replace(part, blob)
-                except OSError as exc:
-                    raise DownloadError(f"无法写入缓存 blob：{exc}", details={"url": url}) from exc
-                return spec.sha256, blob, True, url
-            if errors and all(item["code"] == SourceError.code for item in errors):
-                raise SourceError(
-                    "所有下载来源都不可用：" + "；".join(
-                        f"{e['url']}: {e['error']}" for e in errors),
-                    details={"attempts": errors})
-            raise DownloadError(
-                "所有下载来源都失败：" + "；".join(
-                    f"{e['url']}: {e['error']}" for e in errors),
-                details={"attempts": errors})
-        finally:
-            lease.release()
-            if part.exists():
-                _unlink_best_effort(part)
 
     def _place_version(self, cid: str, version: str, variant: str, spec,
                        blob_path: Path, cancel, created_blobs=None) -> Path:

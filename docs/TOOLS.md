@@ -313,7 +313,7 @@ T1–T4 免询问次数均为 0，且都不计入 54 个能力工具的档位计
 
 - **存储与命名**：`panel/data/custom-tools/<slug>/tool.json`（manifest v1）+ `tool.py`，工具名固定为
   `custom_<slug>`；与内置工具重名、非法名称、符号链接/联接、超限 manifest/代码都会被拒绝。
-- **权限与信任**：`permission` 只允许 `full`（没有只读沙箱档案）；T1–T4 四档免询问都是 0，
+- **权限与信任**：`permission` 只允许 `full`（`sandbox_profile` 是执行隔离档案，不是只读安全承诺）；T1–T4 四档免询问都是 0，
   每次调用都要走审批。TLH `custom` 模式按 `tools_custom` 显式勾选；标准/办公/代码模式需在
   `tools_custom_extra` 显式列出且 `tags` 支持当前模式/档位，未列出时跳过 `origin=user` 自定义工具。
   manifest 另支持可选 `exclusive_group` / `overlaps` 关系元数据；无效或冲突关系会被过滤并暴露
@@ -327,8 +327,11 @@ T1–T4 免询问次数均为 0，且都不计入 54 个能力工具的档位计
   `writes.snapshot=true` 才调用 checkpoints 建快照，**快照失败拒绝执行、不伪报成功**。新建目标、目录、
   越界路径与超限文件不建快照；`trial` 不建快照。执行前后只对声明路径比较指纹，成功且有变化时上报
   `changed`、产物列表与结果中的 `[产物]` 行；失败不报成功产物。未声明路径的任意代码行为不在观察范围。
-  仍然没有只读沙箱档案、内存配额与跨进程锁；任意自定义代码仍是 `full` 权限、四档 0 次免询问并走
-  现有 `run_python` 沙箱。`output_chars` / `timeout_ms` 有上限，内部超时另有安全上限。
+  `sandbox_profile`（默认 `readonly`；有 writes/snapshot 时默认 `workspace`；显式 readonly 与 writes/snapshot 互斥）
+  与 `memory_mb`（128..4096，默认 512）已落地：Windows 只读 AppContainer+Job 内存上限、Linux Landlock/seccomp+
+  RLIMIT_AS（每进程，非 cgroup），能力不足 fail-closed；数据根 `.custom-tools.lock` 跨进程锁（超时 `tool_locked`）；
+  执行结果/审计含 isolation 元数据。仍无 CPU/磁盘配额与 Linux 进程树合计内存，任意代码仍是 `full` 权限、
+  四档 0 次免询问，不能宣传为只读安全。`output_chars` / `timeout_ms` 有上限，内部超时另有安全上限。
 
 ### MCP（`mcp__server__tool`）
 
@@ -356,11 +359,10 @@ T1–T4 免询问次数均为 0，且都不计入 54 个能力工具的档位计
 - **执行与审批**：调用在 `ctl.exec_tool` 经 `core.dynamic_exec` 进入 `mcp_runtime.call_tool`；
   需要审批的调用凭一次性票据放行，Executor 的 `quota_automatic` 路径处理免询问计数。
   MCP 工具 T1–T4 免询问默认 0、`meta=false`（不会自动成为 meta 工具）；每个 server 并发上限默认 1。
-- **能力与边界**：默认不发 `sampling` / `roots` / `elicitation`（server→client 请求默认拒绝）；
+- **能力与边界**：默认不发 `sampling` / `roots` / `elicitation`（server→client 请求默认回 -32601，仅注入处理器并显式声明能力时处理）；
+  `http` 初始化后另开独立 GET 事件流监听通知/请求，断线按退避重连并携带 `Last-Event-ID`，405/4xx 停止；
   空闲退出只清 TLH 启动的本地 stdio 进程树/管道/temp（活跃调用不被杀，下次按需重启）；`http` 带会话 ID
-  时在 `close()` 尽力发送 HTTP DELETE 显式终止会话（405/非 2xx/网络失败忽略，不阻断本地清理）。
-  仍不支持 Streamable HTTP 的独立 GET 服务端监听、断线自动重连/`Last-Event-ID` 与服务端回调
-  （旧版 HTTP+SSE 的 GET endpoint 流程已支持）。凭据由 `SecretStore` 查询函数临时注入
+  时在 `close()` 尽力发送 HTTP DELETE 显式终止会话（405/非 2xx/网络失败忽略，不阻断本地清理；旧版 HTTP+SSE 的 GET endpoint 流程已支持）。凭据由 `SecretStore` 查询函数临时注入
   （见 `docs/CONFIG.md`）。MCP `tool_overrides` 另支持 `exclusive_group`/`overlaps`；冲突/无效引用会被
   过滤并在目录记录 `relation_errors` 暴露，不做运行时互斥调用拦截（见「工具关系」）。
 - **管理 API**：`/api/mcp/list|get|add|update|set-enabled|remove|discover|rediscover|profile-status|profile-support`；

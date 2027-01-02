@@ -169,7 +169,9 @@ class McpRuntime:
                  secret_lookup: Callable[[str], str | None] | None = None,
                  on_stderr: Callable[[str], None] | None = None,
                  audit_file: str | Path | None = None,
-                 max_output_chars: int = DEFAULT_OUTPUT_CHARS):
+                 max_output_chars: int = DEFAULT_OUTPUT_CHARS,
+                 server_request_handler: Callable[[str, Mapping[str, Any]], Any] | None = None,
+                 client_capabilities: Mapping[str, Any] | None = None):
         self.registry = registry
         self._sandbox = sandbox
         self._gate: ConcurrencyGate = gate if gate is not None else LocalConcurrencyGate(1)
@@ -181,6 +183,8 @@ class McpRuntime:
         self._max_output_chars = max(1, int(max_output_chars))
         self._clients: dict[str, tuple[str, Any]] = {}
         self._clients_lock = threading.RLock()
+        self._server_request_handler = server_request_handler
+        self._client_capabilities = dict(client_capabilities or {})
 
     # ---- 配置/状态入口 --------------------------------------------------
     def add(self, raw: Mapping[str, Any]) -> dict:
@@ -451,7 +455,9 @@ class McpRuntime:
                 secret_lookup=self._secret_lookup, on_stderr=self._on_stderr)
         if transport in ("http", "sse"):
             return HttpMcpClient(config, environ=self._environ,
-                                 secret_lookup=self._secret_lookup)
+                                 secret_lookup=self._secret_lookup,
+                                 server_request_handler=self._server_request_handler,
+                                 client_capabilities=self._client_capabilities)
         raise McpTransportUnavailable(f"不支持的 MCP 传输：{transport or '空'}")
 
     def _get_client(self, config: Mapping[str, Any]) -> Any:

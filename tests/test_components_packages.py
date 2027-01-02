@@ -57,7 +57,7 @@ class StaticFetch:
 class DefaultIndexEntriesCase(unittest.TestCase):
     def test_mcp_filesystem_entry_is_complete_and_platform_neutral(self):
         idx = ComponentIndex.from_file(INDEX)
-        self.assertEqual(idx.ids(), ["llama.cpp", "mcp.filesystem", "tlh"])
+        self.assertEqual(idx.ids(), ["llama.cpp", "mcp.episoda", "mcp.filesystem", "tlh"])
         self.assertEqual(set(idx.component("llama.cpp").versions["b13893"].variants),
                          {"win-x64-cpu", "win-x64-vulkan", "linux-x64-cpu"})
         spec = idx.component("mcp.filesystem")

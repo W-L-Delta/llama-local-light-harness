@@ -74,6 +74,7 @@ from .win_api import (
     _profile_sid,
     _read_file,
     _reader_file,
+    _set_job_memory,
     _sid_to_string,
     _string_to_sid,
     _worker_env,
@@ -90,6 +91,11 @@ from .win_cleanup import (
     _merge_summaries,
     _summarize,
     cleanup_all,
+)
+from .win_readonly import (
+    cleanup_profiles as cleanup_readonly_profiles,
+    ensure_profile as ensure_readonly_profile,
+    prepare_temp as prepare_readonly_temp,
 )
 from .win_profiles import (
     RECENT_PROFILE_SECONDS,
@@ -161,7 +167,8 @@ class WindowsBackend:
                                                        delete_alias=True))
                     except Exception as exc:  # noqa: BLE001
                         results.append(_failed_record(rec, exc))
-                return _summarize(results)
+                out = _summarize(results)
+            return _merge_summaries(out, cleanup_readonly_profiles())
         except Exception as exc:  # noqa: BLE001
             out = _empty_summary()
             out["errors"].append(f"cleanup 失败：{type(exc).__name__}: {exc}")
@@ -299,17 +306,25 @@ class WindowsBackend:
         if spec.sandbox_level not in ("L1", "L2", "L3"):
             raise SandboxError(f"Windows 沙箱不支持级别 {spec.sandbox_level}")
         ws = os.path.abspath(spec.workspace)
+        result: dict[str, Any] = {}
+        memory_mb = int(spec.memory_mb or 0)
+        if spec.profile == "readonly":
+            profile = ensure_readonly_profile(ws)
+            tmp = prepare_readonly_temp(ws, profile)
+            self._launch(profile, spec, [], tmp, result, lpac=False,
+                         shell_workspace="", memory_mb=memory_mb)
+            return result
         profile = _ensure_profile(ws)
         caps = list(_NETWORK_CAPS) if spec.sandbox_level == "L1" else []
         tmp = tempfile.mkdtemp(prefix=SANDBOX_TMP_PREFIX, dir=ws)
-        result: dict[str, Any] = {}
         self._launch(profile, spec, caps, tmp, result,
-                     lpac=spec.sandbox_level == "L3", shell_workspace=profile.alias)
+                     lpac=spec.sandbox_level == "L3", shell_workspace=profile.alias,
+                     memory_mb=memory_mb)
         return result
 
     def _launch(self, profile: _Profile, spec: RunSpec, caps: list[str],
                 tmp: str, result: dict[str, Any], *, lpac: bool = False,
-                shell_workspace: str = "") -> None:
+                shell_workspace: str = "", memory_mb: int = 0) -> None:
         # AppContainer 会把 TEMP/LOCALAPPDATA 重定向到 <tmp>\Packages\<profile>\AC；
         # 这个目录由系统按需生成，但 `AC\Temp` 不会自动建。PowerShell 7 启动时
         # 会检查 %TEMP% 是否存在，不存在就打印一条 "specified drive root ... does
@@ -366,6 +381,11 @@ class WindowsBackend:
                 err = ctypes.get_last_error()
                 _kernel32.TerminateProcess(pi.hProcess, 1)
                 raise SandboxError(f"AssignProcessToJobObject 失败：{err}")
+            if memory_mb > 0 and not _set_job_memory(job, memory_mb * 1024 * 1024):
+                err = ctypes.get_last_error()
+                _kernel32.TerminateProcess(pi.hProcess, 1)
+                raise SandboxError(
+                    f"Job Object 内存限制（{memory_mb} MiB）设置失败：{err}")
             if _kernel32.ResumeThread(pi.hThread) == 0xFFFFFFFF:
                 err = ctypes.get_last_error()
                 _kernel32.TerminateJobObject(job, 1)

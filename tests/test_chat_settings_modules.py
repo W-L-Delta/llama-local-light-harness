@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """聊天设置弹窗：四栏模块布局 + 全局默认背景（设置兜底、模型卡覆盖、清除回主题渐变）。"""
 import unittest
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,6 +17,7 @@ TAB_CSS = (ROOT / "panel" / "assets" / "ui" / "settings-tabs.css").read_text(enc
 CHAT_HTML = (ROOT / "web" / "chat.html").read_text(encoding="utf-8")
 CHAT_MAIN = (ROOT / "web" / "assets" / "chat" / "main.js").read_text(encoding="utf-8")
 I18N = (ROOT / "web" / "assets" / "chat" / "i18n.js").read_text(encoding="utf-8")
+TOOLTIP = (ROOT / "web" / "assets" / "chat" / "tooltip.js").read_text(encoding="utf-8")
 
 
 def module(cid: str, next_id: str | None) -> str:
@@ -127,6 +129,46 @@ class GlobalBackgroundTest(unittest.TestCase):
                     "背景图已更新", "已清除背景图",
                     "全局默认聊天背景；模型卡单独设置的背景优先，未设置时用这里的兜底图。"):
             self.assertIn(f'"{key}":', I18N, key)
+
+
+class ChatHelpPinTest(unittest.TestCase):
+    """聊天设置问号圆框：可点击/键盘固定、再次点击/点外部/Esc 收起，且不误关设置弹窗。"""
+
+    def test_every_help_dot_is_a_keyboard_button(self):
+        spans = re.findall(r'<span class="help-dot"[^>]*>', EV)
+        self.assertGreaterEqual(len(spans), 12)
+        self.assertIn("const HD = ", EV)
+        self.assertIn('role="button"', EV)
+        self.assertIn('tabindex="0"', EV)
+        self.assertIn('aria-expanded="false"', EV)
+        self.assertIn("data-i18n-' + 'aria-label=\"' + I18N.t(\"说明\")", EV)
+        for tag in spans:
+            self.assertIn("${HD}", tag, f"问号圆框应共用 HD 属性：{tag[:80]}")
+            self.assertIn('title="', tag)
+            self.assertIn('data-i18n-title="', tag)
+
+    def test_help_pin_styles_and_translation_exist(self):
+        self.assertIn('.help-dot:hover, .help-dot[aria-expanded="true"]', TAB_CSS)
+        self.assertIn(".help-dot:focus-visible {", TAB_CSS)
+        self.assertIn("cursor: pointer;", TAB_CSS)
+        self.assertIn('"说明": "Help",', I18N)
+
+    def test_tooltip_pins_and_escaped_from_settings_dialog(self):
+        self.assertIn("function togglePinned(el)", TOOLTIP)
+        self.assertIn("function hideTooltip(all)", TOOLTIP)
+        self.assertIn("if (all !== true) return;", TOOLTIP)
+        self.assertIn('closest(".help-dot")', TOOLTIP)
+        self.assertIn('document.addEventListener("click", (e) => {', TOOLTIP)
+        self.assertIn('e.key === "Escape"', TOOLTIP)
+        self.assertIn('e.key !== "Enter" && e.key !== " "', TOOLTIP)
+        self.assertIn("e.stopPropagation();", TOOLTIP)
+        self.assertIn("window.hideTooltip = hideTooltip;", TOOLTIP)
+        # 设置弹窗关闭时连固定说明一起收起，避免浮层遗留在页面上。
+        start = EV.index("const setClose = () => {")
+        close_block = EV[start:EV.index("// Esc 关闭设置弹窗", start)]
+        self.assertIn("window.hideTooltip?.(true);", close_block)
+        self.assertLess(close_block.index("hideTooltip"),
+                        close_block.index('setMask.style.display = "none";'))
 
 
 if __name__ == "__main__":

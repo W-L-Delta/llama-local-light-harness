@@ -35,6 +35,8 @@ PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY = 0x0002000F
 PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT = 0x00000001
 WAIT_TIMEOUT = 0x00000102
 JOB_OBJECT_LIMIT_ACTIVE_PROCESS = 0x00000008
+JOB_OBJECT_LIMIT_PROCESS_MEMORY = 0x00000100
+JOB_OBJECT_LIMIT_JOB_MEMORY = 0x00000200
 JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
 JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
 ACTIVE_PROCESS_LIMIT = 64
@@ -420,6 +422,27 @@ def _create_job() -> Any:
         _close_handle(job)
         return None
     return job
+
+
+def _set_job_memory(job: Any, memory_bytes: int) -> bool:
+    """给已创建/已分配进程的 Job 加内存上限。
+
+    AppContainer 进程不能直接加入带内存限制的 Job（AssignProcessToJobObject 返回 87），
+    因此先按原限制建 Job 并分配（进程仍是 CREATE_SUSPENDED），再在恢复线程前补上
+    每进程/整作业内存上限；设置失败由调用方终止进程并 fail-closed。
+    """
+    if not job or not memory_bytes or memory_bytes <= 0:
+        return False
+    info = _JOBOBJECT_EXTENDED_LIMIT_INFORMATION()
+    info.BasicLimitInformation.LimitFlags = (
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_ACTIVE_PROCESS
+        | JOB_OBJECT_LIMIT_PROCESS_MEMORY | JOB_OBJECT_LIMIT_JOB_MEMORY)
+    info.BasicLimitInformation.ActiveProcessLimit = ACTIVE_PROCESS_LIMIT
+    info.ProcessMemoryLimit = int(memory_bytes)
+    info.JobMemoryLimit = int(memory_bytes)
+    return bool(_kernel32.SetInformationJobObject(
+        job, JOB_OBJECT_EXTENDED_LIMIT_INFORMATION,
+        ctypes.byref(info), ctypes.sizeof(info)))
 
 
 def _worker_env(tmp: str) -> dict[str, str]:

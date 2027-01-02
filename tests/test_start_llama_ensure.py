@@ -78,6 +78,15 @@ if [ -n "$FAKE_HEALTH_FILE" ]; then : > "$FAKE_HEALTH_FILE"; fi
 sleep 0.2
 """
 
+LEASE_HELPER = r"""
+import sys
+action = sys.argv[1] if len(sys.argv) > 1 else ""
+if action == "acquire":
+    print("test-lease")
+elif action == "release":
+    print('{"ok": true}')
+"""
+
 # 测试入口：把假命令目录放到 PATH 最前面再跑被测算例。
 # 必须这样做：Git Bash/MSYS 启动时会把 /ucrt64/bin、/usr/bin 插到 Windows PATH 前面，
 # 直接把假目录拼进 PATH 会被真 curl / systemctl 盖住。
@@ -153,6 +162,8 @@ class EnsureDelegatesToSystemdTest(unittest.TestCase):
         self.health = self.tmp / "health.ok"
         self.systemctl_log = self.tmp / "systemctl.log"
         self.server_log = self.tmp / "server.log"
+        self.lease_helper = self.tmp / "lease_helper.py"
+        self.lease_helper.write_text(LEASE_HELPER, encoding="utf-8")
 
     # ---------------------------------------------------------------- 工具
     def _run(self, *, unit_installed=True, unit_file_state="enabled",
@@ -184,6 +195,7 @@ class EnsureDelegatesToSystemdTest(unittest.TestCase):
             "FAKE_UNIT_FILE_STATE": unit_file_state,
             "FAKE_START_RC": str(start_rc),
             "FAKE_START_HEALTH": "1" if start_health else "0",
+            "TLH_MODEL_LEASE_HELPER": str(self.lease_helper),
         })
         if wait_timeout is not None:
             env["LLAMA_WAIT_READY_TIMEOUT"] = str(wait_timeout)
