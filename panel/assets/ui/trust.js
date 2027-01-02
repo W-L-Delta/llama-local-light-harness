@@ -285,6 +285,7 @@
     }
     renderTierSection(m);
     if (typeof renderToolSurface === "function") renderToolSurface(m);
+    if (typeof renderOrchestration === "function") renderOrchestration(m);
     const roundsEl = $("#maxRounds");
     if (roundsEl && document.activeElement !== roundsEl) {
       const r = Number(m.max_rounds);
@@ -309,6 +310,9 @@
     trustSyncSelects();
     renderTrustAuto(m.role, m);
     refreshModelHarnessSummary();
+    if (typeof renderOrchestrationStatus === "function") {
+      renderOrchestrationStatus(state.data && state.data.orchestration);
+    }
   }
 
   async function renderTrustAuto(role, m) {

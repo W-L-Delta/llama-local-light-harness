@@ -46,11 +46,27 @@ CDP 起不来时自动 skip，耗时与机器有关），第五条由 `tests/tes
   `confirm/decide`、`confirm/grant`、`confirm/revoke` 与 `GET /api/tools/approval?conv=`。
 - **审计**：`panel/data/approval.log`（审批事件）与 `panel/data/shell-audit.log`（shell 记录）；
   shell / 删除 / 工作区外写执行前必须先落审计，写不进去就拒绝执行。
-- **工具变更提醒**：签名 `conv.toolsSig` 含权限、排序后的工具名、信任档与免询问次数；
+- **工具变更提醒**：签名 `conv.toolsSig` 含权限、排序后的工具名、信任档与免询问次数，以及内置目录 `CATALOG_VERSION` 与自定义工具/MCP 清单的版本摘要；
   首次只记录；之后只有工具集合增删/变化（含权限或工具等级导致）才在变化当轮提醒并重置本会话
   「同类已问过」。提醒只列新增/移除工具，不再写内部权限标签；只改信任/限额不会生成文案；
   旧 delta 不再每轮重复（当前 tools schema 才是权威），`conv.toolsNotice` 只留记录；`perm_changed`
   展示分隔见聊天页。提示/提醒语言跟随请求 `lang`。
+
+## P0 控制面验收（2027-01-01）
+
+本轮 P0 的定向单测入口如下（本轮文档改动未跑全量；下列为代码已有覆盖，不代表完整回归）：
+
+- **工具目录/关系/五维**：`tests/test_tool_docs.py`（54+recall、档位 11/20/54）、`test_tool_relations.py`、`test_tool_card.py`、`test_office_wiring.py`。核对 `len(tools.TOOLS)==55`、`TOOLS` 中只有 `search_text` 而没有 `grep`/`search_codebase`；用途包计数 standard 8/20/33、office 6/17/29、code 8/17/37。
+- **事件 v2**：`tests/test_agent_events_v2.py`、`test_agent_events.py`、`test_agent_loop_v2.py`；检查每轮 `model.usage`、信封 `proto/seq/turn_id/agent_id`、未知事件忽略与 `guard_stop`/`budget_exhausted` 终止、`http_support.terminal_events` / `runs._fallback_terminal` 信封。
+- **上下文账本**：`tests/test_context_ledger.py`、`test_loop_context_ledger.py`、`test_executor_context_ledger.py`、`test_runtime_context.py`；核对实际 `n_ctx` 优先 `/props.default_generation_settings.n_ctx`、工具可见预算、`meta.context`、图片保留最近 2 张。自动摘要仍是旧阈值触发。
+- **守卫/重试**：`tests/test_loop_retry.py`、`test_agent_progress.py`；核对 `ToolOutcome.changed/effect_hash/meta`、`plan_progress` 接入、软提醒/硬停止事件、只读瞬时失败重试一次 300ms。
+- **编排**：`tests/test_agent_orchestration_wiring.py`、`test_orchestration_state.py`、`test_console_orchestration_ui.py`；核对 `linear/plan_execute/manager_worker`、计划持久化/恢复、`update_plan`/`spawn_agent`、共享预算/账本、worker 只读/串行/最多 4/超时取消；`GET /api/state.orchestration` 有摘要；控制台可设置策略并显示只读摘要；聊天页可折叠展示计划/worker/资源事件（`agent-render.js` / `agent-status.js`；`tests/js/agent_render.test.cjs`、`test_agent_events_v2.py` 等覆盖）。完整独立计划/worker 面板与中断后续跑仍未实现。
+- **资源治理**：`tests/test_resource_governor.py`、`test_resource_runtime.py`、`test_resource_integration.py`、`test_resource_config.py`、`test_resource_bytes.py`、`test_resource_background_scheduler.py`；核对 `read/network/exec/heavy/background/storage` 池、`resource_*` 配置键、后台任务/定时命令的 `background` 租约、`download_file`/组件安装的 `storage` 字节准入、等待不计 `active_ms`、`resource.queued/granted`、`GET /api/state.resources.config`。模型加载/重载、Office 导出、大归档工具等尚未逐项接字节准入；无全局容量配置 UI。
+- **动态来源**：`tests/test_custom_tools_store.py`、`test_custom_tools_schema.py`、`test_custom_tools_exec.py`、`test_dynamic_sources.py`、`test_dynamic_ctl.py`、`test_dynamic_exec.py`、`test_mcp_registry.py`、`test_mcp_runtime.py`、`test_mcp_api.py`、`test_mcp_ui.py`、`test_mcp_sandbox.py`；核对自定义工具 `custom_` 命名/默认 0/full+沙箱、面板不 import/exec、标准/办公/代码跳过 `origin=user` 自定义工具（只有 `custom` 模式按 `tools_custom` 显式勾选）、自定义 manifest/MCP `tool_overrides` 关系元数据过滤并暴露 `relation_errors`、MCP 本地 `read`/`write` 需有效 `workspace_roots` 且由平台沙箱承载（Windows 真实验证，Linux 仅策略/过滤器单测）、平台/内核不支持时 fail-closed、SSE 拒绝、默认不发 sampling/roots/elicitation、工具需显式发现并勾选。
+- **组件**：`tests/test_components.py`、`test_components_operations.py`、`test_components_support.py`、`test_component_index_default.py`、`test_update_assistant.py`、`test_update_assistant_plan.py`；核对索引 b13893 三变体与 SHA-256、安装/回滚/pin/link-only、container/node-package/python-package 只解压不运行、无验签/断点续传/取消 UI；TLH 更新助手只生成计划/脚本、未接 API/UI、真实 TLH 退出未验收；TLH 自身与 MCP server 组件索引条目未补齐。
+- **配置/凭据**：`tests/test_config_schema.py`、`test_config_migrate_api.py`、`test_secrets_store.py`、`test_secrets_api.py`；核对 schema v2 迁移映射、`/api/config/migrate` 默认 dry-run/`apply=true` 备份写入、`/api/secrets/list` 只回名称、DPAPI/0600。没有自动迁移 UI。
+
+手工核对（不改变数据或只在临时配置目录执行）：`GET /api/state.orchestration` / `GET /api/state.resources` 的初始结构与 `resources.config`；`POST /api/config/migrate {}` 的 dry-run 计划；`POST /api/secrets/list {}` 不回显值；控制台「Agent 编排」策略区与只读摘要、聊天页执行动态。`apply=true` 的迁移、组件安装、MCP 沙箱 server 的发现/调用应在临时数据目录或明确备份后验证；MCP 本地 `read`/`write` 需要先在 server 配置中给出有效 `workspace_roots`。
 
 ## golden 基线
 

@@ -84,11 +84,23 @@ def chat_cfg(values: dict) -> dict:
 def tools_state() -> dict:
     values = parse_conf()
     local_tools.set_web_config(web_cfg(values))
+    try:
+        from tools_extra2_net import parse_ports, set_allowed_ports
+        http_ports = parse_ports(cfg_get(values, "tools", "http_local_allowed_ports", ""))
+        set_allowed_ports(http_ports)
+    except Exception:  # noqa: BLE001 - 非法配置按关闭处理（fail-closed），不把 /api/tools 打挂
+        http_ports = ()
     level = cfg_get(values, "tools", "level", "off").strip().lower()
     if level not in local_tools.LEVELS:
         level = "off"
     workspace = cfg_get(values, "tools", "workspace", "") or str(ROOT / "workspace")
     workspace, workspace_note = normalize_workspace(workspace, ROOT, IS_WIN)
+    dynamic = []
+    try:
+        from core import source_runtime
+        dynamic = source_runtime.external_records()
+    except Exception:  # noqa: BLE001 - 动态工具坏了不影响内置工具面
+        dynamic = []
     return {
         "level": level,
         "web": web_cfg(parse_conf()),
@@ -100,6 +112,7 @@ def tools_state() -> dict:
         ],
         "workspace": workspace,
         "workspace_note": workspace_note,
-        "tools": local_tools.catalog(level),
+        "tools": local_tools.catalog(level) + dynamic,
         "tiers": local_tools.tier_catalog(),
+        "http_local_allowed_ports": list(http_ports),
     }

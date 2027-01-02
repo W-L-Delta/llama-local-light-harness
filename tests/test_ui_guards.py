@@ -228,8 +228,9 @@ class InterruptedTurnTest(unittest.TestCase):
     def test_stop_saves_partial_and_marks_user(self):
         # 阶段 4：中断落库在服务端（loop 写占位 + sessions 标记提问）
         loop = (ROOT / "panel" / "agent" / "loop.py").read_text(encoding="utf-8")
-        self.assertIn("def _abort_message(", loop)
-        self.assertIn("\"interrupted\": True", loop)
+        finalize = (ROOT / "panel" / "agent" / "loop_finalize.py").read_text(encoding="utf-8")
+        self.assertIn("def _abort_message(", finalize)
+        self.assertIn("\"interrupted\": True", finalize)
         sessions = (ROOT / "panel" / "agent" / "sessions.py").read_text(encoding="utf-8")
         self.assertIn("def mark_last_user_interrupted(", sessions)
 
@@ -594,7 +595,6 @@ class ShellMenuOrderTest(unittest.TestCase):
         self.assertEqual(order, sorted(order),
                          "Windows 菜单顺序应与 GTK 工具栏一致：刷新 / 聊天 / 控制台 / 浮出")
         self.assertNotIn("ToolStripSeparator", main)
-
 
 if __name__ == "__main__":
     unittest.main()

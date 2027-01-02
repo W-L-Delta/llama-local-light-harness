@@ -18,6 +18,8 @@
       turnId: String(raw && raw.turn_id || ""),
       model: String(raw && raw.model || ""),
       startedAt: Number(raw && raw.started_at) || 0,
+      // 服务端描述给了 since_seq 就带进 attach；没有时由 agentSend/agent-client 回退 since 计数
+      sinceSeq: Math.max(0, Number(raw && (raw.since_seq || raw.sinceSeq)) || 0),
       remote: true, ctrl: null, follow: true,
     };
   }
@@ -44,13 +46,15 @@
     runsRemote.delete(cid);
     runsAttaching.add(cid);
     try {
-      trimPersistedTurnTail(cid);
+      if (!Math.max(0, Number(entry && entry.sinceSeq) || 0)) trimPersistedTurnTail(cid);
       const ok = await window.agentSend({ attach: entry });
       if (!ok && !(window.localStreamForConv && window.localStreamForConv(cid))) {
+        entry.sinceSeq = 0;   // 未接上：下次从头重放，和裁掉的已落库尾部保持一致
         runsRemote.set(cid, entry);
       }
       return !!ok;
     } catch (e) {
+      entry.sinceSeq = 0;     // 流中途失败：保留的 DOM 已裁过，下次从 0 重放避免丢事件
       if (!(window.localStreamForConv && window.localStreamForConv(cid))) runsRemote.set(cid, entry);
       return false;
     } finally {

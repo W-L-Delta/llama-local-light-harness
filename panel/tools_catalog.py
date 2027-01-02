@@ -10,12 +10,19 @@
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 
 from core.platform import IS_WIN
 from core.tool_parallel import catalog_parallel_attr
-from core.tool_surface import MODE_CODE, MODE_OFFICE, MODE_STANDARD, SOURCE_TLH
+from core.tool_relations import exclusive_group_of, overlaps_for
+from core.tool_surface import SOURCE_TLH
 from tools_catalog_extra import EXTRA_DESC_EN, EXTRA_TOOL_KINDS, EXTRA_TOOLS
+from tools_catalog_new import (NEW_DESC_EN, NEW_TOOL_KINDS, NEW_TOOLS,
+                               TOOL_TAGS)
+from tools_catalog_office import (OFFICE_DESC_EN, OFFICE_TOOLS,
+                                  OFFICE_TOOL_KINDS, OFFICE_TOOL_TAGS)
 
 LEVELS = {"off": 0, "read": 1, "write": 2, "full": 3}
 CREATE_NO_WINDOW = 0x08000000 if os.name == "nt" else 0   # POSIX 下传非 0 会 ValueError
@@ -28,7 +35,7 @@ SHELL_HEAD, SHELL_TAIL = 80, 40     # shell 输出只留头 80 行 + 尾 40 行�
 # 工具分类的唯一来源（审计 S1/Q3）：`/api/tools` 的 catalog 直接下发 kind，
 # 前端不再自己维护一份映射（两份映射漂移过：approval 与 tools-policy 各改一半）。
 TOOL_KIND = {
-    "list_dir": "read", "read_file": "read", "glob": "read", "grep": "read",
+    "list_dir": "read", "read_file": "read", "glob": "read",
     "write_file": "write", "edit_file": "write", "delete_file": "delete",
     "move_file": "move", "apply_patch": "write",
     "web_search": "web", "web_fetch": "web", "http_request": "http",
@@ -40,6 +47,10 @@ TOOL_KIND = {
     "recall_context": "read",
 }
 TOOL_KIND.update(EXTRA_TOOL_KINDS)
+TOOL_KIND.update(NEW_TOOL_KINDS)
+TOOL_KIND.update(OFFICE_TOOL_KINDS)
+# Office / PDF 10 个工具的用途标签（独立模块保持 tools_catalog_new <600 行）。
+TOOL_TAGS.update(OFFICE_TOOL_TAGS)
 
 # name, required level, approval, description, JSON schema
 TOOLS = [
@@ -76,21 +87,6 @@ TOOLS = [
         "params": {
             "type": "object",
             "properties": {"pattern": {"type": "string"}, "path": {"type": "string"}},
-            "required": ["pattern"],
-        },
-    },
-    {
-        "name": "grep",
-        "level": "read",
-        "approval": False,
-        "desc": "在文件内容里做正则搜索，返回命中的行（正则匹配有 5 秒硬超时，防灾难性回溯；复杂正则先用普通关键字）",
-        "params": {
-            "type": "object",
-            "properties": {
-                "pattern": {"type": "string"},
-                "path": {"type": "string", "description": "搜索起点，默认工作区根"},
-                "include": {"type": "string", "description": "文件名过滤，例如 *.py"},
-            },
             "required": ["pattern"],
         },
     },
@@ -350,6 +346,8 @@ TOOLS = [
         },
     },
     *EXTRA_TOOLS,
+    *NEW_TOOLS,
+    *OFFICE_TOOLS,
     {
         "name": "recall_context",
         "level": "read",
@@ -392,8 +390,8 @@ _TIER1 = (
     "list_checkpoints", "undo",
 )
 _TIER2_EXTRA = (
-    "glob", "grep", "move_file", "delete_file", "system_info",
-    "download_file", "search_codebase", "run_tests", "diff_view", "env_info",
+    "glob", "search_text", "move_file", "delete_file", "system_info",
+    "download_file", "run_tests", "diff_view", "env_info",
 )
 TIER_TOOLS = {
     "tier1": frozenset(_TIER1),
@@ -402,46 +400,15 @@ TIER_TOOLS = {
     "tier3": frozenset(BY_NAME) - META_TOOLS,
 }
 
-# 五维用途标签：mode → 最低能力档（1..3），对齐系统重构设计 §4/§5。
-# 只覆盖现有目录里能对应上的工具；设计新增但尚未实现的工具不列。旧 ``grep``
-# 待与 ``search_codebase`` 合并为 ``search_text``，暂不进入新卡内置模式面，
-# 只保留在旧卡兼容面（custom_tools 勾选）里。``search_codebase`` 暂代
-# ``search_text`` 的位置，语义映射记录在 docs/CONFIG.md。
-TOOL_TAGS = {
-    "list_dir": {MODE_STANDARD: 1, MODE_OFFICE: 1, MODE_CODE: 1},
-    "read_file": {MODE_STANDARD: 1, MODE_OFFICE: 1, MODE_CODE: 1},
-    "write_file": {MODE_STANDARD: 1, MODE_OFFICE: 1, MODE_CODE: 1},
-    "edit_file": {MODE_STANDARD: 2, MODE_OFFICE: 2, MODE_CODE: 1},
-    "apply_patch": {MODE_STANDARD: 3, MODE_CODE: 2},
-    "delete_file": {MODE_STANDARD: 3, MODE_OFFICE: 3, MODE_CODE: 3},
-    "move_file": {MODE_STANDARD: 3, MODE_OFFICE: 3, MODE_CODE: 2},
-    "glob": {MODE_STANDARD: 2, MODE_OFFICE: 2, MODE_CODE: 2},
-    "search_codebase": {MODE_STANDARD: 2, MODE_OFFICE: 2, MODE_CODE: 2},
-    "list_checkpoints": {MODE_STANDARD: 2, MODE_OFFICE: 2, MODE_CODE: 1},
-    "undo": {MODE_STANDARD: 2, MODE_OFFICE: 2, MODE_CODE: 1},
-    "diff_view": {MODE_STANDARD: 3, MODE_OFFICE: 3, MODE_CODE: 3},
-    "template": {MODE_CODE: 3},
-    "run_command": {MODE_STANDARD: 3, MODE_CODE: 1},
-    "run_python": {MODE_STANDARD: 3, MODE_CODE: 3},
-    "run_tests": {MODE_CODE: 2},
-    "run_in_background": {MODE_CODE: 3},
-    "read_output": {MODE_CODE: 3},
-    "stop_background": {MODE_CODE: 3},
-    "list_jobs": {MODE_CODE: 3},
-    "env_info": {MODE_CODE: 3},
-    "watch": {MODE_CODE: 3},
-    "web_search": {MODE_STANDARD: 1, MODE_OFFICE: 2, MODE_CODE: 3},
-    "web_fetch": {MODE_STANDARD: 1, MODE_OFFICE: 2, MODE_CODE: 3},
-    "download_file": {MODE_STANDARD: 2},
-    "http_request": {MODE_STANDARD: 3, MODE_CODE: 3},
-    "view_image": {MODE_STANDARD: 1, MODE_OFFICE: 2, MODE_CODE: 3},
-    "ask_user": {MODE_STANDARD: 1, MODE_OFFICE: 1, MODE_CODE: 1},
-    "todo_write": {MODE_STANDARD: 2, MODE_CODE: 2},
-    "notify": {MODE_STANDARD: 3},
-    "schedule": {MODE_STANDARD: 3},
-    "get_time": {MODE_STANDARD: 1},
-    "system_info": {MODE_STANDARD: 2},
-}
+# 旧名只做执行侧兼容别名（tools.run / ctl.exec_tool 入口统一映射到 search_text）；
+# 它们不在 TOOLS / 目录 / 新卡自定义清单里，TOOL_TAGS 也没有旧名。
+LEGACY_TOOL_ALIASES = {"grep": "search_text", "search_codebase": "search_text"}
+
+
+def canonical_tool_name(name: str) -> str:
+    """把旧工具名映射到目录里的规范名；未知名字原样返回。"""
+    text = str(name or "").strip()
+    return LEGACY_TOOL_ALIASES.get(text, text)
 
 
 def surface_records() -> list[dict]:
@@ -454,6 +421,8 @@ def surface_records() -> list[dict]:
             "level": t["level"],
             "meta": bool(t.get("meta")),
             "parallel": catalog_parallel_attr(t["name"]),
+            "exclusive_group": exclusive_group_of(t["name"]),
+            "overlaps": overlaps_for(t["name"]),
         }
         tags = TOOL_TAGS.get(t["name"])
         if tags:
@@ -471,7 +440,13 @@ def normalize_custom_tools(raw) -> tuple[str, ...]:
     else:
         parts = []
     wanted = {str(x or "").strip() for x in parts if str(x or "").strip()}
-    return tuple(t["name"] for t in TOOLS if t["name"] in wanted and not t.get("meta"))
+    # 目录内工具按目录顺序；动态来源（我的工具）的名字不在静态 TOOLS 里，
+    # 但要保留给工具面解析去和已经加载的目录记录求交；未知名字不会凭空可见。
+    out = [t["name"] for t in TOOLS if t["name"] in wanted and not t.get("meta")]
+    out.extend(sorted(x for x in wanted
+                      if x.startswith("custom_")
+                      and x not in {t["name"] for t in TOOLS}))
+    return tuple(out)
 
 
 def tier_tool_names(tier: str, custom=()) -> tuple[str, ...]:
@@ -522,7 +497,6 @@ DESC_EN = {
     "list_dir": "List a directory",
     "read_file": "Read a text file with line numbers (offset/limit supported)",
     "glob": "Find files by glob pattern",
-    "grep": "Search file contents by regex (5-second hard timeout against catastrophic backtracking; use plain keywords for complex patterns)",
     "todo_write": "Per-conversation checklist (set/list); not written to the workspace",
     "write_file": "Write a file (overwrite, or append with append=true); returns lines and bytes",
     "edit_file": "Replace a snippet in a file",
@@ -549,6 +523,8 @@ DESC_EN = {
                        "a ref is readable only in the conversation that owns it."),
 }
 DESC_EN.update(EXTRA_DESC_EN)
+DESC_EN.update(NEW_DESC_EN)
+DESC_EN.update(OFFICE_DESC_EN)
 
 
 def level_of(name: str) -> int:
@@ -589,6 +565,8 @@ def catalog(level: str) -> list[dict]:
         "source": SOURCE_TLH,
         "tags": dict(TOOL_TAGS.get(t["name"]) or {}),
         "parallel": catalog_parallel_attr(t["name"]),
+        "exclusive_group": exclusive_group_of(t["name"]),
+        "overlaps": overlaps_for(t["name"]),
         "kind": TOOL_KIND.get(t["name"], "other"),
         "level": t["level"],
         "approval": t["approval"],
@@ -598,3 +576,21 @@ def catalog(level: str) -> list[dict]:
         "meta": bool(t.get("meta")),
         "enabled": _tool_available(t) and level_of(t["level"]) <= cur,
     } for t in TOOLS]
+
+
+def _catalog_version() -> str:
+    data = []
+    for t in TOOLS:
+        data.append({
+            "name": t["name"], "level": t["level"], "approval": bool(t["approval"]),
+            "params": t["params"], "tags": TOOL_TAGS.get(t["name"]) or {},
+            "kind": TOOL_KIND.get(t["name"], "other"),
+            "parallel": catalog_parallel_attr(t["name"]),
+            "exclusive_group": exclusive_group_of(t["name"]),
+            "overlaps": overlaps_for(t["name"]),
+        })
+    raw = json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
+
+
+CATALOG_VERSION = _catalog_version()

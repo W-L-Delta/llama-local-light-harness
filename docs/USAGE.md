@@ -30,8 +30,8 @@
 - **新工具（2026-12-23，能力工具 23 → 34）**：
   - `download_file`：让模型把公网 http(s) 文件下到工作区（只 GET、无自定义 header/Cookie/登录；SSRF 防护同 `web_fetch`，流式写盘不进上下文；默认单次 50MB，硬上限在控制台右栏「harness 功能（全局）」→「下载大小上限（全局）」改，默认 512MB、可设 1–4096；目标已存在默认拒绝，`overwrite=true` 才原子覆盖；返回路径/字节/SHA256）。控制台保存后下一条消息生效。
   - `list_checkpoints` / `undo`：`write_file`、`edit_file`、`apply_patch`、`delete_file`、`move_file` 改文件前自动留快照（每会话 20 份、14 天）；`list_checkpoints` 只读列出，`undo`（需批准）只还原快照里原本已存在的文件，**不删除快照后新建的文件**。
-  - `search_codebase`（增强 grep：多关键词按空白拆词且**同一行全部命中**、上下文、相关度排序，无 embedding）、`diff_view`（补丁/两文件只读 diff 预览）、`env_info`（python/node/git 等版本探测）、`run_tests`（自动识别 pytest/unittest/npm/cargo/go 或显式命令，沙箱内跑并返回结构化 pass/fail，需批准）、`watch`（最多等 30s，只看**调用期间**发生的文件变更，不回看之前已改的；要观察自己触发的改动需后台并发写）、`template`（本地模板 python-cli/python-lib/static-web 生成，需批准，目标非空拒绝）、`notify`（应用内 toast + 系统通知，限频）、`schedule`（登记定时固定命令：add 每次必须你确认，之后只执行原样命令、不再弹审批；`interval_sec` 30–86400 秒；列表/暂停/恢复/删除）。
-  - 档位：档 1 加 `list_checkpoints`、`undo`（11 个）；档 2 再加 `download_file`、`search_codebase`、`run_tests`、`diff_view`、`env_info`（21 个）；档 3 全部 34 个（`watch`、`template`、`notify`、`schedule` 仅档 3 / 自定义）。次数/权限/审批见 `docs/TOOLS.md` 的「新工具」表和 `docs/CONFIG.md`。
+  - `search_text`（合并旧 `grep` + `search_codebase`：多关键词按空白拆词且**同一行全部命中**、上下文、相关度排序，无 embedding；旧名只保留执行侧兼容别名）、`diff_view`（补丁/两文件只读 diff 预览）、`env_info`（python/node/git 等版本探测）、`run_tests`（自动识别 pytest/unittest/npm/cargo/go 或显式命令，沙箱内跑并返回结构化 pass/fail，需批准）、`watch`（最多等 30s，只看**调用期间**发生的文件变更，不回看之前已改的；要观察自己触发的改动需后台并发写）、`template`（本地模板 python-cli/python-lib/static-web 生成，需批准，目标非空拒绝）、`notify`（应用内 toast + 系统通知，限频）、`schedule`（登记定时固定命令：add 每次必须你确认，之后只执行原样命令、不再弹审批；`interval_sec` 30–86400 秒；列表/暂停/恢复/删除）。
+  - 档位：档 1 加 `list_checkpoints`、`undo`（11 个）；档 2 为 20 个（`search_text` 已取代 `search_codebase`，旧 `grep` 不再在档位清单）；档 3 全部 54 个（`watch`、`template`、`notify`、`schedule` 等仅档 3 / 自定义）。新五维用途包（含 Office/PDF 与 Git、截图等）标准 8/20/33、办公 6/17/29、代码 8/17/37。次数/权限/审批见 `docs/TOOLS.md` 和 `docs/CONFIG.md`。
 - 模型下拉列出**所有配置过的模型**：已载入的可以直接切；未载入的会提示先去控制台切换
 - 会话与模型绑定：同一会话换模型会弹确认
 - 主题：每个模型卡单独配主题色 / 强调色 / 聊天背景 / 头像；没配就跟随设置里的「默认主题色 / 默认强调色」（默认白 + 蓝）与「全局默认聊天背景」。背景优先级为模型卡背景 > 设置里的全局默认背景 > 主题渐变。自定义背景图在**有内容的**对话区四边会用当前主题色（`--bg0`）向透明羽化约 5–8%（左右 7%、上 5%、下 8%；欢迎空态不羽化，有第一条消息后 0.9 秒淡入），避免图片与主题色/顶栏硬切；无背景图时这层羽化不显示。有背景图时聊天区文字会按图片平均亮度自动切深/浅字；字周围加一圈淡淡的对比色轮廓（深底浅字→暗轮廓，浅底深字→亮轮廓；多向 text-shadow + 轻微柔光）突出字，不给文字垫底色块，也不改气泡透明效果。设置里有「**背景图文字加淡轮廓**」开关（**默认不勾选**）；勾选后才给文字加轮廓，不勾选时仍按背景明暗自动切黑/白字。设置弹窗里的勾选项都显示为拨动开关（原生 checkbox，行为和保存不变）。代码块、行内代码、思考框、表头、审批参数、消息底栏的复制/删除按钮等本来不透明的块仍用主题原字色/原配色，轮廓已去掉
@@ -95,26 +95,34 @@ Tab 焦点圈，关闭后焦点回到触发入口。打开时显示加载骨架�
 可继续摘要，旧 `summary`/`summaryUpTo` 仍生效；没有 `summaryMeta` 的旧摘要会在面板里以只读的「旧版摘要」显示
 当前正文与 `0 → summaryUpTo` 区间（无创建时间/模型，无回滚入口；下次产生新摘要记录后即恢复正常）。
 
-> 本轮摘要仍按 `ctxUsed` 与 `sum_threshold` / `sum_keep` 触发，**未接入**真实 usage 预算/成本门控、
-> 前缀缓存实验或阶段折叠（这些留待下一批）；摘要位置仍在 system，不含 `role:user` 注入。
+> **上下文账本（ContextLedger）已接入**：`panel/agent/context_ledger.py` 由 loop 每轮用真实
+> usage/timings 记账（无真实 usage 时估算并标注），按实际 `n_ctx`（优先
+> `/props.default_generation_settings.n_ctx`）计算输出预留、软/硬线与工具可见预算；Executor 已按账本
+> token 预算裁剪工具结果，`recall_context` 回读计入可见预算，消息 `meta.context` 记录账本摘要；
+> 历史图片只保留最近 2 张（`prompt.assemble` 把更早图片裁成文字占位）。
+> **边界**：摘要触发仍按 `ctxUsed` 与 `sum_threshold` / `sum_keep`，未全面替换旧摘要/压缩逻辑与所有
+> 图片 token 估算；账本随回合在内存中，不是跨会话持久统计；前缀缓存实验、阶段折叠仍未接入；
+> 摘要位置仍在 system，不含 `role:user` 注入。
 
 ### 工具、权限与信任等级
 
-模型可以调用 **34 个能力工具**（由面板执行，llama.cpp 本身不参与），另有 **1 个上下文维护 meta 工具 `recall_context`**（回读本会话已归档的工具输出，不是普通能力工具，单列在下方）；工具名已按本次工具改版更新：
+模型可以调用 **54 个能力工具**（由面板执行，llama.cpp 本身不参与），另有 **1 个上下文维护 meta 工具 `recall_context`**（回读本会话已归档的工具输出，不是普通能力工具，单列在下方）；目录还可纳入自定义工具与 MCP 工具（动态来源，见本节末）：
 
 | 类别 | 工具 | 最低权限 |
 |---|---|---|
-| 读 | `list_dir` / `read_file` / `glob` / `grep` / `system_info` / `get_time` / `todo_write` | 只读 |
-| 写 | `write_file` / `edit_file` / `apply_patch` / `delete_file` / `move_file` | 可写（`delete_file`/`move_file` 永远限工作区内） |
-| 执行 | `run_command` / `run_python` | 完全访问 |
-| 联网 | `web_search` / `web_fetch`（只读）、`http_request`（完全访问、仅公网） | 见左 |
+| 读 | `list_dir` / `read_file` / `glob` / `search_text` / `system_info` / `get_time` / `todo_write` / `list_checkpoints` / `read_output` / `list_jobs` / `stop_background` / `view_image` / `web_search` / `web_fetch` / `git_inspect` / `diff_view` / `env_info` / `watch` / `read_document` / `diff_document` | 只读 |
+| 写 | `write_file` / `edit_file` / `apply_patch` / `delete_file` / `move_file` / `copy_file` / `archive` / `undo` / `template` / `create_docx` / `create_xlsx` / `create_pptx` / `edit_docx` / `edit_xlsx` / `edit_pptx` / `export_pdf` / `pdf_pages` | 可写（`delete_file`/`move_file` 永远限工作区内） |
+| 执行 | `run_command` / `run_python` / `run_in_background` / `run_tests` / `schedule` | 完全访问（`run_in_background` 为后台任务） |
+| 联网/本机 HTTP | `download_file` / `http_request` / `http_local` / `git_clone`（`download_file` 为可写，其余为完全访问；`http_request` 仅公网，`http_local` 仅 loopback 白名单端口） | 见 `docs/TOOLS.md` |
+| 截图/剪贴板/通知/Git 写 | `screenshot`（可写）、`capture_window` / `capture_desktop`（完全访问）、`clipboard`（可写）、`notify`（只读）；`git_commit` / `git_branch` 为可写 | 见 `docs/TOOLS.md` |
 | 交互 | `ask_user`（仅档 3、交互式聊天） | 只读 |
 | 上下文维护（meta，非能力工具） | `recall_context`（回读本会话归档；不计档位/卡 `tools_allowed`，默认每轮 12 次） | 只读 |
+| 动态来源（非能力档位计数） | 自定义 `custom_<slug>` 工具（权限固定 `full`）、MCP `mcp__server__tool`（按 server 档案/工具标注；本地 `read`/`write` 由 MCP 平台沙箱承载，需有效 `workspace_roots`，平台不支持时 fail-closed；远端固定 `full`） | 见 `docs/TOOLS.md` |
 
 **四层控制**：
 
 1. **工具等级**（控制台按卡配 `tools_tier`：档 1 / 档 2 / 档 3 / 自定义）：按模型能力适配给它看的工具面，**不是授权**；
-   建卡默认推荐、之后随时可改；档 3 是全量 34 个**能力工具**，自定义空清单 = 无能力工具。`recall_context` 是另列的上下文维护 meta 工具：不进档位/`tools_allowed`，会话权限 ≥ `read` 时各档位、旧卡、自定义卡都随会话可用（权限 `off` 仍不可用），不占 `tiers_tool_names`。`view_image` 在目录/自定义里始终可见可勾选，但只有当前实际加载实例具备视觉且支持工具调用时才会下发给模型（见下）。
+   建卡默认推荐、之后随时可改；档 3 是全量 54 个**能力工具**，自定义空清单 = 无能力工具。新五维卡还可选来源（`tlh` / `mcp`）与用途包（`standard` / `office` / `code` / `custom`）：标准 8/20/33、办公 6/17/29、代码 8/17/37（均不含 `recall_context` 与动态工具）。`recall_context` 是另列的上下文维护 meta 工具：不进档位/`tools_allowed`，会话权限 ≥ `read` 时各档位、旧卡、自定义卡都随会话可用（权限 `off` 仍不可用），不占 `tiers_tool_names`。`view_image` 在目录/自定义里始终可见可勾选，但只有当前实际加载实例具备视觉且支持工具调用时才会下发给模型（见下）。
 2. **卡片工具上限**（`tools_level`）：这张卡最多能用哪一档权限
 3. **会话权限**（输入区左侧的 🔒 胶囊）：这次会话允许到哪一档，只能 ≤ 卡片上限
 4. **信任等级**（按卡配）：真正调用时**问不问、问多细、每条提问消息里每个工具最多自动调几次**
@@ -138,8 +146,8 @@ Tab 焦点圈，关闭后焦点回到触发入口。打开时显示加载骨架�
   不要给不受信任的网页/文件内容加 `read` 档的自动工具循环。
 - 新工具：`move_file` / `delete_file` 只允许工作区内（`full` 也不许越界）；`run_python` 与 `run_command` 同沙箱；
   `ask_user` 在聊天中显示内嵌提问卡片，`options` 可选，回答/取消/超时都返回明确的 `tool.result`。
-- 后台任务：`run_in_background` 在档 3、需要 `full` 权限和批准（独立高危 `background` 类，标准信任同类首次要单独批），同 `run_command` 的 shell/白名单/沙箱。立即返回 `job_id`，之后用 `read_output(job_id, offset, wait_ms)` 读状态与增量输出（只读，三档每回合免审批次数 5/15/30）；每会话最多 2 个活跃任务、全局 8 个、单任务最长 30 分钟、日志上限 1,000,000 字节。任务跨聊天回合/页面刷新存活，但只在面板进程存活期间有效（重启面板不恢复）。
-- 后台任务管理：`stop_background(job_id)`（read 级、无审批、幂等）会真正终止该任务的整棵进程树并返回 `cancelled/exited/timeout/failed` 最终状态（最多等约 8 秒；仍在收尾返回 running+pending），已有日志仍可用 `read_output` 读；`list_jobs()`（read 级、无审批）列出当前会话最多 20 个任务（running 优先、含约 1 小时内已结束记录，给 job_id/状态/退出码/耗时/命令摘要，不会列别的会话）。`run_in_background`/`run_command` 的模型描述还提醒：复杂脚本先用 `write_file` 写临时 `.py/.ps1` 再跑，避免 `python -c` 多层引号被 PowerShell 吃掉。`stop_background` 限额 2/5/10、`list_jobs` 5/15/30；全部为档 3。
+- 后台任务：`run_in_background` 在档 3、需要 `full` 权限和批准（独立高危 `background` 类），同 `run_command` 的 shell/白名单/沙箱。立即返回 `job_id`，之后用 `read_output(job_id, offset, wait_ms)` 读状态与增量输出（只读，T1–T4 每回合免询问次数 2/5/20/60）；每会话最多 2 个活跃任务、全局 8 个、单任务最长 30 分钟、日志上限 1,000,000 字节。任务跨聊天回合/页面刷新存活，但只在面板进程存活期间有效（重启面板不恢复）。
+- 后台任务管理：`stop_background(job_id)`（read 级、无审批、幂等）会真正终止该任务的整棵进程树并返回 `cancelled/exited/timeout/failed` 最终状态（最多等约 8 秒；仍在收尾返回 running+pending），已有日志仍可用 `read_output` 读；`list_jobs()`（read 级、无审批）列出当前会话最多 20 个任务（running 优先、含约 1 小时内已结束记录，给 job_id/状态/退出码/耗时/命令摘要，不会列别的会话）。`run_in_background`/`run_command` 的模型描述还提醒：复杂脚本先用 `write_file` 写临时 `.py/.ps1` 再跑，避免 `python -c` 多层引号被 PowerShell 吃掉。`stop_background` 限额 1/2/12/30、`list_jobs` 2/5/20/50（T1/T2/T3/T4）；全部为档 3。
 - 看图：`view_image` 在档 1/2/3 和自定义清单里都可勾选、可设信任限额（4/8/12），但它是有条件出现的工具——只有当前会话**实际服务的模型实例** `/props.modalities.vision=true` 且支持工具调用时，才会出现在本轮模型 tools 里；无视觉/加载中/读不到 `/props` 时不下发且手动调用会被 executor 明确拒绝。它让模型按路径读取工作区图片（PNG/JPEG/GIF/WebP ≤8MB）并作为原生视觉输入，不是 OCR；没有视觉的纯文本模型不会用到。模型切换/重启改变能力时，下一轮工具清单与变更提醒自动跟随，卡片配置不清空。
 
 
@@ -155,7 +163,7 @@ Tab 焦点圈，关闭后焦点回到触发入口。打开时显示加载骨架�
 - 新建模型卡时按同一 `E` 自动判定推荐信任档与默认最大轮次（模板不支持工具调用时按 T1），
   两者独立可覆盖；手动改动会弹确认
 - 长文写作：`write_file` 支持 `append`，写入成功后正文会从上下文里移除，只留「路径 + 字数」
-- 工具等级（模型适配）在左栏「harness 功能（模型卡）」→「工具模式」里可调；建卡时按模型能力自动推荐。档 3 是全量 34 个**能力工具**
+- 工具等级（模型适配）在左栏「harness 功能（模型卡）」→「工具模式」里可调；建卡时按模型能力自动推荐。档 3 是全量 54 个**能力工具**
   （另加不计档位的上下文维护 meta 工具 `recall_context`）；档 1 也含 `write_file`/`edit_file`/`run_command`
   （权限允许时才可调用），不是只读档
 - **`recall_context`（上下文维护 meta 工具）**：不是普通能力工具，不计能力档位/卡 `tools_allowed`；会话权限 ≥ `read`
@@ -200,6 +208,17 @@ Tab 焦点圈，关闭后焦点回到触发入口。打开时显示加载骨架�
 - **运行日志**：err / server / guard 三个文件，自动刷新
 - **常驻保活**：计划任务每 3 分钟检查一次，挂了自动拉起，全程不闪控制台窗口
 - 改配置前自动备份 `llama.conf.ini` 到 `panel/backups/`（保留最近 20 份），随时可回滚
+
+### 动态工具、编排、资源与组件
+
+- **五维工具面**：模型卡按「来源（TLH/MCP）/ 用途包（standard/office/code/custom）/ 能力档 / 权限 / 信任」解析工具面；旧卡不写新字段时继续走 `tools_tier` / `tools_allowed`。`overlaps` 只在工具选择器里提示替代关系，内置目录没有强制互斥组；自定义 manifest 与 MCP `tool_overrides` 可声明关系元数据，无效/冲突关系过滤后以 `relation_errors` 暴露，运行时仍不强制互斥。源站与计数见 `docs/TOOLS.md`。
+- **我的工具（自定义工具）**：控制台「harness 功能（模型卡）」的 TLH 工具区可管理 `custom_*` 工具（列表、新建/编辑、从示例开始、简单参数表单与原始 JSON Schema、试运行、复制、打开工具文件夹、在自定义模式中使用、启停、删除）。自定义工具权限固定 `full`、T1–T4 免询问都是 0，真实调用需要会话 `full` + 沙箱（`run_python`）。目前没有只读沙箱档案、内存配额、跨进程锁或自动快照；`writes` 声明只预留。自定义工具只在 `custom` 模式按 `tools_custom` 显式勾选进入；建议标签只作提示，不会自动进入标准/办公/代码工具面，也尚无卡片级把自定义工具显式加入这些模式的 UI/字段。
+- **MCP server 管理**：来源选 `mcp` 时显示，可添加本地 stdio 或远端 http JSON-RPC server、编辑 profile/超时/工作区根、启停、重新发现工具、查看档案支持与凭据。工具清单要先发现并勾选，再点「保存工具设置」；不会自动注入卡片。SSE 未启用；本地 `read`/`write` 由 MCP 专用平台沙箱承载：Windows（AppContainer + Job Object）已真实验证工作区只读/读写、禁网、私有 temp 与进程树清理；Linux（Landlock + seccomp）已实现但当前仅在 Windows 宿主验证，尚未在 Linux 真机验收。本地 `read`/`write` 至少需要一个有效 `workspace_roots`，平台/内核不支持时 fail-closed、不回落宿主；本地 `full` 在宿主侧运行，远端固定 `full` 且数据离开本机；默认不发 `sampling` / `roots` / `elicitation`，空闲自动退出未实现。
+- **编排策略**：模型卡可选 `orchestration` = `linear`（默认）/ `plan_execute` / `manager_worker`。`plan_execute` 先做一次 JSON 规划（失败降级线性），用 `update_plan` 更新计划；`manager_worker` 用 `spawn_agent` 派发只读、单层 worker（默认串行、最多 4、有超时/取消，共享回合预算/账本，不能写文件或执行命令）。中断恢复只标记 `interrupted`，不自动续跑；状态在 `/api/state.orchestration`。控制台「harness 功能（模型卡）」可设置策略并查看计划/worker 只读摘要；聊天页会把事件 v2 的计划、worker、资源排队作为气泡内可折叠的「执行动态」展示，但完整的独立计划/worker 面板与中断后续跑仍未实现。
+- **循环守卫与预算**：聊天页会显示 `guard.warning` / `guard.stop` / `budget.exhausted` 提示，落库消息带停止标记；守卫或预算触发后本轮转入不带工具的收尾轮。只读幂等工具的瞬时失败内部重试一次（300ms），写/执行/外部工具与需强制确认的调用不重试。软提醒、硬停止与终止元数据见 `docs/TOOLS.md` / `docs/CONFIG.md`。
+- **资源排队**：工具按 `read`/`network`/`exec`/`heavy` 池、每个模型实例与每个 MCP server 各 1 个槽位排队；后台任务/定时命令整个运行期持有 `background` 池租约，下载与组件安装按 disk/RAM 申请 `storage` 池。等待时间不计入模型 `active_ms`（后台任务没有 active_ms 语义）。只在资源等待时发 `resource.queued` / `resource.granted`；状态与有效配置在 `/api/state.resources`，容量/预留在 `[tools]` 用 `resource_*` 键配置，暂无全局容量配置界面。
+- **组件与下载**：设置 →「文件选取」→「组件与下载」可查看/安装/回滚/清理/pin/link-only 组件；默认索引收录 llama.cpp `b13893` 的三个变体，下载后做 SHA-256 校验与 active/previous 原子切换，安装只写组件目录、不启动 llama-server（TLH 自身与 MCP server 的组件索引条目尚未补齐）。仅支持 `archive`（zip/tar）与 `link-only`；`container` / `node-package` / `python-package` 不执行运行时安装，仅解压预打包归档。没有签名验证、断点续传、后台进度/取消 UI。TLH 自更新用 `panel/core/update_assistant*.py` 暂存，`scripts/apply-tlh-update.py`（另有 `.ps1`/`.sh`）在完全退出后替换/备份/健康检查/回滚/重启；未接 API/UI，真实 TLH 退出场景未验收。
+- **凭据与配置迁移**：`/api/secrets/list|set|delete` 管理凭据（Windows DPAPI、POSIX `0600`），列表只返回名称/后端/时间（设置页的 MCP 凭据区可保存，值不回显）。`POST /api/config/migrate` 默认只返回迁移计划（旧三档/旧 `limit_*`/`trust_ask`），带 `apply=true` 才备份后写入；目前没有自动迁移 UI。
 
 ### 联网
 
@@ -306,3 +325,9 @@ Tab 焦点圈，关闭后焦点回到触发入口。打开时显示加载骨架�
 - 渲染网页依赖本机 Edge / chromium；没装也能用，只是 JS 重的页面抓不到正文
 - Windows 外壳依赖 WebView2 运行时（Win10/11 一般自带，setup 会检查）
 - Linux 默认是浏览器入口，没有原生窗口；可选 GTK 外壳需要自己装 GTK3 / WebKit2 依赖（安装脚本不处理）
+- MCP：SSE 传输未启用；本地 `read`/`write` 由 MCP 平台沙箱承载（Windows 已验证；Linux 仅策略/过滤器单测，尚未真机验收），需至少一个有效 `workspace_roots`，平台/内核不支持时 fail-closed、不回落宿主；本地 `full` 为宿主侧运行，远端固定 `full` 且数据离开本机；默认不发 `sampling`/`roots`/`elicitation`；空闲自动退出未实现。MCP 工具需显式发现并勾选，每个 server 默认并发 1
+- 自定义工具：权限固定 `full`，没有只读沙箱档案、内存配额、跨进程锁与自动快照；`writes` 声明仅预留
+- 上下文账本：自动摘要触发仍是 `ctxUsed` / `sum_threshold` / `sum_keep` 的阈值语义，未全面替换旧摘要/压缩逻辑与所有图片 token 估算；账本不是跨会话持久统计
+- 编排：控制台可设置策略并查看只读摘要，聊天页有事件动态的可折叠展示，但完整独立的计划/worker 详细面板仍未实现；中断恢复只标记 `interrupted`，不自动续跑；资源池没有全局容量配置 UI（可用 `[tools]` 的 `resource_*` 键配置，状态见 `/api/state.resources`）
+- 组件与下载：只支持 `archive`（zip/tar）与 `link-only`，`container`/`node-package`/`python-package` 不执行运行时安装；索引只收录了 llama.cpp 预置变体，TLH 自身与 MCP server 条目尚未补齐；无签名验证（仅 SHA-256）、断点续传、后台进度/取消 UI；TLH 自更新助手不自动运行、未接 API/UI、真实 TLH 退出场景未验收
+- 配置迁移：API 已有（默认 dry-run），但没有自动迁移 UI 或全量界面提示；旧卡/旧配置不会在打开页面时自动迁移

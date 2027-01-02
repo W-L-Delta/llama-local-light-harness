@@ -9,7 +9,7 @@
 
 全部在本机运行，不需要账号，也没有云端服务。
 
-**当前版本：v0.3.1**（工具集 v0.5，34 个能力工具 + `recall_context`）
+**当前版本：v0.3.1**（工具集 v0.5，54 个能力工具 + `recall_context`）
 
 ## 界面预览
 
@@ -121,8 +121,12 @@ Linux 默认没有 WinForms 外壳：`open-panel.sh` 会打开浏览器界面。
 
 ### 工具、权限与安全
 
-- 34 个能力工具：`list_dir` / `read_file` / `write_file` / `edit_file` / `move_file` / `delete_file` / `run_command` / `run_python` / `run_in_background` / `read_output` / `stop_background` / `list_jobs` / `view_image`（需实际视觉能力）/ `web_search` / `web_fetch` / `http_request` / `system_info` / `get_time` / `todo_write` / `ask_user` / `download_file` / `list_checkpoints` / `undo` / `search_codebase` / `run_tests` / `diff_view` / `env_info` / `watch` / `template` / `notify` / `schedule` 等
+- 54 个能力工具：`list_dir` / `read_file` / `write_file` / `copy_file` / `edit_file` / `move_file` / `delete_file` / `run_command` / `run_python` / `run_in_background` / `read_output` / `stop_background` / `list_jobs` / `view_image`（需实际视觉能力）/ `web_search` / `web_fetch` / `http_request` / `http_local` / `system_info` / `get_time` / `todo_write` / `ask_user` / `download_file` / `list_checkpoints` / `undo` / `search_text` / `archive` / `run_tests` / `diff_view` / `env_info` / `watch` / `template` / `notify` / `schedule` / `screenshot` / `capture_window` / `capture_desktop` / `clipboard` / `git_inspect` / `git_commit` / `git_branch` / `git_clone` / `read_document` / `create_docx` / `create_xlsx` / `create_pptx` / `edit_docx` / `edit_xlsx` / `edit_pptx` / `export_pdf` / `pdf_pages` / `diff_document` 等
 - 另加 1 个上下文维护 meta 工具 `recall_context`：回读本会话已归档的大工具结果；不计入能力档位/卡工具清单，默认每轮 12 次
+- Office / PDF（DOCX/XLSX/PPTX/PDF）：读取、生成、编辑（占位符/表格/单元格/行列/幻灯片）、文档差异与 PDF 导出/页面操作；不支持图表写入与扫描 PDF OCR，旧版 `.doc`/`.xls`/`.ppt` 需先另存为新格式；依赖浏览器的 PDF 导出在 Edge/Chromium 不可用时，Markdown/HTML 降级为纯文本 PDF
+- **动态工具来源**：控制台「我的工具」管理自定义工具（`tool.json` v1 + `tool.py`，`custom_` 前缀、权限固定 `full`、经 `run_python` 沙箱执行）；MCP server 管理支持本地 stdio 与远端 http JSON-RPC，工具需显式发现并勾选。本地 `read`/`write` 由 MCP 专用平台沙箱承载（Windows 已验证，Linux 已实现但当前未真机验证），至少需要一个有效 `workspace_roots`，平台/内核不支持时 fail-closed、不回落宿主；本地 `full` 在宿主侧运行，远端固定 `full` 且数据离开本机；SSE 未启用
+- **编排、上下文与资源**：模型卡可选 `linear`（默认）/ `plan_execute` / `manager_worker`；控制台有策略设置与只读摘要，聊天页以可折叠「执行动态」显示计划/worker/资源事件（完整独立计划/worker 面板与中断后续跑未做）；每轮真实 usage 记账并按实际 `n_ctx` 的 token 预算裁剪工具结果，历史图片保留最近 2 张；工具池（含 `background`/`storage`）与每个 MCP server 排队，`resource_*` 可配容量但暂无配置 UI，等待不计入模型活跃时间
+- **组件与凭据**：设置「组件与下载」可安装/回滚 llama.cpp 预置变体（b13893 的 win-x64-cpu、win-x64-vulkan、linux-x64-cpu；SHA-256 校验、active/previous 原子切换）；TLH 更新助手脚本可暂存并在退出后替换/备份/回滚，但未接 API/UI、真实 TLH 退出未验收；TLH/MCP server 组件索引条目仍未补齐。MCP 凭据经 `/api/secrets/*` 保存（Windows DPAPI、POSIX 0600），配置卡迁移 API 默认 dry-run
 - 四层控制：工具等级（按模型能力适配工具面，可调/自定义）→ 模型卡权限上限 → 会话权限 → 信任等级
 - 带风险提示的审批、每工具限额、一次性审批票据和审计日志
 - 路径越界检查、SSRF 防护、子进程沙箱（平台原生隔离）

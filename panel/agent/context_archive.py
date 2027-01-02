@@ -255,16 +255,20 @@ def preview_block(tool: str, ref: str, text: str) -> str:
 # -- 写入 ---------------------------------------------------------------
 
 
-def archive_text(conv: str, tool: str, text: str, *, call_id: str = "") -> str | None:
+def archive_text(conv: str, tool: str, text: str, *, call_id: str = "",
+                 force: bool = False) -> str | None:
     """把一段大文本归档到当前会话目录并返回 ref；任何失败返回 None。
 
-    ``len(text) < ARCHIVE_MIN_CHARS`` 不归档；超过 ``MAX_ENTRY_CHARS`` 只存前
-    ``MAX_ENTRY_CHARS`` 字符（``stored_chars`` 如实记录，``sha256`` 对原始全文）。
+    ``force=False`` 时 ``len(text) < ARCHIVE_MIN_CHARS`` 不归档（兜底阈值）；传
+    ``force=True`` 表示调用方 token 账本已判定需要归档，阈值不再是否决条件。超过
+    ``MAX_ENTRY_CHARS`` 只存前 ``MAX_ENTRY_CHARS`` 字符（``stored_chars`` 如实记录，
+    ``sha256`` 对原始全文）。
     """
     started = time.time()
     try:
         conv_key = _valid_conv(conv)
-        if not conv_key or not isinstance(text, str) or len(text) < ARCHIVE_MIN_CHARS:
+        if (not conv_key or not isinstance(text, str)
+                or (not force and len(text) < ARCHIVE_MIN_CHARS)):
             return None
         name = _one_line(tool, 64) or "unknown"
         stored = text[:MAX_ENTRY_CHARS]

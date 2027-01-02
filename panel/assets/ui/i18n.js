@@ -49,6 +49,8 @@
       if (window.TLSelect && typeof window.TLSelect.refreshAll === "function") window.TLSelect.refreshAll();
       if (typeof window.renderStatus === "function") window.renderStatus();
       if (typeof window.renderTrust === "function") window.renderTrust();
+      // 「我的工具」列表/摘要/按钮文案由 my-tools.js 渲染，语言切换后按当前语言重绘。
+      if (typeof window.refreshMyTools === "function") window.refreshMyTools();
       // 信任自动判定（#trustAuto）的文案来自服务端并在 renderTrustAuto 里按当前语言重绘；
       // 只在元素存在且 state 就绪时补一次安全调用（renderTrust 内部的调用保留，序号校验防旧回包）。
       if (typeof window.renderTrustAuto === "function" && document.getElementById("trustAuto")

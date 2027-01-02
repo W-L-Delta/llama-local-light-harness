@@ -15,6 +15,7 @@ from __future__ import annotations
 from typing import Any, Mapping
 
 import tools_catalog
+from agent.orchestration_state import STRATEGIES
 from config import parse_conf
 from core.tool_card import card_dimensions, legacy_trust_id, parse_names
 from core.tool_surface import (MODES, SOURCES, TIER_IDS, SurfaceError,
@@ -27,7 +28,7 @@ MAX_NAME_CHARS = 128
 
 
 def apply_surface_fields(payload: Mapping[str, Any], update: dict) -> bool:
-    """校验并写入五维新字段；返回是否有字段被接受。"""
+    """校验并写入五维新字段与编排策略；返回是否有字段被接受。"""
     raw_source = str(payload.get("tools_source") or "").strip().lower()
     if raw_source and raw_source not in SOURCES:
         raise ValueError("工具来源只能是 tlh / mcp")
@@ -38,6 +39,9 @@ def apply_surface_fields(payload: Mapping[str, Any], update: dict) -> bool:
         raw_tier = str(payload.get("tools_tier") or "").strip().lower()
         if raw_tier == "custom":
             raise ValueError("用途包不是自定义时，工具档位只能是 tier1 / tier2 / tier3")
+    raw_orchestration = str(payload.get("orchestration") or "").strip().lower()
+    if raw_orchestration and raw_orchestration not in STRATEGIES:
+        raise ValueError("编排策略只能是 linear / plan_execute / manager_worker")
     mcp_names = None
     if "tools_mcp" in payload:
         names = parse_names(payload.get("tools_mcp"))
@@ -73,6 +77,9 @@ def apply_surface_fields(payload: Mapping[str, Any], update: dict) -> bool:
         touched = True
     if budget_updates:
         update.update(budget_updates)
+        touched = True
+    if raw_orchestration:
+        update["orchestration"] = raw_orchestration
         touched = True
     return touched
 

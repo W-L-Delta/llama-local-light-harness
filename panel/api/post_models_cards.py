@@ -6,6 +6,7 @@ from pathlib import Path
 
 from core.drafthead import (DRAFT_TYPES, default_draft_n_max,
                             looks_like_draft_head_name)
+from core.config_schema import CARD_SCHEMA_VERSION
 from core.engram import validate_external
 from core.paths import normalize_raw
 from core.tool_surface import TIER_IDS
@@ -348,9 +349,15 @@ def post_7_models_new(h, path, payload, A):
             "cache_type_k": "q4_0",
             "cache_type_v": "q4_0",
             "flash_attn": "on",
+            "schema_version": str(CARD_SCHEMA_VERSION),
             "tools_tier": tools_tier,
         },
     }
+    if not new_schema and "orchestration" in payload:
+        try:
+            apply_surface_fields(payload, updates[key])
+        except ValueError as exc:
+            return h._error(str(exc), 400)
     trust_payload = {key: payload[key] for key in
                      ("trust_base", "base", "limits", "trust_overrides", "max_rounds")
                      if key in payload}

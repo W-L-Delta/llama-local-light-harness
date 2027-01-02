@@ -209,8 +209,46 @@ export async function runConsoleRedesign(session, args) {
         });
         await refresh();
       }
+      // 「我的工具」入口：默认折叠（hidden 属性与 display 都要真的收起），
+      // 点开加载列表、新建/取消编辑器，全程不能抛错（面板进程不执行工具代码）。
+      const myToggle = document.getElementById("myToolsToggle");
+      const myPanel = document.getElementById("myToolsPanel");
+      const myToolsBefore = {
+        hidden: myPanel.hidden,
+        display: getComputedStyle(myPanel).display,
+        collapsed: myPanel.getBoundingClientRect().height === 0,
+      };
+      myToggle.click();
+      for (let i = 0; i < 30; i++) {
+        await sleep(100);
+        if (!myPanel.hidden && (document.getElementById("myToolsSummary") || {}).textContent !== "—") break;
+      }
+      const myToolsOpen = {
+        hidden: myPanel.hidden,
+        display: getComputedStyle(myPanel).display,
+        summary: (document.getElementById("myToolsSummary") || {}).textContent || "",
+        listText: (document.getElementById("myToolsList") || {}).textContent || "",
+      };
+      document.getElementById("myToolsNew").click();
+      const myEditorOpen = !document.getElementById("myToolsEditor").hidden;
+      document.getElementById("myToolsCancel").click();
+      const myEditorClosed = document.getElementById("myToolsEditor").hidden;
+      myToggle.click();
+      const myToolsClosed = myPanel.hidden && getComputedStyle(myPanel).display === "none";
+      const myTools = { before: myToolsBefore, open: myToolsOpen,
+        editorOpen: myEditorOpen, editorClosed: myEditorClosed, closed: myToolsClosed };
+      if (!myTools.before.hidden || myTools.before.display !== "none") {
+        throw new Error("我的工具面板默认应收起：" + JSON.stringify(myTools.before));
+      }
+      if (myTools.open.hidden || myTools.open.display !== "flex"
+          || !myTools.open.summary || myTools.open.summary === "—") {
+        throw new Error("我的工具面板没有展开或摘要未加载：" + JSON.stringify(myTools.open));
+      }
+      if (!myTools.editorOpen || !myTools.editorClosed || !myTools.closed) {
+        throw new Error("我的工具编辑器/折叠状态不对：" + JSON.stringify(myTools));
+      }
       return JSON.stringify({ calls, dirtyWhileThinkAuto, autoHint, dirtyAfterCtx, baselineReset,
-        help: { open: helpOpen, closed: helpClosed }, rename, trustChange });
+        help: { open: helpOpen, closed: helpClosed }, rename, trustChange, myTools });
     } finally {
       window.fetch = realFetch;
     }

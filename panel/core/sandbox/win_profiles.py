@@ -245,6 +245,25 @@ def _state_add(prof: _Profile) -> bool:
         return _write_state_file(records)
 
 
+def _state_add_record(record: Mapping[str, Any], *, mark_created: bool = True) -> bool:
+    """写入一条自定义 TLH profile 记录（MCP 沙箱用），保留原创建时间并记当前 pid。"""
+    name = str(record.get("name") or "").strip()
+    if not name:
+        return False
+    with _STATE_LOCK:
+        records = _read_state_file()
+        old = records.get(name) or {}
+        item = dict(record)
+        item["name"] = name
+        item.setdefault("created", old.get("created") or _now())
+        item["pid"] = os.getpid()
+        records[name] = item
+        ok = _write_state_file(records)
+    if mark_created:
+        _mark_created(name)
+    return ok
+
+
 def _state_mark_error(*, names: set[str], sids: set[str], error: str,
                       path: str | os.PathLike[str] | None = None) -> int:
     """给清理失败的记录写上 last_error/updated 并保留（不删），供下次重试。"""
@@ -517,7 +536,7 @@ def _record_acl_targets(rec: Mapping[str, Any],
     """
     ws = str(rec.get("workspace") or "")
     alias = str(rec.get("alias") or "")
-    if not alias and ws:
+    if not alias and ws and not rec.get("no_alias"):
         try:
             alias = str(_alias_path(os.path.normcase(os.path.abspath(ws))))
         except Exception:  # noqa: BLE001
@@ -526,9 +545,17 @@ def _record_acl_targets(rec: Mapping[str, Any],
     for raw in (ws, alias):
         if raw and os.path.lexists(raw):
             targets.append(raw)
+    for raw in rec.get("workspace_roots") or ():
+        if raw and os.path.lexists(raw):
+            targets.append(str(raw))
     for raw in (extra_targets or []):
         if raw and (os.path.lexists(raw) or "*" in str(raw)):
             targets.append(str(raw))
-    recorded_panel = str(rec.get("panel") or "").strip()
-    targets.extend(_shared_acl_targets(panel=recorded_panel or None))
+    explicit = rec.get("acl_targets")
+    if isinstance(explicit, (list, tuple)):
+        targets.extend(str(raw) for raw in explicit
+                       if raw and os.path.lexists(str(raw)))
+    else:
+        recorded_panel = str(rec.get("panel") or "").strip()
+        targets.extend(_shared_acl_targets(panel=recorded_panel or None))
     return _dedup_paths(targets)

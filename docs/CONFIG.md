@@ -16,7 +16,7 @@
 | `[vision]` | `enabled` 是视觉投影的全局默认；卡段 `vision = true/false` 可覆盖。投影文件按卡配，只有 base 卡回落 `[model] mmproj` |
 | `[extra]` | `args`：追加到命令行的通用参数；卡段 `extra_args` 追加在其后，同名参数以最后一次出现为准 |
 | `[sampling]` | 采样参数兜底值（卡段没写时用） |
-| `[tools]` | 工具权限：`level` 默认级别、`workspace` 默认工作区（工具路径边界，不是沙箱）、`download_max_mb` 下载硬上限（1–4096，默认 512；控制台「harness 功能（全局）」可改）；单卡上限在卡段 `tools_level`（未写回落 `level`）。**旧的全局 `max_rounds` 已废止**：最多轮次按卡段 `max_rounds`，缺省按模型 E 推荐（12/24/50/100） |
+| `[tools]` | 工具权限：`level` 默认级别、`workspace` 默认工作区（工具路径边界，不是沙箱）、`download_max_mb` 下载硬上限（1–4096，默认 512；控制台「harness 功能（全局）」可改）；资源治理可选键 `resource_*_pool` / `resource_*_reserve_mb`（见「编排与资源治理」）；单卡上限在卡段 `tools_level`（未写回落 `level`）。**旧的全局 `max_rounds` 已废止**：最多轮次按卡段 `max_rounds`，缺省按模型 E 推荐（12/24/50/100） |
 | `[sandbox]` | 触宿主机工具的平台原生隔离：`level`（`off` / `L1` / `L2` / `L3`）；`ack` 是控制台风险确认写入的内部签名。**默认**：配置文件里没写/留空/未知值 = `L2`（显式 `off` 才关闭）；示例配置（新装复制）也是 `L2` |
 | `[web]` | 联网：搜索链（`searxng` / `custom_api` / `custom_api_headers` / `engine` / `fallback`）、`max_results` / `scan_pages` / `fetch_pages` / `fetch_chars` / `max_chars`、`search_budget`、`timeout` 与按引擎的 `timeout_<引擎>`、`engine_fail_limit` / `engine_cooldown`、渲染（`render` / `render_timeout` / `render_max_kb`）、`site_api` / `jina` / `jina_base` / `search_fallback` / `use_system_proxy`、`block_private`；`enabled`（**默认 `false`**）与卡段 `web` 仅旧配置兼容，不再决定工具可用性 |
 | `[chat]` | 对话程序：`summarize`、`sum_threshold`、`sum_keep`、`context_archive`（大工具结果归档回读，默认开启）；摘要/归档/回读与回滚见「`[chat]` 上下文归档与摘要」 |
@@ -56,10 +56,17 @@
 - 自动摘要仍由 `_maybe_summarize` 按阈值触发（`sum_threshold` / `sum_keep` / `ctxUsed` 语义不变）；
   无新的可压区间（`upto <= from`）时不压。手动 `/api/agent/summarize` 与自动摘要共用同一套输入、
   记录、语言和动态长度逻辑。
-- **本轮不做真实 usage 预算 / 成本门控**：仍用现有 `ctxUsed`（上一轮 assistant 的真实 usage 总量）
-  与上下文估算和 `sum_keep` / `sum_threshold` 判断；`system`/`tools`/回答预留的预算对象、前缀缓存
-  实验、阶段折叠属于下一批，不在本轮。摘要仍只拼进唯一的 `system` 消息（`prompt.assemble` 不变，
-  **不改**成 `role:user`）。
+- **上下文账本（ContextLedger）已接入**：`panel/agent/context_ledger.py` 是可注入的纯内核，
+  由 `loop` 每轮用上游真实 usage/timings 记账（没有真实 usage 时按字符估算并标记 `source=estimated`），
+  维护 `model.usage` 与 `meta.context`；`runtime.runtime_props` 优先从
+  `/props.default_generation_settings.n_ctx` 读取实际 `n_ctx`（`n_ctx_source` 记录来源），
+  `runtime.ctx_limit` 已优先 `actual_ctx`。Executor 已接入 `context_ledger` 参数（loop 已赋值），
+  工具结果按账本 token 预算裁剪；`recall_context` 回读计入可见预算；历史图片只保留最近 2 张
+  （`prompt.assemble` 把更早的图片历史裁成文字占位）。
+- **仍保留的边界**：自动摘要触发未改成按账本 token 预算，仍是 `sum_threshold` / `sum_keep` /
+  `ctxUsed` 的阈值语义；旧摘要/压缩逻辑与所有图片 token 估算尚未全面替换；账本随回合在内存中，
+  不是跨会话持久统计。`system`/`tools`/回答预留与工具可见预算已由账本计算；前缀缓存实验、阶段折叠
+  仍未实现。摘要仍只拼进唯一的 `system` 消息（`prompt.assemble` 不变，**不改**成 `role:user`）。
 
 **摘要输入与提示**：
 
@@ -114,7 +121,7 @@
 **`recall_context` 是上下文维护 meta 工具**：
 
 - 只读（`level=read`、`approval=False`、`kind=read`、目录 `meta=True`），不是普通能力工具：
-  **不计入能力档位/卡 `tools_allowed`**（能力工具 34 个；档 1 11 / 档 2 21 / 档 3 34）；
+  **不计入能力档位/卡 `tools_allowed`**（能力工具 54 个；旧 `tools_tier` 档 1 11 / 档 2 20 / 档 3 54）；
   会话权限 ≥ `read` 时所有档位/旧卡/自定义卡都可用。
 - 参数 `ref`（必填，本会话服务端发放的 `ctx_...`）、`offset`（默认 0，字符偏移）、`limit`（默认 4000，
   最大 8000）；返回分页正文 + `next_offset` / `eof` / 总字符/总行/实际存字符/`sha256`；返回标
@@ -268,8 +275,8 @@
   `web_search` / `web_fetch` 只受工具等级（`tools_tier`）与权限上限约束。`http_request` 也是档 3 工具，
   需要 `full` 与审批，永远禁止 localhost/私网/云元数据，不自动重定向/重试。
   **直连总时限**：`http_request` 与 `web_fetch` 直连默认 60 秒硬上限（含响应头/响应体读取与重定向各跳；慢速滴流也会被中止，超时错误「读取超时」不返回半截内容）；逐次 `timeout` 仍单独生效，显式配置更大的 `timeout` 时总时限相应放宽。走系统代理/trusted_local 的 urllib 路径仍只有逐次 socket 超时（已知残余）。
-  本次工具目录为 **34 个能力工具 + 1 个上下文维护 meta 工具（`recall_context`）**：能力档位——档 1 十一个（含运行时条件出现的
-  `view_image`、`list_checkpoints`、`undo`）、档 2 二十一个、档 3 全部 34 个能力工具；`recall_context` 不计档位/卡 `tools_allowed`，会话权限 ≥ `read` 时随会话可用。
+  本次工具目录为 **54 个能力工具 + 1 个上下文维护 meta 工具（`recall_context`）**：旧 `tools_tier` 能力档位——档 1 十一个（含运行时条件出现的
+  `view_image`、`list_checkpoints`、`undo`）、档 2 二十个、档 3 全部 54 个能力工具；新五维卡的用途包/能力档按 `standard` / `office` / `code` 标签裁剪（标准 8/20/33、办公 6/17/29、代码 8/17/37，均另加末尾的 `recall_context`）。`recall_context` 不计档位/卡 `tools_allowed`，会话权限 ≥ `read` 时随会话可用。
   `ask_user`/`http_request`/`run_python`/`run_in_background`/`read_output`/`stop_background`/`list_jobs` 在档 3，`run_command` 在档 1
   但权限 `full` 才可调用。详见 `docs/TOOLS.md`。
 - **行内注释**：除 `custom_api_headers` 外，普通键支持 `空白 + #/;` 行内注释，写回时保留旧注释。
@@ -461,12 +468,12 @@ draft_n_min =          ; --spec-draft-n-min；空 = 不传（llama.cpp 默认 0�
 
 | 键 | 取值 | 说明 |
 |---|---|---|
-| `tools_source` | `tlh`（默认）/ `mcp` | 来源单选。当前目录没有 MCP 工具，`mcp` 卡的工具面解析为空（等下一批 MCP 注册表）。 |
+| `tools_source` | `tlh`（默认）/ `mcp` | 来源单选。`mcp` 卡使用 MCP 来源且在 `tools_mcp` 勾选的已发现工具；TLH 用途包/能力档不参与（`tools_tier` 仅回显）。 |
 | `tools_mode` | `standard`（默认）/ `office` / `code` / `custom` | TLH 用途包；`custom` 忽略能力档过滤，只用 `tools_custom` 勾选。 |
 | `tools_tier` | `tier1` / `tier2` / `tier3` | 卡段显式值优先，缺失按模型推荐；`custom` 模式下只作参考标签。 |
 | `tools_level` | `off` / `read` / `write` / `full` | 新卡缺省 **`off`**，不回落 `[tools] level`；会话权限仍取 `min(卡片, 会话)`。 |
-| `tools_custom` | 逗号分隔工具名 | 仅 TLH `custom` 模式；只认已知能力工具，未知项与 `recall_context` 忽略。 |
-| `tools_mcp` | 逗号分隔工具名 | MCP 来源勾选清单（默认空）；当前无 MCP 目录。 |
+| `tools_custom` | 逗号分隔工具名 | 仅 TLH `custom` 模式；只认已知能力工具/已启用自定义工具，未知项与 `recall_context` 忽略。 |
+| `tools_mcp` | 逗号分隔工具名 | MCP 来源勾选清单（默认空）；只能勾选已显式发现并缓存的 MCP 工具，不会自动注入。 |
 | `trust` | `t1` / `t2` / `t3` / `t4` / `custom`（旧值读侧兼容） | 四档 + 自定义；`custom` 用 `trust_base`（T1–T4 基线）与 `trust_overrides`（JSON 逐工具覆盖）参与每回合免询问次数判定。旧 `trust_ask` 不再写入，也不参与判定。 |
 
 读侧 `build_models` 会给出 `tool_dims`（source/mode/tier/trust/permission/custom_tools/mcp_tools）供
@@ -475,9 +482,15 @@ TLH 模式、有效权限 ≥ read 自动附带）。五维面板中的权限沿
 信任等级（`t1`–`t4`/`custom`）；每工具免询问次数由 `trust_policy` 计算，旧 `trust_ask` 与旧三档只做读侧兼容。
 每卡最大工具轮次由 `[<卡>] max_rounds` 覆盖，缺省按 `E=P_total×Q(bpw)` 推荐（12/24/50/100）；全局
 `[tools] max_rounds` 即使残留也不再生效。控制台可在「harness 功能（模型卡）」→「运行预算」里改。
-现有目录只给现有工具打了用途标签：`search_codebase` 暂代
-`search_text`，`grep` 仅保留在旧卡/自定义兼容面；设计新增但尚未实现的工具不在目录，因此
-`standard`/`office`/`code` 的工具面目前是设计清单的**现有工具子集**。
+现有目录已把 54 个能力工具全部打上用途标签（`search_text` 已合并旧 `grep`/`search_codebase`，
+旧名只保留执行侧兼容别名，不再进入目录/标签/新卡自定义清单）；`standard` tier1/2/3 = 8/20/33，
+`office` = 6/17/29，`code` = 8/17/37（均不含 `recall_context` 与动态工具，见 `docs/TOOLS.md`）。
+目录解析（`core.tool_surface.resolve_tool_surface`）也会读到 `core.source_runtime` 并入的
+自定义工具/MCP 记录：TLH 标准/办公/代码模式会跳过 `origin=user` 的自定义工具（自定义工具只在
+TLH `custom` 模式按 `tools_custom` 显式勾选后进入）；manifest 的 `suggested` 只生成目录 `tags`
+作为元数据/筛选提示，不会自动写进模型卡，也尚未提供卡片级字段/UI 把自定义工具显式加入
+标准/办公/代码模式。MCP 工具只在来源为 `mcp` 且位于 `tools_mcp` 时可见。两类的存储、执行与边界
+见文末「动态工具来源与凭据（P0）」。
 
 ### 视觉投影（mmproj）校验（B-08，2026-12-17 起只警告）
 
@@ -504,6 +517,9 @@ TLH 模式、有效权限 ≥ read 自动附带）。五维面板中的权限沿
 | `LLAMA_PANEL_PORT` | `panel/app.py --port` 的默认值（默认 `8090`） |
 | `LLAMA_PANEL_BACKUPS` | 配置自动备份目录（默认 `panel/backups`） |
 | `TLH_SYSTEMD_SCOPE` | 面板控制 llama-server 时强制 `user` / `system` / `none`（排障/测试用） |
+| `TLH_COMPONENTS_INDEX` | 组件索引 JSON 路径（默认 `panel/components.index.json`） |
+| `TLH_COMPONENTS_DIR` | 组件安装根目录（默认 `<TLH 安装根>/components`） |
+| `LLAMA_ORCHESTRATION_DIR` | 编排运行状态存储目录（默认 `panel/data/orchestration`） |
 
 - `LLAMA_PANEL_LOG` 用于测试/多实例：`python -m unittest` 进程内测试默认不写仓库 `panel/panel.log`；
   会 spawn `panel/app.py` 的测试必须显式把 `LLAMA_PANEL_LOG` 指到临时目录。
@@ -577,10 +593,112 @@ python panel\app.py --port 8091
 ## 新工具（2026-12-23 批次）的配置、存储与边界
 
 - **`[tools] download_max_mb`**：`download_file` 的硬上限（MB，整数 1–4096，默认 512）。控制台左栏「harness 功能（全局）」→「下载大小上限（全局）」可改（`POST /api/tools/config {download_max_mb}`，下一条消息生效）；`/api/state` 暴露 `downloadMaxMb`。工具本身默认单次 50MB（参数 `max_size_mb`，1..硬上限），即硬上限被改小时 50 也会被夹到硬上限。只是大小上限，不改写文件/命令权限。下载只写经 `_resolve` 的 `write` 工作区内目标（`full` 才可越界且越界每次确认）；非写权限不可用。
+- **`[tools] http_local_allowed_ports`**：`http_local` 的本机 loopback 端口白名单（逗号/空格分隔端口号，整数 1–65535）。**默认空 = 关闭**；只有操作者显式列入的端口可访问，面板端口（默认 8090、`LLAMA_PANEL_PORT`、已加载 `app.PANEL_PORT`）永远拒绝。`core.panelsess_cfg.tools_state()` 每次读取并经 `set_allowed_ports` 注入，`/api/tools` 返回 `http_local_allowed_ports`，`/api/state` 返回 `httpLocalAllowedPorts`；执行层每次调用前重读，非法配置按关闭处理。不自动放开任何 live/对话服务端口。
 - **`[tools]` 的其它全局项**：`level`、`workspace` 不变；旧的全局 `max_rounds` 已废止。新工具的档位/免询问次数在 `panel/tools_catalog.py`（+ `tools_catalog_extra.py` 数据）、`panel/trust.py:TOOL_LIMITS`（T1–T4；custom 默认 T2）。
 - **checkpoint / undo**：存 `panel/data/checkpoints/<id>/{manifest.json,files/<sha256>}`（`[panel]` 同级的 `panel/data`；测试可用 `LLAMA_PANEL_DATA` 覆盖）。每会话最多 20 份、整个目录 ≤128MB、14 天清理、单文件 >16MB 跳过；只自动快照上述写工具 + `download_file`（仅 `overwrite=true` 且目标已存在时）执行前工作区内**已存在**的文件（新建文件不备份，undo 不删新建文件）；不超过 20 份/128MB/14 天由 `prune()` 在每次快照时执行。`undo` 自己不再做快照（避免改变 list 顺序）。
 - **schedule**：存 `panel/data/scheduler.json`（`[tools]` 无关；按 `conv + workspace` 归属）。`add` 每次强制审批；登记命令后无人值守按 `interval_sec`（30–86400）原样执行，不弹审批、不可改命令；每会话最多 10 个、全局 20 个；`max_runs` 0=不限（≤1000）；首次执行在 `created_at + interval_sec`，无 `run_now`；`pause/resume/remove/list` 走普通审批策略。执行走 `run_command` 同源沙箱（`core/scheduler_exec.py`；沙箱不可用/失败不回落宿主 shell），受 `[shell] allow_commands/allow_cwd` 约束（add 准入 + 执行前复核；拒绝写 `schedule-refused`），写 `shellguard.audit`（`schedule-start`/`schedule-run`/`schedule-error`/`schedule-refused`）；未注入 runner（如极端测试环境）时只记录“未配置执行器”，不执行。退出面板时调度线程停止，正在执行的命令最多等当前 `run_command` 60 秒超时。
 - **notify**：待展示队列 `panel/data/notifications.json`（每会话 ≤50 条、全局 ≤500；`GET /api/notifications?conv=…` 取出并清空，聊天页每 4s 轮询并按当前会话弹应用内 toast）；同时 daemon 线程 best-effort 系统通知（Windows PowerShell NotifyIcon / Linux `notify-send` / macOS `osascript`，失败静默，不阻塞入队）；每会话 10s 最多 1 条、每分钟 ≤4 条；message 1–500 字、title ≤80。只写队列（内部状态），不写工作区、不联网。
-- **`env_info` / `diff_view` / `search_codebase`**：纯只读、宿主进程执行；`env_info` 固定白名单探测外部工具版本（3s/项超时、60s 内存缓存，不跑任意命令）；`diff_view` 只在内存用 `core.patch.apply_unified` 预演，不写盘；`search_codebase` 无索引/无 embedding（跳过忽略目录、>512KB/二进制文件，最多 5000 文件、输出约 9000 字符；普通模式按空白拆词，**同一行全部命中**才匹配，不跨行 OR）；`search_codebase` 的 `regex=true` 在进程内匹配（无 ReDoS 子进程隔离；复杂正则请改普通关键词或拆小）。
+- **`env_info` / `diff_view` / `search_text`**：纯只读、宿主进程执行；`env_info` 固定白名单探测外部工具版本（3s/项超时、60s 内存缓存，不跑任意命令）；`diff_view` 只在内存用 `core.patch.apply_unified` 预演，不写盘；`search_text` 合并旧 `grep`/`search_codebase`（无索引/无 embedding；跳过忽略目录、>512KB/二进制文件，最多 5000 文件、输出约 9000 字符；普通模式按空白拆词，**同一行全部命中**才匹配，不跨行 OR；旧名只在执行入口映射到 `search_text`）。`search_text` 的正则复用旧 `search_codebase` 的进程内匹配（无独立子进程隔离，复杂正则请改普通关键词或拆小）；保留的旧 `grep` 执行别名仍走 `grep_scan.py` 子进程（5 秒硬超时、命中上限 200、最多 3000 文件/单文件 400KB）。
 - **`run_tests`**：full 权限、`exec` 高危、需审批；与 `run_command` 同 sandbox worker/白名单/审计（`tool-start`+`shell-run` 带 framework）。cwd 必须在工作区内（`_resolve_inside`），自动识别 pytest/npm/cargo/go/unittest 或显式 `command`，超时 5–600 秒（默认 180）；返回 JSON 结构化结果（exit_code/passed/failed/errors/skipped/failures/output_excerpt）；`exit≠0` 时 JSON `ok=false`，但工具调用本身返回文本让模型读取结构化失败。`[shell] allow_commands` 白名单会按自动识别的同一条命令/ cwd 校验（宿主侧识别与 worker 执行同一命令，避免“识别出的命令绕过白名单”）。pytest 未安装时（显式 pytest 命令或带 pytest 配置的自动识别）JSON 带 `hint`：安装 pytest 或显式改用 unittest；不会静默自动替换框架（pytest 专有写法在 unittest 下可能误报）。
 - **`watch` / `template`**：`watch` 有界 ≤30s、只在**调用期间**等待（以调用时刻为基线；不回看调用前已发生的改动；要观察自己触发的改动需 `run_in_background` 并发写或外部修改；不是常驻 watcher；只比较 `mtime_ns+size`，最多 5000 文件/200 条报告；`timeout_ms=0` 只取基线立即返回）；`template` 仅 `python-cli`/`python-lib`/`static-web`，目标非空或已有文件拒绝，模板为内置固定相对路径（不联网/不装依赖），在 sandbox worker 内写（同 write_file 隔离）。
+
+## 动态工具来源与凭据（P0）
+
+### 自定义工具
+
+- **存储**：`panel/data/custom-tools/<slug>/tool.json`（manifest v1）+ `tool.py`；工具名固定
+  `custom_<slug>`，与内置工具重名/非法名称/符号链接/联接/超限文件都会被拒绝。manifest 字段见
+  `panel/core/custom_tools_schema.py`（`schema`、`name`、`permission`、`suggested`、`timeout_ms`、
+  `output_chars`、`enabled`、`writes`、`params` 等）。
+- **权限与信任**：`permission` 只接受 `full`；T1–T4 免询问次数均为 0。`writes.params` /
+  `writes.snapshot` 只是写入声明，**引擎不自动快照**。
+- **执行**：`ctl.exec_tool` 经 `core/dynamic_exec.py` 调用 `core/custom_tools_exec.py`，最终走
+  `core.sandbox.run_tool("run_python")`；需要会话有效权限 `full` 且沙箱可用。面板进程只读写
+  manifest/源码（校验时解析 AST），不 import/exec `tool.py`；控制台「我的工具」的试运行也走同一
+  沙箱执行链。
+- **管理 API**：`/api/custom-tools/list|get|create|update|set-enabled|delete|trial-run`。
+- **边界**：尚未实现只读沙箱档案、内存配额、跨进程锁与自动快照；`suggested` 只生成目录 `tags`
+  作为元数据/筛选提示，不会自动写入模型卡。自定义工具只在 `custom` 模式按 `tools_custom` 显式勾选
+  进入，`standard`/`office`/`code` 解析会跳过 `origin=user` 记录；当前没有卡片级字段/UI 把自定义工具
+  显式加入标准/办公/代码模式（见 `docs/TOOLS.md`）。manifest 已支持可选 `exclusive_group`/`overlaps`
+  关系元数据；无效或冲突关系在目录装配时被过滤并暴露 `relation_errors`，不做运行时强制互斥。
+
+### MCP
+
+- **存储**：`panel/data/mcp-servers.json`（`schemaVersion=1`）。每个 server 记录 transport
+  （`stdio` / `http`）、command/args/env 或 url/headers、`profile`、`enabled`、`timeout`、
+  `workspace_roots`、`tool_overrides`（可覆盖 `level`/`required_level`/`exclusive_group`/`overlaps`）、
+  `pinned_version` 与已发现的工具缓存。控制台在来源选 `mcp` 时显示 server 管理
+  （`panel/assets/ui/mcp-servers.js`）。
+- **传输与执行档案**：本地 stdio 走 JSON-RPC；远端 http 走 HTTP JSON-RPC，固定 `full` 档案且
+  数据离开本机（`data_leaves_host`）；SSE 传输尚未启用，发现/调用 fail-closed。本地 `read`/`write`
+  由 MCP 专用平台沙箱（`panel/core/sandbox/mcp*.py`）承载，`core/source_runtime.py` 已注入真实适配器：
+  Windows 用 AppContainer + Job Object，工作区按档案只读/读写、禁网、私有 temp，关闭/超时/取消会清理
+  整个进程树（已真实验证）；Linux 用 Landlock + seccomp（禁网、放行本地 AF_UNIX），当前仅有策略/过滤器
+  单测、尚未在 Linux 真机验收。`read`/`write` 至少需要一个已存在且有效的 `workspace_roots`（不能是
+  盘符/文件系统根，cwd 须在其内）；平台/内核不支持时 fail-closed、**不回落宿主**。本地 `full` 是显式
+  宿主侧运行（`host_side`）。工具所需权限 = `max(server 档案, 工具更严格标注)`。
+- **发现与勾选**：MCP 工具清单必须显式调用 `/api/mcp/discover` 或 `/api/mcp/rediscover` 后写入缓存，
+  再在模型卡 `tools_mcp` 勾选；不会按 server 自动注入卡片，也不会自动出现在 TLH 标准/办公/代码面。
+- **凭据**：配置里的 `env` / `headers` 只保存引用，支持 `env:NAME`、`${NAME}`（启动时环境）与
+  `secret:NAME`（`SecretStore`）；明文会被拒绝。`core/source_runtime.py` 给 MCP runtime 注入
+  SecretStore 查询函数，值只在启动/调用时放进内存，日志与错误文本脱敏。
+- **管理 API**：`/api/mcp/list|get|add|update|set-enabled|remove|discover|rediscover|profile-status|profile-support`。
+- **边界**：默认不发送 `sampling` / `roots` / `elicitation`；每个 server 并发上限默认 1（由
+  ResourceGovernor 排队）；空闲自动退出未实现；SSE 未启用；MCP 工具 T1–T4 免询问默认 0、
+  `meta=false`。
+
+### 凭据存储（SecretStore）
+
+- 路由：`/api/secrets/list|set|delete`（`panel/api/post_secrets.py`）；`list` 只回名称/后端/时间，
+  **不回显明文或密文**。数据文件 `panel/data/secrets.json`。
+- Windows 使用 DPAPI；POSIX 使用 `0600` 文件权限。MCP 的 `secret:NAME` 经此查询；未转换/未注入时
+  拒绝解析，错误只报引用名。
+
+## 组件与下载（P0）
+
+- **索引**：默认 `panel/components.index.json`（可用 `TLH_COMPONENTS_INDEX` 覆盖），已收录 llama.cpp
+  `b13893` 的 `win-x64-cpu`、`win-x64-vulkan`、`linux-x64-cpu` 三个变体，包含真实 SHA-256、大小与
+  官方 URL；TLH 自身与 MCP server 的组件索引条目**尚未补齐**。组件安装根目录默认
+  `<TLH 安装根>/components`（`TLH_COMPONENTS_DIR` 可覆盖）。
+- **安装/状态**：支持 `archive`（zip/tar，含 `tar.gz`）与 `link-only`；解压前校验 SHA-256、归档条目、
+  大小与路径，active/previous 版本原子切换，可回滚、清理、pin、link-only 登记。控制台设置
+  →「文件选取」→「组件与下载」调用 `/api/components/list|install|rollback|cleanup|uninstall|pin|link`。
+- **边界**：`container` / `node-package` / `python-package` 不执行运行时安装/容器，只解压预打包归档；
+  没有签名验证（仅 SHA-256 校验）、断点续传、后台进度或取消 UI。TLH 自更新由
+  `panel/core/update_assistant*.py` 暂存，外部助手 `scripts/apply-tlh-update.py`（另有 `.ps1`/`.sh`）
+  在完全退出后替换、备份、健康失败回滚/重启；未接 API/UI，真实 TLH 退出场景未验收。
+
+## 编排与资源治理（P0）
+
+- **编排**：模型卡键 `orchestration` = `linear`（默认）/ `plan_execute` / `manager_worker`（缺省回退
+  `[tools] orchestration`，再回落 `linear`）。`plan_execute` 回合开始单次 JSON 规划（失败降级线性），
+  使用内部工具 `update_plan`，计划状态持久化在 `panel/data/orchestration`（`LLAMA_ORCHESTRATION_DIR`
+  覆盖）；`manager_worker` 使用内部工具 `spawn_agent`，只读一层 worker、共享预算/账本、默认串行、
+  最多 4、带超时/取消，worker 不能写文件或执行命令。中断恢复只把未完成状态标为 `interrupted`，
+不自动续跑。状态在 `GET /api/state.orchestration`；控制台「harness 功能（模型卡）」可设置策略并查看计划/worker 只读摘要；聊天页已有事件 v2 的计划/worker/资源可折叠「执行动态」展示。完整独立的计划/worker 详细面板与中断后续跑仍未实现。
+- **资源治理**：`panel/core/resource_governor.py` + `resource_runtime.py` + `agent/resource_wire.py`。
+  工具池 `read`/`network`/`exec`/`heavy`/`background`/`storage` 初始容量 4/4/2/1/2/2（探测不到
+  内存或可用内存过低时用保守 2/2/1/1/1/1）；模型按实例槽位默认 1；MCP 按 server 默认 1。
+  `background` 用于后台任务与定时命令的整个生命周期租约（由后台线程持有，完成/停止/超时/失败时
+  释放；排队中的后台任务可被 stop 取消，且不会杀掉正在运行的后台任务）；`storage` 用于
+  `download_file` 与组件安装的 disk/RAM 字节准入。支持排队、取消、超时、释放，只在真正等待时发
+  `resource.queued` / `resource.granted`，等待不计入 `active_ms`（后台任务没有 active_ms 语义）。
+  可选 `[tools]` 键：`resource_read_pool` / `resource_network_pool` / `resource_exec_pool` /
+  `resource_heavy_pool` / `resource_background_pool` / `resource_storage_pool` /
+  `resource_model_pool` / `resource_mcp_pool`（整数 0–64，0 = 该池暂停授予；非法值回退默认并在
+  `GET /api/state.resources.config.errors` 记录）以及 `resource_ram_reserve_mb` /
+  `resource_vram_reserve_mb` / `resource_disk_reserve_mb`（预留，单位 MB；非法值回退默认；磁盘
+  未配置时运行时默认 2GiB）。配置在进程内首次创建治理器时读取，修改后重启面板生效。
+  `GET /api/state.resources` 给出 `config`（有效容量/预留/错误）、`pools`、`waiting` 队列与
+  `leases`。**边界**：模型加载/重载、Office 导出、大归档工具等尚未逐项接字节准入；没有容量配置 UI。
+
+## 配置 schema v2 与迁移（P0）
+
+- `panel/core/config_schema.py::CARD_SCHEMA_VERSION=2`。卡段可写 `schema_version`；模型卡状态
+  （`GET /api/state` / 模型卡记录）给出 `schema_version`、`needs_migration`、`compatible` 等字段。
+- **迁移内容**：旧三档信任 `conservative` / `standard` / `lenient` → `t1` / `t2` / `t3`；旧 `custom`
+  的 `limit_*` 汇总为 `trust_overrides`；旧 `trust_ask` 清空（不再参与判定）；`schema_version` 写为 2。
+- **接口**：`POST /api/config/migrate` 默认只返回迁移计划（dry-run），只有带 `apply=true` 才在备份后
+  写入；当前没有自动迁移 UI 或全量 UI 提示。
+- **新卡**：`POST /api/models/new` 创建时直接写入 `schema_version = 2`；已有旧卡仍需显式迁移或读侧兼容。

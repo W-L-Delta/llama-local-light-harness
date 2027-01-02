@@ -345,6 +345,7 @@ class MmprojValidationApiTest(unittest.TestCase):
         card = self.updates[-1]["qwen4"]
         self.assertEqual(card["trust"], "t3")
         self.assertEqual(card["max_rounds"], "77")
+        self.assertEqual(card["schema_version"], "2")
         self.assertNotIn("trust_ask", card)
 
     def test_new_card_old_trust_ask_is_ignored(self):

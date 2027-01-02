@@ -200,6 +200,26 @@ def post_17b_trust_preview(h, path, payload, A):
         return h._error(str(exc), 400)
 
 
+def post_17c_config_migrate(h, path, payload, A):
+    """模型卡 schema 迁移：默认只返回计划，带 apply=true 才备份后写入。"""
+    from core import config_schema
+
+    payload = payload if isinstance(payload, dict) else {}
+    try:
+        values = A.parse_conf()
+        roles = list(A.all_roles(values).keys())
+        plan = config_schema.plan_card_migrations(values, roles)
+        notes = config_schema.migration_notes(values, roles)
+        if not plan or not bool(payload.get("apply")):
+            return h._json({"ok": True, "changed": False, "sections": sorted(plan),
+                            "plan": plan, "notes": notes})
+        result = config_schema.migrate_cards(
+            values, roles, backup_fn=A.backup_conf, update_fn=A.update_conf)
+        return h._json({"ok": True, **result})
+    except (OSError, ValueError) as exc:
+        return h._error(f"配置迁移失败：{exc}", 400)
+
+
 def _tune_busy(A) -> bool:
     """精调进行中？测试里的假 A 可能没有 TUNER，取不到就直接问真实单例。
 
@@ -454,6 +474,7 @@ ROUTES = {
     "/api/recommend": post_16_recommend,
     "/api/trust": post_17_trust,
     "/api/trust/preview": post_17b_trust_preview,
+    "/api/config/migrate": post_17c_config_migrate,
     "/api/recommend/apply": post_18_recommend_apply,
     "/api/tune/start": post_18b_tune_start,
     "/api/tune/cancel": post_18c_tune_cancel,

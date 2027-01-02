@@ -32,6 +32,7 @@ TOTAL_TIMEOUT = 600.0
 CONNECT_TIMEOUT = 20.0
 MAX_REDIRECTS = 5
 _CHUNK = 64 * 1024
+DOWNLOAD_RAM_BYTES = 1024 ** 2
 _REDIRECT_CODES = (301, 302, 303, 307, 308)
 
 
@@ -237,7 +238,18 @@ def _tool_download_file(args: dict, workspace: str, level: str, web_ok: bool | N
     except OSError as exc:
         return _err("download_file", f"无法创建目标目录：{exc}", "检查工作区路径权限")
     part = target.with_name(target.name + ".part-" + uuid.uuid4().hex[:10])
+    from core import resource_runtime
+    from core.resource_governor import ResourceGovernorError
+
+    lease = None
     try:
+        try:
+            lease = resource_runtime.acquire_operation(
+                "download_file", owner="download", ram_bytes=DOWNLOAD_RAM_BYTES,
+                disk_bytes=limit_bytes, timeout_ms=resource_runtime.OPERATION_TIMEOUT_MS)
+        except ResourceGovernorError as exc:
+            return _err("download_file", f"资源准入未通过，未开始下载：{exc}",
+                        "稍后重试或等待其它下载/安装结束；可在 /api/state 的 resources 查看排队")
         meta = download_to_file(url, part, max_bytes=limit_bytes)
         if not overwrite and target.exists():
             raise FileExistsError(f"下载期间目标已出现：{target}")
@@ -272,6 +284,8 @@ def _tool_download_file(args: dict, workspace: str, level: str, web_ok: bool | N
     except Exception as exc:  # noqa: BLE001
         return _err("download_file", f"下载失败：{type(exc).__name__}: {exc}", "可重试；失败会清理 .part")
     finally:
+        if lease is not None:
+            lease.release()
         try:
             if part.exists():
                 part.unlink()

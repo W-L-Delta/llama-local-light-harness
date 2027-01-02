@@ -243,7 +243,7 @@ class PanelHTTPBase(BaseHTTPRequestHandler):
         if self._client_gone():
             return False
         try:
-            self.wfile.write(text.encode("utf-8"))
+            self.wfile.write(text.encode("utf-8", "replace"))
             self.wfile.flush()
             return True
         except (BrokenPipeError, ConnectionResetError, OSError):

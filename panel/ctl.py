@@ -16,7 +16,7 @@ import i18n as local_i18n
 import tools as local_tools
 from config import (CONF, ROOT, backup_conf, cfg_get, parse_conf, resolve_path,
                     update_conf)
-from core import approval, auditlog, authguard, l1auth, modellook, panelsess, sandbox, shellguard
+from core import approval, auditlog, authguard, dynamic_exec, l1auth, modellook, panelsess, sandbox, shellguard
 from core.engram import engram_info
 from core.gguf import gguf_meta
 from core.jobrunner import JOB
@@ -41,9 +41,9 @@ from models import (
     quant_of,
 )
 from trust import apply_trust_update, trust_judge, trust_policy, trust_presets_map
-from tools_catalog import TOOL_TIERS, normalize_custom_tools
+from tools_catalog import TOOL_TIERS, canonical_tool_name, normalize_custom_tools
+from tools_extra2 import OVERWRITE_SNAPSHOT_TOOLS, set_overwrite_hook
 from tool_surface_admin import apply_surface_fields
-
 
 def apply_tool_config(payload: dict) -> dict:
     """改默认工具权限 / 工作区 / 全局总回合上限；只传其中一项也可以。"""
@@ -87,7 +87,6 @@ def apply_tool_config(payload: dict) -> dict:
     update_conf({"tools": updates})
     return tools_state()
 
-
 def _workspace_roots(st: dict) -> list[Path]:
     """已配置的工作区根：默认 [tools] workspace + 会话索引里登记的工作区 / 总工作区。
 
@@ -118,9 +117,9 @@ def _workspace_roots(st: dict) -> list[Path]:
             roots.append(root)
     return roots
 
-
 def exec_tool(payload: dict) -> dict:
     name = str(payload.get("name") or "")
+    tool_name = canonical_tool_name(name)   # 旧 grep/search_codebase 的审批/审计/快照统一按 search_text
     args = payload.get("args") or {}
     if isinstance(args, str):
         try:
@@ -129,6 +128,13 @@ def exec_tool(payload: dict) -> dict:
             raise ValueError("args 不是合法 JSON") from exc
     st = tools_state()
     values = parse_conf()
+    try:
+        from tools_extra2_net import parse_ports, set_allowed_ports
+        _ports = parse_ports(cfg_get(values, "tools", "http_local_allowed_ports", ""))
+    except Exception:  # noqa: BLE001 - 端口配置非法时交给 handler 报错/保持关闭，不静默放开
+        _ports = None
+    if _ports is not None:
+        set_allowed_ports(_ports)
     local_tools.set_web_config(web_cfg(values))
     level = str(payload.get("level") or st["level"]).strip().lower()
     if level not in local_tools.LEVELS:
@@ -143,7 +149,8 @@ def exec_tool(payload: dict) -> dict:
             raise ValueError(f"「{role}」这张卡的工具上限是 {card_ceiling}，不能按 {level} 执行")
         # 模型适配档位：即使执行面被直接调用，也要再挡一次档位外的工具。
         # 兼容测试/旧状态没有 tools_allowed 字段：缺字段不启用这层额外检查。
-        if "tools_allowed" in card and name not in set(card.get("tools_allowed") or []):
+        if "tools_allowed" in card and name not in set(card.get("tools_allowed") or []) \
+                and tool_name not in set(card.get("tools_allowed") or []):
             return {"ok": False, "tool": name,
                     "error": f"「{role}」这张卡的工具等级没有提供 {name}",
                     "hint": "到控制台左栏「信任与权限」→「工具等级」调整这张卡的档位或自定义工具清单"}
@@ -211,16 +218,17 @@ def exec_tool(payload: dict) -> dict:
         # code 里也可能出现 os.system("shutdown ...") / shutil.rmtree("/") 等，按同一
         # 套 shell 高危规则打标签（[shell] allow_commands 与 shell-run 审计复用）。
         shell_risks = shellguard.risk_reasons(audit_text)
-    verdict = approval.check(conv, name, args, level, role, workspace)
+    verdict = approval.check(conv, tool_name, args, level, role, workspace)
+    verdict = dynamic_exec.confirm_verdict(name, verdict, ticket=ticket, quota_automatic=bool(payload.get("quota_automatic")))
     if ticket:
         # 带了票据就一定核销（即使策略此刻已不需要问）：保证「一次批准只对应一次执行」
-        rejected = approval.consume(ticket, conv, name, args, level, role, workspace)
+        rejected = approval.consume(ticket, conv, tool_name, args, level, role, workspace)
     elif verdict["needs_confirm"]:
         rejected = "没有有效的审批票据（未请求、已过期或已使用），已拒绝执行"
     else:
         rejected = ""
     if rejected:
-        approval.refuse(conv, name, rejected)
+        approval.refuse(conv, tool_name, rejected)
         return {"ok": False, "tool": name, "needs_confirm": True, "risks": shell_risks,
                 "error": rejected,
                 "hint": "在聊天弹窗里点「允许」后重试；参数被改过要重新批准"}
@@ -260,10 +268,11 @@ def exec_tool(payload: dict) -> dict:
     # 审计 fail-closed（v0.3 / 审计 S4）：shell / exec（含 run_python）/ 删除 / 工作区外写
     # 在执行前必须先落下「这次要做什么」。写不进去就不执行——「做了但留不下记录」比
     # 「不做」更危险。只读与联网不阻断（它们不改本机状态，审计缺失的后果也不同）。
-    if (shell_tool or verdict.get("kind") in ("delete", "move", "exec")
+    if (shell_tool or dynamic_exec.is_dynamic(name)
+            or verdict.get("kind") in ("delete", "move", "exec")
             or verdict.get("outside")):
         start_event = {
-            "event": "tool-start", "tool": name, "kind": verdict.get("kind"),
+            "event": "tool-start", "tool": tool_name, "kind": verdict.get("kind"),
             "risk": verdict.get("risk"), "level": level, "role": role, "conv": conv,
             "workspace": workspace, "risks": shell_risks,
         }
@@ -278,7 +287,11 @@ def exec_tool(payload: dict) -> dict:
 
     _conv_tools = ("todo_write", "run_in_background", "read_output", "stop_background", "list_jobs",
                    "download_file", "list_checkpoints", "undo", "search_codebase", "run_tests",
-                   "diff_view", "env_info", "watch", "template", "notify", "schedule")
+                   "diff_view", "env_info", "watch", "template", "notify", "schedule",
+                   "copy_file", "archive", "screenshot", "capture_window", "capture_desktop",
+                   # Office / PDF 写工具：handler 内自行桥接快照，只需要注入会话 id
+                   "create_docx", "create_xlsx", "create_pptx",
+                   "edit_docx", "edit_xlsx", "edit_pptx", "export_pdf", "pdf_pages")
     if name in _conv_tools:
         args = dict(args, _conv=str(payload.get("conv") or ""))   # 会话 id 由面板注入，模型不能伪造
     if name == "run_tests" and shell_command:
@@ -300,6 +313,18 @@ def exec_tool(payload: dict) -> dict:
         return {"ok": False, "tool": name, "error": "已取消",
                 "hint": "操作者已停止本轮，工具未执行"}
 
+    hook_installed = False
+    hook_previous = None
+    if tool_name in OVERWRITE_SNAPSHOT_TOOLS:
+        def _snapshot_on_overwrite(tool, hook_ws, paths, call_args):
+            try:
+                from core import checkpoints as _checkpoints
+                _checkpoints.snapshot_paths(tool, hook_ws, paths, call_args, conv=conv)
+            except Exception:  # noqa: BLE001 - 快照失败不能影响覆盖操作
+                pass
+        hook_previous = set_overwrite_hook(_snapshot_on_overwrite)
+        hook_installed = True   # 只在本次执行期间安装，finally 清理，避免跨请求污染
+
     def _run_local():
         if should_stop is None:
             return local_tools.run(name, args, level, workspace, web_ok=web_ok)
@@ -307,7 +332,9 @@ def exec_tool(payload: dict) -> dict:
                                should_stop=should_stop)
 
     try:
-        if sandbox.is_host_tool(name):
+        if dynamic_exec.is_dynamic(name):
+            result = dynamic_exec.run(name, args, workspace, level, conv=conv, should_stop=should_stop, approval=ticket or "")
+        elif sandbox.is_host_tool(name):
             # 触宿主机工具走 core 的沙箱平台适配层；未启用/已显式接受 L0 时由 core
             # 调用 fallback（原 tools.run），沙箱启动失败则绝不回退。
             result = sandbox.run_tool(
@@ -327,6 +354,9 @@ def exec_tool(payload: dict) -> dict:
         # 这里转成结构化工具错误，模型能看懂并换路径，也能看到原因。
         result = {"ok": False, "tool": name, "error": str(exc),
                   "hint": "路径必须在工作区内；需要越界请用 full 权限并按提示确认"}
+    finally:
+        if hook_installed:
+            set_overwrite_hook(hook_previous)
     result = local_i18n.localize_tool_result(
         name, result, local_i18n.normalize_lang(payload.get("lang")))
     if name in ("run_command", "run_python", "run_tests"):
@@ -340,7 +370,7 @@ def exec_tool(payload: dict) -> dict:
         else:
             m = re.search(r"exit=(-?\d+)", str(result.get("output") or ""))
             exit_code = int(m.group(1)) if m else None
-        run_event = {"event": "shell-run", "tool": name,
+        run_event = {"event": "shell-run", "tool": tool_name,
                      "exit": exit_code,
                      "ok": result.get("ok"), "elapsed": result.get("elapsed"),
                      "level": level, "role": role, "workspace": workspace,
@@ -352,9 +382,10 @@ def exec_tool(payload: dict) -> dict:
         if name == "run_tests":
             run_event["framework"] = run_tests_framework
         shellguard.audit(run_event)
-    log(f"tool {name} level={level} role={role or '-'} ok={result.get('ok')}")
+    if dynamic_exec.is_dynamic(name):
+        dynamic_exec.audit_result(name, result, level=level, role=role, workspace=workspace)
+    log(f"tool {tool_name} level={level} role={role or '-'} ok={result.get('ok')}")
     return result
-
 
 def trust_suggestion(values: dict, role: str) -> dict:
     info = build_models(values).get(role) or {}
@@ -510,6 +541,12 @@ def build_state() -> dict:
                 continue
             others.append({"name": item.name, "size": image_size(item)})
 
+    dynamic_tools = []
+    try:
+        from core import source_runtime
+        dynamic_tools = source_runtime.external_records()
+    except Exception:  # noqa: BLE001 - 动态来源坏了不影响控制台主状态
+        dynamic_tools = []
     return {
         "root": str(ROOT),
         "conf": str(CONF),
@@ -534,8 +571,10 @@ def build_state() -> dict:
         # 生效方式元数据：前端据此把参数分成「启动 / 请求 / 外观」三栏
         "param_applies": PARAM_APPLIES,
         # 控制台「工具等级」：完整目录（勾自定义）与三档预设工具清单
-        "tools": local_tools.catalog("full"),
+        "tools": local_tools.catalog("full") + dynamic_tools,
         "toolTiers": local_tools.tier_catalog(),
+        # http_local 的端口白名单（默认空 = 关闭；控制台只读展示，越界/面板端口仍由执行层拦截）
+        "httpLocalAllowedPorts": list(tools_state().get("http_local_allowed_ports") or []),
         # 控制台自定义信任的基准；每卡最大轮次在 models.*.max_rounds。
         "trustPresets": trust_presets_map(),
         # download_file 的硬上限（MB）：工具默认单次 50MB，最多不超过这个全局值。

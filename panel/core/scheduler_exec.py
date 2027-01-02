@@ -6,10 +6,12 @@
 执行前按当前 [shell] allow_commands/allow_cwd 复核白名单（审计 P2-1）：add 时通过并
 已登记的任务在配置收紧后也会被拒——写 schedule-refused 审计、不调用沙箱/宿主执行器；
 白名单留空时行为不变。沙箱未启用/显式 L0 时回落同源 run_command；启动失败绝不静默回落。
+执行期间持有 background 池租约；获取超时/执行失败都由 finally 释放，绝不占用已运行任务。
 """
 from __future__ import annotations
 
 import re
+import uuid
 
 from core import sandbox, shellguard
 
@@ -66,30 +68,48 @@ def run_scheduled_command(command: str, workspace: str):
         values = parse_conf()
     except Exception:  # noqa: BLE001 - 读配置失败时仍让沙箱层用默认（默认 L2）兜底
         values = {}
-    started = shellguard.audit({"event": "schedule-start", "command": cmd[:2000], "workspace": ws})
-    if not started.get("ok"):
-        return -1, "审计日志不可写，定时命令未执行（shell/exec 必须有审计）", False
-    result = None
+    from core import resource_runtime
     try:
-        if sandbox.is_host_tool("run_command"):
-            result = sandbox.run_tool("run_command", {"command": cmd}, ws, "full",
-                                      fallback=fallback, values=values)
-        else:
-            result = fallback()
+        handle = resource_runtime.acquire_operation(
+            "schedule", pool="background", owner="background",
+            request_id="schedule-" + uuid.uuid4().hex[:16],
+            timeout_ms=resource_runtime.OPERATION_TIMEOUT_MS, track_wait=False,
+            ram_bytes=64 * 1024 * 1024)
     except Exception as exc:  # noqa: BLE001
-        err = f"{type(exc).__name__}: {exc}"
-        shellguard.audit({"event": "schedule-error", "command": cmd[:2000], "workspace": ws,
-                          "error": err[:500]})
+        err = f"资源准入未通过，定时命令未执行：{exc}"
+        try:
+            shellguard.audit({"event": "schedule-error", "command": cmd[:2000], "workspace": ws,
+                              "error": err[:500]})
+        except Exception:  # noqa: BLE001 - 审计失败不改变未执行事实
+            pass
         return -1, err, False
-    if not isinstance(result, dict):
-        result = {"ok": False, "output": "工具返回了非法结果"}
-    out = str(result.get("output") or result.get("error") or "")
-    ok = bool(result.get("ok"))
-    m = re.search(r"exit=(-?\d+)", out)
-    code = int(m.group(1)) if m else (-1 if not ok else 0)
     try:
-        shellguard.audit({"event": "schedule-run", "command": cmd[:2000], "exit": code,
-                          "ok": ok and code == 0, "workspace": ws})
-    except Exception:  # noqa: BLE001 - 审计失败不应丢失运行结果
-        pass
-    return code, out, bool(ok and code == 0)
+        started = shellguard.audit({"event": "schedule-start", "command": cmd[:2000], "workspace": ws})
+        if not started.get("ok"):
+            return -1, "审计日志不可写，定时命令未执行（shell/exec 必须有审计）", False
+        result = None
+        try:
+            if sandbox.is_host_tool("run_command"):
+                result = sandbox.run_tool("run_command", {"command": cmd}, ws, "full",
+                                          fallback=fallback, values=values)
+            else:
+                result = fallback()
+        except Exception as exc:  # noqa: BLE001
+            err = f"{type(exc).__name__}: {exc}"
+            shellguard.audit({"event": "schedule-error", "command": cmd[:2000], "workspace": ws,
+                              "error": err[:500]})
+            return -1, err, False
+        if not isinstance(result, dict):
+            result = {"ok": False, "output": "工具返回了非法结果"}
+        out = str(result.get("output") or result.get("error") or "")
+        ok = bool(result.get("ok"))
+        m = re.search(r"exit=(-?\d+)", out)
+        code = int(m.group(1)) if m else (-1 if not ok else 0)
+        try:
+            shellguard.audit({"event": "schedule-run", "command": cmd[:2000], "exit": code,
+                              "ok": ok and code == 0, "workspace": ws})
+        except Exception:  # noqa: BLE001 - 审计失败不应丢失运行结果
+            pass
+        return code, out, bool(ok and code == 0)
+    finally:
+        handle.release()

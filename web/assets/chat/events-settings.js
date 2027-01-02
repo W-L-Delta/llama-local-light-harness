@@ -1,15 +1,11 @@
 (function () {
-// events-settings.js —— 设置弹窗（构造、Esc 关闭、旧路径迁移、保存与重置；markup 在 settings-markup.js）
-// 说明：与同目录模块共享全局作用域（classic script），加载顺序见 main.js 的 import 图。
 
-  // 设置弹窗
   const setMask = document.createElement("div");
   setMask.className = "dlg-mask";
   setMask.id = "settingsMask";
   setMask.style.display = "none";
   setMask.innerHTML = SETTINGS_MARKUP;
   document.body.appendChild(setMask);
-  // 设置弹窗也是对话框：读屏要能识别；标题 id 在 markup 里，aria-labelledby 指过去。
   setMask.setAttribute("role", "dialog");
   setMask.setAttribute("aria-modal", "true");
   setMask.setAttribute("aria-labelledby", "settingsTitle");
@@ -18,8 +14,6 @@
   const setClose = () => {
     if (setMask.style.display === "none") return;
     setMask.style.display = "none";
-    // 关闭（未保存）→ 丢弃外观即时预览，视觉回到已保存的 state.settings；
-    // 保存路径已先把新值写入 state.settings，所以这里清掉预览后仍显示刚保存的外观。
     resetAppearancePreview();
     const back = setOpener || $("openSettings");
     setOpener = null;
@@ -27,14 +21,11 @@
     else if (back && typeof back.focus === "function") back.focus();
   };
   // Esc 关闭设置弹窗（与 dialog 行为一致）：输入法组合中不关，
-  // 更上层还开着子对话框时也不关（交给子对话框自己的 Esc 处理）
   function otherDialogOpen() {
-    // 统一用 core.js 的「最上层」判定：叠层时 Esc 只关最上面那一层。
     const top = topDialogMask();
     return !!top && top !== setMask;
   }
   document.addEventListener("keydown", (e) => {
-    // Tab 焦点陷阱：设置打开时焦点只在弹窗内循环（子对话框打开时交给它自己的陷阱）。
     if (e.key === "Tab") {
       if (setMask.style.display === "none" || otherDialogOpen()) return;
       trapDialogTab(setMask, e);
@@ -100,15 +91,12 @@
       if (input) input.value = llamaInfo.configured || "";
     }
   }
-  // 只按当前语言重画 llama.cpp 提示（切语言用）：不探测、不改输入框、不清 llamaDirty。
   function refreshLlamaHint() {
     const hint = $("sLlamaHint");
     if (!hint || !llamaInfo) return;   // 没探测过就保留「检测中… / 失败」原文
     hint.textContent = llamaHintText(llamaInfo);
     hint.style.color = (llamaInfo.error || llamaInfo.matches_running === false) ? "var(--amber)" : "";
   }
-  // 显式探测：只有 POST /api/llama/probe 会执行 `llama-server --version`；
-  // GET /api/llama 只读配置/运行状态，不再有执行副作用。打开设置、保存后、重启后都走这里。
   async function probeLlamaInfo(setInput) {
     const info = await apiPost("/api/llama/probe", {});
     llamaApplyInfo(info, setInput === undefined ? !llamaDirty : setInput);
@@ -142,7 +130,6 @@
     llamaLoadSeq++;
     llamaDirty = false;
     llamaApplyInfo(j, true);
-    // 保存接口只校验+写配置（不执行）；保存后显式探测一次版本，仍能看到「文件版本/不一致」。
     try {
       const info = await apiPost("/api/llama/probe", {});
       llamaLoadSeq++;
@@ -165,7 +152,6 @@
       try { job = await apiGet("/api/job"); } catch (e) { continue; }
       if (job && job.running) continue;
       try {
-        // 重启后显式探测：POST 才会执行新文件；GET 只读状态、拿不到「文件版本」。
         await probeLlamaInfo(!llamaDirty);
       } catch (e) { /* 保持上次显示 */ }
       if (llamaInfo && llamaInfo.running) toast(I18N.t("llama-server 已重启，版本已刷新"));
@@ -292,7 +278,6 @@
   };
 
   // ---- 全局默认聊天背景（设置兜底，模型卡背景覆盖）----
-  // 与模型卡背景同一套 sidecar/rev/URL 缓存；保留角色 __default__ 不属于任何模型卡。
   function resizeBackgroundToDataUrl(file) {
     return new Promise((resolve, reject) => {
       const fr = new FileReader();
@@ -327,8 +312,6 @@
     if (!file) return;
     try {
       const dataUrl = await resizeBackgroundToDataUrl(file);
-      // 只进预览层：页面上立刻可见，但 state.settings 与 sidecar 都不动；
-      // 点「保存」时才 POST 落盘，关闭/取消自动还原。
       setAppearancePreview({ backgroundDataUrl: dataUrl, backgroundCleared: false });
       updateDefaultBackgroundUI();
       toast(I18N.t("已选择背景图（保存后生效）"));
@@ -340,7 +323,6 @@
   $("btnBgImageReset").onclick = () => {
     try {
       const pv = window.__appearancePreview || null;
-      // 有已保存背景或待保存的上传时，清除也要等「保存」才落 sidecar。
       if (state.settings.background || (pv && pv.backgroundDataUrl)) {
         setAppearancePreview({ backgroundDataUrl: "", backgroundCleared: true });
         toast(I18N.t("已清除背景图（保存后生效）"));
@@ -355,7 +337,6 @@
   };
 
   // 纯浏览器里没有外壳工具栏，把「控制台」入口放进设置。
-  // 每次打开重算：GTK 壳是在页面加载后才注入 __llamaShell，早判会判错。
   function updateConsoleEntry() {
     const row = $("sConsoleRow");
     if (!row) return;
@@ -364,7 +345,6 @@
   }
   $("sOpenConsole").onclick = () => openConsole();
 
-  // 「设置」入口是 div：Tab 可聚焦 + Enter/Space 打开
   bindActivate($("openSettings"), () => {
     setOpener = (document.activeElement && document.activeElement !== document.body)
       ? document.activeElement : $("openSettings");
@@ -373,9 +353,9 @@
     fillSettings();
     updateConsoleEntry();
     setMask.style.display = "flex";
+    if (window.ComponentsDownload) window.ComponentsDownload.refresh();
     fillSysPreview();
     loadLlamaInfo();
-    // 打开即把焦点移入弹窗（关闭按钮），Tab 不会留在背景或钻到遮罩后面。
     if (typeof focusDialog === "function") focusDialog(setMask, "[data-close]");
   });
 
@@ -399,8 +379,6 @@
     }
   };
 
-  // 折叠区展开 / 设置打开时，把当前 buildSystem 填进文本框作为预览：
-  // 约定「给出当前内容，便于做少量修改」，而不是面对一个空框。
   let sysPreviewSeq = 0;
   async function fillSysPreview() {
     const el = $("sSysOverrideText");
@@ -418,7 +396,6 @@
   const sSysAdv = $("sSysAdv");
   if (sSysAdv) sSysAdv.addEventListener("toggle", () => { if (sSysAdv.open) fillSysPreview(); });
 
-  // buildSystem 高级接管：把当前内置组装结果填进文本框，方便在它基础上改
   const sSysFillBtn = $("sSysFill");
   if (sSysFillBtn) {
     sSysFillBtn.onclick = async () => {
@@ -433,7 +410,6 @@
     };
   }
 
-  // 保存设置：连点保护 + 先校验后赋值（校验失败时不动任何内存字段）
   let sSaving = false;
   $("sSave").onclick = async () => {
     if (sSaving) return;
@@ -442,8 +418,6 @@
     if (!/^([a-zA-Z]:[\\/]|\\\\|\/)/.test(root)) { toast(I18N.t("总工作区需要绝对路径")); return; }
     if (isFilesystemRoot(root)) { toast(I18N.t("总工作区不能是盘符根/文件系统根，请选一个子目录")); return; }
 
-    // buildSystem 高级接管：只在「接管生效且内容有变」时警告；
-    // 未勾选时文本框是当前 buildSystem 预览，保存不写入、也不该每次弹警告。
     const prevSys = state.settings || {};
     const prevOn = !!prevSys.sysOverride;
     const prevText = prevSys.sysOverrideText || "";
@@ -458,8 +432,6 @@
     const saveBtn = $("sSave");
     if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = I18N.t("保存中…"); }
     try {
-      // llama.cpp 路径是服务端配置：只有改过才在总保存时一起写，
-      // 避免一个已经失效的旧配置挡住其它聊天设置的保存。
       if (llamaDirty) {
         try {
           await doSaveLlama(false, true);
@@ -469,14 +441,9 @@
           return;
         }
       }
-      // 校验通过后才改内存字段：以前先赋值后校验 root，保存失败时
-      // system/skin 等字段已被改掉，会被下一次任意 save() 顺带写盘。
-      // 先快照表单：applyRoot 内部会 renderAll/fillSettings，不能让它把操作者
-      // 尚未保存的 system/skin/头像等编辑覆盖掉。
       const draft = {
         system: $("sSystem").value,
         sysOverride: nextOn,
-        // 未接管时文本框只是当前 buildSystem 预览：保留上一次保存的接管文本，不把预览写进配置
         sysOverrideText: nextOn ? nextText : prevText,
         userName: ($("sUserName").value || "").trim(),
         userAvatar: userAvatarDraft || "",
@@ -499,8 +466,6 @@
         }
       }
       const s = state.settings;
-      // 外观预览的背景只在「保存」这一刻落 sidecar：失败就整单不提交（state.settings 与
-      // 其它字段都不动），预览仍在，可再次点保存重试；成功后再把新 rev 写回 settings。
       const pv = window.__appearancePreview || {};
       let bgChanged = false, bgCleared = false;
       if (pv.backgroundDataUrl || pv.backgroundCleared) {
@@ -534,7 +499,6 @@
       I18N.setLang(draft.language, { persist: true });
 
       markSettingsPending(); save(); syncSkinCfg(); renderAll({ noScroll: true }); connect(); setClose();
-      // 迁移失败/目录缺失的提示放在最后，不能被「设置已保存」覆盖
       let savedText = I18N.t("设置已保存");
       if (bgChanged) {
         savedText = I18N.t("{done}；{msg}", { done: savedText,
@@ -549,22 +513,17 @@
   $("sReset").onclick = () => {
     const keepRoot = state.settings.rootWorkspace || "";
     const hadBackground = !!state.settings.background;
-    // 恢复默认也放弃尚未保存的 llama.cpp 路径输入，否则下一次「保存」会把它写回配置。
     llamaDirty = false;
     const llamaExe = $("sLlamaExe");
     if (llamaExe) llamaExe.value = "";
     loadLlamaInfo();
-    // 外观预览（含待保存的背景上传/清除）一并放弃，不能残留到默认设置之后。
     resetAppearancePreview();
-    // 全局默认背景也恢复默认（内存 settings 清空 + sidecar 清理；模型卡自己的背景不受影响）。
     if (hadBackground) {
       fetch("/api/model-background", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ role: "__default__", clear: true }),
       }).catch(() => {});
     }
-    // accentMigrated 是「已经做过旧 accent 语义迁移」的服务端标记，恢复默认时也要保留：
-    // 否则下次在别的浏览器打开会再清一次（那次清的是刚设置的新值）。
     state.settings = Object.assign({}, DEF_SETTINGS, { rootWorkspace: keepRoot, accentMigrated: true });
     accentCustom = false;
     userAvatarDraft = "";
@@ -577,7 +536,6 @@
   window.setMask = setMask;
   window.setClose = setClose;
   window.refreshLlamaHint = refreshLlamaHint;
-  // 可变量用访问器导出：别的文件赋值也能落到本文件的闭包里
   Object.defineProperty(window, "migrateLegacyBusy", {
     get: () => migrateLegacyBusy, set: (v) => { migrateLegacyBusy = v; }, configurable: true,
   });

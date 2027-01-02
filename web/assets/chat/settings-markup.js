@@ -74,6 +74,16 @@
             <div class="rowline"><button id="sOpenConsole" type="button" data-i18n="打开控制台">打开控制台</button></div>
             <div class="hintx" data-i18n="浏览器模式没有外壳工具栏：模型、参数、服务状态都在控制台里。">浏览器模式没有外壳工具栏：模型、参数、服务状态都在控制台里。</div>
           </div>
+          <div class="set-sub" id="componentsDownload">
+            <h4 class="set-sub-title" data-i18n="组件与下载">组件与下载</h4>
+            <div class="hintx" data-i18n="下载与安装需要一些时间；安装只写组件目录，不启动 llama-server。">下载与安装需要一些时间；安装只写组件目录，不启动 llama-server。</div>
+            <div id="componentsHint" class="hintx">—</div>
+            <div id="componentsList" class="comp-list"></div>
+            <div class="rowline">
+              <button id="componentsReload" type="button" data-i18n="刷新组件">刷新组件</button>
+            </div>
+            <div id="componentsError" class="hintx" hidden></div>
+          </div>
         </section>
 
         <section class="set-mod" id="setDisplay">

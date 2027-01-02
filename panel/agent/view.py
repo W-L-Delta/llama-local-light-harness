@@ -28,6 +28,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
+from agent.orchestration_state import normalize_strategy
 from core import workspaceroots as wsr
 from core.helpers import max_tokens_cap
 from core.tool_card import resolve_card_surface
@@ -72,9 +73,13 @@ class SessionView:
     perm_ceiling: str = "off"        # 这张模型卡的工具档位上限（会话权限可设置的最大值）
     tool_parallel: Mapping[str, str] = field(default_factory=dict)  # 工具名 → 并发属性
     ctx: int = 0                     # 卡片上下文窗口（回合 token 预算默认值用）
+    actual_ctx: int = 0              # 运行时 /props 的实际 n_ctx（0=未探测到，回落 ctx）
+    ctx_source: str = "card"         # props / card / estimate
     tools_tier: str = "tier3"        # 卡片能力档（回合预算默认值用）
     budget_max_active_ms: int = 0    # 卡段 max_active_ms 覆盖（0 = 用 tier 默认）
     budget_max_total_tokens: int = 0  # 卡段 max_total_tokens 覆盖（0 = 用 ctx×tier）
+    orchestration: str = "linear"     # linear / plan_execute / manager_worker
+    context_ledger: Any = None        # 本轮复用的 ContextLedger（摘要先记账，loop 不重置）
 
 
 def _rank(perm: str) -> int:
@@ -187,6 +192,7 @@ def resolve(
         tools_tier=str(card.get("tools_tier") or "tier3"),
         budget_max_active_ms=_int_or(card.get("budget_max_active_ms"), 0),
         budget_max_total_tokens=_int_or(card.get("budget_max_total_tokens"), 0),
+        orchestration=normalize_strategy(card.get("orchestration")),
     )
 
 

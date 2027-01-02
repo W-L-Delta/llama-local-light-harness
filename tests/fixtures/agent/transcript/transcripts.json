@@ -13,7 +13,7 @@
         "data: [DONE]\n\n"
       ],
       "expect": {
-        "events": ["turn.started", "message.delta", "message.delta", "message.delta", "usage", "turn.finished"],
+        "events": ["turn.started", "message.delta", "message.delta", "message.delta", "model.usage", "usage", "turn.finished"],
         "tool_calls": [],
         "finish_reason": "stop",
         "message": {"content": "你好！", "reasoning": "先想一下"}
@@ -33,7 +33,7 @@
         "data: [DONE]\n\n"
       ],
       "expect": {
-        "events": ["turn.started", "tool.call", "tool.result", "message.delta", "usage", "turn.finished"],
+        "events": ["turn.started", "tool.call", "tool.result", "message.delta", "model.usage", "usage", "turn.finished"],
         "tool_calls": [{"name": "read", "arguments": {"path": "README.md"}}],
         "finish_reason": "stop",
         "message": {"content": "它是个说明文件。"}

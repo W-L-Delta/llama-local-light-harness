@@ -105,6 +105,13 @@ for (const size of [1, 3, 7, 64]) {
   eq(sent[0].url, "/api/agent/attach", "重连打 attach 端点");
   eq(sent[0].body, { conv: "c1", turn_id: "t_abc", since: 5 }, "游标与回合 id 传给服务端");
 
+  // ---- attach 游标优先 since_seq；没有 seq 时才发 since（旧行为） ----
+  sent.length = 0;
+  await A.streamAgentTurn({ conv: "c1", attach: "t_abc", since: 5, sinceSeq: 7 });
+  eq(sent[0].url, "/api/agent/attach", "带 seq 也打 attach 端点");
+  eq(sent[0].body, { conv: "c1", turn_id: "t_abc", since_seq: 7 },
+    "有 since_seq 时只发 since_seq，不让 since 的计数覆盖它");
+
   // ---- followAgentTurn：连接意外结束，不带终止事件时按已收事件数续订阅 ----
   const encoder = new TextEncoder();
   const sse = (type, data) => "event: " + type + "\ndata: " + JSON.stringify(data) + "\n\n";
@@ -138,6 +145,61 @@ for (const size of [1, 3, 7, 64]) {
     "message.delta", "turn.finished"], "续订不重放已收到的事件");
   eq(followed.filter((x) => x[0] === "message.delta").map((x) => x[1]).join(""), "想你好",
     "续订前后正文连续");
+
+  // ---- 协议 v2：事件带 seq 时按最后收到的 seq 续订（since_seq） ----
+  const partV2 = [
+    sse("turn.started", { type: "turn.started", proto: 2, seq: 1, turn_id: "t_v2", agent_id: "root" }),
+    sse("message.delta", { type: "message.delta", proto: 2, seq: 2, turn_id: "t_v2",
+      agent_id: "root", channel: "content", text: "甲" }),
+    sse("model.usage", { type: "model.usage", proto: 2, seq: 3, turn_id: "t_v2",
+      agent_id: "root", round: 1, prompt_tokens: 10, completion_tokens: 2 }),
+  ].join("");
+  const tailV2 = [
+    sse("message.delta", { type: "message.delta", proto: 2, seq: 4, turn_id: "t_v2",
+      agent_id: "root", channel: "content", text: "乙" }),
+    sse("turn.finished", { type: "turn.finished", proto: 2, seq: 5, turn_id: "t_v2",
+      agent_id: "root", finish_reason: "stop", message: {} }),
+  ].join("");
+  sent.length = 0;
+  sandbox.fetch = async (url, init) => {
+    sent.push({ url, body: JSON.parse(init.body) });
+    return chunksResponse(sent.length === 1 ? partV2 : tailV2);
+  };
+  const followedV2 = [];
+  await A.streamAgentTurn({ conv: "c1", prompt: "hi", follow: true,
+    onEvent: (ev) => followedV2.push([ev.type, (ev.data && ev.data.text) || ""]) });
+  eq(sent[1].url, "/api/agent/attach", "v2 断流续订打 attach");
+  eq(sent[1].body, { conv: "c1", turn_id: "t_v2", since_seq: 3 },
+    "按最后收到的 seq=3 续订（不发 since）");
+  eq(followedV2.map((x) => x[0]),
+    ["turn.started", "message.delta", "model.usage", "message.delta", "turn.finished"],
+    "v2 续订不重放已收到的事件");
+  eq(followedV2.filter((x) => x[0] === "message.delta").map((x) => x[1]).join(""), "甲乙",
+    "v2 续订前后正文连续");
+
+  // ---- 事件缓冲缺 seq：安全回退到 since 事件计数，不跳过缺 seq 的事件 ----
+  const partMix = [
+    sse("turn.started", { type: "turn.started", seq: 1, turn_id: "t_mix" }),
+    sse("message.delta", { type: "message.delta", channel: "content", text: "甲" }),
+  ].join("");
+  const tailMix = [
+    sse("message.delta", { type: "message.delta", seq: 3, turn_id: "t_mix",
+      channel: "content", text: "乙" }),
+    sse("turn.finished", { type: "turn.finished", seq: 4, turn_id: "t_mix",
+      finish_reason: "stop", message: {} }),
+  ].join("");
+  sent.length = 0;
+  sandbox.fetch = async (url, init) => {
+    sent.push({ url, body: JSON.parse(init.body) });
+    return chunksResponse(sent.length === 1 ? partMix : tailMix);
+  };
+  const followedMix = [];
+  await A.streamAgentTurn({ conv: "c1", prompt: "hi", follow: true,
+    onEvent: (ev) => followedMix.push([ev.type, (ev.data && ev.data.text) || ""]) });
+  eq(sent[1].body, { conv: "c1", turn_id: "t_mix", since: 2 },
+    "收到缺 seq 的事件后回退 since=2（不是 since_seq=1）");
+  eq(followedMix.filter((x) => x[0] === "message.delta").map((x) => x[1]).join(""), "甲乙",
+    "回退后仍能拿到缺失事件之后的正文，没有丢事件");
 
   // 汇总必须放在异步块里：否则会在 await 之前打印，数字是错的
   if (process.exitCode) {
