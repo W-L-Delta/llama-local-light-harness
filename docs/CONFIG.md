@@ -650,9 +650,10 @@ python panel\app.py --port 8091
   `idle_timeout_s`、`workspace_roots`、`tool_overrides`（可覆盖 `level`/`required_level`/
   `exclusive_group`/`overlaps`）、`pinned_version` 与已发现的工具缓存。`idle_timeout_s` 默认 300 秒，
   0 表示禁用，启用时为 5..86400 秒，仅本地 stdio 的空闲退出使用。控制台在来源选 `mcp` 时显示 server
-  管理（`panel/assets/ui/mcp-servers.js`），编辑页可设置空闲超时、列表显示值；MCP 管理页的
-  「从组件填充」仅用于 stdio，先要求填写工作区根，读取 `/api/components/mcp-suggestion` 后**只填表单**，
-  不自动保存、启用或发现，最终仍需操作者点保存。
+  管理（`panel/assets/ui/mcp-servers.js`），编辑页可设置空闲超时、列表显示值；编辑区还有
+  `mcp-component-entries.js` 提供的已安装 MCP 组件入口下拉与只读入口路径（`mcpComponentSelect` /
+  `mcpComponentEntry`），选定后点「从组件填充」。该填充仅用于 stdio，先要求填写工作区根，读取
+  `/api/components/mcp-suggestion`（含 `entry`）后**只填表单**，不自动保存、启用或发现，最终仍需操作者点保存。
 - **传输与执行档案**：本地 stdio 走 JSON-RPC；远端 `http` 走 Streamable HTTP POST，响应兼容 JSON 与
   SSE 流（按 `id` 取结果、忽略服务器 method、校验/忽略非目标消息）；远端 `sse` 支持旧版 HTTP+SSE
   （先 GET 事件流、等待 `endpoint` 事件、同源校验、`Mcp-Session-Id`）。远端固定 `full` 档案且

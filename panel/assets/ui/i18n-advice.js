@@ -322,4 +322,7 @@ window.UI_I18N_ADVICE = {
   "操作失败：{msg}": "Operation failed: {msg}",
   "已启动续跑回合 {turn}，请在聊天页查看进度并处理审批": "Resume turn {turn} started; follow its progress and handle approvals in the chat page",
   "已放弃该编排运行": "Orchestration run abandoned",
+  "入口文件": "Entry file",
+  "已安装 MCP 组件入口": "Installed MCP component entry",
+  "正在读取已安装 MCP 入口…": "Reading installed MCP entries…",
 };

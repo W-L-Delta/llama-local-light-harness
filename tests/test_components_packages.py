@@ -544,6 +544,8 @@ class ZipModeAndSuggestionCase(PackageInstallCase):
         index, fetch_map = self.build_pair()
         mgr, _ = self.manager(index, fetch_map)
         mgr.install(ID, "1.0.0", VARIANT)
+        self.assertEqual(mgr.mcp_suggestion(ID, roots=[])["entry"],
+                         str(mgr.resolve(ID).entry))
         data_dir = self.tmp / "data"
         data_dir.mkdir()
         sentinel = data_dir / "mcp-servers.json"

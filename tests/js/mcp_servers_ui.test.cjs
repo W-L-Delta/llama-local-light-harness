@@ -254,6 +254,31 @@ async function open(apiImpl) {
     check(ensure("mcpError").textContent.indexOf("组件建议失败") >= 0, "应显示建议失败原因");
   });
 
+  await test("选定已安装组件入口后按所选组件填充", async () => {
+    const two = {
+      ok: true,
+      index: [
+        { id: "mcp.filesystem", name: "Filesystem MCP Server", category: "mcp" },
+        { id: "mcp.other", name: "Other MCP", category: "mcp" },
+      ],
+      snapshot: { components: {
+        "mcp.filesystem": { active: { version: "3.0.0", variant: "any-any-node24" } },
+        "mcp.other": { active: { version: "1.0.0", variant: "any" } },
+      } },
+    };
+    const env = await open(baseApi(two, SUGGESTION));
+    ensure("mcpRoots").value = "/work";
+    ensure("mcpComponentSelect", "select").value = "mcp.other";
+    const before = env.calls.length;
+    await fire($("#mcpComponentFill"), "click");
+    await flush();
+    const added = env.calls.slice(before);
+    const suggestion = added.find((c) => c.url === "/api/components/mcp-suggestion");
+    check(suggestion && suggestion.body.id === "mcp.other", "应使用下拉框选中的组件入口");
+    check(JSON.stringify(suggestion.body.roots) === JSON.stringify(["/work"]), "应保留表单 roots");
+    check(added.every((c) => MUTATIONS.indexOf(c.url) < 0), "选择入口不能写 MCP 配置");
+  });
+
   if (failures.length) {
     console.error("控制台 MCP 组件填充测试失败：\n  " + failures.join("\n  "));
   } else {
