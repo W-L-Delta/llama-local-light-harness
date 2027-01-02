@@ -2,6 +2,7 @@
 """Streamable HTTP 独立 GET 事件流、Last-Event-ID 重连与服务端请求回调。"""
 import json
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -12,6 +13,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "panel"))
 
 from core.mcp_http import HttpMcpClient  # noqa: E402
+from core.mcp_registry import McpRegistry  # noqa: E402
+from core.mcp_runtime import McpRuntime  # noqa: E402
 
 SESSION = "events-sess-1"
 PROTOCOL = "2024-11-05"
@@ -246,6 +249,39 @@ class EventStreamTest(unittest.TestCase):
         self.assertEqual(len(self.get_requests()), 1)
         self.assertEqual(client._event_stream.reconnects, 0)
         self.assertEqual(client.list_tools(), [])
+
+    def test_runtime_passes_callback_handler_and_capabilities(self):
+        seen = []
+
+        def handler(method, params):
+            seen.append(method)
+            return {"roots": []}
+
+        EventHandler.get_scripts = [{
+            "frames": ["id: 5\ndata: "
+                       + json.dumps({"jsonrpc": "2.0", "id": "srv-3",
+                                     "method": "roots/list", "params": {}})
+                       + "\n\n"],
+        }]
+        tmp = tempfile.TemporaryDirectory(prefix="tlh-mcp-events-")
+        self.addCleanup(tmp.cleanup)
+        registry = McpRegistry(Path(tmp.name) / "data")
+        runtime = McpRuntime(
+            registry, server_request_handler=handler,
+            client_capabilities={"roots": {}})
+        self.addCleanup(runtime.close)
+        runtime.add(self.config())
+        runtime.discover("eventsfake")
+        deadline = time.monotonic() + 4.0
+        responses = []
+        while time.monotonic() < deadline:
+            responses = self.post_responses("srv-3")
+            if responses:
+                break
+            time.sleep(0.02)
+        self.assertEqual(seen, ["roots/list"])
+        self.assertTrue(responses)
+        self.assertEqual(responses[0].get("result"), {"roots": []})
 
 
 if __name__ == "__main__":
