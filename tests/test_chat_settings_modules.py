@@ -69,6 +69,13 @@ class SettingsFourModulesTest(unittest.TestCase):
                         CHAT_MAIN.index('import "./events-settings.js";'))
         self.assertIn('<link rel="stylesheet" href="/ui-assets/ui/settings-tabs.css">', CHAT_HTML)
 
+    def test_noncritical_hints_are_folded_into_help_dots(self):
+        self.assertGreaterEqual(EV.count('class="help-dot"'), 12)
+        self.assertIn(".help-dot {", TAB_CSS)
+        self.assertIn('data-i18n-title="仅用于界面显示：名字和头像不会进入模型上下文，也不影响回答、权限或任何功能。"', EV)
+        self.assertNotIn('<div class="hintx" data-i18n="仅用于界面显示：', EV)
+        self.assertIn('data-i18n="警告：开启接管后，工作区说明、工具等内置提示都会被替换；文件工具可能找不到路径或行为异常。"', EV)
+
 
 class GlobalBackgroundTest(unittest.TestCase):
     def test_default_settings_and_skin_config_carry_background_rev(self):

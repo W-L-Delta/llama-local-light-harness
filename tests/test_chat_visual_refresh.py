@@ -276,7 +276,7 @@ class VisualTokenTest(unittest.TestCase):
         settings_ui = settings_src()
         self.assertIn('id="sTextOutline"', settings_ui)
         self.assertIn('data-i18n="背景图文字加淡轮廓"', settings_ui)
-        self.assertIn('data-i18n="关闭后仍按背景明暗自动切换黑/白字"', settings_ui)
+        self.assertIn('data-i18n-title="关闭后仍按背景明暗自动切换黑/白字"', settings_ui)
         self.assertIn('textOutline: $("sTextOutline").checked,', settings_ui)
         self.assertIn("s.textOutline = draft.textOutline;", settings_ui)
         self.assertIn('$("sTextOutline").checked = s.textOutline === true;', read("settings.js"))

@@ -25,7 +25,7 @@ class ChatStreamSettingTest(unittest.TestCase):
     def test_settings_dialog_has_switch_and_hint(self):
         self.assertIn('id="sStream"', DIALOG)
         self.assertIn('data-i18n="流式传输"', DIALOG)
-        self.assertIn('data-i18n="默认开启；关闭后回答完成再一次性显示"', DIALOG)
+        self.assertIn('data-i18n-title="默认开启；关闭后回答完成再一次性显示"', DIALOG)
         self.assertIn('"流式传输": "Streaming"', I18N)
         self.assertIn('"默认开启；关闭后回答完成再一次性显示":', I18N)
 

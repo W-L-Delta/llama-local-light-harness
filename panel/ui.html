@@ -183,7 +183,7 @@
     <details class="group harness-group" id="orchestrationOpsGroup">
       <summary class="group-head harness-head">
         <h3 data-i18n="编排详情与续跑">编排详情与续跑</h3>
-        <span class="hint" data-i18n="查看计划步骤、worker、预算与审批归属；中断或取消的运行可显式续跑/放弃，不会自动执行任何工具。">查看计划步骤、worker、预算与审批归属；中断或取消的运行可显式续跑/放弃，不会自动执行任何工具。</span>
+        <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="查看计划步骤、worker、预算与审批归属；中断或取消的运行可显式续跑/放弃，不会自动执行任何工具。" data-i18n-title="查看计划步骤、worker、预算与审批归属；中断或取消的运行可显式续跑/放弃，不会自动执行任何工具。">?</span>
         <span class="group-caret" aria-hidden="true">▸</span>
       </summary>
       <section class="card" id="orchestrationOpsCard">
@@ -317,7 +317,7 @@
           <div id="tsExtraCustomTools" hidden></div>
         </div>
         <div id="tsMcpBox" style="display:none">
-          <div class="hint" id="tsMcpHint" data-i18n="MCP 工具不会自动加入卡片：先管理 server、重新发现并勾选工具，再点「保存工具设置」。工具清单变化后需重新确认。">MCP 工具不会自动加入卡片：先管理 server、重新发现并勾选工具，再点「保存工具设置」。工具清单变化后需重新确认。</div>
+          <span class="help-dot" id="tsMcpHint" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="MCP 工具不会自动加入卡片：先管理 server、重新发现并勾选工具，再点「保存工具设置」。工具清单变化后需重新确认。" data-i18n-title="MCP 工具不会自动加入卡片：先管理 server、重新发现并勾选工具，再点「保存工具设置」。工具清单变化后需重新确认。">?</span>
           <div class="ts-section-head" style="margin-top:6px">
             <h3>MCP server</h3>
             <span class="hint" id="mcpSummary">—</span>
@@ -406,7 +406,6 @@
           </div>
           <div class="ts-section-head" style="margin-top:6px">
             <h3 data-i18n="MCP 工具清单">MCP 工具清单</h3>
-            <span class="hint" data-i18n="勾选后需点「保存工具设置」；重新发现后请重新确认。">勾选后需点「保存工具设置」；重新发现后请重新确认。</span>
           </div>
           <div id="mcpToolsBox"></div>
           <label style="display:block;margin-top:6px"><span data-i18n="已选 MCP 工具（逗号分隔）">已选 MCP 工具（逗号分隔）</span>
@@ -426,7 +425,7 @@
         </div>
         <div class="ts-section-head my-tools-examples-head">
           <h4 data-i18n="从示例开始">从示例开始</h4>
-          <span class="hint" data-i18n="示例只预填新建表单，不会自动启用或加入任何模型卡；请检查说明、参数与写入声明后再保存。">示例只预填新建表单，不会自动启用或加入任何模型卡；请检查说明、参数与写入声明后再保存。</span>
+          <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="示例只预填新建表单，不会自动启用或加入任何模型卡；请检查说明、参数与写入声明后再保存。" data-i18n-title="示例只预填新建表单，不会自动启用或加入任何模型卡；请检查说明、参数与写入声明后再保存。">?</span>
         </div>
         <div id="myToolsExampleList" class="my-tools-example-list"></div>
         <div id="myToolsPanel" hidden>
@@ -533,7 +532,7 @@
       <div class="trust-matrix-actions">
         <button class="btn ghost" id="tmReset" type="button" data-i18n="重置为默认选择">重置为默认选择</button>
         <button class="btn ghost" id="tmImport" type="button" data-i18n="导入当前预设到自定义">导入当前预设到自定义</button>
-        <span class="hint" data-i18n="只读展示；重置/导入只改草稿，不会保存。" title="矩阵来自 /api/state 的 tools 与 trustPresets；重置/导入只改信任草稿，保存仍走既有信任保存路径。">只读展示；重置/导入只改草稿，不会保存。</span>
+        <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="只读展示；重置/导入只改草稿，不会保存。" data-i18n-title="只读展示；重置/导入只改草稿，不会保存。">?</span>
       </div>
       <div class="trust-matrix-wrap">
         <table class="trust-matrix">
@@ -609,7 +608,7 @@
       <div class="trust-tools">
         <button class="btn" id="migrationDryRun" type="button" data-i18n="只读预检">只读预检</button>
         <button class="btn" id="migrationApply" type="button" data-i18n="应用迁移…">应用迁移…</button>
-        <span class="hint" data-i18n="只读预检不会写入；应用前会先备份配置文件，成功后刷新状态。不会自动迁移。">只读预检不会写入；应用前会先备份配置文件，成功后刷新状态。不会自动迁移。</span>
+        <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="只读预检不会写入；应用前会先备份配置文件，成功后刷新状态。不会自动迁移。" data-i18n-title="只读预检不会写入；应用前会先备份配置文件，成功后刷新状态。不会自动迁移。">?</span>
       </div>
       <div class="hint warn hidden" id="migrationError" role="alert"></div>
       <div id="migrationPreview" hidden>
@@ -754,8 +753,8 @@
         <div id="resourcePolicy"></div>
         <div class="resource-block" id="resourceConfigBlock">
           <h3 data-i18n="容量配置">容量配置</h3>
-          <div class="hint" id="resourceConfigHint" data-i18n="只编辑 [tools] 下的 resource_* 键；留空 = 默认；保存只写配置，不重启面板，重启后生效。">只编辑 [tools] 下的 resource_* 键；留空 = 默认；保存只写配置，不重启面板，重启后生效。</div>
-          <div class="hint" data-i18n="数值范围：池容量 0–64；预留 0–1048576 MB；后台默认 1–4096 MB、上限 1–65536 MB。">数值范围：池容量 0–64；预留 0–1048576 MB；后台默认 1–4096 MB、上限 1–65536 MB。</div>
+          <span class="help-dot" id="resourceConfigHint" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="只编辑 [tools] 下的 resource_* 键；留空 = 默认；保存只写配置，不重启面板，重启后生效。" data-i18n-title="只编辑 [tools] 下的 resource_* 键；留空 = 默认；保存只写配置，不重启面板，重启后生效。">?</span>
+          <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="数值范围：池容量 0–64；预留 0–1048576 MB；后台默认 1–4096 MB、上限 1–65536 MB。" data-i18n-title="数值范围：池容量 0–64；预留 0–1048576 MB；后台默认 1–4096 MB、上限 1–65536 MB。">?</span>
           <div class="resource-table-wrap">
             <table class="resource-table">
               <thead><tr><th data-i18n="配置键">配置键</th><th data-i18n="当前值">当前值</th><th data-i18n="当前生效">当前生效</th><th data-i18n="校验">校验</th></tr></thead>

@@ -79,7 +79,7 @@ class MigrationMarkupTest(unittest.TestCase):
         self.assertIn('data-i18n="配置迁移"', chunk)
         self.assertIn('data-i18n="只读预检"', chunk)
         self.assertIn('data-i18n="应用迁移…"', chunk)
-        self.assertIn('data-i18n="只读预检不会写入；应用前会先备份配置文件，成功后刷新状态。不会自动迁移。"', chunk)
+        self.assertIn('data-i18n-title="只读预检不会写入；应用前会先备份配置文件，成功后刷新状态。不会自动迁移。"', chunk)
 
     def test_every_new_dom_id_is_referenced_by_script(self):
         js = read(MIG)
