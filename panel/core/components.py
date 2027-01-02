@@ -471,8 +471,11 @@ class ComponentManager(ComponentMaintenanceMixin, ComponentLinkMixin, ComponentP
                             details={"url": url, "expected": spec.sha256, "actual": actual})
                     if part.stat().st_size != spec.size:
                         raise SizeMismatch(f"来源大小校验失败：{url}", details={"url": url})
-                except (ChecksumMismatch, SizeMismatch, InstallCancelled):
+                except InstallCancelled:
                     raise
+                except (ChecksumMismatch, SizeMismatch) as exc:
+                    errors.append({"url": url, "code": exc.code, "error": str(exc)})
+                    if url == urls[-1]: raise
                 except (SourceError, DownloadError) as exc:
                     errors.append({"url": url, "code": exc.code, "error": str(exc)})
                     continue
@@ -584,15 +587,12 @@ def _unlink_best_effort(path: Path) -> None:
     except OSError:
         pass
 
-
 def resolve(component_id, *, root=None, tlh_version=None, hardware=None,
             platform=None, arch=None) -> ResolvedComponent:
     """模块级便捷解析：按逻辑 id 返回 active 路径/命令（无需索引）。"""
-    manager = ComponentManager(
-        root=root, index=None, tlh_version=tlh_version, hardware=hardware,
-        platform=platform, arch=arch)
+    manager = ComponentManager(root=root, index=None, tlh_version=tlh_version,
+                               hardware=hardware, platform=platform, arch=arch)
     return manager.resolve(component_id)
-
 
 __all__ = [
     "ARCHIVE_TYPES", "ComponentManager", "DOWNLOAD_TYPES", "InstallContext", "InstallResult",
