@@ -1,116 +1,120 @@
 # -*- coding: utf-8 -*-
-"""模型卡配置 schema 版本与一次性迁移计划（设计 §15.4）。
+"""模型卡配置 schema 版本与一次性迁移入口（设计 §15.4）。
 
 只做显式迁移：调用方提供备份/写入回调，不自动改运行中的配置文件。
-旧三档信任映射到 T1/T2/T3，旧 custom 的 limit_* 汇总为 trust_overrides。
+旧三档信任、limit_*、旧工具别名与五维工具字段的细节在
+``core.config_migration_plan``；预检/核验在 ``core.config_migration``。
+本模块保留 P0 的公开函数与常量，供读侧和既有调用方兼容。
 """
 from __future__ import annotations
 
-import json
+import copy
 from typing import Any, Callable, Iterable
 
 CARD_SCHEMA_VERSION = 2
-_LEGACY_TRUST = {"conservative": "t1", "standard": "t2", "lenient": "t3"}
 
 
 def _section(role: str) -> str:
     return "gpu" if str(role) == "base" else str(role)
 
 
-def card_schema_version(values: dict, role: str) -> int:
-    """读卡段 schema_version；缺省视为 1（旧格式）。非法值也按 1 处理。"""
-    raw = (values.get(_section(role)) or {}).get("schema_version")
+def _number(value: Any) -> int | None:
+    if isinstance(value, bool):
+        return None
     try:
-        version = int(str(raw).strip())
+        return int(str(value).strip())
     except (TypeError, ValueError):
-        return 1
-    return version if version > 0 else 1
+        return None
 
 
-def _trust_updates(values: dict, section: str) -> tuple[dict[str, str], list[str]]:
-    old = values.get(section) or {}
-    updates: dict[str, str] = {}
-    notes: list[str] = []
-    raw = str(old.get("trust") or "").strip().lower()
-    if raw in _LEGACY_TRUST:
-        updates["trust"] = _LEGACY_TRUST[raw]
-        notes.append("trust:%s→%s" % (raw, updates["trust"]))
-    if raw == "custom":
-        base = str(old.get("trust_base") or "").strip().lower()
-        if base in _LEGACY_TRUST:
-            updates["trust_base"] = _LEGACY_TRUST[base]
-        elif base not in ("t1", "t2", "t3", "t4"):
-            updates["trust_base"] = "t2"
-        overrides: dict[str, int] = {}
-        if not str(old.get("trust_overrides") or "").strip():
-            for key, value in old.items():
-                if not key.startswith("limit_") or value in (None, ""):
-                    continue
-                name = key[len("limit_"):]
-                try:
-                    count = int(str(value).strip())
-                except (TypeError, ValueError):
-                    continue
-                overrides[name] = max(0, min(999, count))
-        if overrides:
-            updates["trust_overrides"] = json.dumps(overrides, ensure_ascii=False, sort_keys=True)
-            notes.append("limit_*→trust_overrides")
-    if str(old.get("trust_ask") or "").strip():
-        updates["trust_ask"] = ""
-        notes.append("trust_ask 清空（不再参与判定）")
-    return updates, notes
+def card_schema_probe(values: dict, role: str) -> dict[str, Any]:
+    """读侧/迁移共用的 schema 探测：不抛异常，坏类型按旧格式 1 处理。"""
+    section = _section(role)
+    raw_section = values.get(section) if isinstance(values, dict) else None
+    if not isinstance(raw_section, dict):
+        return {
+            "section": section, "sectionValid": False, "present": False,
+            "raw": "", "valid": True, "version": 1,
+            "future": False, "compatible": True, "reason": "section-not-mapping",
+        }
+    present = "schema_version" in raw_section
+    raw = raw_section.get("schema_version")
+    text = str(raw).strip() if raw is not None else ""
+    if not present or text == "":
+        return {
+            "section": section, "sectionValid": True, "present": False,
+            "raw": "", "valid": True, "version": 1,
+            "future": False, "compatible": True, "reason": "",
+        }
+    number = _number(raw)
+    if number is None or number <= 0:
+        return {
+            "section": section, "sectionValid": True, "present": True,
+            "raw": text, "valid": False, "version": 1,
+            "future": False, "compatible": True,
+            "reason": "invalid-version",
+        }
+    return {
+        "section": section, "sectionValid": True, "present": True,
+        "raw": text, "valid": True, "version": number,
+        "future": number > CARD_SCHEMA_VERSION,
+        "compatible": number <= CARD_SCHEMA_VERSION,
+        "reason": "future-version" if number > CARD_SCHEMA_VERSION else "",
+    }
 
 
-def plan_card_migrations(values: dict, roles: Iterable[str]) -> dict[str, dict[str, str]]:
+def card_schema_version(values: dict, role: str) -> int:
+    """读卡段 schema_version；缺省/非法/非正数按 1，未来版本原样返回。"""
+    return int(card_schema_probe(values, role)["version"])
+
+
+def card_migration_detail(values: dict, role: str, *,
+                          suggested_tier: str | None = None) -> dict[str, Any]:
+    """单张卡的迁移细节（委托迁移计划模块，保持旧导入路径可用）。"""
+    from core import config_migration_plan
+
+    return config_migration_plan.card_migration_detail(
+        values, role, suggested_tier=suggested_tier)
+
+
+def plan_card_migrations(values: dict, roles: Iterable[str], *,
+                         suggested_tiers: dict | None = None
+                         ) -> dict[str, dict[str, str]]:
     """返回需要写入卡段的更新；没有变化返回空 dict。"""
-    plan: dict[str, dict[str, str]] = {}
-    for role in roles:
-        section = _section(role)
-        current = values.get(section)
-        if not isinstance(current, dict):
-            continue
-        updates, _ = _trust_updates(values, section)
-        version = card_schema_version(values, role)
-        if version < CARD_SCHEMA_VERSION:
-            updates["schema_version"] = str(CARD_SCHEMA_VERSION)
-        if updates:
-            plan[section] = updates
-    return plan
+    from core import config_migration_plan
+
+    return config_migration_plan.plan_card_migrations(
+        values, roles, suggested_tiers=suggested_tiers)
 
 
-def migration_notes(values: dict, roles: Iterable[str]) -> list[str]:
-    out = []
-    for role in roles:
-        section = _section(role)
-        if not isinstance(values.get(section), dict):
-            continue
-        _, notes = _trust_updates(values, section)
-        version = card_schema_version(values, role)
-        if version < CARD_SCHEMA_VERSION:
-            notes.append("%s: schemaVersion %d→%d" % (section, version, CARD_SCHEMA_VERSION))
-        out.extend("%s: %s" % (section, note) for note in notes)
-    return out
+def migration_notes(values: dict, roles: Iterable[str], *,
+                    suggested_tiers: dict | None = None) -> list[str]:
+    from core import config_migration_plan
+
+    return config_migration_plan.migration_notes(
+        values, roles, suggested_tiers=suggested_tiers)
 
 
 def migrate_cards(values: dict, roles: Iterable[str], *,
                   update_fn: Callable[[dict[str, dict[str, str]]], None],
-                  backup_fn: Callable[[], None] | None = None) -> dict[str, Any]:
-    """应用迁移；先备份再写。失败不吞异常，保持旧配置可回滚。"""
-    plan = plan_card_migrations(values, roles)
-    if not plan:
-        return {"changed": False, "sections": [], "notes": []}
-    notes = migration_notes(values, roles)
-    if backup_fn is not None:
-        backup_fn()
-    update_fn(plan)
-    return {"changed": True, "sections": sorted(plan), "notes": notes,
-            "schemaVersion": CARD_SCHEMA_VERSION}
+                  backup_fn: Callable[[], Any] | None = None,
+                  backup_check_fn: Callable[[Any], None] | None = None,
+                  verify_fn: Callable[[dict[str, dict[str, str]]], Any] | None = None,
+                  suggested_tiers: dict | None = None) -> dict[str, Any]:
+    """应用迁移；先备份并核验再写。失败不吞异常，保持旧配置可回滚。"""
+    from core import config_migration_plan
+
+    return config_migration_plan.migrate_cards(
+        values, roles, update_fn=update_fn, backup_fn=backup_fn,
+        backup_check_fn=backup_check_fn, verify_fn=verify_fn,
+        suggested_tiers=suggested_tiers)
 
 
 def card_schema_record(values: dict, role: str) -> dict[str, Any]:
     """给状态/API 的最小 schema 描述，不复制完整卡片字段。"""
     section = _section(role)
-    raw = values.get(section) or {}
+    raw = values.get(section) if isinstance(values, dict) else None
+    raw = raw if isinstance(raw, dict) else {}
     version = card_schema_version(values, role)
     return {
         "schemaVersion": version,
@@ -120,3 +124,8 @@ def card_schema_record(values: dict, role: str) -> dict[str, Any]:
         "source": str(raw.get("tools_source") or "tlh"),
         "fields": sorted(k for k in raw if isinstance(k, str)),
     }
+
+
+def snapshot_values(values: dict) -> dict:
+    """配置快照（深拷贝），供迁移前后完整性核验。"""
+    return copy.deepcopy(values) if isinstance(values, dict) else {}

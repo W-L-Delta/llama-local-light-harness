@@ -325,4 +325,14 @@ def snapshot() -> dict[str, Any]:
     with _LOCK:
         meta = _GOVERNOR_META
     data["config"] = _config_payload(data, meta)
+    try:
+        from core.tool_parallel import parallel_policy_snapshot
+
+        data["parallel"] = parallel_policy_snapshot()
+    except Exception:  # noqa: BLE001 - 策略快照失败时前端按旧后端降级
+        data["parallel"] = {
+            "read_only": True, "policy": "unavailable",
+            "trust_caps": {}, "tool_caps": {}, "source_caps": {}, "classes": [],
+            "eligible_attrs": [], "max_workers": 0, "default_workers": 0,
+        }
     return data

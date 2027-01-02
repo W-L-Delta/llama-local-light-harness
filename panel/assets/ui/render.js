@@ -99,6 +99,7 @@
       m.label,
       m.engram_quant, m.engram_size, m.mtp_size, m.mmproj_size,
       m.alias, m.ngl, m.ctx,
+      m.schema_version, m.schema_supported_version, m.schema_needs_migration,
       d.loaded && d.loaded.id === m.alias,
     ].join("|")).join(";") + "||" + JSON.stringify(d.pool || {});
     if (box.dataset.sig === sig) {
@@ -178,7 +179,7 @@
             ${missing ? `<span class="m-slot">${esc(m.role)}</span>` : `<span class="m-badge">${esc(quantOf(m.file))}</span>`}
           </span>
         </div>
-        <div class="m-meta">${running ? `<span class="m-run-txt">${esc(T("运行中"))}</span> · ` : (resident ? `<span class="m-run-txt">${esc(T("常驻中"))}</span> · ` : "")}${meta}</div>
+        <div class="m-meta">${running ? `<span class="m-run-txt">${esc(T("运行中"))}</span> · ` : (resident ? `<span class="m-run-txt">${esc(T("常驻中"))}</span> · ` : "")}${meta}${m.schema_needs_migration ? ` <span class="m-mig" title="${esc(T("旧 schema_version：{old}→{new}；到「harness 功能（模型卡）→ 配置迁移」预检，不会自动写入。", { old: String(m.schema_version ?? "—"), new: String(m.schema_supported_version ?? "—") }))}">${esc(T("旧 schema v{old}→v{new}", { old: String(m.schema_version ?? "—"), new: String(m.schema_supported_version ?? "—") }))}</span>` : ""}</div>
         ${partLine}
         ${m.role === "base" && !missing ? `<button class="m-promote" type="button" data-promote="base" title="${esc(T("把 base 的模型、参数、别名搬成一张普通卡，base 变成空占位槽"))}">${esc(T("转成普通卡"))}</button>` : ""}
         ${(box || instMeta) ? `<div class="m-poolrow">${box}${instMeta ? `<span class="m-instmeta">${instMeta.replace(/^ · /, "")}</span>` : ""}</div>` : ""}

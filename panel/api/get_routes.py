@@ -22,7 +22,13 @@ def get_0_state(h, path, query, A):
         data["resources"] = {"pools": {}, "waiting": [], "leases": [],
                              "config": {"source": "unavailable", "errors": [], "keys": {},
                                         "effective": {}},
-                             "summary": {"leases": 0, "waiting": 0, "used_units": 0, "buckets": 0}}
+                             "parallel": {"read_only": True, "policy": "unavailable",
+                                          "trust_caps": {}, "tool_caps": {},
+                                          "source_caps": {}, "classes": [],
+                                          "eligible_attrs": [], "max_workers": 0,
+                                          "default_workers": 0},
+                             "summary": {"leases": 0, "waiting": 0, "used_units": 0,
+                                         "buckets": 0}}
     return h._json(data)
 
 def get_llama_info(h, path, query, A):

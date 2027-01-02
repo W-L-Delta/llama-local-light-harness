@@ -310,6 +310,8 @@
     trustSyncSelects();
     renderTrustAuto(m.role, m);
     refreshModelHarnessSummary();
+    if (typeof renderTrustMatrix === "function") renderTrustMatrix(m);
+    if (typeof renderMigrationUi === "function") renderMigrationUi();
     if (typeof renderOrchestrationStatus === "function") {
       renderOrchestrationStatus(state.data && state.data.orchestration);
     }
@@ -412,6 +414,7 @@
       if (!draft) return;
       draft.limits = collectLimits();
       draft.overrides = overridesFromLimits(draft.limits, draft.base);
+      if (typeof renderTrustMatrix === "function") renderTrustMatrix(trustCard());
     });
   }
 

@@ -241,40 +241,59 @@ def to_api_message(message: Mapping[str, Any],
 KEEP_RECENT_IMAGES = 2
 
 
+def _image_refs(message: Mapping[str, Any], key: str) -> list[str]:
+    raw = message.get(key) or ()
+    if isinstance(raw, str):
+        raw = (raw,)
+    if not isinstance(raw, (list, tuple)):
+        return []
+    return [str(item) for item in raw if str(item or "")]
+
+
 def _slim_old_images(messages: Sequence[Mapping[str, Any]], *, keep: int,
                      lang: str) -> list[Mapping[str, Any]]:
-    """历史里只保留最近 keep 张附件图；更早的换成文本占位（不改落库）。"""
-    image_rows: list[tuple[int, str]] = []
+    """历史里只保留最近 keep 张图；更早的换成文本占位（不改落库）。
+
+    新格式按 attachment_ids 计数（images 只是页面展示引用）；旧格式没有附件 id 时才按
+    images 计数。被省略的消息会同步清掉 images 展示引用，避免 attachment_ids 清空后
+    to_api_message 回退读取旧 images 把已省略的图重新发进请求。
+    """
+    image_rows: list[tuple[int, str, str]] = []
     for idx, message in enumerate(messages):
-        ids = message.get("attachment_ids") or ()
-        if isinstance(ids, str):
-            ids = (ids,)
-        if not isinstance(ids, (list, tuple)):
-            continue
-        for ident in ids:
-            if str(ident or ""):
-                image_rows.append((idx, str(ident)))
-    if len(image_rows) <= max(0, int(keep)):
+        ids = _image_refs(message, "attachment_ids")
+        if ids:
+            image_rows.extend((idx, "attachment_ids", ident) for ident in ids)
+        else:
+            image_rows.extend((idx, "images", url)
+                              for url in _image_refs(message, "images"))
+    keep_count = max(0, int(keep))
+    if len(image_rows) <= keep_count:
         return list(messages)
-    keep_ids = {ident for _, ident in image_rows[-max(0, int(keep)):]}
+    split = len(image_rows) - keep_count
+    grouped: dict[int, list[tuple[int, str, str]]] = {}
+    for pos, (idx, kind, value) in enumerate(image_rows):
+        grouped.setdefault(idx, []).append((pos, kind, value))
     en = is_en_lang(lang)
-    omitted: dict[int, list[str]] = {}
-    for idx, ident in image_rows:
-        if ident not in keep_ids:
-            omitted.setdefault(idx, []).append(ident)
     out: list[Mapping[str, Any]] = []
     for idx, message in enumerate(messages):
-        if idx not in omitted:
+        items = grouped.get(idx) or []
+        omitted = [(kind, value) for pos, kind, value in items if pos < split]
+        if not omitted:
             out.append(message)
             continue
         clone = dict(message)
-        ids = clone.get("attachment_ids") or ()
-        if isinstance(ids, str):
-            ids = (ids,)
-        clone["attachment_ids"] = [str(x) for x in ids if str(x) in keep_ids]
+        kept_ids = [value for pos, kind, value in items
+                    if kind == "attachment_ids" and pos >= split]
+        kept_urls = [value for pos, kind, value in items
+                     if kind == "images" and pos >= split]
+        if any(kind == "attachment_ids" for _pos, kind, _value in items):
+            clone["attachment_ids"] = kept_ids
+            clone["images"] = []
+        else:
+            clone["images"] = kept_urls
         note = "\n".join(
-            ("[Image omitted: attachment %s]" % ident) if en else
-            ("【图片已省略：附件 %s】" % ident) for ident in omitted[idx])
+            ("[Image omitted: attachment %s]" % value) if en else
+            ("【图片已省略：附件 %s】" % value) for _kind, value in omitted)
         clone["content"] = (str(clone.get("content") or "") + "\n" + note).strip()
         out.append(clone)
     return out

@@ -30,7 +30,7 @@
 - **新工具（2026-12-23，能力工具 23 → 34）**：
   - `download_file`：让模型把公网 http(s) 文件下到工作区（只 GET、无自定义 header/Cookie/登录；SSRF 防护同 `web_fetch`，流式写盘不进上下文；默认单次 50MB，硬上限在控制台右栏「harness 功能（全局）」→「下载大小上限（全局）」改，默认 512MB、可设 1–4096；目标已存在默认拒绝，`overwrite=true` 才原子覆盖；返回路径/字节/SHA256）。控制台保存后下一条消息生效。
   - `list_checkpoints` / `undo`：`write_file`、`edit_file`、`apply_patch`、`delete_file`、`move_file` 改文件前自动留快照（每会话 20 份、14 天）；`list_checkpoints` 只读列出，`undo`（需批准）只还原快照里原本已存在的文件，**不删除快照后新建的文件**。
-  - `search_text`（合并旧 `grep` + `search_codebase`：多关键词按空白拆词且**同一行全部命中**、上下文、相关度排序，无 embedding；旧名只保留执行侧兼容别名）、`diff_view`（补丁/两文件只读 diff 预览）、`env_info`（python/node/git 等版本探测）、`run_tests`（自动识别 pytest/unittest/npm/cargo/go 或显式命令，沙箱内跑并返回结构化 pass/fail，需批准）、`watch`（最多等 30s，只看**调用期间**发生的文件变更，不回看之前已改的；要观察自己触发的改动需后台并发写）、`template`（本地模板 python-cli/python-lib/static-web 生成，需批准，目标非空拒绝）、`notify`（应用内 toast + 系统通知，限频）、`schedule`（登记定时固定命令：add 每次必须你确认，之后只执行原样命令、不再弹审批；`interval_sec` 30–86400 秒；列表/暂停/恢复/删除）。
+  - `search_text`（合并旧 `grep` + `search_codebase`：多关键词按空白拆词且**同一行全部命中**、上下文、相关度排序，无 embedding；旧名只保留执行侧兼容别名）、`diff_view`（补丁/两文件只读 diff 预览）、`env_info`（只读探测 python/node/git 等命令、Chrome/Edge/Firefox、pandoc/libreoffice/soffice/pdftoppm/pdftotext、docx/openpyxl/pptx/PIL、截图/剪贴板后端与各工具就绪状态；不启动浏览器/不安装/不联网，缓存 60s）、`run_tests`（自动识别 pytest/unittest/npm/cargo/go 或显式命令，沙箱内跑并返回结构化 pass/fail，需批准）、`watch`（最多等 30s，只看**调用期间**发生的文件变更，不回看之前已改的；要观察自己触发的改动需后台并发写）、`template`（本地模板 python-cli/python-lib/static-web 生成，需批准，目标非空拒绝）、`notify`（应用内 toast + 系统通知，限频）、`schedule`（登记定时固定命令：add 每次必须你确认，之后只执行原样命令、不再弹审批；`interval_sec` 30–86400 秒；列表/暂停/恢复/删除）。
   - 档位：档 1 加 `list_checkpoints`、`undo`（11 个）；档 2 为 20 个（`search_text` 已取代 `search_codebase`，旧 `grep` 不再在档位清单）；档 3 全部 54 个（`watch`、`template`、`notify`、`schedule` 等仅档 3 / 自定义）。新五维用途包（含 Office/PDF 与 Git、截图等）标准 8/20/33、办公 6/17/29、代码 8/17/37。次数/权限/审批见 `docs/TOOLS.md` 和 `docs/CONFIG.md`。
 - 模型下拉列出**所有配置过的模型**：已载入的可以直接切；未载入的会提示先去控制台切换
 - 会话与模型绑定：同一会话换模型会弹确认
@@ -99,7 +99,9 @@ Tab 焦点圈，关闭后焦点回到触发入口。打开时显示加载骨架�
 > usage/timings 记账（无真实 usage 时估算并标注），按实际 `n_ctx`（优先
 > `/props.default_generation_settings.n_ctx`）计算输出预留、软/硬线与工具可见预算；Executor 已按账本
 > token 预算裁剪工具结果，`recall_context` 回读计入可见预算，消息 `meta.context` 记录账本摘要；
-> 历史图片只保留最近 2 张（`prompt.assemble` 把更早图片裁成文字占位）。
+> 历史图片只保留最近 2 张（`prompt.assemble` / `_slim_old_images` 同时处理 `attachment_ids` 与旧
+> `images`，按有效图片位置保留最近 keep 张，省略时一并清掉 `images` 展示引用，避免请求回退重发；
+> 不改落库历史，每张 512 token 估算不变）。
 > **边界**：摘要触发仍按 `ctxUsed` 与 `sum_threshold` / `sum_keep`，未全面替换旧摘要/压缩逻辑与所有
 > 图片 token 估算；账本随回合在内存中，不是跨会话持久统计；前缀缓存实验、阶段折叠仍未接入；
 > 摘要位置仍在 system，不含 `role:user` 注入。
@@ -216,9 +218,17 @@ Tab 焦点圈，关闭后焦点回到触发入口。打开时显示加载骨架�
 - **MCP server 管理**：来源选 `mcp` 时显示，可添加本地 stdio 或远端 http JSON-RPC server、编辑 profile/超时/工作区根、启停、重新发现工具、查看档案支持与凭据。工具清单要先发现并勾选，再点「保存工具设置」；不会自动注入卡片。SSE 未启用；本地 `read`/`write` 由 MCP 专用平台沙箱承载：Windows（AppContainer + Job Object）已真实验证工作区只读/读写、禁网、私有 temp 与进程树清理；Linux（Landlock + seccomp）已实现但当前仅在 Windows 宿主验证，尚未在 Linux 真机验收。本地 `read`/`write` 至少需要一个有效 `workspace_roots`，平台/内核不支持时 fail-closed、不回落宿主；本地 `full` 在宿主侧运行，远端固定 `full` 且数据离开本机；默认不发 `sampling` / `roots` / `elicitation`，空闲自动退出未实现。
 - **编排策略**：模型卡可选 `orchestration` = `linear`（默认）/ `plan_execute` / `manager_worker`。`plan_execute` 先做一次 JSON 规划（失败降级线性），用 `update_plan` 更新计划；`manager_worker` 用 `spawn_agent` 派发只读、单层 worker（默认串行、最多 4、有超时/取消，共享回合预算/账本，不能写文件或执行命令）。中断恢复只标记 `interrupted`，不自动续跑；状态在 `/api/state.orchestration`。控制台「harness 功能（模型卡）」可设置策略并查看计划/worker 只读摘要；聊天页会把事件 v2 的计划、worker、资源排队作为气泡内可折叠的「执行动态」展示，但完整的独立计划/worker 面板与中断后续跑仍未实现。
 - **循环守卫与预算**：聊天页会显示 `guard.warning` / `guard.stop` / `budget.exhausted` 提示，落库消息带停止标记；守卫或预算触发后本轮转入不带工具的收尾轮。只读幂等工具的瞬时失败内部重试一次（300ms），写/执行/外部工具与需强制确认的调用不重试。软提醒、硬停止与终止元数据见 `docs/TOOLS.md` / `docs/CONFIG.md`。
-- **资源排队**：工具按 `read`/`network`/`exec`/`heavy` 池、每个模型实例与每个 MCP server 各 1 个槽位排队；后台任务/定时命令整个运行期持有 `background` 池租约，下载与组件安装按 disk/RAM 申请 `storage` 池。等待时间不计入模型 `active_ms`（后台任务没有 active_ms 语义）。只在资源等待时发 `resource.queued` / `resource.granted`；状态与有效配置在 `/api/state.resources`，容量/预留在 `[tools]` 用 `resource_*` 键配置，暂无全局容量配置界面。
+- **资源排队**：工具按 `read`/`network`/`exec`/`heavy` 池、每个模型实例与每个 MCP server 各 1 个槽位排队；后台任务/定时命令整个运行期持有 `background` 池租约，下载与组件安装按 disk/RAM 申请 `storage` 池。等待时间不计入模型 `active_ms`（后台任务没有 active_ms 语义）。只在资源等待时发 `resource.queued` / `resource.granted`；状态与有效配置在 `/api/state.resources`，容量/预留在 `[tools]` 用 `resource_*` 键配置。控制台「资源与并发」折叠区只读展示资源池、当前租约、等待队列与并发策略，展开或点「刷新」更新；暂无全局容量配置界面（该面板不改变配置/权限/审批）。
 - **组件与下载**：设置 →「文件选取」→「组件与下载」可查看/安装/回滚/清理/pin/link-only 组件；默认索引收录 llama.cpp `b13893` 的三个变体，下载后做 SHA-256 校验与 active/previous 原子切换，安装只写组件目录、不启动 llama-server（TLH 自身与 MCP server 的组件索引条目尚未补齐）。仅支持 `archive`（zip/tar）与 `link-only`；`container` / `node-package` / `python-package` 不执行运行时安装，仅解压预打包归档。没有签名验证、断点续传、后台进度/取消 UI。TLH 自更新用 `panel/core/update_assistant*.py` 暂存，`scripts/apply-tlh-update.py`（另有 `.ps1`/`.sh`）在完全退出后替换/备份/健康检查/回滚/重启；未接 API/UI，真实 TLH 退出场景未验收。
-- **凭据与配置迁移**：`/api/secrets/list|set|delete` 管理凭据（Windows DPAPI、POSIX `0600`），列表只返回名称/后端/时间（设置页的 MCP 凭据区可保存，值不回显）。`POST /api/config/migrate` 默认只返回迁移计划（旧三档/旧 `limit_*`/`trust_ask`），带 `apply=true` 才备份后写入；目前没有自动迁移 UI。
+- **凭据与配置迁移**：`/api/secrets/list|set|delete` 管理凭据（Windows DPAPI、POSIX `0600`），列表只返回名称/后端/时间（设置页的 MCP 凭据区可保存，值不回显）。`POST /api/config/migrate` 默认只读预检（cards/tools/warnings/backup 等），显式 `apply=true` 才备份、核验并写入；控制台已有「配置迁移」卡片（只读预检/应用迁移），页面只提示旧 schema，不会自动迁移。
+
+### 工具信任矩阵、配置迁移与 P1 并发
+
+- **工具信任矩阵（只读）**：控制台「harness 功能（模型卡）」内的矩阵展示当前卡工具面，可按来源（全部 / TLH 内置 / 自定义 / MCP）、用途包（标准/办公/代码/自定义）、搜索文本筛选，并可勾选「只看当前卡有效面」；逐工具显示权限、审批、T1–T4 每回合每工具免询问次数与超限确认、当前卡值（含草稿/自定义覆盖）。写/命令/需审批工具在任一档 ≥30 次会标「明显放宽」；单工具 ≥200 或负数（不限）、或全部高风险工具都 ≥30 会标「全放开」；未到全放开但至少 5 个高风险工具 ≥30 会标「大范围放宽」。重置为默认选择、导入当前预设只改信任草稿，不会自动保存。
+- **配置迁移**：控制台「harness 功能（模型卡）」内的「配置迁移」卡片提供「只读预检」与「应用迁移…」。预检逐卡展示字段 diff、warning、工具引用别名/稳定来源 ID、工具面变化、schema 版本与备份信息；旧 `grep`/`search_codebase` 映射到 `search_text`，`custom_*`/`mcp__*` 作为稳定 ID 保留，旧卡转五维固定走 TLH `custom` 面，未知/缺失引用作为 `unresolved` warning 保留。只有显式点「应用迁移…」并确认后才会备份配置、核验备份、写入并做迁移后核验（字段落盘、schema、幂等、未计划字段与密钥引用不变）；备份/写入失败不写半截配置。页面加载只提示旧 schema，不会自动迁移，也不会自动重启服务。
+- **工具并发**：T1/T2 关闭自动并发（走原串行路径）；T3 并发上限 2，T4 上限 4；`custom` 跟随 `trust_base`（缺失/非法基准关闭）。只有 TLH 来源、分类为 `read`/`network` 且目录声明 `parallel-read`/`parallel-safe` 的只读工具可并发；MCP、自定义、写、重型/执行工具仍串行（Executor 的资源池照常限流）。混合批次只对**连续自动只读段**并发，其余按原顺序逐个处理；待审批调用逐个排队且不占工具租约；结果/历史/事件顺序不变，取消时未完成调用补终止回执。不支持任意非连续混合并发。
+- **工具元数据与结果信封**：目录元数据新增 `timeout_ms`/`output_limit`/`dependencies`/`dependency_probes`/`vision_gate`/`snapshot`/`mutating`；`timeout_ms`/`output_limit` 只是声明，不新增运行时强制中断或改写裁剪。工具结果统一补 `changed`/`effect_hash`/`meta`（含 `changed_source`、`truncated`，归档时 `archive_ref`）；只读 `changed=False`，写工具按执行前后目标状态判断，找不到可靠证据时 `changed=None` 不猜测；失败 `changed=False`，实际观察到目标变化时另记 `observed_change`。旧输出字段/字符串结果仍兼容。
+- **信任校准**：默认仍按 `E0 = P_total × Q(bpw)` 初判，T1–T4 对应的 12/24/50/100 轮次与既有 `level/max_rounds/reasons/e_score` 不变；MoE 会估算活跃参数（缺激活专家数时保守回退总参数并标 `fallback`），可选用本地校准模型（`TLH_TRUST_CALIBRATION_FILE`）与脱敏本地日志（`TLH_TRUST_CALIBRATION_LOG`、`TLH_TRUST_CALIBRATION_LOG_MAX`）。仓库不含公开 benchmark 数据，默认不拟合；无模型/样本不足/坏数据时保持初判并标 `fallback`，输出中可看 `calibrated_e_score` 与 `calibration_*` 元数据。
 
 ### 联网
 
@@ -328,6 +338,8 @@ Tab 焦点圈，关闭后焦点回到触发入口。打开时显示加载骨架�
 - MCP：SSE 传输未启用；本地 `read`/`write` 由 MCP 平台沙箱承载（Windows 已验证；Linux 仅策略/过滤器单测，尚未真机验收），需至少一个有效 `workspace_roots`，平台/内核不支持时 fail-closed、不回落宿主；本地 `full` 为宿主侧运行，远端固定 `full` 且数据离开本机；默认不发 `sampling`/`roots`/`elicitation`；空闲自动退出未实现。MCP 工具需显式发现并勾选，每个 server 默认并发 1
 - 自定义工具：权限固定 `full`，没有只读沙箱档案、内存配额、跨进程锁与自动快照；`writes` 声明仅预留
 - 上下文账本：自动摘要触发仍是 `ctxUsed` / `sum_threshold` / `sum_keep` 的阈值语义，未全面替换旧摘要/压缩逻辑与所有图片 token 估算；账本不是跨会话持久统计
-- 编排：控制台可设置策略并查看只读摘要，聊天页有事件动态的可折叠展示，但完整独立的计划/worker 详细面板仍未实现；中断恢复只标记 `interrupted`，不自动续跑；资源池没有全局容量配置 UI（可用 `[tools]` 的 `resource_*` 键配置，状态见 `/api/state.resources`）
+- 编排：控制台可设置策略并查看只读摘要，聊天页有事件动态的可折叠展示，但完整独立的计划/worker 详细面板仍未实现；中断恢复只标记 `interrupted`，不自动续跑；资源池没有全局容量配置 UI（可用 `[tools]` 的 `resource_*` 键配置，`/api/state.resources` 提供 `pools`/`waiting`/`leases`/`resources`/`summary`/`config` 字段，控制台「资源与并发」只读面板展示池、租约、等待队列与并发策略）
 - 组件与下载：只支持 `archive`（zip/tar）与 `link-only`，`container`/`node-package`/`python-package` 不执行运行时安装；索引只收录了 llama.cpp 预置变体，TLH 自身与 MCP server 条目尚未补齐；无签名验证（仅 SHA-256）、断点续传、后台进度/取消 UI；TLH 自更新助手不自动运行、未接 API/UI、真实 TLH 退出场景未验收
-- 配置迁移：API 已有（默认 dry-run），但没有自动迁移 UI 或全量界面提示；旧卡/旧配置不会在打开页面时自动迁移
+- 配置迁移：已有只读预检/显式应用的迁移卡片，页面只提示旧 schema；仍不会自动迁移或自动重启；未来版本/坏类型/未知引用只给 warning 或 `unresolved`，不会猜改或静默修正
+- 工具并发：只对连续自动只读段生效；T1/T2 关闭，MCP/自定义/写/重型/执行串行，不支持任意非连续混合并发；`timeout_ms`/`output_limit` 只是元数据声明，不新增运行时强制中断或裁剪
+- 信任校准：默认不加载模型、不拟合；仓库不含公开 benchmark 数据，需显式 `TLH_TRUST_CALIBRATION_FILE`/`TLH_TRUST_CALIBRATION_LOG`；样本不足或无模型时保持 E0 初判并标 `fallback`

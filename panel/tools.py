@@ -41,6 +41,7 @@ import subprocess
 import time
 
 from core import background_jobs
+from core import tool_envelope
 from core.fetch import web_fetch
 from core.platform import IS_WIN
 from core.search import clear_search_cache, engine_status, web_search  # noqa: F401
@@ -189,31 +190,62 @@ def run(name: str, args: dict, level: str, workspace: str, web_ok: bool | None =
     if meta is None and name == "run_command_bg":
         meta = {"level": "full", "approval": False}   # 内部：后台任务线程交给沙箱 worker
     if not meta:
-        return _err(name, f"未知工具：{name}", "可用工具见系统提示词里的 tools 列表")
+        args_map = args if isinstance(args, dict) else {}
+        return _finalize_result(
+            _err(name, f"未知工具：{name}", "可用工具见系统提示词里的 tools 列表"),
+            requested, meta_name, args_map, workspace, None, 0, "other")
     if level_of(meta["level"]) > level_of(level):
-        return _err(name, f"权限不足：{name} 需要 {meta['level']} 级别，当前 {level}",
-                    f"请操作者把控制台的工具权限调到「{meta['level']}」或更高；只读需求用 list_dir/read_file/search_text 就够")
+        args_map = args if isinstance(args, dict) else {}
+        return _finalize_result(
+            _err(name, f"权限不足：{name} 需要 {meta['level']} 级别，当前 {level}",
+                 f"请操作者把控制台的工具权限调到「{meta['level']}」或更高；只读需求用 list_dir/read_file/search_text 就够"),
+            requested, meta_name, args_map, workspace, None, 0,
+            TOOL_KIND.get(meta_name, "other"))
 
     args = args or {}
+    args_map = args if isinstance(args, dict) else {}
     t0 = time.time()
+    kind = TOOL_KIND.get(meta_name, "other")
+    before = tool_envelope.capture(meta_name, args_map, workspace)
     # 旧名 grep / search_codebase 只做兼容别名：权限仍按 search_text 判定，隐藏 handler
     # 保留旧指纹（例如 grep 的 5 秒硬超时与逐行输出），新目录不会把它们下发给模型。
     handler = HANDLERS.get(requested) or HANDLERS.get(meta_name)
     try:
         if handler is None:
-            return _err(name, f"未实现：{name}")
+            return _finalize_result(_err(name, f"未实现：{name}"), requested, meta_name,
+                                    args_map, workspace, before, _elapsed_ms(t0), kind)
         if callable(should_stop) and name in ("run_command", "run_python", "run_tests", "watch"):
             result = handler(args, workspace, level, web_ok, should_stop=should_stop)
         else:
             result = handler(args, workspace, level, web_ok)
         if isinstance(result, dict):
-            # _err(...) 原样返回；todo 的 apply_action 结果也不包装（与旧行为一致）
-            return result
-        return {"ok": True, "tool": requested, "output": _clip(result),
-                "elapsed": round(time.time() - t0, 2)}
+            # 保持旧 dict 身份与字段（todo/后台/看图），就地补 changed/effect_hash/meta。
+            return _finalize_result(result, requested, meta_name, args_map, workspace,
+                                    before, _elapsed_ms(t0), kind)
+        out = {"ok": True, "tool": requested, "output": _clip(result),
+               "elapsed": round(time.time() - t0, 2)}
+        return _finalize_result(out, requested, meta_name, args_map, workspace, before,
+                                _elapsed_ms(t0), kind, truncated=len(result) > MAX_OUTPUT)
     except PermissionError as exc:
-        return _err(name, str(exc), "路径越界：工作区外的路径需要 full 权限，或改用工作区内的相对路径")
+        return _finalize_result(
+            _err(name, str(exc), "路径越界：工作区外的路径需要 full 权限，或改用工作区内的相对路径"),
+            requested, meta_name, args_map, workspace, before, _elapsed_ms(t0), kind)
     except subprocess.TimeoutExpired:
-        return _err(name, f"命令超时（{SHELL_TIMEOUT} 秒）", "把命令拆小；递归/管道类命令容易超时")
+        return _finalize_result(
+            _err(name, f"命令超时（{SHELL_TIMEOUT} 秒）", "把命令拆小；递归/管道类命令容易超时"),
+            requested, meta_name, args_map, workspace, before, _elapsed_ms(t0), kind)
     except Exception as exc:  # noqa: BLE001
-        return _err(name, f"{type(exc).__name__}: {exc}", "看看参数类型对不对；不确定就先 list_dir/read_file 探一下")
+        return _finalize_result(
+            _err(name, f"{type(exc).__name__}: {exc}", "看看参数类型对不对；不确定就先 list_dir/read_file 探一下"),
+            requested, meta_name, args_map, workspace, before, _elapsed_ms(t0), kind)
+
+
+def _elapsed_ms(t0: float) -> int:
+    return max(0, int(round((time.time() - t0) * 1000)))
+
+
+def _finalize_result(result, requested, meta_name, args, workspace, before, elapsed_ms, kind,
+                     *, truncated=False):
+    return tool_envelope.finalize(
+        result, name=requested, meta_name=meta_name, args=args, workspace=workspace,
+        before=before, elapsed_ms=elapsed_ms, kind=kind, truncated=truncated)

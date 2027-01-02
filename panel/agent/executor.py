@@ -39,6 +39,7 @@ from agent import resource_wire
 from agent.cancel import CancelSignal
 from agent.view import SessionView
 from core import asks
+from core import tool_envelope, tool_metadata
 from core.resource_governor import ResourceGovernorError
 # 与 web/assets/chat/render-msg.js:280-286 保持一致
 TOOL_BUDGET = 20000
@@ -48,14 +49,11 @@ FAIL_TEMPLATE = "❌ {name} 失败：{error}"
 HINT_TEMPLATE = "\n提示：{hint}"
 UNKNOWN_TOOL_HINT = "可用工具见系统提示词里的 tools 列表"
 PERM_RANK = {"off": 0, "read": 1, "write": 2, "full": 3}
-
 class ExecutionCancelled(Exception):
     """取消 / 连接断开：上层按"中断"语义收尾（补工具占位、保留半截回答）。"""
-
 @dataclass(frozen=True)
 class ToolOutcome:
     """一次工具执行的结果；`output` 已经是要写进历史的最终文本。"""
-
     ok: bool
     output: str
     truncated: bool = False
@@ -72,7 +70,6 @@ class ToolOutcome:
     changed: bool | None = None
     effect_hash: str = ""
     meta: dict[str, Any] = field(default_factory=dict)
-
 class Executor(resource_wire.ResourceExecutorHooks):
     """一个回合一个实例：工具输出预算是**按轮**重置的（`tools.js:369`）。"""
     def __init__(
@@ -116,9 +113,7 @@ class Executor(resource_wire.ResourceExecutorHooks):
         self.context_ledger = context_ledger
         self._ledger_lock = threading.Lock()
         self._init_resource_hooks(resource_governor, resource_timeout_ms)
-
     # -- 权限上限 ------------------------------------------------------
-
     @property
     def cap(self) -> str:
         """本次运行**允许**的最高档位（只降不升）。"""
@@ -131,14 +126,11 @@ class Executor(resource_wire.ResourceExecutorHooks):
         else:
             ceiling = "read"
         return _lower(self.view.effective_perm, ceiling)
-
     @property
     def level(self) -> str:
         """真正传给执行面的 level（`ctl.exec_tool` 的 `payload["level"]`）。"""
         return self.cap
-
     # -- 执行 ----------------------------------------------------------
-
     def run(
         self,
         name: str,
@@ -152,22 +144,17 @@ class Executor(resource_wire.ResourceExecutorHooks):
         注意签名：**没有** level / workspace / role 参数——这三个只能来自 `view`。
         """
         _raise_if_aborted(signal)
-
         tool = str(name or "").strip()
         args = dict(arguments or {})
-
         if tool not in self.view.all_tools:
             # 与前端一致：未知工具在本地就失败，不发请求
             return self._render(tool, ok=False, error=f"未知工具 {tool}", hint=UNKNOWN_TOOL_HINT)
-
         if tool == "view_image" and not bool(getattr(self.view, "vision", False)):
             return self._render(tool, ok=False, error="当前模型实例未启用视觉，不能调用 view_image",
                                 hint="给这张卡配置可用的 mmproj 并重启/重新加载模型后再试；不要换成其它方式假装看过图片")
-
         blocked = self._level_block(tool)
         if blocked is not None:
             return blocked
-
         if tool not in set(self.view.tool_names or ()):
             return self._render(
                 tool, ok=False,
@@ -249,7 +236,7 @@ class Executor(resource_wire.ResourceExecutorHooks):
         answer = str((wait or {}).get("answer") or "")
         if status == "answered":
             _raise_if_aborted(signal)
-            return self._render("ask_user", ok=True, output="操作者回答：" + answer)
+            return self._render("ask_user", ok=True, output="操作者回答：" + answer, changed=False)
         if status == "aborted":
             raise ExecutionCancelled("已取消")
         if status == "cancelled":
@@ -282,8 +269,11 @@ class Executor(resource_wire.ResourceExecutorHooks):
         ok, text = context_recall.handle(self.view.conv, args)
         if ok:
             if self.context_ledger is not None:
-                return self._render("recall_context", ok=True, output=text, count_budget=True)
-            return ToolOutcome(ok=True, output=text, truncated=False)
+                return self._render("recall_context", ok=True, output=text, count_budget=True,
+                                    changed=False)
+            return ToolOutcome(ok=True, output=text, truncated=False, changed=False,
+                               effect_hash=tool_envelope.digest_text(text),
+                               meta=tool_envelope.read_only_meta("recall_context"))
         prefix = context_recall.ERROR_PREFIX
         error = text[len(prefix):] if text.startswith(prefix) else text
         return self._render("recall_context", ok=False, error=error or "未知错误",
@@ -339,9 +329,15 @@ class Executor(resource_wire.ResourceExecutorHooks):
             imgs = result.get("images")
             images = tuple(str(x) for x in imgs) if isinstance(imgs, (list, tuple)) else ()
             meta = result.get("meta")
+            reported = result.get("changed")
+            if not isinstance(reported, bool):
+                reported = tool_metadata.default_changed(tool, args)
+                meta = dict(meta) if isinstance(meta, Mapping) else {}
+                meta.setdefault("changed_source", "default")
+            changed = reported
             return self._render(
                 tool, ok=True, output=str(result.get("output") or ""), images=images,
-                changed=result.get("changed") if isinstance(result.get("changed"), bool) else None,
+                changed=changed,
                 effect_hash=str(result.get("effect_hash") or ""),
                 meta=dict(meta) if isinstance(meta, Mapping) else {})
         return self._render(
@@ -349,6 +345,7 @@ class Executor(resource_wire.ResourceExecutorHooks):
             ok=False,
             error=str(result.get("error") or "未知错误"),
             hint=str(result.get("hint") or ""),
+            meta=dict(result["meta"]) if isinstance(result.get("meta"), Mapping) else {},
         )
 
     def _pending(self, tool: str, args: Mapping[str, Any],
@@ -385,7 +382,7 @@ class Executor(resource_wire.ResourceExecutorHooks):
             "reason": str(verdict.get("reason") or ""),
             "risks": [str(x) for x in risks] if isinstance(risks, (list, tuple)) else [],
             "expires_in": expires_in,
-        })
+        }, changed=False, meta=tool_envelope.pending_meta(tool, "approval"))
 
     def _pending_ask(self, tool: str, args: Mapping[str, Any]) -> ToolOutcome:
         question, options, error = asks.validate_args(dict(args))
@@ -411,7 +408,7 @@ class Executor(resource_wire.ResourceExecutorHooks):
             "question": question,
             "options": list(options),
             "expires_in": expires_in,
-        })
+        }, changed=False, meta=tool_envelope.pending_meta(tool, "ask"))
 
     def _wait_ask(self, ticket: str, signal: CancelSignal | None) -> Mapping[str, Any]:
         should_stop = None
@@ -534,13 +531,16 @@ class Executor(resource_wire.ResourceExecutorHooks):
                 text, truncated = self._clip(text)
             else:
                 truncated = False
+        if not ok:
+            changed = False
+        final_meta = tool_envelope.render_meta(name, ok, truncated, changed,
+                                                archive_ref=archive_ref, meta=meta)
         return ToolOutcome(ok=ok, output=text, truncated=truncated,
                            images=tuple(images) if ok else (),
                            archive_ref=archive_ref, changed=changed,
                            effect_hash=effect_hash or hashlib.sha256(
                                text.encode("utf-8", "replace")).hexdigest()[:16],
-                           meta=dict(meta or {}))
-
+                           meta=final_meta)
     def _archive_output(self, name: str, text: str, *, force: bool = False) -> str:
         """在 ``_clip`` 前归档大输出；不满足条件/失败/异常返回空串（走原路径）。"""
         if (not self.context_archive_enabled or name == "recall_context"
