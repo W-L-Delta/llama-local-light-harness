@@ -159,7 +159,7 @@ class RoleBudgetTest(LoraBudgetBase):
         with mock.patch.object(lora_budget, "ROOT", self.tmp):
             b = lora_budget.role_budget(values, "base")
         self.assertEqual(b["total_bytes"], 4096)
-        self.assertEqual(b["items"][0]["path"], str(self.src_a.resolve()))
+        self.assertEqual(Path(b["items"][0]["path"]).resolve(), self.src_a.resolve())
 
 
 class ResourceEstimateLoraTest(LoraBudgetBase):
