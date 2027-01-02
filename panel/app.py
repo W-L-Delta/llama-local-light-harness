@@ -130,10 +130,6 @@ from core.llama_bin import (
     server_info as llama_info,
     validate_server_exe,
 )
-from trust import (
-    TRUST_LEVELS,
-    TRUST_ASK_MODES,
-)
 from models import (
     ROLE_KEY_RE,
     RESERVED_SECTIONS,

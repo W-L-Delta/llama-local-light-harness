@@ -7,7 +7,7 @@
 EXTRA_TOOL_KINDS = {
     "download_file": "write",
     "list_checkpoints": "read", "undo": "write",
-    "search_codebase": "read", "run_tests": "exec", "diff_view": "read",
+    "run_tests": "exec", "diff_view": "read",
     "env_info": "read", "watch": "read", "template": "write",
     "notify": "other", "schedule": "background",
 }
@@ -16,10 +16,9 @@ EXTRA_DESC_EN = {
     "download_file": "Download a public http(s) file into the workspace (approval required; GET only, no custom headers/cookies/login; SSRF protection like web_fetch; streamed to disk, not into context). Default 50MB, capped by the console 'download size limit' (default 512MB); existing target refused unless overwrite=true; failed downloads leave no partial file. Returns path, bytes and SHA256.",
     "list_checkpoints": "List this conversation's recent file checkpoints (auto-created before file-writing/editing/deleting tools change existing files). Read-only; returns checkpoint ids/times/tool/restorable files for undo. Keeps at most 20 per conversation for 14 days.",
     "undo": "Restore files from a checkpoint (approval required). Only restores files that existed in the snapshot; files created after the snapshot are NOT deleted. Covers write_file/edit_file/apply_patch/delete_file/move_file inside the workspace.",
-    "search_codebase": "Lexical codebase search (enhanced grep): whitespace-separated terms must ALL match on the SAME line (AND, not across lines); regex=true treats the whole query as a regex. Supports include, context, relevance ranking, grouping by file; no index/network/embeddings.",
     "run_tests": "Run project tests and return structured results (approval required; same sandbox/whitelist as run_command; auto-detects pytest/unittest/npm/cargo/go or takes an explicit command; returns exit_code, pass/fail/error counts and failing summaries). cwd must be inside the workspace; default timeout 180s.",
     "diff_view": "Read-only unified diff preview: path+patch dry-runs the patch in memory (never writes; invalid patch reported), or path+other compares two files; configurable context.",
-    "env_info": "Read-only dev environment probe: versions/paths of python/node/npm/git/pwsh/powershell/pip/uv/docker/cargo/go/make plus OS/arch/workspace (fixed allowlist, no arbitrary commands; cached 60s).",
+    "env_info": ("Read-only dev environment probe: versions/paths of python/node/npm/git/pwsh/powershell/pip/uv/docker/cargo/go/make plus OS/arch/workspace (fixed allowlist, no arbitrary commands). Also reports browsers (Chrome/Edge/Firefox via PATH and common install paths), optional commands (pandoc/libreoffice/soffice/pdftoppm/pdftotext, PATH lookup only), optional Python libraries (docx/openpyxl/pptx/Pillow, presence check only), screenshot/clipboard backends, and per-tool readiness for Office/PDF/screenshot tools; it does not launch browsers, install anything or use the network, and a failed probe degrades only that item. Cached 60s."),
     "watch": "Bounded wait for file changes DURING this call: baseline is taken at call time; reports added/removed/modified files that happen while waiting (up to timeout_ms, default 5000, max 30000); it does NOT report changes made before the call by earlier sequential tools. For self-triggered changes, start a concurrent writer (e.g. run_in_background) first. Not persistent, writes nothing; timeout_ms=0 returns the baseline immediately (no change).",
     "template": "Local project templates (approval required): action=list shows templates; action=create scaffolds files under dest. Refuses non-empty targets / existing files; workspace only; no network or dependency install.",
     "notify": "Send the operator a short notification (in-app toast + best-effort system notification; max 500 chars, rate-limited; no workspace writes or network). Useful to announce long-task completion or something needing attention.",
@@ -69,25 +68,6 @@ EXTRA_TOOLS = [
         },
     },
     {
-        "name": "search_codebase",
-        "level": "read",
-        "approval": False,
-        "desc": "在工作区里做关键词/正则搜索（增强 grep）：普通模式按空白拆词，要求**同一行全部命中**（AND，不跨行；例如 `argparse main` 不会匹配分别出现在两行的词）；regex=true 时整条 query 当正则。支持 include/上下文/相关度排序/按文件分组；不建索引、不联网、不依赖 embedding。",
-        "params": {
-            "type": "object",
-            "properties": {
-                "query": {"type": "string", "description": "关键词（空白分隔多个词，需同一行全部命中）或正则"},
-                "path": {"type": "string", "description": "搜索起点，默认工作区根"},
-                "include": {"type": "string", "description": "文件名/路径过滤，例如 *.py 或 src/*.ts"},
-                "regex": {"type": "boolean", "default": False, "description": "true 时 query 按正则解释"},
-                "case_sensitive": {"type": "boolean", "default": False},
-                "context": {"type": "integer", "default": 1, "minimum": 0, "maximum": 3},
-                "max_results": {"type": "integer", "default": 30, "minimum": 1, "maximum": 80},
-            },
-            "required": ["query"],
-        },
-    },
-    {
         "name": "run_tests",
         "level": "full",
         "approval": True,
@@ -121,7 +101,12 @@ EXTRA_TOOLS = [
         "name": "env_info",
         "level": "read",
         "approval": False,
-        "desc": "只读探测开发环境：python/node/npm/git/pwsh/powershell/pip/uv/docker/cargo/go/make 等的版本与路径，以及 OS/架构/工作区（固定白名单探测，不执行任意命令；结果缓存 60 秒）。",
+        "desc": ("只读探测开发环境：python/node/npm/git/pwsh/powershell/pip/uv/docker/cargo/go/make 等的版本与路径，"
+                 "以及 OS/架构/工作区（固定白名单探测，不执行任意命令）；另查浏览器（Chrome/Edge/Firefox，"
+                 "PATH 与常见安装路径）、可选命令（pandoc/libreoffice/soffice/pdftoppm/pdftotext，仅查 PATH）、"
+                 "可选 Python 库（docx/openpyxl/pptx/Pillow，仅查是否存在）、截图/剪贴板后端，并汇总 "
+                 "Office/PDF/截图等工具的就绪状态；不启动浏览器、不安装、不联网，单项探测异常只降级该项；"
+                 "结果缓存 60 秒。"),
         "params": {"type": "object", "properties": {}},
     },
     {

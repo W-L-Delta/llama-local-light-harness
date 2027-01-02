@@ -11,6 +11,10 @@ SET = (ROOT / "web" / "assets" / "chat" / "settings.js").read_text(encoding="utf
 CORE = (ROOT / "web" / "assets" / "chat" / "core.js").read_text(encoding="utf-8")
 SKINS = (ROOT / "web" / "assets" / "chat" / "skins.js").read_text(encoding="utf-8")
 CSS = (ROOT / "web" / "assets" / "chat-layout.css").read_text(encoding="utf-8")
+TAB_JS = (ROOT / "panel" / "assets" / "ui" / "settings-tabs.js").read_text(encoding="utf-8")
+TAB_CSS = (ROOT / "panel" / "assets" / "ui" / "settings-tabs.css").read_text(encoding="utf-8")
+CHAT_HTML = (ROOT / "web" / "chat.html").read_text(encoding="utf-8")
+CHAT_MAIN = (ROOT / "web" / "assets" / "chat" / "main.js").read_text(encoding="utf-8")
 I18N = (ROOT / "web" / "assets" / "chat" / "i18n.js").read_text(encoding="utf-8")
 
 
@@ -41,13 +45,36 @@ class SettingsFourModulesTest(unittest.TestCase):
             for ident in ids:
                 self.assertIn(f'id="{ident}"', chunk, f"{ident} 应在 {cid}")
 
-    def test_four_column_responsive_css_with_module_borders(self):
-        self.assertIn(".set-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));", CSS)
+    def test_compact_tabbed_css_and_independent_scroll(self):
+        self.assertIn("#settingsMask .settings-dlg { width: min(560px, 100%);", TAB_CSS)
+        self.assertIn("max-height: 86vh;", TAB_CSS)
+        self.assertIn("#settingsMask .set-tabs { display: flex;", TAB_CSS)
+        self.assertIn("#settingsMask.set-tabs-ready .set-grid { display: flex; flex: 1; flex-direction: column; min-height: 0; }", TAB_CSS)
+        self.assertIn("#settingsMask.set-tabs-ready .set-mod { display: none; flex: 1; min-width: 0; min-height: 0; overflow-y: auto;", TAB_CSS)
+        self.assertIn("#settingsMask.set-tabs-ready .set-mod.is-active { display: block; }", TAB_CSS)
+        self.assertNotIn("grid-template-columns: repeat(4,", CSS)
         self.assertIn(".set-mod { min-width: 0; padding: 13px 14px 12px; border: 1px solid var(--line); border-radius: 14px;", CSS)
-        self.assertIn("@media (max-width: 1180px)", CSS)
-        self.assertIn("grid-template-columns: repeat(2, minmax(0, 1fr));", CSS)
-        self.assertIn("@media (max-width: 680px)", CSS)
-        self.assertIn("#settingsMask .settings-dlg { width: min(1420px, 100%);", CSS)
+        self.assertIn("function show(id, focus)", TAB_JS)
+        self.assertIn("panel.hidden = !selected;", TAB_JS)
+        self.assertIn("panel.dataset.tabScroll", TAB_JS)
+        for target in ("setPersonal", "setFiles", "setDisplay", "setHarness"):
+            self.assertIn(f"{target}:", TAB_JS)
+        self.assertIn('id = "setTab" + id.slice(3)', TAB_JS)
+        self.assertIn('tab.setAttribute("data-set-tab", id)', TAB_JS)
+        self.assertIn('bar.setAttribute("role", "tablist")', TAB_JS)
+        self.assertIn('panel.setAttribute("role", "tabpanel")', TAB_JS)
+        self.assertIn("if (window.TLHSettingsTabs) window.TLHSettingsTabs.init(setMask);", EV)
+        self.assertIn('import "../../ui-assets/ui/settings-tabs.js";', CHAT_MAIN)
+        self.assertLess(CHAT_MAIN.index('import "../../ui-assets/ui/settings-tabs.js";'),
+                        CHAT_MAIN.index('import "./events-settings.js";'))
+        self.assertIn('<link rel="stylesheet" href="/ui-assets/ui/settings-tabs.css">', CHAT_HTML)
+
+    def test_noncritical_hints_are_folded_into_help_dots(self):
+        self.assertGreaterEqual(EV.count('class="help-dot"'), 12)
+        self.assertIn(".help-dot {", TAB_CSS)
+        self.assertIn('data-i18n-title="仅用于界面显示：名字和头像不会进入模型上下文，也不影响回答、权限或任何功能。"', EV)
+        self.assertNotIn('<div class="hintx" data-i18n="仅用于界面显示：', EV)
+        self.assertIn('data-i18n="警告：开启接管后，工作区说明、工具等内置提示都会被替换；文件工具可能找不到路径或行为异常。"', EV)
 
 
 class GlobalBackgroundTest(unittest.TestCase):

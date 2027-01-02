@@ -33,7 +33,7 @@ def post_session_perm(h, path, payload, A):
     if agent_view.PERM_RANK[perm] > agent_view.PERM_RANK[ceiling]:
         return h._error(
             f"这张模型卡的工具上限是 {ceiling}，当前会话不能设为 {perm}；"
-            "请先在控制台「模型权限」里调高这张卡的档位", 400)
+        "请先在控制台「harness 功能（模型卡）」里调高这张卡的档位", 400)
     if not panelsess.set_conv_perm(conv_id, perm):
         return h._error(f"会话不存在或会话索引不可用：{conv_id}", 400)
     return h._json({"ok": True, "conv": conv_id, "perm": perm})

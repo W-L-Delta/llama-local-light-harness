@@ -113,10 +113,46 @@ export async function runSettingsLayoutMode(session, args) {
     const owners = {};
     Object.keys(groups).forEach((g) => { owners[g] = groups[g].map((id) => owner(id)); });
     const dlg = document.querySelector(".settings-dlg");
+    const tabButtons = Array.from(document.querySelectorAll(".set-tabs [data-set-tab]"));
+    const tabs = tabButtons.map((el) => ({
+      id: el.id, target: el.getAttribute("data-set-tab"),
+      selected: el.getAttribute("aria-selected") === "true",
+    }));
+    const tabChecks = {};
+    tabButtons.forEach((tab) => {
+      tab.click();
+      const panel = document.getElementById(tab.getAttribute("data-set-tab"));
+      const open = Array.from(document.querySelectorAll(".set-grid .set-mod")).filter((el) =>
+        !el.hidden && getComputedStyle(el).display !== "none").map((el) => el.id);
+      tabChecks[tab.getAttribute("data-set-tab")] = {
+        active: panel.classList.contains("is-active"),
+        hidden: panel.hidden,
+        display: getComputedStyle(panel).display,
+        overflowY: getComputedStyle(panel).overflowY,
+        open,
+      };
+    });
+    const filesTab = document.getElementById("setTabFiles");
+    const filesPanel = document.getElementById("setFiles");
+    filesTab.click();
+    filesPanel.scrollTop = 120;
+    const filesScrolled = filesPanel.scrollTop;
+    const filesScrollHeight = filesPanel.scrollHeight;
+    const filesClientHeight = filesPanel.clientHeight;
+    document.getElementById("setTabPersonal").click();
+    filesTab.click();
+    const filesRestored = filesPanel.scrollTop;
+    document.getElementById("setTabPersonal").click();
     return JSON.stringify({
       mods, owners,
+      tabs, tabChecks,
+      filesScroll: {
+        scrolled: filesScrolled, restored: filesRestored,
+        scrollHeight: filesScrollHeight, clientHeight: filesClientHeight,
+      },
       gridCols: getComputedStyle(grid).gridTemplateColumns.split(" ").length,
       modalWidth: Math.round(dlg.getBoundingClientRect().width),
+      modalHeight: Math.round(dlg.getBoundingClientRect().height),
       noHorizontalOverflow: dlg.scrollWidth <= dlg.clientWidth + 1,
       initialBg: state.settings.background || "",
       initialAccent: state.settings.accent || "",

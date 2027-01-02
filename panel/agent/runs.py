@@ -43,6 +43,8 @@ class TurnJob:
         self.started_at = time.time()
         self.finished_at = 0.0
         self._events: list[dict[str, Any]] = []
+        # None 表示没有落库提供者（直接 publish 的旧用法），描述符回退到当前事件数。
+        self._persisted_seq: int | None = None
         self._done = False
         self._cond = threading.Condition()
 
@@ -60,9 +62,45 @@ class TurnJob:
         with self._cond:
             return len(self._events)
 
+    def _cursor_locked(self) -> int:
+        total = len(self._events)
+        if self._persisted_seq is None:
+            return total
+        return max(0, min(self._persisted_seq, total))
+
+    @property
+    def persisted_seq(self) -> int:
+        """可供 attach 续传的游标：已反映到落库消息的事件数（无提供者时为当前事件数）。"""
+        with self._cond:
+            return self._cursor_locked()
+
+    @property
+    def event_seq(self) -> int:
+        """当前已缓冲的事件总数。"""
+        return self.count()
+
+    def enable_persisted_cursor(self) -> None:
+        """启用落库游标追踪：在任何消息持久化之前显式从 0 开始。"""
+        with self._cond:
+            if self._persisted_seq is None:
+                self._persisted_seq = 0
+
+    def mark_persisted(self, seq: int | None = None) -> None:
+        """记录一次消息落库：游标推进到当时已发布的事件数，只增不减并夹在缓冲范围内。"""
+        with self._cond:
+            total = len(self._events)
+            try:
+                value = total if seq is None else max(0, min(int(seq), total))
+            except (TypeError, ValueError):
+                value = total
+            if self._persisted_seq is None or value > self._persisted_seq:
+                self._persisted_seq = value
+
     def descriptor(self) -> dict[str, Any]:
-        return {"conv": self.conv, "turn_id": self.turn_id, "model": self.model,
-                "started_at": self.started_at}
+        with self._cond:
+            return {"conv": self.conv, "turn_id": self.turn_id, "model": self.model,
+                    "started_at": self.started_at, "since_seq": self._cursor_locked(),
+                    "event_seq": len(self._events)}
 
     def publish(self, event: Any) -> None:
         data = event if isinstance(event, dict) else encode(event)
@@ -172,6 +210,11 @@ class TurnRegistry:
             self._prune_locked()
             return [job.descriptor() for job in self._active.values()]
 
+    def describe(self, conv: str, turn_id: str = "") -> dict[str, Any] | None:
+        """查询一个回合的描述符：活跃或已完成（TTL 内）都返回，不存在返回 None。"""
+        job = self.get(conv, turn_id)
+        return job.descriptor() if job is not None else None
+
     def cancel(self, conv: str, turn_id: str = "") -> TurnJob | None:
         with self._lock:
             hit = self._active.get(str(conv or "").strip())
@@ -188,10 +231,13 @@ def _fallback_terminal(job: TurnJob) -> None:
     """worker 异常且没有发出终止事件时的最小兜底（正常 worker 不会走到这里）。"""
     code = "agent_internal"
     message = "服务端控制面异常"
-    job.publish({"type": "error", "code": code, "message": message,
+    base = job.count()
+    job.publish({"type": "error", "proto": 2, "seq": base + 1, "turn_id": job.turn_id,
+                 "agent_id": "root", "code": code, "message": message,
                  "error_id": "e_" + secrets.token_hex(3)})
     job.publish({
-        "type": "turn.finished", "turn_id": job.turn_id, "finish_reason": "error",
+        "type": "turn.finished", "proto": 2, "seq": base + 2, "turn_id": job.turn_id,
+        "agent_id": "root", "finish_reason": "error",
         "message": {"role": "assistant", "content": "", "failed": True, "failure": message},
         "usage": None,
     })
@@ -226,6 +272,10 @@ def get(conv: str, turn_id: str = "") -> TurnJob | None:
 
 def list_active() -> list[dict[str, Any]]:
     return HUB.list_active()
+
+
+def describe(conv: str, turn_id: str = "") -> dict[str, Any] | None:
+    return HUB.describe(conv, turn_id)
 
 
 def cancel(conv: str, turn_id: str = "") -> TurnJob | None:

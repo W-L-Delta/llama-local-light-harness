@@ -1,75 +1,58 @@
 # -*- coding: utf-8 -*-
-"""「询问」下拉不再只在自定义档出现（控制台模型权限卡 + 新建卡弹窗）。
-
-回归：「询问 [只问高危]」已放到外面来（此前只有自定义档能调）。
-- 控制台：下拉移到 #trustCustom 外，任何等级可见；预设档改 ask 走 ask-only 保存。
-- 新建卡弹窗：nmTrustAsk 同样移出 nmTrustCustom，随信任档同步默认/可覆盖。
-- 后端语义（trust_policy / set_trust / /api/models/new）见 test_trust_ask_override_2026_12_23.py。
-"""
+"""信任 UI：T1–T4 + 自定义，旧询问模式不再出现在控制台。"""
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 UI = (ROOT / "panel" / "ui.html").read_text(encoding="utf-8")
-CSS = (ROOT / "panel" / "assets" / "ui.css").read_text(encoding="utf-8")
 TRUST = (ROOT / "panel" / "assets" / "ui" / "trust.js").read_text(encoding="utf-8")
 RENDER_CARD = (ROOT / "panel" / "assets" / "ui" / "render-card.js").read_text(encoding="utf-8")
 NEW_TRUST = (ROOT / "panel" / "assets" / "ui" / "render-card-trust.js").read_text(encoding="utf-8")
-EN = (ROOT / "panel" / "assets" / "ui" / "i18n-en-console.js").read_text(encoding="utf-8")
 
 
-class ConsoleAskOutsideCustomTest(unittest.TestCase):
-    def test_ask_select_is_outside_trust_custom(self):
+class ConsoleTrustLevelsTest(unittest.TestCase):
+    def test_four_levels_and_custom(self):
+        for level in ("t1", "t2", "t3", "t4", "custom"):
+            self.assertIn(f'data-trust="{level}"', UI)
+        for old in ("conservative", "standard", "lenient"):
+            self.assertNotIn(f'data-trust="{old}"', UI)
+        self.assertNotIn('id="trustAsk"', UI)
+        self.assertNotIn('id="trustAskRow"', UI)
+        self.assertNotIn("trustAskSeq", TRUST)
+        self.assertNotIn("确认Never", TRUST)
+
+    def test_custom_has_baseline_and_per_tool_limits(self):
         start = UI.index('<div id="trustCustom"')
-        end = UI.index('<div class="trust-tools">', start)
-        custom_block = UI[start:end]
-        self.assertIn('id="trustLimits"', custom_block)
-        self.assertIn('id="trustSave"', custom_block)
-        self.assertNotIn("trustAsk", custom_block, "询问下拉不能再藏在 #trustCustom 里")
-        ask_row = UI.index('id="trustAskRow"')
-        self.assertLess(ask_row, start, "询问行应在自定义档/限额区之前")
+        end = UI.index('</div>\n    </div>', start)
+        block = UI[start:end]
+        self.assertIn('id="trustBase"', block)
+        self.assertIn('id="trustLimits"', block)
+        self.assertIn('id="trustSave"', block)
+        self.assertIn("trust_base", TRUST)
+        self.assertIn("payload.trust_base = base || \"t2\";", TRUST)
+        self.assertIn("payload.limits = overrides || {};", TRUST)
+        self.assertIn("Object.assign({}, trustBaseLimits(draft.base), draft.overrides)", TRUST)
 
-    def test_ask_row_has_label_and_style(self):
-        self.assertIn('<div class="trust-tools" id="trustAskRow">', UI)
-        self.assertIn('data-i18n="询问"', UI)
-        self.assertIn("#trustAskRow { margin-top: 8px; }", CSS)
-        self.assertIn("#trustAskRow select { width: 150px; }", CSS)
-
-    def test_render_always_syncs_ask_and_preset_has_no_custom_block(self):
-        self.assertIn('$("#trustAsk").value = ask;', TRUST)
-        self.assertIn('const askOverridden = baseLevel !== "custom" && ask !== presetAsk;', TRUST)
-        self.assertIn('$("#trustCustom").style.display = level === "custom" ? "flex" : "none";', TRUST)
-        self.assertIn("if (level === \"custom\") renderLimitInputs(limits);", TRUST)
-
-    def test_preset_ask_change_saves_ask_only(self):
-        self.assertIn("async function setAsk(ask)", TRUST)
-        self.assertIn("body: JSON.stringify({ model: state.selected, ask })", TRUST)
-        self.assertIn("await setAsk(want);", TRUST)
-        self.assertIn("trustAskSeq", TRUST)
-        # 只在非自定义分支自动保存；自定义仍走草稿 + 保存按钮
-        self.assertIn("if (m && m.trust === \"custom\")", TRUST)
-        self.assertIn("trustDraft.ask = askEl.value;", TRUST)
-
-    def test_new_ask_toast_is_translated(self):
-        self.assertIn('T("询问策略已改：{ask}"', TRUST)
-        self.assertIn('"询问策略已改：{ask}": "Ask policy set: {ask}"', EN)
+    def test_old_ask_modes_and_labels_removed(self):
+        for old in ("同类问一次", "只问高危", "从不询问（仅越界会问）", "每次必问"):
+            self.assertNotIn(old, UI)
+        self.assertNotIn("trust_ask", TRUST)
 
 
-class NewCardAskOutsideCustomTest(unittest.TestCase):
-    def test_new_card_ask_select_always_visible(self):
-        self.assertIn('id="nmTrustAsk"', RENDER_CARD)
-        self.assertNotIn("nmTrustCustom", RENDER_CARD, "新建卡弹窗不再用 custom-only 容器包住 ask")
-        self.assertIn('esc(T("询问"))', RENDER_CARD, "新建卡也应有「询问」标签")
-        self.assertIn('<select id="nmTrustAsk">', RENDER_CARD)
+class NewCardTrustTest(unittest.TestCase):
+    def test_new_card_has_t_levels_and_rounds(self):
+        for level in ("t1", "t2", "t3", "t4", "custom"):
+            self.assertIn(f'<option value="{level}"', RENDER_CARD)
+        self.assertIn('id="nmMaxRounds"', RENDER_CARD)
+        self.assertIn('id="nmMaxRoundsHelp"', RENDER_CARD)
+        self.assertNotIn('id="nmTrustAsk"', RENDER_CARD)
+        self.assertNotIn("trustAskEl", NEW_TRUST)
 
-    def test_new_card_ask_follows_trust_preset_and_tracks_touch(self):
-        self.assertNotIn("trustCustomEl", NEW_TRUST)
-        self.assertIn("applyPresetAsk", NEW_TRUST)
-        self.assertIn("askTouched", NEW_TRUST)
-        self.assertIn("if (!askTouched) applyPresetAsk(trustSel.value);", NEW_TRUST)
-        self.assertIn("askTouched = false;\n      applyPresetAsk(v);", NEW_TRUST)
-        self.assertIn("if (trustAskEl.value === \"never\" && !confirmNever())", NEW_TRUST)
-        self.assertIn("trustAskEl.value = lastAsk;", NEW_TRUST)
+    def test_new_card_rounds_follow_suggestion_once_and_track_touch(self):
+        self.assertIn("autoRounds = Number(j.max_rounds) || 24;", NEW_TRUST)
+        self.assertIn("if (roundsEl && !roundsTouched) roundsEl.value = String(autoRounds);", NEW_TRUST)
+        self.assertIn("roundsTouched = true;", NEW_TRUST)
+        self.assertNotIn("applyPresetAsk", NEW_TRUST)
 
 
 if __name__ == "__main__":

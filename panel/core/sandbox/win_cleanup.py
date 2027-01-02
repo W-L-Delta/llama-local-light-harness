@@ -40,7 +40,7 @@ def _cleanup_record(rec: Mapping[str, Any], *, extra_targets: list[str] | None =
     sid = str(rec.get("sid") or "")
     ws = str(rec.get("workspace") or "")
     alias = str(rec.get("alias") or "")
-    if not alias and ws:
+    if not alias and ws and not rec.get("no_alias"):
         try:
             alias = str(_alias_path(os.path.normcase(os.path.abspath(ws))))
         except Exception:  # noqa: BLE001

@@ -60,9 +60,11 @@ WEB = ROOT / "web"
 #   均低于 MAX_SINGLE_FILE=40,000；拆出的聊天模块 events-settings.js 26,291 B、context-panel.js
 #   24,282 B、agent-render.js 22,993 B 也都低于上限。
 # 后续新增体积仍需说明理由；优先拆模块/复用，不要堆进单个文件。
+# v2 事件映射拆到 agent-events-v2.js，并从大模块删除整行冗余注释后，实测仍在原预算内：
+# web 约 646,260 B / 聊天页约 524,745 B（上限不变 650,000 / 530,000）。
 TOTAL_BUDGET = 650_000
 CHAT_BUDGET = 530_000
-MAX_SINGLE_FILE = 40_000        # 单个文件上限（现在最大是 assets/chat.css 约 39.4KB）
+MAX_SINGLE_FILE = 40_000        # 单个文件上限（现在最大是 assets/chat/i18n.js 约 39.8KB）
 
 SOURCE_SUFFIXES = {".js", ".css", ".html"}
 
@@ -109,7 +111,7 @@ class BundleBudgetCase(unittest.TestCase):
         首个事件前失败恢复、失败后主动对账；agent-client 负责会话级流注册/续订，切换会话
         不中止、回答中不强制滚底、模型选择保存冲突处理。再往上就要警惕了：那说明有控制面
         逻辑被搬回了浏览器，应抽到 agent-status / agent-runs 等模块。
-        两个模块当前阈值 24,000 B（agent-render 实测 22,993 B）。
+        两个模块阈值保持 24,000 B（agent-render 实测 23,263 B；v2 扩展映射已拆到 agent-events-v2.js）。
         """
         files = sources()
         for name in ("assets/chat/agent-client.js", "assets/chat/agent-render.js"):

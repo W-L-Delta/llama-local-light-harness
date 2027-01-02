@@ -474,19 +474,19 @@ function policyEnv() {
 }
 
 async function fe11Tests() {
-  await check("FE-11 切会话后 approval 跟随当前会话（气泡 title + 菜单 grants）", async () => {
+  await check("FE-11 切会话后 approval 跟随当前会话（状态与菜单 grants）", async () => {
     const { env, btn } = policyEnv();
     await env.loadApproval();
     eqJson(env.approvalGrants(), ["list_dir"]);
     env.updatePermChip();
-    assert.ok(btn.title.includes("list_dir"), "A 会话气泡应显示自动批准");
+    assert.ok(!btn.title.includes("list_dir"), "新策略不在气泡显示旧自动批准");
     env.active = "B";
     eqJson(env.approvalGrants(), [], "切会话后回包前不显示上一会话的批准");
     env.updatePermChip();
     assert.ok(!btn.title.includes("list_dir"), "切会话后气泡仍显示上一会话批准（FE-11）");
     await env.refreshApproval();
     eqJson(env.approvalGrants(), ["run_command"]);
-    assert.ok(btn.title.includes("run_command") && !btn.title.includes("list_dir"));
+    assert.ok(!btn.title.includes("run_command") && !btn.title.includes("list_dir"));
   });
 
   await check("FE-11 旧会话的慢回包不覆盖新会话的 approval", async () => {

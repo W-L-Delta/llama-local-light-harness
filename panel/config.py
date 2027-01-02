@@ -125,24 +125,27 @@ def parse_conf(path: Path | None = None) -> dict:
 
 def cfg_get(values: dict, section: str, key: str, default=""):
     section_values = values.get(section)
-    if not section_values:
+    if not isinstance(section_values, dict) or not section_values:
         return default
     value = section_values.get(key)
     return default if value in (None, "") else value
 
 
-def backup_conf() -> None:
+def backup_conf() -> str:
+    """复制一份配置备份并返回备份文件路径；失败抛异常，调用方不应继续写入。"""
     with CONF_LOCK:
         if not CONF.exists():
-            return
+            return ""
         BACKUP_DIR.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
-        shutil.copy2(CONF, BACKUP_DIR / f"llama.conf.{stamp}.ini")
+        target = BACKUP_DIR / f"llama.conf.{stamp}.ini"
+        shutil.copy2(CONF, target)
         for old in sorted(BACKUP_DIR.glob("llama.conf.*.ini"))[:-20]:
             try:
                 old.unlink()
             except OSError:
                 pass
+        return str(target)
 
 
 def model_section(role: str) -> str:

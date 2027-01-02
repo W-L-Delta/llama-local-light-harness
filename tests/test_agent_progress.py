@@ -30,8 +30,9 @@ class PromptProgressParsingTest(unittest.TestCase):
         ev = next(transport._deltas(parsed))
         self.assertEqual((ev.total, ev.cache, ev.processed), (1200, 300, 750))
         self.assertAlmostEqual(ev.time_ms, 412.5)
-        self.assertEqual(ev.encode(), {"type": "prompt.progress", "total": 1200, "cache": 300,
-                                       "processed": 750, "time_ms": 412.5})
+        self.assertEqual(ev.encode(), {"type": "prompt.progress", "proto": 2, "seq": 0,
+                                       "turn_id": "", "agent_id": "root", "total": 1200,
+                                       "cache": 300, "processed": 750, "time_ms": 412.5})
 
     def test_invalid_or_missing_progress_is_ignored(self):
         for pp in (None, "x", {}, {"total": 0}, {"total": -1}):
@@ -82,7 +83,9 @@ class PromptProgressProtocolTest(unittest.TestCase):
         E.validate(seq)
         self.assertEqual([e.type for e in seq],
                          ["turn.started", "prompt.progress", "prompt.progress", "message.delta", "turn.finished"])
-        self.assertEqual(list(seq[1].encode().keys()), ["type", "total", "cache", "processed", "time_ms"])
+        self.assertEqual(list(seq[1].encode().keys()),
+                         ["type", "proto", "seq", "turn_id", "agent_id", "total", "cache",
+                          "processed", "time_ms"])
 
     def test_progress_rejected_after_finish_and_illegal_numbers(self):
         b = E.Builder()

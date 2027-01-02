@@ -197,16 +197,16 @@ const {
     const pA = ctx.renderTrustAuto("a", state.data.models.a);
     state.selected = "b";
     const pB = ctx.renderTrustAuto("b", state.data.models.b);
-    pend.b.resolve({ ok: true, json: async () => ({ level: "lenient", label: "宽松", reasons: ["r-b"] }) });
+    pend.b.resolve({ ok: true, json: async () => ({ level: "t3", label: "T3 熟练", reasons: ["r-b"] }) });
     await pB;
     await flush();
-    const afterB = auto.innerHTML;
-    ok(afterB.indexOf("宽松") >= 0, "B 的自动判定应显示宽松: " + afterB);
-    pend.a.resolve({ ok: true, json: async () => ({ level: "conservative", label: "保守", reasons: ["r-a"] }) });
+    const afterB = auto.title;
+    ok(afterB.indexOf("T3 熟练") >= 0, "B 的自动判定应显示 T3 熟练: " + afterB);
+    pend.a.resolve({ ok: true, json: async () => ({ level: "t1", label: "T1 谨慎", reasons: ["r-a"] }) });
     await pA;
     await flush();
-    ok(auto.innerHTML === afterB, "A 的慢回包覆盖了 B 的自动判定: " + auto.innerHTML);
-    ok(auto.innerHTML.indexOf("宽松") >= 0 && auto.innerHTML.indexOf("保守") < 0,
+    ok(auto.title === afterB, "A 的慢回包覆盖了 B 的自动判定: " + auto.title);
+    ok(auto.title.indexOf("T3 熟练") >= 0 && auto.title.indexOf("T1 谨慎") < 0,
       "A 的旧判定文字不应出现");
   });
 
@@ -220,8 +220,10 @@ const {
       T: (s, vars) => String(s).replace(/\{(\w+)\}/g,
         (m, k) => (vars && vars[k] !== undefined) ? String(vars[k]) : m),
       esc: (s) => String(s == null ? "" : s),
-      TRUST_META: { conservative: { label: "保守", desc: "d" }, standard: { label: "标准", desc: "d" }, lenient: { label: "宽松", desc: "d" } },
-      TRUST_RANK: { conservative: 0, standard: 1, lenient: 2, custom: 1 },
+      TRUST_META: { t1: { label: "T1 谨慎", desc: "d" }, t2: { label: "T2 基础", desc: "d" },
+        t3: { label: "T3 熟练", desc: "d" }, t4: { label: "T4 充裕", desc: "d" },
+        custom: { label: "自定义", desc: "d" } },
+      TRUST_RANK: { t1: 0, t2: 1, t3: 2, t4: 3, custom: 4 },
       fetch: async (url) => {
         if (url === "/api/models/scan") return { ok: true, json: async () => ({ files: [] }) };
         if (url.indexOf("/api/trust/suggest?file=") >= 0) {
@@ -244,18 +246,20 @@ const {
     env.get("nmPath").value = "B.gguf";
     env.get("nmFile").value = "B.gguf";
     await env.fire(env.get("nmPath"), "change");
-    pend.b.resolve({ ok: true, json: async () => ({ level: "lenient", label: "宽松", reasons: ["b"], tools_tier: "tier3" }) });
+    pend.b.resolve({ ok: true, json: async () => ({ level: "t3", label: "T3 熟练", reasons: ["b"],
+      tools_tier: "tier3", max_rounds: 50 }) });
     await flush(4);
-    ok(env.get("nmTrust").value === "lenient", "B 的回包应先设置信任等级为 lenient，实际: " + env.get("nmTrust").value);
-    ok(env.get("nmTrustAuto").innerHTML.indexOf("宽松") >= 0, "B 的自动判定应显示宽松");
+    ok(env.get("nmTrust").value === "t3", "B 的回包应先设置信任等级为 t3，实际: " + env.get("nmTrust").value);
+    ok(env.get("nmTrustAuto").title.indexOf("T3 熟练") >= 0, "B 的自动判定应显示 T3 熟练");
     ok(env.get("nmToolTier").value === "tier3", "B 的建议档位应设为 tier3");
 
     // A 的慢回包此时才到：不能覆盖 B
-    pend.a.resolve({ ok: true, json: async () => ({ level: "conservative", label: "保守", reasons: ["a"], tools_tier: "tier1" }) });
+    pend.a.resolve({ ok: true, json: async () => ({ level: "t1", label: "T1 谨慎", reasons: ["a"],
+      tools_tier: "tier1", max_rounds: 12 }) });
     await flush(4);
-    ok(env.get("nmTrust").value === "lenient", "A 的慢回包覆盖了 B 的信任等级: " + env.get("nmTrust").value);
-    ok(env.get("nmTrustAuto").innerHTML.indexOf("宽松") >= 0 && env.get("nmTrustAuto").innerHTML.indexOf("保守") < 0,
-      "A 的慢回包覆盖了 B 的自动判定文字: " + env.get("nmTrustAuto").innerHTML);
+    ok(env.get("nmTrust").value === "t3", "A 的慢回包覆盖了 B 的信任等级: " + env.get("nmTrust").value);
+    ok(env.get("nmTrustAuto").title.indexOf("T3 熟练") >= 0 && env.get("nmTrustAuto").title.indexOf("T1 谨慎") < 0,
+      "A 的慢回包覆盖了 B 的自动判定文字: " + env.get("nmTrustAuto").title);
     ok(env.get("nmToolTier").value === "tier3", "A 的慢回包覆盖了 B 的建议档位: " + env.get("nmToolTier").value);
   });
 
@@ -447,7 +451,7 @@ const {
     }
     const ariaEl = el({ "data-i18n-aria-label": "说明", "aria-label": "说明" });
     const ariaDynamic = el({ "data-i18n-aria-label": "说明", "data-i18n-dynamic": "1", "aria-label": "说明" }, []);
-    const staticText = el({ "data-i18n": "信任与权限" });
+    const staticText = el({ "data-i18n": "工具与信任" });
     const store = {};
     const documentStub = {
       addEventListener() {},
@@ -485,7 +489,7 @@ const {
     sandbox.I18N.setLang("en", { persist: false });
     ok(ariaEl.getAttribute("aria-label") === "Help", "英文下 aria-label 应译为 Help，实际: " + ariaEl.getAttribute("aria-label"));
     ok(ariaDynamic.getAttribute("aria-label") === "说明", "data-i18n-dynamic 节点不应被 apply 覆盖");
-    ok(staticText.textContent === "Trust & permissions", "静态文本仍应翻译");
+    ok(staticText.textContent === "Tools and trust", "静态文本仍应翻译");
     ok(sandbox.I18N.t("0 = 关闭") === "0 = off", "mirostat 选项缺英文");
     ok(sandbox.I18N.t("空=随机") === "Empty = random", "seed placeholder 缺英文");
     ok(sandbox.I18N.t("-1=不限") === "-1 = unlimited", "n_predict placeholder 缺英文");
@@ -513,8 +517,10 @@ const {
       T: (s, vars) => String(s).replace(/\{(\w+)\}/g,
         (m, k) => (vars && vars[k] !== undefined) ? String(vars[k]) : m),
       esc: (s) => String(s == null ? "" : s),
-      TRUST_META: { conservative: { label: "保守", desc: "d" }, standard: { label: "标准", desc: "d" }, lenient: { label: "宽松", desc: "d" } },
-      TRUST_RANK: { conservative: 0, standard: 1, lenient: 2, custom: 1 },
+      TRUST_META: { t1: { label: "T1 谨慎", desc: "d" }, t2: { label: "T2 基础", desc: "d" },
+        t3: { label: "T3 熟练", desc: "d" }, t4: { label: "T4 充裕", desc: "d" },
+        custom: { label: "自定义", desc: "d" } },
+      TRUST_RANK: { t1: 0, t2: 1, t3: 2, t4: 3, custom: 4 },
       fetch: async () => ({ ok: true, json: async () => ({ files: [] }) }),
     });
     const ctx = load(sandbox, ["render-card-trust.js", "render-card.js"]);

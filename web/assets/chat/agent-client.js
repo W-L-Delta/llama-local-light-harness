@@ -2,8 +2,9 @@
 // agent-client.js —— 服务端控制面的浏览器客户端
 //
 // 浏览器 POST /api/agent/stream 启动（或重新连上）服务端后台回合，逐帧读 SSE。
-// 页面刷新/网络抖动只断订阅；followAgentTurn 会用 /api/agent/attach 从已收到的事件数
-// 续订同一回合。本模块只解码和传输，不组装 prompt、不推导权限、不写会话。
+// 页面刷新/网络抖动只断订阅；followAgentTurn 会用 /api/agent/attach 优先从最后收到的
+// seq（since_seq）续订，缺 seq 时回退到已收到的事件数（since）。本模块只解码和传输，
+// 不组装 prompt、不推导权限、不写会话。
 
   // 一帧 → {type, data}；坏帧返回 null（服务端不会发坏帧，但断流时可能留半截）
   function parseAgentFrame(block) {
@@ -48,13 +49,21 @@
     };
   }
 
-  async function streamOnce(o, resume, since, turnId, onEvent) {
+  function eventSeq(ev) {
+    const raw = ev && (ev.seq != null ? ev.seq : (ev.data && ev.data.seq));
+    const n = Number(raw);
+    return n > 0 && Math.floor(n) === n ? n : 0;
+  }
+
+  async function streamOnce(o, resume, cursor, turnId, onEvent) {
     let url = "/api/agent/stream";
     let body;
     if (resume) {
       url = "/api/agent/attach";
-      body = { conv: String(o.conv || ""), turn_id: String(turnId || o.attach || ""),
-               since: Math.max(0, Number(since) || 0) };
+      body = { conv: String(o.conv || ""), turn_id: String(turnId || o.attach || "") };
+      const seq = Math.max(0, Number(cursor && cursor.seq) || 0);
+      if (seq > 0) body.since_seq = seq;
+      else body.since = Math.max(0, Number(cursor && cursor.since) || 0);
     } else {
       body = { conv: String(o.conv || ""), prompt: String(o.prompt || "") };
       if (o.summaryUpTo) body.summary_up_to = Number(o.summaryUpTo) || 0;
@@ -95,16 +104,21 @@
 
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-  // 跟随一个后台回合：正常结束前因网络/重载断了连接，就从已收到的事件数续订。
+  // 跟随一个后台回合：正常结束前因网络/重载断了连接，就按最后 seq 续订（缺 seq 回退计数）。
   // 只有 turn.finished 才算完成；连续失败 4 次才向调用方报错。
   async function followAgentTurn(o) {
     let since = Math.max(0, Number(o.since) || 0);
+    let lastSeq = Math.max(0, Number(o.sinceSeq) || 0);
+    if (lastSeq > 0) since = lastSeq;
     let turnId = String(o.attach || "");
     let resume = !!turnId;
     let terminal = false;
     let failures = 0;
+    const cursor = () => (lastSeq > 0 && lastSeq === since ? { seq: lastSeq } : { since: since });
     const deliver = (ev) => {
       since += 1;
+      const seq = eventSeq(ev);
+      if (seq > 0) lastSeq = seq;
       if (ev && ev.type === "turn.started" && ev.data && ev.data.turn_id) {
         turnId = String(ev.data.turn_id);
       }
@@ -114,7 +128,7 @@
     for (;;) {
       const before = since;
       try {
-        await streamOnce(o, resume, since, turnId, deliver);
+        await streamOnce(o, resume, cursor(), turnId, deliver);
       } catch (err) {
         if (o.signal && o.signal.aborted) throw err;
         if (terminal) return;
@@ -141,7 +155,9 @@
   async function streamAgentTurn(opts) {
     const o = opts || {};
     if (o.follow) return followAgentTurn(o);
-    return streamOnce(o, !!o.attach, Number(o.since) || 0, String(o.attach || ""), o.onEvent);
+    return streamOnce(o, !!o.attach,
+      { since: Number(o.since) || 0, seq: Math.max(0, Number(o.sinceSeq) || 0) },
+      String(o.attach || ""), o.onEvent);
   }
 
   // ---- 显式导出：classic script 之间只通过这份清单通信 ----

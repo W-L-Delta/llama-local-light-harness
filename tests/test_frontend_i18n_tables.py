@@ -34,6 +34,7 @@ CONSOLE_DICTS = [
     ROOT / "panel" / "assets" / "ui" / "i18n-en.js",
     ROOT / "panel" / "assets" / "ui" / "i18n-en-console.js",
     ROOT / "panel" / "assets" / "ui" / "i18n-advice.js",
+    ROOT / "panel" / "assets" / "ui" / "i18n-en-update.js",
 ]
 KEY_LINE = re.compile(r'^\s*"((?:[^"\\]|\\.)*)"\s*:')
 
@@ -287,7 +288,7 @@ class TableDrivenKeyTest(unittest.TestCase):
         self.assertIn('T((TRUST_META[autoTrust] || {}).label || "")', src)
         self.assertIn('T((TRUST_META[cur] || {}).desc || "")', src)
         self.assertIn('T((TRUST_META[v] || {}).desc || "")', src)
-        self.assertIn("esc(T(autoInfo.label || autoInfo.level))", src)
+        self.assertIn("T(autoInfo.label || autoInfo.level)", src)
 
 
 class ConsoleDictionaryCoverageTest(unittest.TestCase):

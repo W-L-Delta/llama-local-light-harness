@@ -163,6 +163,9 @@ class PermissionNoticeCase(unittest.TestCase):
         b = prompt.permission_signature("read", ["list", "read", "glob"])
         self.assertEqual(a, b)
         self.assertEqual(a, '{"perm":"read","tools":["glob","list","read"]}')
+        self.assertEqual(
+            prompt.permission_signature("read", ["read"], versions={"catalog": "1"}),
+            '{"perm":"read","tools":["read"],"versions":{"catalog":"1"}}')
 
     def test_bad_json_is_silent(self):
         self.assertEqual(prompt.permission_notice("", '{"perm":"read","tools":[]}'), "")
@@ -191,6 +194,67 @@ class ImageRefCase(unittest.TestCase):
     def test_legacy_data_url_still_works(self):
         out = prompt.to_api_message({"role": "user", "content": None, "images": ["data:image/png;base64,AA"]})
         self.assertEqual(out["content"], [{"type": "image_url", "image_url": {"url": "data:image/png;base64,AA"}}])
+
+    def test_assemble_keeps_only_recent_two_images(self):
+        ids = ["a" * 16, "b" * 16, "c" * 16]
+        history = [{"role": "user", "content": f"图{i}", "attachment_ids": [ident]}
+                   for i, ident in enumerate(ids)]
+        out = prompt.assemble(history=history, image_resolver=lambda x: "data:image/png;base64,AA")
+        self.assertEqual([m["role"] for m in out], ["user", "user", "user"])
+        self.assertTrue(all("image_url" not in str(p) for p in out[0]["content"]))
+        self.assertIn("图片已省略", str(out[0]["content"]))
+        self.assertEqual(sum(1 for m in out for p in (m["content"] if isinstance(m["content"], list) else [])
+                             if p.get("type") == "image_url"), 2)
+        self.assertIn("attachment_ids", history[0])
+
+    def test_assemble_does_not_slim_without_resolver(self):
+        history = [{"role": "user", "content": f"图{i}", "attachment_ids": [chr(97 + i) * 16]}
+                   for i in range(3)]
+        out = prompt.assemble(history=history)
+        self.assertEqual([m["content"] for m in out], [f"图{i}" for i in range(3)])
+
+    def test_assemble_clears_legacy_images_when_attachment_ids_omitted(self):
+        ids = ["a" * 16, "b" * 16, "c" * 16]
+        history = [{"role": "user", "content": f"图{i}", "attachment_ids": [ident],
+                    "images": ["/api/agent/attachment?id=" + ident]}
+                   for i, ident in enumerate(ids)]
+        out = prompt.assemble(
+            history=history, image_resolver=lambda ident: "data:image/png;base64,AA")
+        self.assertIsInstance(out[0]["content"], str)
+        self.assertIn("图片已省略", out[0]["content"])
+        self.assertNotIn("attachment?id=", str(out[0]))
+        self.assertEqual(
+            sum(1 for m in out
+                for p in (m["content"] if isinstance(m["content"], list) else [])
+                if p.get("type") == "image_url"), 2)
+
+    def test_assemble_slims_legacy_images_keep_latest_two(self):
+        urls = ["data:image/png;base64,AA", "data:image/png;base64,BB",
+                "data:image/png;base64,CC"]
+        history = [{"role": "user", "content": f"图{i}", "images": [url]}
+                   for i, url in enumerate(urls)]
+        out = prompt.assemble(history=history, image_resolver=lambda ident: ident)
+        self.assertIn("图片已省略", str(out[0]["content"]))
+        self.assertEqual(
+            sum(1 for m in out
+                for p in (m["content"] if isinstance(m["content"], list) else [])
+                if p.get("type") == "image_url"), 2)
+        self.assertEqual(history[0]["images"], [urls[0]])
+
+    def test_assemble_duplicate_attachment_ids_count_rows_not_set(self):
+        history = [
+            {"role": "user", "content": "图0", "attachment_ids": ["a" * 16]},
+            {"role": "user", "content": "图1", "attachment_ids": ["a" * 16]},
+            {"role": "user", "content": "图2", "attachment_ids": ["b" * 16]},
+        ]
+        out = prompt.assemble(
+            history=history, image_resolver=lambda ident: "data:image/png;base64,AA")
+        self.assertIn("图片已省略", str(out[0]["content"]))
+        self.assertNotIn("图片已省略", str(out[1]["content"]))
+        self.assertEqual(
+            sum(1 for m in out
+                for p in (m["content"] if isinstance(m["content"], list) else [])
+                if p.get("type") == "image_url"), 2)
 
 
 class TextShapeCase(unittest.TestCase):

@@ -30,7 +30,7 @@ export async function runConsoleRedesign(session, args) {
       const r = el.getBoundingClientRect();
       return { top: Math.round(r.top), left: Math.round(r.left), width: Math.round(r.width) };
     };
-    const ids = ["modelsCard","statusGroup","permsGroup","lookCard","applyBar","paramsCard","filesCard","harnessGroup","diagGroup"];
+    const ids = ["modelsCard","statusGroup","lookCard","modelHarnessGroup","harnessGroup","applyBar","paramsCard","filesCard","diagGroup"];
     const order = ids.map((id) => ({ id, ...(box(id) || {}) }));
     const leftcol = box("modelsCard"), rightcol = box("paramsCard");
     const action = document.getElementById("applyBar");
@@ -83,7 +83,7 @@ export async function runConsoleRedesign(session, args) {
       actionPosition: getComputedStyle(action).position,
       harnessOpen: harness.open,
       harnessSummary: summary("harnessSummary"),
-      harnessNet: summary("harnessNet"), harnessRounds: summary("harnessRounds"),
+      harnessNet: summary("harnessNet"), harnessDownload: summary("harnessDownload"),
       harnessSandbox: summary("harnessSandbox"),
       fileRows,
       visibleSwitches: visibleInside(".switch-cell", sw || params),
@@ -95,16 +95,12 @@ export async function runConsoleRedesign(session, args) {
       reg: document.getElementById("btnRecommend").textContent.trim(),
       thinkSaveBtn: !!document.getElementById("sThinkMaxSave"),
       thinkHint: (document.getElementById("thinkMaxHint") || {}).textContent || "",
-      // 「询问」下拉必须在自定义档之外：标准档也要可见，自定义限额区才隐藏。
+      // T1–T4 + 自定义；旧询问下拉不再存在，自定义档才显示基准与限额。
       trust: {
         level: (state.data.models[state.selected] || {}).trust || "",
-        ask: (document.getElementById("trustAsk") || {}).value || "",
-        askRowVisible: (() => {
-          const r = document.getElementById("trustAskRow");
-          if (!r) return false;
-          const b = r.getBoundingClientRect();
-          return b.width > 0 && b.height > 0;
-        })(),
+        maxRounds: (state.data.models[state.selected] || {}).max_rounds || 0,
+        trustAskPresent: !!document.getElementById("trustAsk"),
+        pills: Array.from(document.querySelectorAll("#trustPills button")).map((b) => b.dataset.trust),
         customVisible: getComputedStyle(document.getElementById("trustCustom")).display !== "none",
       },
     });
@@ -166,9 +162,10 @@ export async function runConsoleRedesign(session, args) {
         copyEntry: !!document.querySelector(".model .m-copy"), serverName: state.data.models[state.selected].display_name || "",
         nameInput: (document.getElementById("sModelName") || {}).value || "" };
 
-      // 预设档单独改「询问」：真实 select change → POST /api/trust（只带 model+ask）→
-      // refresh 后卡上 trust_ask=risk、等级仍 standard；自定义限额区不出现。
+      // 信任档切到 T2：真实点击 → POST /api/trust（只带 model+trust）→
+      // refresh 后卡上 trust=t2，自定义限额区不出现。
       const trustRole = state.selected;
+      const trustBefore = (state.data.models[trustRole] || {}).trust || "";
       const trustCalls = [];
       const wrappedFetch = window.fetch;
       window.fetch = async (url, opts) => {
@@ -178,17 +175,21 @@ export async function runConsoleRedesign(session, args) {
         return wrappedFetch(url, opts);
       };
       let trustAfter = null;
+      const trustConfirms = [];
       try {
-        const trustAsk = document.getElementById("trustAsk");
-        trustAsk.value = "risk";
-        trustAsk.dispatchEvent(new Event("input", { bubbles: true }));
-        trustAsk.dispatchEvent(new Event("change", { bubbles: true }));
+        // T1 → T2 属于放宽，界面会先弹确认；记录确认文案并放行，避免原生对话框卡住 CDP。
+        window.confirm = (message) => {
+          trustConfirms.push(String(message || ""));
+          return true;
+        };
+        const trustPill = document.querySelector('#trustPills button[data-trust="t2"]');
+        if (trustPill) trustPill.click();
         for (let i = 0; i < 50; i++) {
           await sleep(100);
           const cur = state.data.models[state.selected] || {};
-          if (cur.trust_ask === "risk") {
+          if (cur.trust === "t2") {
             trustAfter = {
-              level: cur.trust, ask: cur.trust_ask, select: trustAsk.value,
+              level: cur.trust,
               customVisible: getComputedStyle(document.getElementById("trustCustom")).display !== "none",
             };
             break;
@@ -197,9 +198,57 @@ export async function runConsoleRedesign(session, args) {
       } finally {
         window.fetch = wrappedFetch;
       }
-      const trustChange = { role: trustRole, calls: trustCalls, after: trustAfter };
+      const trustChange = { role: trustRole, calls: trustCalls, confirms: trustConfirms,
+        after: trustAfter };
+      // 控制台场景与其他冒烟用例共用面板；切过放宽档后恢复初值，避免 T2 的免询问额度
+      // 让后面的写工具审批用例收不到弹窗。恢复请求不计入 trustCalls。
+      if (/^(t1|t2|t3|t4)$/.test(trustBefore) && trustBefore !== (trustAfter || {}).level) {
+        await api("/api/trust", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ model: trustRole, trust: trustBefore }),
+        });
+        await refresh();
+      }
+      // 「我的工具」入口：默认折叠（hidden 属性与 display 都要真的收起），
+      // 点开加载列表、新建/取消编辑器，全程不能抛错（面板进程不执行工具代码）。
+      const myToggle = document.getElementById("myToolsToggle");
+      const myPanel = document.getElementById("myToolsPanel");
+      const myToolsBefore = {
+        hidden: myPanel.hidden,
+        display: getComputedStyle(myPanel).display,
+        collapsed: myPanel.getBoundingClientRect().height === 0,
+      };
+      myToggle.click();
+      for (let i = 0; i < 30; i++) {
+        await sleep(100);
+        if (!myPanel.hidden && (document.getElementById("myToolsSummary") || {}).textContent !== "—") break;
+      }
+      const myToolsOpen = {
+        hidden: myPanel.hidden,
+        display: getComputedStyle(myPanel).display,
+        summary: (document.getElementById("myToolsSummary") || {}).textContent || "",
+        listText: (document.getElementById("myToolsList") || {}).textContent || "",
+      };
+      document.getElementById("myToolsNew").click();
+      const myEditorOpen = !document.getElementById("myToolsEditor").hidden;
+      document.getElementById("myToolsCancel").click();
+      const myEditorClosed = document.getElementById("myToolsEditor").hidden;
+      myToggle.click();
+      const myToolsClosed = myPanel.hidden && getComputedStyle(myPanel).display === "none";
+      const myTools = { before: myToolsBefore, open: myToolsOpen,
+        editorOpen: myEditorOpen, editorClosed: myEditorClosed, closed: myToolsClosed };
+      if (!myTools.before.hidden || myTools.before.display !== "none") {
+        throw new Error("我的工具面板默认应收起：" + JSON.stringify(myTools.before));
+      }
+      if (myTools.open.hidden || myTools.open.display !== "flex"
+          || !myTools.open.summary || myTools.open.summary === "—") {
+        throw new Error("我的工具面板没有展开或摘要未加载：" + JSON.stringify(myTools.open));
+      }
+      if (!myTools.editorOpen || !myTools.editorClosed || !myTools.closed) {
+        throw new Error("我的工具编辑器/折叠状态不对：" + JSON.stringify(myTools));
+      }
       return JSON.stringify({ calls, dirtyWhileThinkAuto, autoHint, dirtyAfterCtx, baselineReset,
-        help: { open: helpOpen, closed: helpClosed }, rename, trustChange });
+        help: { open: helpOpen, closed: helpClosed }, rename, trustChange, myTools });
     } finally {
       window.fetch = realFetch;
     }

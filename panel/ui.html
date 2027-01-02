@@ -45,6 +45,7 @@
       </label>
     </div>
     <div class="models" id="modelList"></div>
+    <div class="hint warn hidden" id="migrationNotice" role="status"></div>
     <div style="display:flex;align-items:center;gap:10px;margin-top:12px">
       <button class="btn" id="btnNewModel" type="button" data-i18n="＋ 新建模型卡">＋ 新建模型卡</button>
       <button class="btn ghost hidden" id="btnMoreModels" type="button"></button>
@@ -114,119 +115,6 @@
   </section>
   </div>
 
-  <div class="group" id="permsGroup">
-    <div class="group-head"><h3 data-i18n="信任与权限">信任与权限</h3><span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="仅作用于当前模型的信任等级、工具权限与工具等级" data-i18n-title="仅作用于当前模型的信任等级、工具权限与工具等级">?</span></div>
-<section class="card" id="trustCard">
-    <div class="card-head">
-      <h2 data-i18n="模型权限">模型权限</h2>
-      <span class="hint" id="trustWho">—</span>
-    </div>
-    <div class="trust-pills" id="trustPills">
-      <button type="button" data-trust="conservative" data-i18n="保守">保守</button>
-      <button type="button" data-trust="standard" data-i18n="标准">标准</button>
-      <button type="button" data-trust="lenient" data-i18n="宽松">宽松</button>
-      <button type="button" data-trust="custom" data-i18n="自定义">自定义</button>
-    </div>
-    <span class="help-dot" id="trustLine" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="询问策略与每轮限额">?</span>
-    <div class="trust-tools" id="trustAskRow">
-      <label><span data-i18n="询问">询问</span>
-        <select id="trustAsk">
-          <option value="always" data-i18n="每次都问">每次都问</option>
-          <option value="kind" data-i18n="同类问一次">同类问一次</option>
-          <option value="risk" data-i18n="只问高危">只问高危</option>
-          <option value="never" data-i18n="从不询问（仅越界会问）">从不询问（仅越界会问）</option>
-        </select>
-      </label>
-    </div>
-    <div id="trustCustom" style="display:none">
-      <div id="trustLimits" class="trust-limits" style="display:none;flex-basis:100%"></div>
-      <button class="btn" id="trustSave" type="button" data-i18n="保存">保存</button>
-    </div>
-    <div class="trust-tools">
-      <label><span data-i18n="工具权限上限">工具权限上限</span>
-        <select id="trustTools">
-          <option value="off" data-i18n="关闭">关闭</option>
-          <option value="read" data-i18n="只读">只读</option>
-          <option value="write" data-i18n="可写">可写</option>
-          <option value="full" data-i18n="可执行">可执行</option>
-        </select>
-      </label>
-      <span class="help-dot" id="trustToolsHint" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="只对这张卡生效；权限上限是硬闸门，工具档位只决定给模型看哪些工具。" data-i18n-title="只对这张卡生效；权限上限是硬闸门，工具档位只决定给模型看哪些工具。">?</span>
-    </div>
-    <div class="trust-tools" id="legacyTierBox" style="flex-direction:column;align-items:stretch;gap:6px">
-      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-        <span data-i18n="工具等级">工具等级</span>
-        <div class="trust-pills" id="tierPills">
-          <button type="button" data-tier="tier1" data-i18n="档 1">档 1</button>
-          <button type="button" data-tier="tier2" data-i18n="档 2">档 2</button>
-          <button type="button" data-tier="tier3" data-i18n="档 3">档 3</button>
-          <button type="button" data-tier="custom" data-i18n="自定义">自定义</button>
-        </div>
-      </div>
-      <div class="hint" id="tierLine"></div>
-      <div id="tierCustom" style="display:none">
-        <div class="hint" data-i18n="自定义工具清单">自定义工具清单</div>
-        <div id="tierTools" style="display:grid;grid-template-columns:repeat(4,minmax(110px,1fr));gap:4px 10px;margin:6px 0"></div>
-        <button class="btn" id="tierSave" type="button" data-i18n="保存工具等级">保存工具等级</button>
-      </div>
-    </div>
-    <div class="trust-tools" id="toolSurfaceBox" style="flex-direction:column;align-items:stretch;gap:6px">
-      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-        <span data-i18n="五维工具面">五维工具面</span>
-        <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="来源 / 用途包 / 能力档 / 权限；信任沿用上方设置" data-i18n-title="来源 / 用途包 / 能力档 / 权限；信任沿用上方设置">?</span>
-      </div>
-      <div class="hint" id="tsLegacyNote"></div>
-      <div class="hint" id="tsTrustInfo"></div>
-      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
-        <label><span data-i18n="来源">来源</span>
-          <select id="tsSource">
-            <option value="tlh" data-i18n="TLH 内置与自定义工具">TLH 内置与自定义工具</option>
-            <option value="mcp" data-i18n="MCP 工具">MCP 工具</option>
-          </select>
-        </label>
-        <label><span data-i18n="用途包">用途包</span>
-          <select id="tsMode">
-            <option value="standard" data-i18n="标准（通用）">标准（通用）</option>
-            <option value="office" data-i18n="办公">办公</option>
-            <option value="code" data-i18n="代码">代码</option>
-            <option value="custom" data-i18n="自定义">自定义</option>
-          </select>
-        </label>
-        <label><span data-i18n="能力档">能力档</span>
-          <select id="tsTier">
-            <option value="tier1" data-i18n="档 1">档 1</option>
-            <option value="tier2" data-i18n="档 2">档 2</option>
-            <option value="tier3" data-i18n="档 3">档 3</option>
-          </select>
-        </label>
-      </div>
-      <div class="hint" data-i18n="自定义模式下能力档仅作参考；MCP 来源整卡替换 TLH 工具面。">自定义模式下能力档仅作参考；MCP 来源整卡替换 TLH 工具面。</div>
-      <div id="tsCustomBox" style="display:none">
-        <div class="hint" data-i18n="自定义工具清单">自定义工具清单</div>
-        <div id="tsCustomTools" style="display:grid;grid-template-columns:repeat(4,minmax(110px,1fr));gap:4px 10px;margin:6px 0"></div>
-      </div>
-      <div id="tsMcpBox" style="display:none">
-        <label style="display:block"><span data-i18n="MCP 工具名（逗号分隔；当前无 MCP 目录）">MCP 工具名（逗号分隔；当前无 MCP 目录）</span>
-          <input id="tsMcpTools" type="text" style="width:100%" placeholder="mcp_tool_a, mcp_tool_b">
-        </label>
-        <div class="hint" data-i18n="当前没有 MCP 工具目录：MCP 来源会解析为空，直到后续批次接入 MCP 注册表。">当前没有 MCP 工具目录：MCP 来源会解析为空，直到后续批次接入 MCP 注册表。</div>
-      </div>
-      <div class="hint" id="tsPreview"></div>
-      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
-        <label><span data-i18n="活动时间上限（毫秒，0=默认）">活动时间上限（毫秒，0=默认）</span>
-          <input id="tsMaxActiveMs" type="number" min="0" max="86400000" step="1000" style="width:130px">
-        </label>
-        <label><span data-i18n="总 token 上限（0=默认）">总 token 上限（0=默认）</span>
-          <input id="tsMaxTotalTokens" type="number" min="0" max="1000000000" step="1000" style="width:130px">
-        </label>
-      </div>
-      <div><button class="btn" id="tsSave" type="button" data-i18n="保存五维设置">保存五维设置</button></div>
-    </div>
-    <div class="trust-auto" id="trustAuto"></div>
-    <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="信任等级决定问不问、每个工具每轮最多自动调几次；工具权限上限决定这张卡最多能用哪些工具；工具等级按模型能力适配给模型看的工具集，不改变权限上限。" data-i18n-title="信任等级决定问不问、每个工具每轮最多自动调几次；工具权限上限决定这张卡最多能用哪些工具；工具等级按模型能力适配给模型看的工具集，不改变权限上限。">?</span>
-  </section>
-  </div>
-
   <section class="card" id="lookCard">
     <div class="card-head">
       <h2 data-i18n="个性化设置">个性化设置</h2>
@@ -292,6 +180,638 @@
         </div>
       </div>
   </section>
+    <details class="group harness-group" id="orchestrationOpsGroup">
+      <summary class="group-head harness-head">
+        <h3 data-i18n="编排详情与续跑">编排详情与续跑</h3>
+        <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="查看计划步骤、worker、预算与审批归属；中断或取消的运行可显式续跑/放弃，不会自动执行任何工具。" data-i18n-title="查看计划步骤、worker、预算与审批归属；中断或取消的运行可显式续跑/放弃，不会自动执行任何工具。">?</span>
+        <span class="group-caret" aria-hidden="true">▸</span>
+      </summary>
+      <section class="card" id="orchestrationOpsCard">
+        <div class="hint" id="orchDetailError" hidden></div>
+        <div id="orchDetail"></div>
+      </section>
+    </details>
+
+    <details class="group harness-group" id="orchestrationStatusGroup">
+      <summary class="group-head harness-head">
+        <h3 data-i18n="Agent 编排状态">Agent 编排状态</h3>
+        <span class="harness-summary" id="orchestrationStatusSummary">
+          <span id="orchCur">策略：—</span><span class="dot">·</span><span id="orchPlan">计划：—</span><span class="dot">·</span><span id="orchWorkers">worker：—</span>
+        </span>
+        <span class="group-caret" aria-hidden="true">▸</span>
+      </summary>
+      <section class="card" id="orchestrationStatusCard">
+        <div class="card-head">
+          <h2 data-i18n="运行与计划">运行与计划</h2>
+          <span class="hint" id="orchUpdated">—</span>
+        </div>
+        <div class="hint" id="orchError" hidden></div>
+        <div id="orchRuns"></div>
+      </section>
+    </details>
+
+    <details class="group harness-group" id="modelHarnessGroup">
+      <summary class="group-head harness-head">
+        <h3 data-i18n="harness 功能（模型卡）">harness 功能（模型卡）</h3>
+        <span class="harness-summary" id="modelHarnessSummary">
+          <span id="mhTrust">信任：—</span><span class="dot">·</span><span id="mhMode">工具：—</span><span class="dot">·</span><span id="mhPerm">权限：—</span><span class="dot">·</span><span id="mhRounds">轮次：—</span><span class="dot">·</span><span id="mhOrch">编排：—</span>
+        </span>
+        <span class="group-caret" aria-hidden="true">▸</span>
+      </summary>
+<section class="card" id="trustCard">
+    <div class="card-head">
+      <h2 data-i18n="工具与信任">工具与信任</h2>
+      <span class="hint" id="trustWho">—</span>
+    </div>
+    <div class="ts-section" id="trustLevelSection">
+      <div class="ts-section-head">
+        <h3 data-i18n="信任等级">信任等级</h3>
+        <span class="help-dot" id="trustLine" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="每回合、每个工具前 N 次调用免询问；超限后每次确认。" data-i18n-title="每回合、每个工具前 N 次调用免询问；超限后每次确认。">?</span>
+        <span class="help-dot" id="trustAuto" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="自动判定">?</span>
+      </div>
+      <div class="trust-pills" id="trustPills">
+        <button type="button" data-trust="t1" data-i18n="T1 谨慎">T1 谨慎</button>
+        <button type="button" data-trust="t2" data-i18n="T2 基础">T2 基础</button>
+        <button type="button" data-trust="t3" data-i18n="T3 熟练">T3 熟练</button>
+        <button type="button" data-trust="t4" data-i18n="T4 充裕">T4 充裕</button>
+        <button type="button" data-trust="custom" data-i18n="自定义">自定义</button>
+      </div>
+      <div id="trustCustom" style="display:none;flex-direction:column;gap:8px">
+        <label><span data-i18n="基准">基准</span>
+          <select id="trustBase">
+            <option value="t1" data-i18n="T1 谨慎">T1 谨慎</option>
+            <option value="t2" data-i18n="T2 基础">T2 基础</option>
+            <option value="t3" data-i18n="T3 熟练">T3 熟练</option>
+            <option value="t4" data-i18n="T4 充裕">T4 充裕</option>
+          </select>
+        </label>
+        <div id="trustLimits" class="trust-limits" style="display:block"></div>
+        <button class="btn" id="trustSave" type="button" data-i18n="保存">保存</button>
+      </div>
+    </div>
+    <div id="toolSurfaceBox">
+      <div class="ts-section" id="toolModeSection">
+        <div class="ts-section-head"><h3 data-i18n="工具模式">工具模式</h3></div>
+        <div class="trust-tools" style="flex-direction:column;align-items:stretch;gap:6px">
+          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+            <label><span data-i18n="来源">来源</span>
+              <select id="tsSource">
+                <option value="tlh" data-i18n="TLH 内置与自定义工具">TLH 内置与自定义工具</option>
+                <option value="mcp" data-i18n="MCP 工具">MCP 工具</option>
+              </select>
+            </label>
+            <label><span data-i18n="用途包">用途包</span>
+              <select id="tsMode">
+                <option value="standard" data-i18n="标准（通用）">标准（通用）</option>
+                <option value="office" data-i18n="办公">办公</option>
+                <option value="code" data-i18n="代码">代码</option>
+                <option value="custom" data-i18n="自定义">自定义</option>
+              </select>
+            </label>
+            <label><span data-i18n="能力档">能力档</span>
+              <select id="tsTier">
+                <option value="tier1" data-i18n="档 1">档 1</option>
+                <option value="tier2" data-i18n="档 2">档 2</option>
+                <option value="tier3" data-i18n="档 3">档 3</option>
+              </select>
+            </label>
+          </div>
+        </div>
+        <div class="trust-tools" id="legacyTierBox" style="flex-direction:column;align-items:stretch;gap:6px">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+            <span data-i18n="工具等级">工具等级</span>
+            <div class="trust-pills" id="tierPills">
+              <button type="button" data-tier="tier1" data-i18n="档 1">档 1</button>
+              <button type="button" data-tier="tier2" data-i18n="档 2">档 2</button>
+              <button type="button" data-tier="tier3" data-i18n="档 3">档 3</button>
+              <button type="button" data-tier="custom" data-i18n="自定义">自定义</button>
+            </div>
+          </div>
+          <div class="hint" id="tierLine"></div>
+          <div id="tierCustom" style="display:none">
+            <div class="hint" data-i18n="自定义工具清单">自定义工具清单</div>
+            <div id="tierTools" style="display:grid;grid-template-columns:repeat(4,minmax(110px,1fr));gap:4px 10px;margin:6px 0"></div>
+            <button class="btn" id="tierSave" type="button" data-i18n="保存工具等级">保存工具等级</button>
+          </div>
+        </div>
+      </div>
+      <div class="ts-section" id="toolFaceSection">
+        <div class="ts-section-head">
+          <h3 data-i18n="工具面">工具面</h3>
+          <span class="help-dot" id="tsHelp" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="来源 / 用途包 / 能力档决定工具面；权限上限单独在下方设置" data-i18n-title="来源 / 用途包 / 能力档决定工具面；权限上限单独在下方设置">?</span>
+        </div>
+        <div id="tsCustomBox" style="display:none">
+          <div class="hint" data-i18n="自定义工具清单">自定义工具清单</div>
+          <div class="hint" id="tsCustomSummary">—</div>
+          <div class="rowline">
+            <button class="btn" id="tsCustomPick" type="button" data-i18n="选择工具…">选择工具…</button>
+          </div>
+          <div id="tsCustomTools" hidden></div>
+        </div>
+        <div id="tsExtraCustomBox" style="display:none">
+          <div class="hint" data-i18n="自定义工具（标准/办公/代码模式显式启用）">自定义工具（标准/办公/代码模式显式启用）</div>
+          <div class="hint" id="tsExtraCustomSummary">—</div>
+          <div class="rowline">
+            <button class="btn" id="tsExtraCustomPick" type="button" data-i18n="选择自定义工具…">选择自定义工具…</button>
+          </div>
+          <div id="tsExtraCustomTools" hidden></div>
+        </div>
+        <div id="tsMcpBox" style="display:none">
+          <span class="help-dot" id="tsMcpHint" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="MCP 工具不会自动加入卡片：先管理 server、重新发现并勾选工具，再点「保存工具设置」。工具清单变化后需重新确认。" data-i18n-title="MCP 工具不会自动加入卡片：先管理 server、重新发现并勾选工具，再点「保存工具设置」。工具清单变化后需重新确认。">?</span>
+          <div class="ts-section-head" style="margin-top:6px">
+            <h3>MCP server</h3>
+            <span class="hint" id="mcpSummary">—</span>
+            <button class="btn ghost" id="mcpToggle" type="button" data-i18n="展开">展开</button>
+          </div>
+          <div id="mcpEmpty" hidden>
+            <div class="hint" data-i18n="还没有配置 MCP server。">还没有配置 MCP server。</div>
+            <button class="btn" id="mcpEmptyAdd" type="button" data-i18n="添加 server">添加 server</button>
+          </div>
+          <div id="mcpPanel" hidden>
+            <div class="rowline">
+              <button class="btn" id="mcpNew" type="button" data-i18n="添加 server">添加 server</button>
+              <button class="btn ghost" id="mcpReload" type="button" data-i18n="刷新">刷新</button>
+              <span class="hint" id="mcpHint">—</span>
+            </div>
+            <div class="hint" id="mcpError" hidden></div>
+            <div id="mcpList" class="my-tools-list"></div>
+            <div id="mcpEditor" hidden>
+              <div class="hint" id="mcpEditorTitle">—</div>
+              <label><span data-i18n="ID">ID</span>
+                <input id="mcpId" type="text" maxlength="64" placeholder="my_server" spellcheck="false">
+              </label>
+              <label><span data-i18n="显示名">显示名</span>
+                <input id="mcpName" type="text" maxlength="200">
+              </label>
+              <label><span data-i18n="传输">传输</span>
+                <select id="mcpTransport">
+                  <option value="stdio">stdio</option>
+                  <option value="http">http</option>
+                  <option value="sse">sse</option>
+                </select>
+              </label>
+              <div id="mcpStdioFields">
+                <label><span data-i18n="命令">命令</span>
+                  <input id="mcpCommand" type="text" spellcheck="false" placeholder="python">
+                </label>
+                <label><span data-i18n="参数（每行一个）">参数（每行一个）</span>
+                  <textarea id="mcpArgs" rows="2" spellcheck="false"></textarea>
+                </label>
+              </div>
+              <div id="mcpRemoteFields">
+                <label><span data-i18n="URL">URL</span>
+                  <input id="mcpUrl" type="text" spellcheck="false" placeholder="https://example.com/mcp">
+                </label>
+              </div>
+              <label><span data-i18n="执行档案（profile）">执行档案（profile）</span>
+                <select id="mcpProfile">
+                  <option value="read">read</option>
+                  <option value="write">write</option>
+                  <option value="full">full</option>
+                </select>
+              </label>
+              <div class="hint" id="mcpProfileHint">—</div>
+              <label style="flex-direction:row;align-items:center;gap:6px"><input id="mcpEnabled" type="checkbox"> <span data-i18n="启用">启用</span></label>
+              <label><span data-i18n="工作区根（每行一个）">工作区根（每行一个）</span>
+                <textarea id="mcpRoots" rows="2" spellcheck="false"></textarea>
+              </label>
+              <label><span data-i18n="超时（秒）">超时（秒）</span>
+                <input id="mcpTimeout" type="number" min="0.05" max="600" step="0.05">
+              </label>
+              <label><span data-i18n="固定版本">固定版本</span>
+                <input id="mcpPinned" type="text" maxlength="128" spellcheck="false">
+              </label>
+              <label><span data-i18n="环境变量引用（JSON：变量名 → 引用）">环境变量引用（JSON：变量名 → 引用）</span>
+                <textarea id="mcpEnv" rows="3" spellcheck="false" placeholder='{"FAKE_TOKEN": "secret:my_token"}'></textarea>
+              </label>
+              <label><span data-i18n="Header 引用（JSON：请求头名 → 引用）">Header 引用（JSON：请求头名 → 引用）</span>
+                <textarea id="mcpHeaders" rows="3" spellcheck="false" placeholder='{"Authorization": "env:MY_TOKEN"}'></textarea>
+              </label>
+              <div class="hint" data-i18n="引用只接受 env:NAME、${NAME} 或 secret:NAME；不保存明文，界面只显示引用名。">引用只接受 env:NAME、${NAME} 或 secret:NAME；不保存明文，界面只显示引用名。</div>
+              <div class="rowline">
+                <button class="btn" id="mcpSave" type="button" data-i18n="保存">保存</button>
+                <button class="btn ghost" id="mcpCancel" type="button" data-i18n="取消">取消</button>
+                <button class="btn ghost" id="mcpSupport" type="button" data-i18n="校验/档案支持">校验/档案支持</button>
+              </div>
+            </div>
+            <div>
+              <div class="hint" id="mcpSecretsSummary">—</div>
+              <div class="rowline">
+                <input id="mcpSecretName" type="text" maxlength="128" spellcheck="false" placeholder="凭据名（如 github_token）">
+                <input id="mcpSecretValue" type="password" autocomplete="off" placeholder="凭据值（保存后不回显）">
+                <button class="btn ghost" id="mcpSecretSave" type="button" data-i18n="保存凭据">保存凭据</button>
+              </div>
+              <div class="hint" data-i18n="凭据通过现有 secrets 存储保存，只显示名称，不回显值。">凭据通过现有 secrets 存储保存，只显示名称，不回显值。</div>
+            </div>
+          </div>
+          <div class="ts-section-head" style="margin-top:6px">
+            <h3 data-i18n="MCP 工具清单">MCP 工具清单</h3>
+          </div>
+          <div id="mcpToolsBox"></div>
+          <label style="display:block;margin-top:6px"><span data-i18n="已选 MCP 工具（逗号分隔）">已选 MCP 工具（逗号分隔）</span>
+            <input id="tsMcpTools" type="text" style="width:100%" placeholder="mcp__server__tool">
+          </label>
+          <div class="rowline">
+            <button class="btn ghost" id="mcpSaveSelection" type="button" data-i18n="保存工具设置">保存工具设置</button>
+          </div>
+        </div>
+        <div class="hint" id="tsPreview"></div>
+      </div>
+      <div class="ts-section" id="myToolsSection">
+        <div class="ts-section-head">
+          <h3 data-i18n="我的工具">我的工具</h3>
+          <span class="hint" id="myToolsSummary">—</span>
+          <button class="btn ghost" id="myToolsToggle" type="button" data-i18n="展开">展开</button>
+        </div>
+        <div class="ts-section-head my-tools-examples-head">
+          <h4 data-i18n="从示例开始">从示例开始</h4>
+          <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="示例只预填新建表单，不会自动启用或加入任何模型卡；请检查说明、参数与写入声明后再保存。" data-i18n-title="示例只预填新建表单，不会自动启用或加入任何模型卡；请检查说明、参数与写入声明后再保存。">?</span>
+        </div>
+        <div id="myToolsExampleList" class="my-tools-example-list"></div>
+        <div id="myToolsPanel" hidden>
+          <div class="rowline">
+            <button class="btn" id="myToolsNew" type="button" data-i18n="新建工具">新建工具</button>
+            <button class="btn ghost" id="myToolsReload" type="button" data-i18n="刷新">刷新</button>
+            <span class="hint" id="myToolsHint">—</span>
+          </div>
+          <div class="hint" id="myToolsError" hidden></div>
+          <div id="myToolsList" class="my-tools-list"></div>
+          <div id="myToolsEditor" hidden>
+            <div class="hint" id="myToolsEditorTitle">—</div>
+            <label><span data-i18n="工具名">工具名</span>
+              <input id="myToolsName" type="text" maxlength="60" placeholder="custom_my_tool" spellcheck="false">
+            </label>
+            <label><span data-i18n="显示名">显示名</span>
+              <input id="myToolsDisplayName" type="text" maxlength="60">
+            </label>
+            <label><span data-i18n="说明">说明</span>
+              <input id="myToolsDescription" type="text" maxlength="4000">
+            </label>
+            <label><span data-i18n="超时（毫秒）">超时（毫秒）</span>
+              <input id="myToolsTimeout" type="number" min="1000" max="300000" step="1000">
+            </label>
+            <label style="flex-direction:row;align-items:center;gap:6px"><input id="myToolsEnabled" type="checkbox"> <span data-i18n="启用">启用</span></label>
+            <div class="my-tools-params">
+              <div class="ts-section-head">
+                <h4 data-i18n="参数输入项">参数输入项</h4>
+                <button class="btn ghost" id="myToolsParamAdd" type="button" data-i18n="添加输入项">添加输入项</button>
+                <button class="btn ghost" id="myToolsParamAdvanced" type="button" data-i18n="高级：原始 JSON Schema" aria-pressed="false">高级：原始 JSON Schema</button>
+              </div>
+              <div id="myToolsParamRows"></div>
+              <div class="hint" id="myToolsParamHint">—</div>
+              <label id="myToolsAdvancedBox" hidden><span data-i18n="参数 schema（JSON）">参数 schema（JSON）</span>
+                <textarea id="myToolsParams" rows="5" spellcheck="false"></textarea>
+              </label>
+            </div>
+            <label><span data-i18n="工具源码（tool.py）">工具源码（tool.py）</span>
+              <textarea id="myToolsCode" rows="8" spellcheck="false"></textarea>
+            </label>
+            <div>
+              <div class="hint" data-i18n="模型将看到的工具说明/参数预览">模型将看到的工具说明/参数预览</div>
+              <pre id="myToolsPreview" class="my-tools-preview"></pre>
+            </div>
+            <div>
+              <div class="hint" data-i18n="风险与可见性">风险与可见性</div>
+              <div id="myToolsRisk" class="my-tools-risk"></div>
+            </div>
+            <div class="rowline">
+              <button class="btn" id="myToolsSave" type="button" data-i18n="保存">保存</button>
+              <button class="btn ghost" id="myToolsCancel" type="button" data-i18n="取消">取消</button>
+              <span class="hint" id="myToolsEditorHint">—</span>
+            </div>
+          </div>
+          <div id="myToolsTrialBox" hidden>
+            <div class="hint" id="myToolsTrialTitle">—</div>
+            <label><span data-i18n="试运行参数（JSON）">试运行参数（JSON）</span>
+              <textarea id="myToolsTrialArgs" rows="3" spellcheck="false">{}</textarea>
+            </label>
+            <label><span data-i18n="工作区">工作区</span>
+              <input id="myToolsTrialWorkspace" type="text" spellcheck="false" placeholder="">
+            </label>
+            <div class="rowline">
+              <button class="btn" id="myToolsTrialRun" type="button" data-i18n="试运行">试运行</button>
+              <button class="btn ghost" id="myToolsTrialClose" type="button" data-i18n="关闭">关闭</button>
+              <span class="hint" id="myToolsTrialHint">—</span>
+            </div>
+            <pre id="myToolsTrialResult" class="hint"></pre>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="ts-section" id="trustMatrixSection">
+      <div class="ts-section-head">
+        <h3 data-i18n="工具信任矩阵">工具信任矩阵</h3>
+        <span class="help-dot" id="trustMatrixHelp" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="只读对照：工具所需权限、T1–T4 每回合每工具免询问次数与超限确认。">?</span>
+        <span class="hint" id="trustMatrixPreset">—</span>
+      </div>
+      <div class="hint" id="trustMatrixSurface">—</div>
+      <div class="trust-matrix-filters">
+        <label><span data-i18n="来源">来源</span>
+          <select id="tmSource">
+            <option value="all" data-i18n="全部">全部</option>
+            <option value="builtin" data-i18n="TLH 内置">TLH 内置</option>
+            <option value="custom" data-i18n="自定义">自定义</option>
+            <option value="mcp" data-i18n="MCP">MCP</option>
+          </select>
+        </label>
+        <label><span data-i18n="用途包">用途包</span>
+          <select id="tmMode">
+            <option value="all" data-i18n="全部">全部</option>
+            <option value="standard" data-i18n="标准">标准</option>
+            <option value="office" data-i18n="办公">办公</option>
+            <option value="code" data-i18n="代码">代码</option>
+            <option value="custom" data-i18n="自定义（手工清单）">自定义（手工清单）</option>
+          </select>
+        </label>
+        <label><span data-i18n="搜索">搜索</span>
+          <input id="tmSearch" type="search" autocomplete="off" spellcheck="false" placeholder="搜索工具名称或说明" data-i18n-placeholder="搜索工具名称或说明" aria-label="搜索工具名称或说明" data-i18n-aria-label="搜索工具名称或说明">
+        </label>
+        <label class="tm-check"><input id="tmOnlyCard" type="checkbox"> <span data-i18n="只看当前卡有效面">只看当前卡有效面</span></label>
+      </div>
+      <div class="trust-matrix-risk" id="tmRisk" role="status" hidden></div>
+      <div class="trust-matrix-actions">
+        <button class="btn ghost" id="tmReset" type="button" data-i18n="重置为默认选择">重置为默认选择</button>
+        <button class="btn ghost" id="tmImport" type="button" data-i18n="导入当前预设到自定义">导入当前预设到自定义</button>
+        <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="只读展示；重置/导入只改草稿，不会保存。" data-i18n-title="只读展示；重置/导入只改草稿，不会保存。">?</span>
+      </div>
+      <div class="trust-matrix-wrap">
+        <table class="trust-matrix">
+          <thead id="tmHead"></thead>
+          <tbody id="tmBody"></tbody>
+        </table>
+      </div>
+      <div class="hint" id="tmEmpty" hidden data-i18n="当前筛选下没有工具。">当前筛选下没有工具。</div>
+    </div>
+    <div class="ts-section" id="permissionSection">
+      <div class="ts-section-head"><h3 data-i18n="权限">权限</h3></div>
+      <div class="trust-tools">
+        <span data-i18n="询问">询问</span>
+        <span class="pill" id="trustAskRule" data-i18n="按信任次数，超限确认">按信任次数，超限确认</span>
+        <span class="help-dot" id="trustAskHelp" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="每回合每工具前 N 次免询问；第 N+1 次起每次确认，越界写、高危命令、定时新增与既有硬底线始终确认。" data-i18n-title="每回合每工具前 N 次免询问；第 N+1 次起每次确认，越界写、高危命令、定时新增与既有硬底线始终确认。">?</span>
+      </div>
+      <div class="trust-tools">
+        <label><span data-i18n="工具权限上限">工具权限上限</span>
+          <select id="trustTools">
+            <option value="off" data-i18n="关闭">关闭</option>
+            <option value="read" data-i18n="只读">只读</option>
+            <option value="write" data-i18n="可写">可写</option>
+            <option value="full" data-i18n="可执行">可执行</option>
+          </select>
+        </label>
+        <span class="help-dot" id="trustToolsHint" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="只对这张卡生效；权限上限是硬闸门，工具档位只决定给模型看哪些工具。" data-i18n-title="只对这张卡生效；权限上限是硬闸门，工具档位只决定给模型看哪些工具。">?</span>
+      </div>
+    </div>
+    <div class="ts-section" id="budgetSection">
+      <div class="ts-section-head"><h3 data-i18n="运行预算">运行预算</h3></div>
+      <div class="trust-tools" id="maxRoundsRow">
+        <label><span data-i18n="最大工具轮次">最大工具轮次</span>
+          <input type="number" id="maxRounds" min="1" max="999" step="1" style="width:90px">
+          <button class="btn" id="maxRoundsSave" type="button" data-i18n="保存">保存</button>
+        </label>
+        <span class="help-dot" id="maxRoundsHelp" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="每张卡的最大工具轮次（1–999）；用尽后进入不带 tools 的收尾轮。" data-i18n-title="每张卡的最大工具轮次（1–999）；用尽后进入不带 tools 的收尾轮。">?</span>
+      </div>
+      <div class="trust-tools">
+        <label><span data-i18n="活动时间上限">活动时间上限</span>
+          <input id="tsMaxActiveMs" type="number" min="0" max="86400000" step="1000" style="width:130px">
+        </label>
+        <label><span data-i18n="总 token 上限">总 token 上限</span>
+          <input id="tsMaxTotalTokens" type="number" min="0" max="1000000000" step="1000" style="width:130px">
+        </label>
+        <span class="help-dot" id="tsBudgetHelp" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="回合预算覆盖：毫秒 / token，0=按 tier 与 ctx 默认；活动时间不计审批/提问等待。" data-i18n-title="回合预算覆盖：毫秒 / token，0=按 tier 与 ctx 默认；活动时间不计审批/提问等待。">?</span>
+      </div>
+      <div><button class="btn" id="tsSave" type="button" data-i18n="保存工具设置">保存工具设置</button></div>
+    </div>
+    <div class="ts-section" id="orchestrationSection">
+      <div class="ts-section-head">
+        <h3 data-i18n="Agent 编排">Agent 编排</h3>
+        <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="按模型卡保存编排策略；切换只在新回合生效；worker 只读、默认串行、共享回合预算；不改变工具用途包。" data-i18n-title="按模型卡保存编排策略；切换只在新回合生效；worker 只读、默认串行、共享回合预算；不改变工具用途包。">?</span>
+      </div>
+      <div class="trust-tools" style="flex-direction:column;align-items:stretch;gap:6px">
+        <label><span data-i18n="编排策略">编排策略</span>
+          <select id="orchestrationStrategy">
+            <option value="linear" data-i18n="线性执行">线性执行</option>
+            <option value="plan_execute" data-i18n="计划-执行">计划-执行</option>
+            <option value="manager_worker" data-i18n="多代理协作（实验）">多代理协作（实验）</option>
+          </select>
+        </label>
+        <span class="hint" id="orchestrationDesc"></span>
+        <span class="hint" id="orchestrationHint"></span>
+      </div>
+    </div>
+  </section>
+    <section class="card" id="migrationCard">
+      <div class="card-head">
+        <h2 data-i18n="配置迁移">配置迁移</h2>
+        <span class="hint" id="migrationStatus">—</span>
+      </div>
+      <div class="hint" id="migrationDetect">—</div>
+      <div class="trust-tools">
+        <button class="btn" id="migrationDryRun" type="button" data-i18n="只读预检">只读预检</button>
+        <button class="btn" id="migrationApply" type="button" data-i18n="应用迁移…">应用迁移…</button>
+        <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="只读预检不会写入；应用前会先备份配置文件，成功后刷新状态。不会自动迁移。" data-i18n-title="只读预检不会写入；应用前会先备份配置文件，成功后刷新状态。不会自动迁移。">?</span>
+      </div>
+      <div class="hint warn hidden" id="migrationError" role="alert"></div>
+      <div id="migrationPreview" hidden>
+        <div class="hint" id="migrationSummary">—</div>
+        <div id="migrationWarnings"></div>
+        <div id="migrationCards"></div>
+        <div id="migrationTools"></div>
+        <div class="hint" id="migrationBackup"></div>
+        <div class="hint" id="migrationVerify"></div>
+      </div>
+    </section>
+    </details>
+
+    <details class="group harness-group" id="harnessGroup">
+      <summary class="group-head harness-head">
+        <h3 data-i18n="harness 功能（全局）">harness 功能（全局）</h3>
+        <span class="harness-summary" id="harnessSummary">
+          <span id="harnessNet">联网：—</span><span class="dot">·</span><span id="harnessSum">摘要：—</span><span class="dot">·</span><span id="harnessDownload">下载：—</span><span class="dot">·</span><span id="harnessSandbox">沙箱：—</span>
+        </span>
+        <span class="group-caret" aria-hidden="true">▸</span>
+      </summary>
+      <section class="card" id="requestCard">
+        <div class="card-head">
+          <h2 data-i18n="联网与摘要">联网与摘要</h2>
+          <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="不改命令行，下一条消息生效" data-i18n-title="不改命令行，下一条消息生效">?</span>
+        </div>
+        <div class="params">
+      <div class="field">
+        <label><b data-i18n="联网">联网</b><span class="k">web_search / web_fetch</span></label>
+        <div class="ctl">
+          <span class="hint" id="webHint">—</span>
+        </div>
+        <div style="grid-column:2/-1;display:grid;gap:8px;margin-top:2px">
+          <div class="ctl">
+            <span class="hint" style="min-width:56px" data-i18n="渲染">渲染</span>
+            <select id="webRender" style="width:172px">
+              <option value="off" data-i18n="关闭（最快）">关闭（最快）</option>
+              <option value="auto" data-i18n="自动（抓不到才渲染）">自动（抓不到才渲染）</option>
+              <option value="always" data-i18n="总是渲染（最慢）">总是渲染（最慢）</option>
+            </select>
+            <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="直连 403 或正文太短时用 Edge 无头渲染" data-i18n-title="直连 403 或正文太短时用 Edge 无头渲染">?</span>
+          </div>
+          <div class="ctl">
+            <label class="switch"><input type="checkbox" id="webSiteApi"><span class="track"></span><span class="lbl" id="webSiteApiLbl" data-i18n="站点接口">站点接口</span></label>
+            <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="B 站 / GitHub / 知乎走官方接口，比抓页面稳" data-i18n-title="B 站 / GitHub / 知乎走官方接口，比抓页面稳">?</span>
+          </div>
+          <div class="ctl">
+            <label class="switch"><input type="checkbox" id="webFallbackSearch"><span class="track"></span><span class="lbl" id="webFallbackSearchLbl" data-i18n="搜索兜底">搜索兜底</span></label>
+            <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="前面都失败时用搜索摘要顶上（会标注不完整）" data-i18n-title="前面都失败时用搜索摘要顶上（会标注不完整）">?</span>
+          </div>
+          <div class="ctl">
+            <label class="switch"><input type="checkbox" id="webJina"><span class="track"></span><span class="lbl" id="webJinaLbl" data-i18n="Jina 兜底">Jina 兜底</span></label>
+            <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="直连失败时用 r.jina.ai 转正文（JS 重页面 / PDF）" data-i18n-title="直连失败时用 r.jina.ai 转正文（JS 重页面 / PDF）">?</span>
+          </div>
+          <div class="ctl">
+            <label class="switch"><input type="checkbox" id="webProxy"><span class="track"></span><span class="lbl" id="webProxyLbl" data-i18n="系统代理">系统代理</span></label>
+            <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="走 Clash / 加速器；关掉则强制直连" data-i18n-title="走 Clash / 加速器；关掉则强制直连">?</span>
+          </div>
+          <div class="ctl">
+            <span class="hint" style="min-width:72px" data-i18n="SearXNG">SearXNG</span>
+            <input type="text" id="webSearxng" style="width:260px" placeholder="http://127.0.0.1:8888">
+            <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="自建 SearXNG（零 key，最稳）；留空则不用" data-i18n-title="自建 SearXNG（零 key，最稳）；留空则不用">?</span>
+          </div>
+          <div class="ctl">
+            <span class="hint" style="min-width:72px" data-i18n="自定义 API">自定义 API</span>
+            <input type="text" id="webCustomApi" style="width:260px" placeholder="https://api.example.com/search?q={q}">
+            <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="返回 JSON 的搜索接口，{q} 替换成查询词" data-i18n-title="返回 JSON 的搜索接口，{q} 替换成查询词">?</span>
+          </div>
+          <div class="ctl">
+            <span class="hint" id="webEngines" style="min-width:0" data-i18n="引擎：—">引擎：—</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="field">
+        <label><b data-i18n="历史摘要">历史摘要</b><span class="k" data-i18n="全局 · 上下文超过阈值时压缩旧对话">全局 · 上下文超过阈值时压缩旧对话</span></label>
+        <div class="ctl" style="flex-wrap:wrap">
+          <label class="switch"><input type="checkbox" id="sumOn"><span class="track"></span><span class="lbl" id="sumOnLbl" data-i18n="关闭">关闭</span></label>
+          <span class="hint" data-i18n="占用超过">占用超过</span>
+          <input type="number" id="sumThreshold" min="10" max="95" step="5" style="width:74px">
+          <span class="hint" data-i18n="% 时触发 · 保留最近">% 时触发 · 保留最近</span>
+          <input type="number" id="sumKeep" min="1" max="50" step="1" style="width:64px">
+          <span class="hint" data-i18n="轮原文">轮原文</span>
+        </div>
+      </div>
+
+      <div class="field harness-rounds" id="downloadMaxRow">
+        <label><b data-i18n="下载大小上限（全局）">下载大小上限（全局）</b><span class="k" data-i18n="download_file 单次最大 MB · 默认 512">download_file 单次最大 MB · 默认 512</span></label>
+        <div class="ctl">
+          <input type="number" id="downloadMaxMb" min="1" max="4096" step="1" style="width:90px">
+          <button class="btn" id="downloadMaxMbSave" type="button" data-i18n="保存">保存</button>
+          <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="download_file 每次调用的硬上限（1–4096 MB，默认 512）；工具默认单次请求 50MB，调用参数 max_size_mb 不能超过这里。只影响下载大小，不改写文件/命令权限；保存后下一条消息生效。" data-i18n-title="download_file 每次调用的硬上限（1–4096 MB，默认 512）；工具默认单次请求 50MB，调用参数 max_size_mb 不能超过这里。只影响下载大小，不改写文件/命令权限；保存后下一条消息生效。">?</span>
+        </div>
+      </div>
+
+        </div>
+      </section>
+<section class="card" id="sandboxCard">
+    <div class="card-head">
+      <h2 data-i18n="沙箱">沙箱</h2>
+      <span class="hint" id="sandboxBackend">—</span>
+    </div>
+    <div class="field">
+      <label><b data-i18n="隔离级别">隔离级别</b><span class="k" data-i18n="按隔离强度分级；每次工具调用都走平台原生实现">按隔离强度分级；每次工具调用都走平台原生实现</span></label>
+      <div class="ctl">
+        <select id="sandboxLevel">
+          <option value="off" data-i18n="不启用">不启用</option>
+          <option value="L1" data-i18n="文件隔离">文件隔离</option>
+          <option value="L2" data-i18n="文件 + 网络隔离">文件 + 网络隔离</option>
+          <option value="L3" data-i18n="严格隔离">严格隔离</option>
+        </select>
+        <span class="hint" id="sandboxLevelHint"></span>
+      </div>
+    </div>
+    <!-- L1 只做文件隔离、仍不隔离网络：Linux L1 的 shell 仍可访问本机回环（含面板 API）；L1 生效时自动生成 [panel] token 并自动登录，沙箱内读不到该口令 -->
+    <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="L1 只做文件隔离、不隔离网络：Linux 下 L1 的 shell 仍可访问本机回环（含面板 API 127.0.0.1:8090）。L1 生效时面板会自动生成访问口令 [panel] token（已有显式值则保留）并让浏览器自动登录；沙箱内读不到该口令，L1 调面板 API 需要凭据。需要网络隔离仍请用 L2/L3，共享主机仍建议自设 [panel] token。" data-i18n-title="L1 只做文件隔离、不隔离网络：Linux 下 L1 的 shell 仍可访问本机回环（含面板 API 127.0.0.1:8090）。L1 生效时面板会自动生成访问口令 [panel] token（已有显式值则保留）并让浏览器自动登录；沙箱内读不到该口令，L1 调面板 API 需要凭据。需要网络隔离仍请用 L2/L3，共享主机仍建议自设 [panel] token。">?</span>
+    <div class="trust-line" id="sandboxStatus">—</div>
+    <div class="trust-line" id="sandboxReasons" style="display:none"></div>
+    <div class="trust-tools" id="sandboxAcceptRow" style="display:none">
+      <button class="btn" id="sandboxAccept" type="button" data-i18n="允许按实际级别继续（承担风险）">允许按实际级别继续（承担风险）</button>
+      <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="确认后才放行当前降级；平台能力或请求级别变化后会重新拦住" data-i18n-title="确认后才放行当前降级；平台能力或请求级别变化后会重新拦住">?</span>
+    </div>
+    <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="沙箱只隔离文件、网络与系统调用；不改变工具权限与审批。请求级别高于本机能力时会拦住，必须由你在这里明确确认才按实际级别运行。" data-i18n-title="沙箱只隔离文件、网络与系统调用；不改变工具权限与审批。请求级别高于本机能力时会拦住，必须由你在这里明确确认才按实际级别运行。">?</span>
+  </section>
+    <details class="group resource-group" id="resourceStatusGroup">
+      <summary class="group-head harness-head">
+        <h3 data-i18n="资源与并发">资源与并发</h3>
+        <span class="harness-summary" id="resourceSummary">
+          <span id="resourceSumPools">池：—</span><span class="dot">·</span><span id="resourceSumLeases">租约：—</span><span class="dot">·</span><span id="resourceSumWaiting">等待：—</span>
+        </span>
+        <span class="group-caret" aria-hidden="true">▸</span>
+      </summary>
+      <section class="card">
+        <div class="card-head">
+          <h2 data-i18n="资源与并发">资源与并发</h2>
+          <span class="hint" id="resourceUpdated">—</span>
+          <button class="btn ghost" id="resourceRefresh" type="button" data-i18n="刷新">刷新</button>
+          <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="只读展示 ResourceGovernor 的池容量、租约与等待队列；不申请/释放租约，不改权限与审批。" data-i18n-title="只读展示 ResourceGovernor 的池容量、租约与等待队列；不申请/释放租约，不改权限与审批。">?</span>
+        </div>
+        <div class="hint" id="resourceStatusHint">—</div>
+        <div class="hint warn hidden" id="resourceError" role="status"></div>
+        <div id="resourcePolicy"></div>
+        <div class="resource-block" id="resourceConfigBlock">
+          <h3 data-i18n="容量配置">容量配置</h3>
+          <span class="help-dot" id="resourceConfigHint" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="只编辑 [tools] 下的 resource_* 键；留空 = 默认；保存只写配置，不重启面板，重启后生效。" data-i18n-title="只编辑 [tools] 下的 resource_* 键；留空 = 默认；保存只写配置，不重启面板，重启后生效。">?</span>
+          <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="数值范围：池容量 0–64；预留 0–1048576 MB；后台默认 1–4096 MB、上限 1–65536 MB。" data-i18n-title="数值范围：池容量 0–64；预留 0–1048576 MB；后台默认 1–4096 MB、上限 1–65536 MB。">?</span>
+          <div class="resource-table-wrap">
+            <table class="resource-table">
+              <thead><tr><th data-i18n="配置键">配置键</th><th data-i18n="当前值">当前值</th><th data-i18n="当前生效">当前生效</th><th data-i18n="校验">校验</th></tr></thead>
+              <tbody id="resourceConfigRows">
+                <tr><td><code>resource_read_pool</code></td><td><input id="resourceCfgReadPool" type="number" min="0" max="64" step="1" inputmode="numeric" autocomplete="off" aria-label="resource_read_pool"></td><td id="resourceCfgReadPoolNow">—</td><td class="hint warn" id="resourceCfgReadPoolErr"></td></tr>
+                <tr><td><code>resource_network_pool</code></td><td><input id="resourceCfgNetworkPool" type="number" min="0" max="64" step="1" inputmode="numeric" autocomplete="off" aria-label="resource_network_pool"></td><td id="resourceCfgNetworkPoolNow">—</td><td class="hint warn" id="resourceCfgNetworkPoolErr"></td></tr>
+                <tr><td><code>resource_exec_pool</code></td><td><input id="resourceCfgExecPool" type="number" min="0" max="64" step="1" inputmode="numeric" autocomplete="off" aria-label="resource_exec_pool"></td><td id="resourceCfgExecPoolNow">—</td><td class="hint warn" id="resourceCfgExecPoolErr"></td></tr>
+                <tr><td><code>resource_heavy_pool</code></td><td><input id="resourceCfgHeavyPool" type="number" min="0" max="64" step="1" inputmode="numeric" autocomplete="off" aria-label="resource_heavy_pool"></td><td id="resourceCfgHeavyPoolNow">—</td><td class="hint warn" id="resourceCfgHeavyPoolErr"></td></tr>
+                <tr><td><code>resource_background_pool</code></td><td><input id="resourceCfgBackgroundPool" type="number" min="0" max="64" step="1" inputmode="numeric" autocomplete="off" aria-label="resource_background_pool"></td><td id="resourceCfgBackgroundPoolNow">—</td><td class="hint warn" id="resourceCfgBackgroundPoolErr"></td></tr>
+                <tr><td><code>resource_storage_pool</code></td><td><input id="resourceCfgStoragePool" type="number" min="0" max="64" step="1" inputmode="numeric" autocomplete="off" aria-label="resource_storage_pool"></td><td id="resourceCfgStoragePoolNow">—</td><td class="hint warn" id="resourceCfgStoragePoolErr"></td></tr>
+                <tr><td><code>resource_model_pool</code></td><td><input id="resourceCfgModelPool" type="number" min="0" max="64" step="1" inputmode="numeric" autocomplete="off" aria-label="resource_model_pool"></td><td id="resourceCfgModelPoolNow">—</td><td class="hint warn" id="resourceCfgModelPoolErr"></td></tr>
+                <tr><td><code>resource_mcp_pool</code></td><td><input id="resourceCfgMcpPool" type="number" min="0" max="64" step="1" inputmode="numeric" autocomplete="off" aria-label="resource_mcp_pool"></td><td id="resourceCfgMcpPoolNow">—</td><td class="hint warn" id="resourceCfgMcpPoolErr"></td></tr>
+                <tr><td><code>resource_ram_reserve_mb</code></td><td><input id="resourceCfgRamReserve" type="number" min="0" max="1048576" step="1" inputmode="numeric" autocomplete="off" aria-label="resource_ram_reserve_mb"></td><td id="resourceCfgRamReserveNow">—</td><td class="hint warn" id="resourceCfgRamReserveErr"></td></tr>
+                <tr><td><code>resource_vram_reserve_mb</code></td><td><input id="resourceCfgVramReserve" type="number" min="0" max="1048576" step="1" inputmode="numeric" autocomplete="off" aria-label="resource_vram_reserve_mb"></td><td id="resourceCfgVramReserveNow">—</td><td class="hint warn" id="resourceCfgVramReserveErr"></td></tr>
+                <tr><td><code>resource_disk_reserve_mb</code></td><td><input id="resourceCfgDiskReserve" type="number" min="0" max="1048576" step="1" inputmode="numeric" autocomplete="off" aria-label="resource_disk_reserve_mb"></td><td id="resourceCfgDiskReserveNow">—</td><td class="hint warn" id="resourceCfgDiskReserveErr"></td></tr>
+                <tr><td><code>resource_background_ram_mb</code></td><td><input id="resourceCfgBgRam" type="number" min="1" max="4096" step="1" inputmode="numeric" autocomplete="off" aria-label="resource_background_ram_mb"></td><td id="resourceCfgBgRamNow">—</td><td class="hint warn" id="resourceCfgBgRamErr"></td></tr>
+                <tr><td><code>resource_background_ram_max_mb</code></td><td><input id="resourceCfgBgRamMax" type="number" min="1" max="65536" step="1" inputmode="numeric" autocomplete="off" aria-label="resource_background_ram_max_mb"></td><td id="resourceCfgBgRamMaxNow">—</td><td class="hint warn" id="resourceCfgBgRamMaxErr"></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="hint resource-empty" id="resourceConfigEmpty" hidden data-i18n="暂无容量配置数据。">暂无容量配置数据。</div>
+          <div class="hint" id="resourceConfigStatus" role="status"></div>
+          <button class="btn" id="resourceConfigSave" type="button" data-i18n="保存容量配置">保存容量配置</button>
+        </div>
+        <div class="resource-block">
+          <h3 data-i18n="资源池">资源池</h3>
+          <div class="resource-table-wrap">
+            <table class="resource-table">
+              <thead><tr><th data-i18n="资源池">资源池</th><th data-i18n="容量">容量</th><th data-i18n="占用">占用</th><th data-i18n="可用">可用</th><th data-i18n="等待">等待</th><th data-i18n="租约">租约</th></tr></thead>
+              <tbody id="resourcePools"></tbody>
+            </table>
+          </div>
+          <div class="hint resource-empty" id="resourcePoolsEmpty" hidden data-i18n="暂无资源池数据。">暂无资源池数据。</div>
+        </div>
+        <div class="resource-block">
+          <h3 data-i18n="当前租约">当前租约</h3>
+          <div class="resource-table-wrap">
+            <table class="resource-table">
+              <thead><tr><th data-i18n="资源池">资源池</th><th data-i18n="租约">租约</th><th data-i18n="请求 / 调用">请求 / 调用</th><th data-i18n="所属回合">所属回合</th><th data-i18n="所属代理">所属代理</th><th data-i18n="优先级">优先级</th><th data-i18n="单位">单位</th><th data-i18n="已持有">已持有</th><th data-i18n="排队等待">排队等待</th></tr></thead>
+              <tbody id="resourceLeases"></tbody>
+            </table>
+          </div>
+          <div class="hint resource-empty" id="resourceLeasesEmpty" hidden data-i18n="当前没有持有中的租约。">当前没有持有中的租约。</div>
+        </div>
+        <div class="resource-block">
+          <h3 data-i18n="等待队列">等待队列</h3>
+          <div class="resource-table-wrap">
+            <table class="resource-table">
+              <thead><tr><th data-i18n="位置">位置</th><th data-i18n="资源池">资源池</th><th data-i18n="请求 / 调用">请求 / 调用</th><th data-i18n="优先级">优先级</th><th data-i18n="原因">原因</th><th data-i18n="已等待">已等待</th><th data-i18n="超时">超时</th><th data-i18n="所属回合">所属回合</th><th data-i18n="所属代理">所属代理</th></tr></thead>
+              <tbody id="resourceWaiting"></tbody>
+            </table>
+          </div>
+          <div class="hint resource-empty" id="resourceWaitingEmpty" hidden data-i18n="当前没有等待中的调用。">当前没有等待中的调用。</div>
+        </div>
+      </section>
+    </details>
+    </details>
   </div>
 
   <div class="rightcol">
@@ -308,7 +828,6 @@
         <button class="primary" id="btnApply" data-i18n="应用并重启">应用并重启</button>
       </div>
     </div>
-
 
   <section class="card" id="paramsCard">
     <div class="card-head">
@@ -561,127 +1080,6 @@
   </section>
 
 
-    <details class="group harness-group" id="harnessGroup">
-      <summary class="group-head harness-head">
-        <h3 data-i18n="harness 功能（全局）">harness 功能（全局）</h3>
-        <span class="harness-summary" id="harnessSummary">
-          <span id="harnessNet">联网：—</span><span class="dot">·</span><span id="harnessSum">摘要：—</span><span class="dot">·</span><span id="harnessRounds">回合：—</span><span class="dot">·</span><span id="harnessSandbox">沙箱：—</span>
-        </span>
-        <span class="group-caret" aria-hidden="true">▸</span>
-      </summary>
-      <section class="card" id="requestCard">
-        <div class="card-head">
-          <h2 data-i18n="联网与摘要">联网与摘要</h2>
-          <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="不改命令行，下一条消息生效" data-i18n-title="不改命令行，下一条消息生效">?</span>
-        </div>
-        <div class="params">
-      <div class="field">
-        <label><b data-i18n="联网">联网</b><span class="k">web_search / web_fetch</span></label>
-        <div class="ctl">
-          <span class="hint" id="webHint">—</span>
-        </div>
-        <div style="grid-column:2/-1;display:grid;gap:8px;margin-top:2px">
-          <div class="ctl">
-            <span class="hint" style="min-width:56px" data-i18n="渲染">渲染</span>
-            <select id="webRender" style="width:172px">
-              <option value="off" data-i18n="关闭（最快）">关闭（最快）</option>
-              <option value="auto" data-i18n="自动（抓不到才渲染）">自动（抓不到才渲染）</option>
-              <option value="always" data-i18n="总是渲染（最慢）">总是渲染（最慢）</option>
-            </select>
-            <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="直连 403 或正文太短时用 Edge 无头渲染" data-i18n-title="直连 403 或正文太短时用 Edge 无头渲染">?</span>
-          </div>
-          <div class="ctl">
-            <label class="switch"><input type="checkbox" id="webSiteApi"><span class="track"></span><span class="lbl" id="webSiteApiLbl" data-i18n="站点接口">站点接口</span></label>
-            <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="B 站 / GitHub / 知乎走官方接口，比抓页面稳" data-i18n-title="B 站 / GitHub / 知乎走官方接口，比抓页面稳">?</span>
-          </div>
-          <div class="ctl">
-            <label class="switch"><input type="checkbox" id="webFallbackSearch"><span class="track"></span><span class="lbl" id="webFallbackSearchLbl" data-i18n="搜索兜底">搜索兜底</span></label>
-            <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="前面都失败时用搜索摘要顶上（会标注不完整）" data-i18n-title="前面都失败时用搜索摘要顶上（会标注不完整）">?</span>
-          </div>
-          <div class="ctl">
-            <label class="switch"><input type="checkbox" id="webJina"><span class="track"></span><span class="lbl" id="webJinaLbl" data-i18n="Jina 兜底">Jina 兜底</span></label>
-            <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="直连失败时用 r.jina.ai 转正文（JS 重页面 / PDF）" data-i18n-title="直连失败时用 r.jina.ai 转正文（JS 重页面 / PDF）">?</span>
-          </div>
-          <div class="ctl">
-            <label class="switch"><input type="checkbox" id="webProxy"><span class="track"></span><span class="lbl" id="webProxyLbl" data-i18n="系统代理">系统代理</span></label>
-            <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="走 Clash / 加速器；关掉则强制直连" data-i18n-title="走 Clash / 加速器；关掉则强制直连">?</span>
-          </div>
-          <div class="ctl">
-            <span class="hint" style="min-width:72px" data-i18n="SearXNG">SearXNG</span>
-            <input type="text" id="webSearxng" style="width:260px" placeholder="http://127.0.0.1:8888">
-            <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="自建 SearXNG（零 key，最稳）；留空则不用" data-i18n-title="自建 SearXNG（零 key，最稳）；留空则不用">?</span>
-          </div>
-          <div class="ctl">
-            <span class="hint" style="min-width:72px" data-i18n="自定义 API">自定义 API</span>
-            <input type="text" id="webCustomApi" style="width:260px" placeholder="https://api.example.com/search?q={q}">
-            <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="返回 JSON 的搜索接口，{q} 替换成查询词" data-i18n-title="返回 JSON 的搜索接口，{q} 替换成查询词">?</span>
-          </div>
-          <div class="ctl">
-            <span class="hint" id="webEngines" style="min-width:0" data-i18n="引擎：—">引擎：—</span>
-          </div>
-        </div>
-      </div>
-
-      <div class="field">
-        <label><b data-i18n="历史摘要">历史摘要</b><span class="k" data-i18n="全局 · 上下文超过阈值时压缩旧对话">全局 · 上下文超过阈值时压缩旧对话</span></label>
-        <div class="ctl" style="flex-wrap:wrap">
-          <label class="switch"><input type="checkbox" id="sumOn"><span class="track"></span><span class="lbl" id="sumOnLbl" data-i18n="关闭">关闭</span></label>
-          <span class="hint" data-i18n="占用超过">占用超过</span>
-          <input type="number" id="sumThreshold" min="10" max="95" step="5" style="width:74px">
-          <span class="hint" data-i18n="% 时触发 · 保留最近">% 时触发 · 保留最近</span>
-          <input type="number" id="sumKeep" min="1" max="50" step="1" style="width:64px">
-          <span class="hint" data-i18n="轮原文">轮原文</span>
-        </div>
-      </div>
-
-      <div class="field harness-rounds" id="maxRoundsRow">
-        <label><b data-i18n="总回合上限（全局）">总回合上限（全局）</b><span class="k" data-i18n="所有模型卡 / 会话共用">所有模型卡 / 会话共用</span></label>
-        <div class="ctl">
-          <input type="number" id="maxRounds" min="1" max="999" step="1" style="width:90px">
-          <button class="btn" id="maxRoundsSave" type="button" data-i18n="保存">保存</button>
-          <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="一条提问消息里最多跑多少轮工具调用（1–999）；用尽后进入不带 tools 的收尾轮。全局设置，所有模型卡/会话共用。" data-i18n-title="一条提问消息里最多跑多少轮工具调用（1–999）；用尽后进入不带 tools 的收尾轮。全局设置，所有模型卡/会话共用。">?</span>
-        </div>
-      </div>
-
-      <div class="field harness-rounds" id="downloadMaxRow">
-        <label><b data-i18n="下载大小上限（全局）">下载大小上限（全局）</b><span class="k" data-i18n="download_file 单次最大 MB · 默认 512">download_file 单次最大 MB · 默认 512</span></label>
-        <div class="ctl">
-          <input type="number" id="downloadMaxMb" min="1" max="4096" step="1" style="width:90px">
-          <button class="btn" id="downloadMaxMbSave" type="button" data-i18n="保存">保存</button>
-          <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="download_file 每次调用的硬上限（1–4096 MB，默认 512）；工具默认单次请求 50MB，调用参数 max_size_mb 不能超过这里。只影响下载大小，不改写文件/命令权限；保存后下一条消息生效。" data-i18n-title="download_file 每次调用的硬上限（1–4096 MB，默认 512）；工具默认单次请求 50MB，调用参数 max_size_mb 不能超过这里。只影响下载大小，不改写文件/命令权限；保存后下一条消息生效。">?</span>
-        </div>
-      </div>
-
-        </div>
-      </section>
-<section class="card" id="sandboxCard">
-    <div class="card-head">
-      <h2 data-i18n="沙箱">沙箱</h2>
-      <span class="hint" id="sandboxBackend">—</span>
-    </div>
-    <div class="field">
-      <label><b data-i18n="隔离级别">隔离级别</b><span class="k" data-i18n="按隔离强度分级；每次工具调用都走平台原生实现">按隔离强度分级；每次工具调用都走平台原生实现</span></label>
-      <div class="ctl">
-        <select id="sandboxLevel">
-          <option value="off" data-i18n="不启用">不启用</option>
-          <option value="L1" data-i18n="文件隔离">文件隔离</option>
-          <option value="L2" data-i18n="文件 + 网络隔离">文件 + 网络隔离</option>
-          <option value="L3" data-i18n="严格隔离">严格隔离</option>
-        </select>
-        <span class="hint" id="sandboxLevelHint"></span>
-      </div>
-    </div>
-    <!-- L1 只做文件隔离、仍不隔离网络：Linux L1 的 shell 仍可访问本机回环（含面板 API）；L1 生效时自动生成 [panel] token 并自动登录，沙箱内读不到该口令 -->
-    <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="L1 只做文件隔离、不隔离网络：Linux 下 L1 的 shell 仍可访问本机回环（含面板 API 127.0.0.1:8090）。L1 生效时面板会自动生成访问口令 [panel] token（已有显式值则保留）并让浏览器自动登录；沙箱内读不到该口令，L1 调面板 API 需要凭据。需要网络隔离仍请用 L2/L3，共享主机仍建议自设 [panel] token。" data-i18n-title="L1 只做文件隔离、不隔离网络：Linux 下 L1 的 shell 仍可访问本机回环（含面板 API 127.0.0.1:8090）。L1 生效时面板会自动生成访问口令 [panel] token（已有显式值则保留）并让浏览器自动登录；沙箱内读不到该口令，L1 调面板 API 需要凭据。需要网络隔离仍请用 L2/L3，共享主机仍建议自设 [panel] token。">?</span>
-    <div class="trust-line" id="sandboxStatus">—</div>
-    <div class="trust-line" id="sandboxReasons" style="display:none"></div>
-    <div class="trust-tools" id="sandboxAcceptRow" style="display:none">
-      <button class="btn" id="sandboxAccept" type="button" data-i18n="允许按实际级别继续（承担风险）">允许按实际级别继续（承担风险）</button>
-      <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="确认后才放行当前降级；平台能力或请求级别变化后会重新拦住" data-i18n-title="确认后才放行当前降级；平台能力或请求级别变化后会重新拦住">?</span>
-    </div>
-    <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="沙箱只隔离文件、网络与系统调用；不改变工具权限与审批。请求级别高于本机能力时会拦住，必须由你在这里明确确认才按实际级别运行。" data-i18n-title="沙箱只隔离文件、网络与系统调用；不改变工具权限与审批。请求级别高于本机能力时会拦住，必须由你在这里明确确认才按实际级别运行。">?</span>
-  </section>
-    </details>
   </div>
 
   <div class="group diag" id="diagGroup">
@@ -730,11 +1128,58 @@
 
 <div id="toast" role="status" aria-live="polite"></div>
 
+<div id="tsToolPickerMask" class="ts-picker-mask" hidden aria-hidden="true">
+  <div id="tsToolPicker" class="ts-picker" role="dialog" aria-modal="true" aria-label="选择工具" data-i18n-aria-label="选择工具">
+    <div class="ts-picker-head">
+      <h3 data-i18n="选择工具">选择工具</h3>
+      <span class="hint" id="tsToolPickerCount">—</span>
+      <button class="btn ghost ts-pick-close" id="tsToolPickerClose" type="button" aria-label="关闭" data-i18n-aria-label="关闭">×</button>
+    </div>
+    <div class="ts-picker-tools">
+      <input id="tsToolPickerSearch" type="search" autocomplete="off" spellcheck="false" aria-label="搜索工具名称或说明" data-i18n-aria-label="搜索工具名称或说明" placeholder="搜索工具名称或说明" data-i18n-placeholder="搜索工具名称或说明">
+      <div id="tsToolPickerTabs" class="ts-picker-tabs" role="group" aria-label="筛选工具" data-i18n-aria-label="筛选工具">
+        <button type="button" data-ts-pick-tab="all" data-i18n="全部" aria-pressed="true">全部</button>
+        <button type="button" data-ts-pick-tab="standard" data-i18n="标准" aria-pressed="false">标准</button>
+        <button type="button" data-ts-pick-tab="office" data-i18n="办公" aria-pressed="false">办公</button>
+        <button type="button" data-ts-pick-tab="code" data-i18n="代码" aria-pressed="false">代码</button>
+        <button type="button" data-ts-pick-tab="selected" data-i18n="已选" aria-pressed="false">已选</button>
+        <button type="button" data-ts-pick-tab="builtin" data-i18n="内置" aria-pressed="false">内置</button>
+        <button type="button" data-ts-pick-tab="mine" data-i18n="我的工具" aria-pressed="false">我的工具</button>
+      </div>
+    </div>
+    <div class="ts-pick-warn" id="tsToolPickerWarn" role="status" hidden></div>
+    <div class="ts-pick-overlaps" id="tsToolPickerOverlaps" hidden></div>
+    <div class="ts-picker-body">
+      <div id="tsToolPickerList" class="ts-picker-list"></div>
+      <aside class="ts-picker-side">
+        <div class="ts-picker-side-head">
+          <b data-i18n="已选工具">已选工具</b>
+          <span class="hint" id="tsToolPickerStats">—</span>
+        </div>
+        <div class="hint" id="tsToolPickerEstimate">—</div>
+        <div class="hint" id="tsToolPickerTierHint">—</div>
+        <div id="tsToolPickerSelected"></div>
+        <div class="hint" data-i18n="未选工具">未选工具</div>
+        <div id="tsToolPickerUnselected"></div>
+      </aside>
+    </div>
+    <div class="ts-picker-foot">
+      <button class="btn ghost" id="tsToolPickerImport" type="button" data-i18n="从用途包导入当前档位">从用途包导入当前档位</button>
+      <button class="btn ghost" id="tsToolPickerClear" type="button" data-i18n="清空">清空</button>
+      <span class="ts-pick-spacer"></span>
+      <button class="btn ghost" id="tsToolPickerNew" type="button" data-i18n="没有合适的？新建自定义工具">没有合适的？新建自定义工具</button>
+      <button class="btn ghost" id="tsToolPickerCancel" type="button" data-i18n="取消">取消</button>
+      <button class="btn primary" id="tsToolPickerOk" type="button" data-i18n="确认">确认</button>
+    </div>
+  </div>
+</div>
+
 <script src="/assets/i18n.js"></script>
 <script src="/ui-assets/ui/theme.js"></script>
 <script src="/ui-assets/ui/i18n-en.js"></script>
 <script src="/ui-assets/ui/i18n-en-console.js"></script>
 <script src="/ui-assets/ui/i18n-advice.js"></script>
+<script src="/ui-assets/ui/i18n-en-update.js"></script>
 <script src="/ui-assets/ui/i18n.js"></script>
 <script src="/ui-assets/ui/core.js"></script>
 <script src="/ui-assets/ui/pick-file.js"></script>
@@ -745,6 +1190,7 @@
 <script src="/ui-assets/ui/render-form.js"></script>
 <script src="/ui-assets/ui/render-look.js"></script>
 <script src="/ui-assets/ui/render-status.js"></script>
+<script src="/ui-assets/ui/resource-status.js"></script>
 <script src="/ui-assets/ui/actions-apply.js"></script>
 <script src="/ui-assets/ui/actions-pool.js"></script>
 <script src="/ui-assets/ui/actions-audit.js"></script>
@@ -753,8 +1199,22 @@
 <script src="/ui-assets/ui/recommend.js"></script>
 <script src="/ui-assets/ui/dropdown.js"></script>
 <script src="/ui-assets/ui/tool-surface.js"></script>
+<script src="/ui-assets/ui/tool-picker-core.js"></script>
+<script src="/ui-assets/ui/tool-picker.js"></script>
 <script src="/ui-assets/ui/trust.js"></script>
+<script src="/ui-assets/ui/trust-matrix-core.js"></script>
+<script src="/ui-assets/ui/trust-matrix.js"></script>
+<script src="/ui-assets/ui/migration-core.js"></script>
+<script src="/ui-assets/ui/migration.js"></script>
+  <script src="/ui-assets/ui/orchestration.js"></script>
+  <script src="/ui-assets/ui/orchestration-detail.js"></script>
 <script src="/ui-assets/ui/sandbox.js"></script>
+<script src="/ui-assets/ui/my-tools-core.js"></script>
+<script src="/ui-assets/ui/my-tools-form.js"></script>
+<script src="/ui-assets/ui/my-tools.js"></script>
+<script src="/ui-assets/ui/my-tools-actions.js"></script>
+<script src="/ui-assets/ui/mcp-component-entries.js"></script>
+<script src="/ui-assets/ui/mcp-servers.js"></script>
 <script src="/ui-assets/ui/init.js"></script>
 </body>
 </html>

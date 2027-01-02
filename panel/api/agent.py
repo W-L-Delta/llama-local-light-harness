@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import time
 
 from agent import http_support
@@ -48,6 +49,7 @@ def post_0_agent_run(h, path, payload, A):  # noqa: N802 - 路由函数命名跟
     except agent_runs.TurnRejected as exc:
         return h._error(str(exc), exc.status)
     ctx["turn_id"] = job.turn_id
+    http_support.bind_run_cursor(ctx, job)
     events: list = []
     committed = False
     try:
@@ -99,9 +101,10 @@ _commit_start = http_support.commit_start
 _record_failed_turn = http_support.record_failed_turn
 
 
-def _terminal_events(ctx, code: str, message: str, turn_id: str = "") -> list[dict]:
+def _terminal_events(ctx, code: str, message: str, turn_id: str = "",
+                     seq_start: int = 0) -> list[dict]:
     """异常收尾的 error + turn.finished(error)；不依赖 Builder 的当前状态。"""
-    return http_support.terminal_events(turn_id, code, message)
+    return http_support.terminal_events(turn_id, code, message, seq_start=seq_start)
 
 
 def _turn_kwargs(ctx) -> dict:
@@ -112,6 +115,7 @@ def _turn_kwargs(ctx) -> dict:
 
 def _run_background_turn(job, ctx) -> None:
     ctx["turn_id"] = job.turn_id
+    http_support.bind_run_cursor(ctx, job)
     try:
         for event in run_turn(**_turn_kwargs(ctx)):
             job.publish(event)
@@ -120,7 +124,8 @@ def _run_background_turn(job, ctx) -> None:
             return
         detail = "服务端控制面异常：" + str(exc)
         _record_failed_turn(ctx, detail)
-        for data in _terminal_events(ctx, "agent_internal", detail, job.turn_id):
+        for data in _terminal_events(ctx, "agent_internal", detail, job.turn_id,
+                                     seq_start=job.count()):
             job.publish(data)
 
 
@@ -159,7 +164,8 @@ def post_1_agent_stream(h, path, payload, A):  # noqa: N802
                 ctx["view"], ctx["history"], str(ctx.get("lang") or "zh"))
     except Exception as exc:  # noqa: BLE001 - 已经发过 SSE 头，只能回事件
         for data in _terminal_events(ctx, "session_write_failed",
-                                     "无法写入会话：" + str(exc), job.turn_id):
+                                     "无法写入会话：" + str(exc), job.turn_id,
+                                     seq_start=job.count()):
             job.publish(data)
         agent_runs.finish(job)
         _serve_job(h, job, 0)
@@ -169,14 +175,15 @@ def post_1_agent_stream(h, path, payload, A):  # noqa: N802
     except Exception as exc:  # noqa: BLE001 - 线程起不来也要给订阅者终止帧
         detail = "服务端控制面异常：" + str(exc)
         _record_failed_turn(ctx, detail)      # 提问已落盘：不能让它孤零零留着
-        for data in _terminal_events(ctx, "agent_internal", detail, job.turn_id):
+        for data in _terminal_events(ctx, "agent_internal", detail, job.turn_id,
+                                     seq_start=job.count()):
             job.publish(data)
         agent_runs.finish(job)
     _serve_job(h, job, 0)
 
 
 def post_1b_agent_attach(h, path, payload, A):  # noqa: N802
-    """订阅已有后台回合：`since` 是已收到的顶层事件数；先重放缓冲，再继续跟随。"""
+    """订阅已有后台回合：`since` 是已收到的事件数（等价于上一事件 seq），也接受 `since_seq`。"""
     conv = str(payload.get("conv") or "").strip()
     if not conv:
         return h._error("缺少 conv", 400)
@@ -184,6 +191,8 @@ def post_1b_agent_attach(h, path, payload, A):  # noqa: N802
     if job is None:
         return h._error("没有可恢复的进行中回合", 404)
     raw_since = payload.get("since")
+    if raw_since is None:
+        raw_since = payload.get("since_seq")
     if raw_since is None or raw_since == "":
         since = 0
     elif isinstance(raw_since, bool):
@@ -319,6 +328,12 @@ def _prepare(payload, *, interactive: bool = True, persist_user: bool = True) ->
 
     conv = str(payload.get("conv") or "").strip()
     view = runtime.resolve_view(conv)
+    from agent.loop_v2 import make_context_ledger
+
+    ledger = make_context_ledger(view)
+    if ledger is not None:
+        # 摘要先记进同一账本，随后 loop 复用该实例（不重置，也不跨请求共享）。
+        view = dataclasses.replace(view, context_ledger=ledger)
     lang = _lang(payload.get("lang"))
     summary_up_to = _int_or(payload.get("summary_up_to"), 0)
 
@@ -424,7 +439,6 @@ def _prepare(payload, *, interactive: bool = True, persist_user: bool = True) ->
 
     prompt_input = runtime.prompt_input_for(view)
     if lang and getattr(prompt_input, "lang", "zh") != lang:
-        import dataclasses
         prompt_input = dataclasses.replace(prompt_input, lang=lang)
 
     return {
@@ -449,7 +463,8 @@ def _prepare(payload, *, interactive: bool = True, persist_user: bool = True) ->
     }
 
 
-def _maybe_summarize(view, history, *, lang: str = "zh") -> tuple[str, int]:
+def _maybe_summarize(view, history, *, lang: str = "zh",
+                     context_ledger=None) -> tuple[str, int]:
     """压缩较早的历史；任何一步失败都当作「这轮不压」，不能影响对话本身。
 
     实现下沉到 `agent.context_compact`（自动/手动共用）；失败时必须返回**已经读到
@@ -458,23 +473,29 @@ def _maybe_summarize(view, history, *, lang: str = "zh") -> tuple[str, int]:
     """
     from agent import context_compact
 
-    return context_compact.maybe_summarize(view, history, lang=lang)
+    return context_compact.maybe_summarize(
+        view, history, lang=lang, context_ledger=context_ledger)
 
 
 def _summarize_call(view, history, lang: str) -> tuple[str, int]:
-    """按本轮语言调 `_maybe_summarize`；兼容只接两个位置参数的旧测试替身。"""
+    """按本轮语言与账本调用 `_maybe_summarize`；兼容只接旧参数的测试替身。"""
     import inspect
 
     fn = _maybe_summarize
     try:
         params = inspect.signature(fn).parameters
-        accepts_lang = "lang" in params or any(
-            p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
+        var_kw = any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
+        accepts_lang = "lang" in params or var_kw
+        accepts_ledger = "context_ledger" in params or var_kw
     except (TypeError, ValueError):
-        accepts_lang = False
+        accepts_lang = accepts_ledger = False
+    kwargs: dict = {}
     if accepts_lang:
-        return fn(view, history, lang=lang)
-    return fn(view, history)
+        kwargs["lang"] = lang
+    ledger = getattr(view, "context_ledger", None)
+    if accepts_ledger and ledger is not None:
+        kwargs["context_ledger"] = ledger
+    return fn(view, history, **kwargs)
 
 
 _SessionSink = http_support.SessionSink

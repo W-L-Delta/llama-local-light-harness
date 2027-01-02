@@ -125,7 +125,7 @@ class LoopGuard:
 class TurnBudget:
     """回合内三类预算的累计值（初始值由调用方按能力带/卡片覆盖传入）。"""
 
-    max_rounds: int = 50
+    max_rounds: int = 24
     max_active_ms: int = DEFAULT_MAX_ACTIVE_MS["tier3"]
     max_total_tokens: int = 0      # 0 = 不限制/未配置
     rounds: int = 0

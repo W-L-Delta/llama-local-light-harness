@@ -1,6 +1,8 @@
 """常驻池类接口：开关、模型集合、实例启动/停止。"""
 from __future__ import annotations
 
+from core import resource_runtime
+
 from .post_sys import _tune_busy
 
 
@@ -62,6 +64,7 @@ def post_5_pool(h, path, payload, A):
         if port and A.health(port):
             A.stop_pool_instance(port)
             A.log(f"pool role removed: {role} stopped on :{port}")
+        resource_runtime.release_model_load(role)
     if models != old["models"]:
         updates["pool"]["models"] = ",".join(models)
     if reassign:
@@ -79,16 +82,26 @@ def post_5_pool(h, path, payload, A):
     # 开关切换时腾显存：开 → 停单实例；关 → 停所有实例，再把单实例拉回来
     if now["enabled"] and not was_enabled:
         try:
-            A.subprocess.run(A.control_cmd("stop"), cwd=str(A.SCRIPTS),
-                           capture_output=True, timeout=120,
-                           creationflags=A.CREATE_NO_WINDOW)
+            done = A.subprocess.run(A.control_cmd("stop"), cwd=str(A.SCRIPTS),
+                                    capture_output=True, timeout=120,
+                                    creationflags=A.CREATE_NO_WINDOW)
+            if getattr(done, "returncode", 1) == 0:
+                resource_runtime.release_model_load()
             A.log("pool enabled: single instance stopped")
         except Exception as exc:  # noqa: BLE001
             A.log(f"pool enable: stop main failed: {exc}")
         notice = "已开启多模型常驻，8080 单实例已停止；勾选要常驻的模型逐个启动。"
     if was_enabled and not now["enabled"]:
-        for port in A.pool_port_map(A.parse_conf()).values():
-            A.stop_pool_instance(port)
+        ports_now = A.pool_port_map(A.parse_conf())
+        role_by_port = {port: role for role, port in ports_now.items()}
+        for port in ports_now.values():
+            was_running = A.health(port)
+            stopped = A.stop_pool_instance(port)
+            if stopped or not was_running:
+                resource_runtime.release_model_load(role_by_port.get(port))
+        for role in old["models"]:
+            if role not in ports_now:
+                resource_runtime.release_model_load(role)
         A.log("pool disabled: instances stopped")
         # 回到单实例模式：把 8080 拉起来，否则「关掉常驻」等于什么都不跑
         if A.JOB.start("pool-off", steps=[A.control_cmd("start")]):
@@ -165,7 +178,8 @@ def post_6_pool_instance(h, path, payload, A):
     # DETACHED_PROCESS | CREATE_BREAKAWAY_FROM_JOB：面板重启不能把常驻实例一起带走。
     flags = (0x00000008 | 0x01000000) if A.IS_WIN else 0
     if not A.JOB.start("pool-instance", steps=[command], extra_flags=flags,
-                       on_done=_after_start):
+                       on_done=_after_start,
+                       release_roles=[role] if action == "stop" else []):
         return h._error("已有操作在进行中，请稍候再试", 409)
     return h._json({"ok": True, "queued": True, "role": role, "action": action,
                     "message": "已提交后台任务；实例就绪后状态会自动刷新（进度见运行日志）",

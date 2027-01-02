@@ -15,6 +15,7 @@ from __future__ import annotations
 from typing import Any, Mapping
 
 import tools_catalog
+from agent.orchestration_state import STRATEGIES
 from config import parse_conf
 from core.tool_card import card_dimensions, legacy_trust_id, parse_names
 from core.tool_surface import (MODES, SOURCES, TIER_IDS, SurfaceError,
@@ -26,8 +27,22 @@ MAX_MCP_TOOLS = 200
 MAX_NAME_CHARS = 128
 
 
+def _extra_custom_names(raw: Any) -> list[str]:
+    """标准/办公/代码模式显式启用的自定义工具名；只接受 custom_ 命名空间。"""
+    names = parse_names(raw)
+    if len(names) > MAX_MCP_TOOLS:
+        raise ValueError(f"tools_custom_extra 最多 {MAX_MCP_TOOLS} 个")
+    for name in names:
+        if len(name) > MAX_NAME_CHARS:
+            raise ValueError(f"tools_custom_extra 工具名过长（最多 {MAX_NAME_CHARS} 字符）")
+        if not name.startswith("custom_"):
+            raise ValueError("tools_custom_extra 只接受 custom_ 开头的自定义工具名，"
+                             "不能覆盖内置工具")
+    return names
+
+
 def apply_surface_fields(payload: Mapping[str, Any], update: dict) -> bool:
-    """校验并写入五维新字段；返回是否有字段被接受。"""
+    """校验并写入五维新字段与编排策略；返回是否有字段被接受。"""
     raw_source = str(payload.get("tools_source") or "").strip().lower()
     if raw_source and raw_source not in SOURCES:
         raise ValueError("工具来源只能是 tlh / mcp")
@@ -38,6 +53,9 @@ def apply_surface_fields(payload: Mapping[str, Any], update: dict) -> bool:
         raw_tier = str(payload.get("tools_tier") or "").strip().lower()
         if raw_tier == "custom":
             raise ValueError("用途包不是自定义时，工具档位只能是 tier1 / tier2 / tier3")
+    raw_orchestration = str(payload.get("orchestration") or "").strip().lower()
+    if raw_orchestration and raw_orchestration not in STRATEGIES:
+        raise ValueError("编排策略只能是 linear / plan_execute / manager_worker")
     mcp_names = None
     if "tools_mcp" in payload:
         names = parse_names(payload.get("tools_mcp"))
@@ -47,6 +65,9 @@ def apply_surface_fields(payload: Mapping[str, Any], update: dict) -> bool:
             if len(name) > MAX_NAME_CHARS:
                 raise ValueError(f"MCP 工具名过长（最多 {MAX_NAME_CHARS} 字符）")
         mcp_names = names
+    extra_names = None
+    if "tools_custom_extra" in payload:
+        extra_names = _extra_custom_names(payload.get("tools_custom_extra"))
     budget_updates = {}
     for key, upper in (("max_active_ms", 86_400_000), ("max_total_tokens", 1_000_000_000)):
         if key not in payload or str(payload.get(key) or "").strip() == "":
@@ -71,8 +92,14 @@ def apply_surface_fields(payload: Mapping[str, Any], update: dict) -> bool:
     if mcp_names is not None:
         update["tools_mcp"] = ",".join(mcp_names)
         touched = True
+    if extra_names is not None:
+        update["tools_custom_extra"] = ",".join(extra_names)
+        touched = True
     if budget_updates:
         update.update(budget_updates)
+        touched = True
+    if raw_orchestration:
+        update["orchestration"] = raw_orchestration
         touched = True
     return touched
 
@@ -101,6 +128,8 @@ def _candidate_dimensions(card: Mapping[str, Any], payload: Mapping[str, Any]) -
         dims["permission"] = normalize_permission(raw_level, "off")
     if "tools_custom" in payload:
         dims["custom_tools"] = list(normalize_custom_tools(payload.get("tools_custom")))
+    if "tools_custom_extra" in payload:
+        dims["extra_custom_tools"] = _extra_custom_names(payload.get("tools_custom_extra"))
     if "tools_mcp" in payload:
         dims["mcp_tools"] = parse_names(payload.get("tools_mcp"))
     raw_trust = str(payload.get("trust") or "").strip().lower()
@@ -117,9 +146,17 @@ def preview_tool_surface(payload: Mapping[str, Any]) -> dict:
         raise ValueError(f"未知模型：{role}")
     card = build_models(values).get(role) or {}
     dims = _candidate_dimensions(card, payload)
+    records = tools_catalog.surface_records()
+    if (dims.get("source") == "mcp" or dims.get("custom_tools")
+            or dims.get("extra_custom_tools") or dims.get("mcp_tools")):
+        try:
+            from core import source_runtime
+            records = list(records) + source_runtime.external_records()
+        except Exception:  # noqa: BLE001 - 动态来源不可用时内置面仍可预览
+            pass
     try:
         surface = resolve_tool_surface(dims, dims.get("permission") or "off",
-                                       tools_catalog.surface_records())
+                                       records)
     except SurfaceError as exc:
         raise ValueError(f"工具面配置不合法：{exc}") from exc
     return {

@@ -9,7 +9,7 @@ const {
 } = require("../_audit_console_env.cjs");
 
 (async () => {
-  await test("新建模型卡：询问下拉随信任档同步默认值，且可单独覆盖", async () => {
+  await test("新建模型卡：T1–T4 + 自定义，每卡最大轮次自动推荐并可覆盖", async () => {
     const env = makeEnv();
     const state = baseState({ a: model("a") }, "a");
     let mask = null;
@@ -22,16 +22,16 @@ const {
       state,
       esc: (s) => String(s == null ? "" : s),
       TRUST_META: {
-        conservative: { label: "保守", desc: "d", ask: "always" },
-        standard: { label: "标准", desc: "d", ask: "kind" },
-        lenient: { label: "宽松", desc: "d", ask: "risk" },
-        custom: { label: "自定义", desc: "d", ask: "kind" },
+        t1: { label: "T1 谨慎", desc: "d" }, t2: { label: "T2 基础", desc: "d" },
+        t3: { label: "T3 熟练", desc: "d" }, t4: { label: "T4 充裕", desc: "d" },
+        custom: { label: "自定义", desc: "d" },
       },
-      TRUST_RANK: { conservative: 0, standard: 1, lenient: 2, custom: 1 },
+      TRUST_RANK: { t1: 0, t2: 1, t3: 2, t4: 3, custom: 4 },
       fetch: async (url) => {
         if (String(url).indexOf("/api/trust/suggest") === 0) {
           return { ok: true, json: async () => ({
-            level: "standard", label: "标准", reasons: [], tools_tier: "tier2" }) };
+            level: "t2", label: "T2 基础", reasons: ["r"], tools_tier: "tier2",
+            max_rounds: 24 }) };
         }
         return { ok: true, json: async () => ({ files: [] }) };
       },
@@ -40,33 +40,43 @@ const {
     await ctx.newModelCard();
     await flush(4);
     ok(!!mask, "弹窗应已创建");
-    ok(mask.innerHTML.indexOf('id="nmTrustCustom"') < 0, "不应再有 custom-only 的询问容器");
-    ok(mask.innerHTML.indexOf('id="nmTrustAsk"') >= 0, "询问下拉应始终出现在建卡弹窗");
+    env.get("nmPath").value = "A.gguf";
+    env.get("nmFile").value = "A.gguf";
+    await env.fire(env.get("nmPath"), "change");
+    await flush(4);
+    for (const level of ["t1", "t2", "t3", "t4", "custom"]) {
+      ok(mask.innerHTML.indexOf('value="' + level + '"') >= 0, "应出现 " + level + " 选项");
+    }
+    ok(mask.innerHTML.indexOf('id="nmTrustAsk"') < 0, "旧询问下拉应已移除");
+    ok(mask.innerHTML.indexOf('id="nmMaxRounds"') >= 0, "应出现每卡最大轮次输入");
     const trustEl = env.get("nmTrust");
-    const askEl = env.get("nmTrustAsk");
-    trustEl.value = "lenient";
+    const roundsEl = env.get("nmMaxRounds");
+    ok(trustEl.value === "t2", "默认自动判定应为 t2: " + trustEl.value);
+    ok(roundsEl.value === "24", "默认最大轮次应为推荐值 24: " + roundsEl.value);
+    ok(env.get("nmTrustAuto").title.indexOf("T2 基础") >= 0,
+      "自动判定说明应在问号圈标题: " + env.get("nmTrustAuto").title);
+
+    // 信任档可改，但不自动改最大轮次
+    trustEl.value = "t3";
     await env.fire(trustEl, "change");
     await flush(2);
-    ok(askEl.value === "risk", "切宽松档应把询问默认同步为只问高危: " + askEl.value);
-    // 在预设档单独改 ask：不被自动同步覆盖
-    askEl.value = "always";
-    await env.fire(askEl, "change");
+    ok(trustEl.value === "t3", "信任档切到 t3 失败");
+    ok(roundsEl.value === "24", "切信任档不应自动改最大轮次: " + roundsEl.value);
+
+    // 手动改轮次后，再切信任档也不能被推荐值覆盖
+    roundsEl.value = "77";
+    await env.fire(roundsEl, "input");
     await flush(2);
-    ok(askEl.value === "always", "预设档应保留改过的询问策略: " + askEl.value);
-    // 切到另一预设档：回到该档默认（标准 → 同类问一次）
-    trustEl.value = "standard";
+    trustEl.value = "t4";
     await env.fire(trustEl, "change");
     await flush(2);
-    ok(askEl.value === "kind", "切标准档应回到同类问一次: " + askEl.value);
-    // 切自定义：保留当前询问策略，仍可再改
+    ok(roundsEl.value === "77", "手动覆盖的轮次被信任档切换冲掉: " + roundsEl.value);
+
     trustEl.value = "custom";
     await env.fire(trustEl, "change");
     await flush(2);
-    ok(askEl.value === "kind", "进入自定义应保留当前 ask: " + askEl.value);
-    askEl.value = "never";
-    await env.fire(askEl, "change");
-    await flush(2);
-    ok(askEl.value === "never", "自定义档应能改询问策略: " + askEl.value);
+    ok(trustEl.value === "custom", "应能切到自定义信任");
+    ok(roundsEl.value === "77", "自定义信任也不应改轮次: " + roundsEl.value);
     mask.remove = () => {};
   });
 

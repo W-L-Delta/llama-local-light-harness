@@ -1,7 +1,10 @@
 """系统/工程类接口：启动、会话、池外配置、工具、信任、保活、退出。"""
 from __future__ import annotations
 
-from core import asks, authguard, l1auth
+from pathlib import Path
+
+from core import asks, authguard, l1auth, resource_runtime
+from .post_config_migrate import _migration_path, _migration_suggested
 from .post_session_authority import post_session_perm, post_workspaces
 from .post_sys_files import (
     _inside_any,
@@ -129,7 +132,20 @@ def post_11_debug_log(h, path, payload, A):
 
 def post_14_tools_config(h, path, payload, A):
     try:
-        out = A.apply_tool_config(payload)
+        if not isinstance(payload, dict):
+            raise ValueError("请求体必须是 JSON 对象")
+        if not payload:
+            out = A.apply_tool_config(payload)
+        else:
+            resource_updates, rest = resource_runtime.split_resource_config_payload(payload)
+            out = A.apply_tool_config(rest) if rest else {"ok": True}
+            if resource_updates:
+                if callable(getattr(A, "backup_conf", None)):
+                    A.backup_conf()
+                A.update_conf({"tools": resource_updates})
+                resource_runtime.reload_config_meta()
+                if isinstance(out, dict):
+                    out["resource_config"] = {"saved": sorted(resource_updates)}
         if isinstance(out, dict):
             try:
                 out["sandbox"] = A.sandbox.status()
@@ -198,6 +214,113 @@ def post_17b_trust_preview(h, path, payload, A):
         return h._json(A.preview_tool_surface(payload))
     except ValueError as exc:
         return h._error(str(exc), 400)
+
+
+def post_17c_config_migrate(h, path, payload, A):
+    """模型卡 schema 迁移：默认只返回预检计划，带 apply=true 才备份核验后写入。"""
+    from core import config_schema, config_migration
+
+    data = payload if isinstance(payload, dict) else {}
+    apply = bool(data.get("apply"))
+    backup_info = {
+        "required": False, "performed": False,
+        "directory": _migration_path(A, "BACKUP_DIR"),
+        "path": "", "verified": None,
+        "rollback": "把备份文件复制回配置文件并重新加载/重启面板；迁移只改卡段字段，不改其它配置段。",
+    }
+    capture = {"path": "", "verified": None, "backup_ok": False}
+    try:
+        values = A.parse_conf()
+        if not isinstance(values, dict):
+            values = {}
+        roles_raw = A.all_roles(values)
+        roles = list(roles_raw.keys()) if isinstance(roles_raw, dict) else list(roles_raw or [])
+        suggested = _migration_suggested(A, values, roles)
+        records, external_known, external_error = config_migration.default_records()
+        pre = config_migration.preflight(
+            values, roles, suggested_tiers=suggested, records=records,
+            external_known=external_known, external_error=external_error)
+        plan = pre["plan"]
+        backup_info["required"] = bool(plan)
+        base = {
+            "ok": True, "changed": False, "sections": sorted(plan), "plan": plan,
+            "notes": pre["notes"], "cards": pre["cards"], "tools": pre["tools"],
+            "warnings": pre["warnings"], "backup": backup_info,
+        }
+        if not plan or not apply:
+            if not plan:
+                backup_info["required"] = False
+                if apply:
+                    base["verification"] = {"performed": False, "ok": True, "errors": []}
+            return h._json(base)
+
+        snapshot = config_schema.snapshot_values(values)
+        original_bytes = None
+        conf_path = _migration_path(A, "CONF")
+        if conf_path:
+            try:
+                original_bytes = Path(conf_path).read_bytes()
+            except OSError:
+                original_bytes = None
+
+        def backup_fn():
+            try:
+                result = A.backup_conf()
+            except Exception as exc:  # noqa: BLE001 - 备份失败不得写回
+                raise config_migration.MigrationError(
+                    "备份失败：%s" % exc, "backup_failed") from exc
+            if result is not None:
+                capture["path"] = str(result)
+            capture["backup_ok"] = True
+            return result
+
+        def backup_check(result):
+            candidate = str(result or capture["path"] or "")
+            if not candidate:
+                # 注入的备份回调没返回路径：无法核验文件内容，只标记未核验
+                capture["verified"] = None
+                return
+            ok, error = config_migration.verify_backup_file(candidate, original_bytes)
+            capture["verified"] = bool(ok)
+            if not ok:
+                raise config_migration.MigrationError(
+                    "备份核验失败：" + error, "backup_failed")
+
+        def verify_fn(plan_after):
+            after = A.parse_conf()
+            return config_migration.verify_after(
+                snapshot, after, plan_after, roles, suggested_tiers=suggested)
+
+        result = config_schema.migrate_cards(
+            snapshot, roles, update_fn=A.update_conf, backup_fn=backup_fn,
+            backup_check_fn=backup_check, verify_fn=verify_fn,
+            suggested_tiers=suggested)
+        backup_info["performed"] = bool(capture["backup_ok"])
+        backup_info["required"] = bool(result.get("changed"))
+        backup_info["path"] = capture["path"]
+        backup_info["verified"] = capture["verified"]
+        verification = result.get("verification") or {
+            "performed": False, "ok": True, "errors": []}
+        return h._json({
+            **base, **result, "ok": True,
+            "sections": result.get("sections", sorted(plan)),
+            "plan": plan, "cards": pre["cards"], "tools": pre["tools"],
+            "warnings": pre["warnings"], "notes": result.get("notes", pre["notes"]),
+            "backup": backup_info, "verification": verification,
+        })
+    except Exception as exc:  # noqa: BLE001 - 迁移失败返回可读错误，不写半截配置
+        code = str(getattr(exc, "code", "") or "migration_failed")
+        backup_info["path"] = capture["path"]
+        backup_info["verified"] = capture["verified"]
+        backup_info["performed"] = bool(capture["backup_ok"])
+        backup_info["error"] = str(exc)
+        if code == "backup_failed":
+            backup_info["performed"] = False
+        return h._json({
+            "ok": False, "changed": False,
+            "error": "配置迁移失败：%s" % exc, "code": code,
+            "backup": backup_info,
+        }, 400)
 
 
 def _tune_busy(A) -> bool:
@@ -309,9 +432,11 @@ def post_21_stop(h, path, payload, A):
         for role in pool["models"]:
             port = ports.get(role)
             if not port or not A.health(port):
+                resource_runtime.release_model_load(role)
                 continue
             if A.stop_pool_instance(port):
                 stopped.append(f"{role}:{port}")
+                resource_runtime.release_model_load(role)
             else:
                 failed.append(f"{role}:{port}")
         text = ("已停止 " + str(len(stopped)) + " 个实例：" + "、".join(stopped)) \
@@ -326,6 +451,8 @@ def post_21_stop(h, path, payload, A):
         done = A.subprocess.run(command, capture_output=True, timeout=90,
                               creationflags=A.CREATE_NO_WINDOW)
         text = (A.decode_bytes(done.stdout) + A.decode_bytes(done.stderr)).strip()
+        if done.returncode == 0:
+            resource_runtime.release_model_load()
         return h._json({"ok": done.returncode == 0, "output": text,
                            "code": done.returncode})
     except Exception as exc:  # noqa: BLE001
@@ -350,15 +477,19 @@ def _stop_all_servers(A) -> dict:
         for role in pool["models"]:
             port = ports.get(role)
             if not port or not A.health(port):
+                resource_runtime.release_model_load(role)
                 continue
             if A.stop_pool_instance(port):
                 stopped.append(f"{role}:{port}")
+                resource_runtime.release_model_load(role)
             else:
                 failed.append(f"{role}:{port}")
         return {"stopped": stopped, "failed": failed}
     try:
         done = A.subprocess.run(A.control_cmd("stop"), capture_output=True, timeout=90,
                                 creationflags=A.CREATE_NO_WINDOW)
+        if done.returncode == 0:
+            resource_runtime.release_model_load()
         return {"stopped": [], "failed": [] if done.returncode == 0 else ["single"]}
     except Exception:  # noqa: BLE001
         return {"stopped": [], "failed": ["single"]}
@@ -454,6 +585,7 @@ ROUTES = {
     "/api/recommend": post_16_recommend,
     "/api/trust": post_17_trust,
     "/api/trust/preview": post_17b_trust_preview,
+    "/api/config/migrate": post_17c_config_migrate,
     "/api/recommend/apply": post_18_recommend_apply,
     "/api/tune/start": post_18b_tune_start,
     "/api/tune/cancel": post_18c_tune_cancel,

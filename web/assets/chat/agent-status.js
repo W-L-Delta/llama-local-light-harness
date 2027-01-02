@@ -6,6 +6,11 @@
     if (kind === "prepare") return I18N.t("正在准备请求…");
     if (kind === "context") return I18N.t("正在处理上下文（Prefill）…");
     if (kind === "tool") return I18N.t("正在调用工具：{name}…", { name: name || "—" });
+    if (kind === "toolQueued") return I18N.t("排队") + " · " + (name || "—");
+    if (kind === "toolWaitingResource") return I18N.t("等待资源：{name}…", { name: name || "—" });
+    if (kind === "toolWaitingApproval") return I18N.t("等待审批：{name}…", { name: name || "—" });
+    if (kind === "toolWaitingUser") return I18N.t("等待操作者回复：{name}…", { name: name || "—" });
+    if (kind === "toolCancelled") return I18N.t("已取消") + " · " + (name || "—");
     if (kind === "continue") return I18N.t("正在继续生成回答…");
     if (kind === "generating") return I18N.t("正在生成回答…");
     return "";

@@ -238,6 +238,67 @@ def to_api_message(message: Mapping[str, Any],
     return {"role": role, "content": parts}
 
 
+KEEP_RECENT_IMAGES = 2
+
+
+def _image_refs(message: Mapping[str, Any], key: str) -> list[str]:
+    raw = message.get(key) or ()
+    if isinstance(raw, str):
+        raw = (raw,)
+    if not isinstance(raw, (list, tuple)):
+        return []
+    return [str(item) for item in raw if str(item or "")]
+
+
+def _slim_old_images(messages: Sequence[Mapping[str, Any]], *, keep: int,
+                     lang: str) -> list[Mapping[str, Any]]:
+    """历史里只保留最近 keep 张图；更早的换成文本占位（不改落库）。
+
+    新格式按 attachment_ids 计数（images 只是页面展示引用）；旧格式没有附件 id 时才按
+    images 计数。被省略的消息会同步清掉 images 展示引用，避免 attachment_ids 清空后
+    to_api_message 回退读取旧 images 把已省略的图重新发进请求。
+    """
+    image_rows: list[tuple[int, str, str]] = []
+    for idx, message in enumerate(messages):
+        ids = _image_refs(message, "attachment_ids")
+        if ids:
+            image_rows.extend((idx, "attachment_ids", ident) for ident in ids)
+        else:
+            image_rows.extend((idx, "images", url)
+                              for url in _image_refs(message, "images"))
+    keep_count = max(0, int(keep))
+    if len(image_rows) <= keep_count:
+        return list(messages)
+    split = len(image_rows) - keep_count
+    grouped: dict[int, list[tuple[int, str, str]]] = {}
+    for pos, (idx, kind, value) in enumerate(image_rows):
+        grouped.setdefault(idx, []).append((pos, kind, value))
+    en = is_en_lang(lang)
+    out: list[Mapping[str, Any]] = []
+    for idx, message in enumerate(messages):
+        items = grouped.get(idx) or []
+        omitted = [(kind, value) for pos, kind, value in items if pos < split]
+        if not omitted:
+            out.append(message)
+            continue
+        clone = dict(message)
+        kept_ids = [value for pos, kind, value in items
+                    if kind == "attachment_ids" and pos >= split]
+        kept_urls = [value for pos, kind, value in items
+                     if kind == "images" and pos >= split]
+        if any(kind == "attachment_ids" for _pos, kind, _value in items):
+            clone["attachment_ids"] = kept_ids
+            clone["images"] = []
+        else:
+            clone["images"] = kept_urls
+        note = "\n".join(
+            ("[Image omitted: attachment %s]" % value) if en else
+            ("【图片已省略：附件 %s】" % value) for _kind, value in omitted)
+        clone["content"] = (str(clone.get("content") or "") + "\n" + note).strip()
+        out.append(clone)
+    return out
+
+
 def ctx_cut(messages: Sequence[Any], summary_up_to: int) -> int:
     """裁剪点：把会话里记的 `summaryUpTo` 夹回 `[0, len]`（坏数据不会让请求变成空历史）。"""
     total = len(messages)
@@ -258,6 +319,7 @@ def assemble(
     turn_msgs: Sequence[Mapping[str, Any]] = (),
     image_resolver: Any = None,
     lang: str = "zh",
+    keep_images: int = KEEP_RECENT_IMAGES,
 ) -> list[dict[str, Any]]:
     """拼出最终请求的 `messages`。
 
@@ -276,7 +338,10 @@ def assemble(
     if sys_content:
         out.append({"role": "system", "content": sys_content})
     cut = ctx_cut(history, summary_up_to)
-    out.extend(to_api_message(m, image_resolver, lang=lang) for m in history[cut:])
+    tail = list(history[cut:])
+    if image_resolver is not None:
+        tail = _slim_old_images(tail, keep=keep_images, lang=lang)
+    out.extend(to_api_message(m, image_resolver, lang=lang) for m in tail)
     out.extend(dict(m) for m in turn_msgs)
     return out
 
@@ -338,7 +403,8 @@ def attach_files(content: str, files: Sequence[Mapping[str, Any]], lang: str = "
 
 
 def permission_signature(perm: str, tool_names: Sequence[str], *,
-                         trust: str = "", ask: str = "", limits: Mapping[str, Any] | None = None) -> str:
+                         trust: str = "", ask: str = "", limits: Mapping[str, Any] | None = None,
+                         versions: Mapping[str, Any] | None = None) -> str:
     """「权限 + 工具名单」的会话签名（工具名排序，键序固定）。
 
     只传 `perm` / `tool_names` 时输出与迁移前（`tools.js:22`）逐字一致，`notices.json`
@@ -359,6 +425,8 @@ def permission_signature(perm: str, tool_names: Sequence[str], *,
             except (TypeError, ValueError):
                 normalized[str(key)] = str(limits[key])
         payload["limits"] = normalized
+    if versions:
+        payload["versions"] = {str(k): str(v) for k, v in sorted(versions.items(), key=str)}
     return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
 
 

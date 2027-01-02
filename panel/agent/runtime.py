@@ -16,6 +16,7 @@ from dataclasses import replace
 from typing import Any, Mapping, Sequence
 
 from agent import prompt as prompt_mod
+from agent import orchestration_tools
 from agent import view as view_mod
 from agent.executor import Executor
 from agent.prompt import PromptInput
@@ -32,12 +33,21 @@ def tools_signature(view: SessionView, *, perm: str = "",
     `perm` / `tools` 可覆盖：CLI 无头运行会把上限夹到 read，签名必须反映**模型真正
     收到的那套工具**，不能拿会话的原始档位糊弄。
     """
+    versions: dict[str, str] = {}
+    try:
+        import tools as local_tools
+        from core import source_runtime
+        versions = {"catalog": str(local_tools.CATALOG_VERSION)}
+        versions.update(source_runtime.source_versions())
+    except Exception:  # noqa: BLE001 - 版本读取失败不阻断签名基础字段
+        pass
     return prompt_mod.permission_signature(
         str(perm or view.effective_perm or "off"),
         tuple(tools) if tools is not None else tuple(view.tool_names or ()),
         trust=view.trust_level,
         ask=view.trust_ask,
         limits=view.tool_limits,
+        versions=versions,
     )
 
 
@@ -245,17 +255,16 @@ def resolve_view(conv: str = "") -> SessionView:
     except view_mod.ViewError as exc:
         raise RuntimeError_(str(exc)) from exc
     try:
-        return replace(resolved, vision=runtime_vision(resolved))
+        vision = runtime_vision(resolved)
+        _, actual_ctx = runtime_props(resolved)
+        return replace(resolved, vision=vision, actual_ctx=actual_ctx,
+                       ctx_source="props" if actual_ctx else "card")
     except Exception:  # noqa: BLE001 - 能力探测失败时 fail-closed（vision=False）
         return resolved
 
 
-def runtime_vision(view: SessionView) -> bool:
-    """当前实际服务的模型实例是否具备视觉输入能力。
-
-    以目标实例（常驻池按卡路由）的 `/props.modalities.vision` 为准，不拿静态卡片
-    `vision=true` 或模型名猜；服务未起、加载中、旧版无字段、模板不支持工具调用都按 False。
-    """
+def _runtime_props(view: SessionView) -> Mapping[str, Any]:
+    """取当前卡实际实例的 `/props`；读不到返回空 dict。"""
     try:
         from urllib.parse import urlparse
         from core import llama_props
@@ -273,23 +282,48 @@ def runtime_vision(view: SessionView) -> bool:
                 if candidate and health(candidate):
                     port = int(candidate)
                 else:
-                    return False
+                    return {}
         except Exception:  # noqa: BLE001 - 读不到池配置时不凭池猜测
-            return False
+            return {}
         if not port:
             port = urlparse(server_base_for(view)).port
         if not port:
-            return False
-        props = llama_props.props(int(port))
+            return {}
+        data = llama_props.props(int(port))
+        return data if isinstance(data, Mapping) else {}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def runtime_props(view: SessionView) -> tuple[bool, int]:
+    """返回 (实际视觉能力, 实际 n_ctx)；读不到或非法字段时 fail-closed。"""
+    props = _runtime_props(view)
+    if not props:
+        return False, 0
+    vision = False
+    try:
         modalities = props.get("modalities") if isinstance(props, dict) else None
-        if not isinstance(modalities, Mapping) or not bool(modalities.get("vision")):
-            return False
+        vision = isinstance(modalities, Mapping) and bool(modalities.get("vision"))
         caps = props.get("chat_template_caps") if isinstance(props, dict) else None
         if isinstance(caps, Mapping) and caps.get("supports_tools") is False:
-            return False
-        return True
+            vision = False
     except Exception:  # noqa: BLE001
-        return False
+        vision = False
+    actual = 0
+    try:
+        dgs = props.get("default_generation_settings")
+        raw = (dgs or {}).get("n_ctx") if isinstance(dgs, Mapping) else None
+        if raw in (None, ""):
+            raw = props.get("n_ctx") or props.get("context_size") or 0
+        actual = int(raw or 0)
+    except (TypeError, ValueError):
+        actual = 0
+    return vision, max(0, actual)
+
+
+def runtime_vision(view: SessionView) -> bool:
+    """当前实际服务的模型实例是否具备视觉输入能力（兼容旧调用）。"""
+    return bool(runtime_props(view)[0])
 
 
 # ---------------------------------------------------------------- prompt
@@ -346,6 +380,11 @@ def tools_schema(view: SessionView, lang: str = "zh", level: str = "", *,
         import tools as local_tools
 
         schema = local_tools.tools_for(level, lang) or []
+        try:
+            from core import source_runtime
+            schema = list(schema) + source_runtime.openai_tools(lang=lang, level=level)
+        except Exception:  # noqa: BLE001 - 动态来源读取失败不影响内置工具
+            pass
         allowed = set(view.tool_names or ())
         # 始终应用交集：空的自定义工具清单必须得到「没有工具」，不能 fail-open。
         schema = [t for t in schema
@@ -357,13 +396,16 @@ def tools_schema(view: SessionView, lang: str = "zh", level: str = "", *,
             # 配置/档位里的 view_image 始终可见可改；实际下发要等运行时探测到视觉。
             schema = [t for t in schema
                       if str(((t.get("function") or {}).get("name")) or "") != "view_image"]
-        return schema or None
+        return orchestration_tools.with_internal_tools(view, schema or None, lang)
     except Exception:  # noqa: BLE001 - 取不到就不带工具，而不是崩
         return None
 
 
 def ctx_limit(view: SessionView) -> int:
-    """这张卡的上下文窗口大小（摘要触发用它当分母）。读不到就返回 0 = 不自动摘要。"""
+    """当前实际 n_ctx 优先，读不到再用卡片 ctx；都没有返回 0。"""
+    actual = int(getattr(view, "actual_ctx", 0) or 0)
+    if actual > 0:
+        return actual
     try:
         from config import parse_conf
         from modelcards import build_models

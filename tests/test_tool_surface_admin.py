@@ -204,7 +204,7 @@ class SurfaceUiStaticTest(unittest.TestCase):
     def test_ui_has_surface_panel_and_script_order(self):
         for ident in ("toolSurfaceBox", "legacyTierBox", "tsSource", "tsMode",
                       "tsTier", "tsCustomTools", "tsMcpTools", "tsPreview",
-                      "tsSave", "tsLegacyNote", "tsTrustInfo"):
+                      "tsSave", "tsHelp", "tsBudgetHelp"):
             self.assertIn('id="%s"' % ident, self.ui)
         self.assertIn('/ui-assets/ui/tool-surface.js', self.ui)
         self.assertLess(self.ui.index('/ui-assets/ui/tool-surface.js'),
@@ -220,7 +220,7 @@ class SurfaceUiStaticTest(unittest.TestCase):
 
     def test_i18n_entries_exist(self):
         en = (ROOT / "panel" / "assets" / "ui" / "i18n-en-console.js").read_text(encoding="utf-8")
-        for key in ("五维工具面", "保存五维设置", "将解析为 {n} 个工具：{names}",
+        for key in ("五维工具面", "保存工具设置", "将解析为 {n} 个工具：{names}",
                     "五维工具设置已保存", "T1 谨慎", "T4 充裕"):
             self.assertIn('"%s"' % key, en)
         self.assertIn("tsMaxActiveMs", self.ui)
@@ -257,8 +257,6 @@ class NewCardSurfaceApiTest(unittest.TestCase):
         class A:
             ROLE_KEY_RE = re.compile(r"^[a-z0-9_]{2,32}$")
             RESERVED_SECTIONS = set()
-            TRUST_LEVELS = ("conservative", "standard", "lenient", "custom")
-            TRUST_ASK_MODES = ("always", "kind", "risk", "never")
             os = os
             ROOT = tmp
             as_int = staticmethod(models.as_int)
@@ -267,7 +265,8 @@ class NewCardSurfaceApiTest(unittest.TestCase):
             resolve_path = staticmethod(lambda rel: Path(rel))
             split_of = staticmethod(models.split_of)
             trust_from_file = staticmethod(
-                lambda rel: {"level": "standard", "tools_tier": "tier2"})
+                lambda rel: {"level": "t2", "label": "T2 基础",
+                             "tools_tier": "tier2", "max_rounds": 24})
             backup_conf = staticmethod(lambda: None)
             update_conf = staticmethod(lambda upd: updates.append(upd))
             log = staticmethod(lambda msg: logs.append(msg))
