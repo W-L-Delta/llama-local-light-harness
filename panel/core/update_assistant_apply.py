@@ -93,6 +93,13 @@ def pid_alive(pid: int) -> bool:
             return _pid_alive_windows(value)
         except Exception:  # noqa: BLE001 - 查询失败时按已退出处理，交给后续校验兜底
             return False
+    if os.path.isdir("/proc"):
+        try:
+            stat_text = Path(f"/proc/{value}/stat").read_text(encoding="utf-8")
+            if stat_text.rsplit(")", 1)[1].strip().startswith("Z"):
+                return False
+        except (OSError, IndexError):
+            pass
     try:
         os.kill(value, 0)
     except ProcessLookupError:

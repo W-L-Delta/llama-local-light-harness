@@ -359,6 +359,7 @@ class StageAndRollbackTests(TlhUpdateCase):
         external = self.tmp / "external-tlh"
         (external / "bin").mkdir(parents=True)
         (external / "bin" / "tlh.exe").write_bytes(b"external-exe")
+        (external / "bin" / "tlh.exe").chmod(0o755)
         (external / "panel").mkdir()
         (external / "panel" / "app.py").write_bytes(b"external-app")
         result = self.assistant.stage("2.0.0", LINK_VARIANT, path=str(external))

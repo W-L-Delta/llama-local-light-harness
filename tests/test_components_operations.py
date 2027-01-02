@@ -130,7 +130,7 @@ class OperationTests(ComponentCase):
         first = mgr.rollback(ID)
         self.assertEqual((first.version, first.variant), ("1.0.0", WIN))
         self.assertEqual(first.command[0], str(
-            self.root / ID / "versions" / "1.0.0" / WIN / "bin" / "tool.exe"))
+            (self.root / ID / "versions" / "1.0.0" / WIN / "bin" / "tool.exe").resolve()))
         self.assertEqual(first.previous.as_dict(), {"version": "2.0.0", "variant": WIN})
         self.assertEqual(mgr.resolve(ID).version, "1.0.0")
         state = mgr.snapshot(ID)["components"][ID]
@@ -212,6 +212,7 @@ class OperationTests(ComponentCase):
         external.mkdir()
         tool = external / "tool.exe"
         tool.write_bytes(b"MZ external")
+        tool.chmod(0o755)
         link_index = {"schemaVersion": 1, "components": [{
             "id": ID, "versions": [{"version": "1.0.0", "variants": {
                 "win-x64-cpu": {"installType": "link-only", "entry": "tool.exe",
@@ -244,6 +245,7 @@ class OperationTests(ComponentCase):
             mgr.resolve(ID)
         single = self.tmp / "single-tool.exe"
         single.write_bytes(b"MZ single")
+        single.chmod(0o755)
         single_sha = sha256_bytes(single.read_bytes())
         file_index = {"schemaVersion": 1, "components": [{
             "id": ID, "versions": [{"version": "1.0.0", "variants": {

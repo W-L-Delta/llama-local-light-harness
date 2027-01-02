@@ -263,7 +263,7 @@ class UpdateE2ECase(unittest.TestCase):
         launcher_rel = self.launcher_relative()
         old_files = [entry, "panel/app.py"]
         old_entries = {entry: b"old-entry", "panel/app.py": b"old-app"}
-        old_archive = self.make_archive("tlh-1.0.0.zip", old_entries)
+        old_archive = self.make_archive("tlh-1.0.0.zip", old_entries, runnable=(entry,))
         new_files = [entry, "panel/app.py", "web/index.html"]
         new_entries = {
             entry: b"new-entry", "panel/app.py": b"new-app", "web/index.html": b"new-web",
@@ -272,7 +272,7 @@ class UpdateE2ECase(unittest.TestCase):
         if with_pyproject:
             new_files.append("pyproject.toml")
             new_entries["pyproject.toml"] = b'[project]\nname = "TLH"\nversion = "1.1.0"\n'
-        new_archive = self.make_archive("tlh-1.1.0.zip", new_entries)
+        new_archive = self.make_archive("tlh-1.1.0.zip", new_entries, runnable=(entry,))
         old_spec = self.spec_for(old_archive, entry=entry, files=old_files)
         new_spec = self.spec_for(
             new_archive, entry=entry, files=new_files,

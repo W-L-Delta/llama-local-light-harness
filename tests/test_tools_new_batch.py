@@ -306,7 +306,7 @@ class ApprovalBatchTest(unittest.TestCase):
     def test_outside_copy_file_asks_every_time_even_with_grant(self):
         with tempfile.TemporaryDirectory() as raw:
             ws = Path(raw)
-            outside = str(Path(raw).parent / (ws.name + "-out.bin"))
+            outside = str((Path(raw).parent / (ws.name + "-out.bin")).resolve())
             verdict = approval.check("c1", "copy_file",
                                      {"source": "a.bin", "destination": outside},
                                      "full", "t4", raw)

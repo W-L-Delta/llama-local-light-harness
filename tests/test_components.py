@@ -141,7 +141,7 @@ class InstallFlowTests(ComponentCase):
         self.assertTrue(result.switched)
         self.assertTrue(result.verified)
         self.assertFalse(result.reused)
-        version_dir = self.root / ID / "versions" / "1.0.0" / WIN
+        version_dir = (self.root / ID / "versions" / "1.0.0" / WIN).resolve()
         self.assertEqual(Path(result.path), version_dir)
         self.assertEqual(Path(result.entry), version_dir / "bin" / "tool.exe")
         with self.subTest("resolve"):
