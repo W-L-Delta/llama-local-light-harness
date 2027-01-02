@@ -19,6 +19,7 @@ from api import post_p0_assets as assets  # noqa: E402
 from core.component_errors import DownloadTooLarge  # noqa: E402
 from core.component_model import detect_platform  # noqa: E402
 from core.custom_tools import CustomToolStore  # noqa: E402
+from core.custom_tools_schema import CustomToolError  # noqa: E402
 
 
 class FakeHandler:
@@ -291,6 +292,15 @@ class ToolRouteCase(unittest.TestCase):
         })
         self.assertEqual(status, 409, body)
         self.assertEqual(body["code"], "name_locked")
+
+    def test_locked_store_returns_409(self):
+        with mock.patch.object(assets, "_tool_store") as store:
+            store.return_value.update.side_effect = CustomToolError(
+                "工具存储被另一个进程占用", field="path", code="tool_locked")
+            status, body = self.call(assets.post_p0_tools_update,
+                                     {"name": "custom_hello", "description": "x"})
+        self.assertEqual(status, 409, body)
+        self.assertEqual(body["code"], "tool_locked")
 
     def test_set_enabled_disables_tool(self):
         self.create_tool()

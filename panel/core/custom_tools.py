@@ -11,7 +11,7 @@
 - 只认 ``custom_<slug>`` 强命名空间，不能覆盖内置工具；外部包升级不会写这个数据目录。
 - 坏 manifest / 坏 tool.py 只跳过该工具并记录可读错误，不影响其它工具与面板。
 - 目录、``tool.json``、``tool.py`` 均拒绝符号链接/Windows 联接；写入与删除前再次校验边界。
-- 同一数据根的写操作由可重入锁串行化；manifest 与脚本都用同目录临时文件 + 原子替换保存。
+- 同一数据根的操作由可重入锁串行化（进程内 RLock + 跨进程锁文件，等待超时报 tool_locked）；manifest 与脚本都用同目录临时文件 + 原子替换保存。
 - 版本号/更新时间由引擎维护：任何实际改动（含仅改代码）都会递增 version 并刷新 updated_at。
 - 扫描每次读盘（不缓存），所以手工编辑 ``tool.json`` / ``tool.py`` 后立即生效。
 
@@ -91,9 +91,9 @@ def _candidate_relation_errors(records: list[dict[str, Any]],
 class CustomToolStore:
     """自定义工具数据目录的存储与校验入口；``root`` 为空时用默认数据目录。"""
 
-    def __init__(self, root: str | Path | None = None):
+    def __init__(self, root: str | Path | None = None, *, lock_timeout: float | None = None):
         self._injected = Path(root) if root is not None else None
-        self._lock = _lock_for(self._root_path())
+        self._lock = _lock_for(self._root_path(), lock_timeout)
 
     # ---- 路径与读盘 -------------------------------------------------------
     def _root_path(self) -> Path:
@@ -399,16 +399,16 @@ class CustomToolStore:
             manifest, dir_slug=slug, reserved=_reserved_names(),
             known_names=self._custom_tool_names() | {name})
         code_text = _validate_code(code)
+        root = self._root_path()
+        try:
+            root.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            raise CustomToolError(
+                f"无法创建自定义工具目录：{exc}", field="path", code="io_error") from None
+        if not root.is_dir():
+            raise CustomToolError(
+                f"自定义工具根路径不是目录：{root}", field="path", code="io_error")
         with self._lock:
-            root = self._root_path()
-            try:
-                root.mkdir(parents=True, exist_ok=True)
-            except OSError as exc:
-                raise CustomToolError(
-                    f"无法创建自定义工具目录：{exc}", field="path", code="io_error") from None
-            if not root.is_dir():
-                raise CustomToolError(
-                    f"自定义工具根路径不是目录：{root}", field="path", code="io_error")
             target = root / slug
             if _is_link_like(target) or target.exists():
                 raise CustomToolError(

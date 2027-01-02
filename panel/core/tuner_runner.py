@@ -8,7 +8,7 @@ import threading
 import time
 
 from config import parse_conf
-from core import tuner_cache
+from core import resource_runtime, tuner_cache
 from core.llama_bin import server_info
 from core.panelhwinfo import decode_bytes
 from core.panelpaths import CREATE_NO_WINDOW, IS_WIN, ROOT, log as panel_log
@@ -178,6 +178,7 @@ class Tuner:
         hw = {}
         keepalive = None
         stopped: list[tuple[str, str]] = []
+        tuning_lease = None
         try:
             meta = gguf_meta(str(info.get("path") or ""))
             hw = hardware_snapshot(exclude_role=role)
@@ -214,6 +215,18 @@ class Tuner:
                 self._set(phase="暂停当前服务")
                 stopped = self._stop_running(values)
                 self._log(f"已暂时停止 {len(stopped)} 个运行中的 llama-server")
+                self._release_stopped_loads(stopped)
+
+            self._set(phase="模型加载资源准入")
+            try:
+                tuning_lease = resource_runtime.acquire_model_load(
+                    role, values=values, info=info, owner="background", slot="tune")
+            except Exception as exc:  # noqa: BLE001 - 准入失败必须让精调明确失败
+                raise TuneError("模型加载资源准入未通过：" + str(exc)) from exc
+            if tuning_lease is None:
+                self._log("模型估算信息不足，跳过加载字节准入")
+            else:
+                self._log("精调期间已持有模型加载租约")
 
             deadline = time.time() + opts["minutes"] * 60.0
             session = _ProbeSession(role, values, info, meta, hw, specs,
@@ -323,10 +336,13 @@ class Tuner:
         finally:
             self._session = None
             self._cancel.clear()
+            if tuning_lease is not None:
+                tuning_lease.release()
+                tuning_lease = None
             if opts.get("stop_service"):
                 try:
                     self._set(phase="恢复服务")
-                    self._restore_running(stopped)
+                    self._restore_running(stopped, values, fallback_role=role)
                 except Exception as exc:  # noqa: BLE001
                     self._log("恢复 llama-server 失败：" + str(exc))
             if keepalive and keepalive.get("was_on") and keepalive.get("changed"):
@@ -374,15 +390,55 @@ class Tuner:
                 raise TuneError("停不掉当前 llama-server（端口 %s 仍被占用）" % port)
         return stopped
 
-    def _restore_running(self, stopped: list[tuple[str, str]]) -> None:
+    @staticmethod
+    def _release_stopped_loads(stopped: list[tuple[str, str]]) -> None:
+        if not stopped:
+            return
+        if any(kind == "pool" for kind, _ in stopped):
+            for kind, role in stopped:
+                if kind == "pool":
+                    resource_runtime.release_model_load(role)
+        else:
+            resource_runtime.release_model_load()
+
+    @staticmethod
+    def _active_role(values: dict) -> str:
+        try:
+            return str((values.get("models") or {}).get("active") or "").strip().lower()
+        except Exception:  # noqa: BLE001 - 配置形状异常时由调用方回退
+            return ""
+
+    def _restore_running(self, stopped: list[tuple[str, str]], values: dict | None = None,
+                         fallback_role: str = "") -> None:
         for kind, role in stopped:
+            target = role if kind == "pool" else (self._active_role(values or {}) or fallback_role)
+            lease = None
+            if target:
+                try:
+                    lease = resource_runtime.acquire_model_load(
+                        target, values=values or {}, owner="continuation")
+                except Exception as exc:  # noqa: BLE001 - 资源不足时不启动并明确告警
+                    self._log(f"恢复 {target} 被模型加载资源准入阻止：{exc}")
+                    continue
+                if lease is not None:
+                    resource_runtime.remember_model_load(target, lease)
             if kind == "pool":
                 cmd = pool_instance_cmd(role, "start")
-                self._run_cmd(cmd, 300)
+                try:
+                    self._run_cmd(cmd, 300)
+                except Exception:
+                    if lease is not None:
+                        resource_runtime.release_model_load(target)
+                    raise
                 self._log(f"已启动常驻实例 {role}")
             else:
                 cmd = control_cmd("start")
-                self._run_cmd(cmd, 360)
+                try:
+                    self._run_cmd(cmd, 360)
+                except Exception:
+                    if lease is not None:
+                        resource_runtime.release_model_load(target)
+                    raise
                 self._log("已恢复单实例 llama-server")
 
     def _run_cmd(self, cmd: list[str], timeout: float) -> None:

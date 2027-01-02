@@ -41,9 +41,11 @@ import subprocess
 import time
 
 from core import background_jobs
+from core import resource_runtime
 from core import tool_envelope
 from core.fetch import web_fetch
 from core.platform import IS_WIN
+from core.resource_governor import ResourceGovernorError
 from core.search import clear_search_cache, engine_status, web_search  # noqa: F401
 from core.webconf import WEB, set_web_config  # noqa: F401
 
@@ -214,10 +216,12 @@ def run(name: str, args: dict, level: str, workspace: str, web_ok: bool | None =
         if handler is None:
             return _finalize_result(_err(name, f"未实现：{name}"), requested, meta_name,
                                     args_map, workspace, before, _elapsed_ms(t0), kind)
-        if callable(should_stop) and name in ("run_command", "run_python", "run_tests", "watch"):
-            result = handler(args, workspace, level, web_ok, should_stop=should_stop)
-        else:
-            result = handler(args, workspace, level, web_ok)
+        with resource_runtime.tool_gate(requested, args=args_map, workspace=workspace,
+                                        level=level):
+            if callable(should_stop) and name in ("run_command", "run_python", "run_tests", "watch"):
+                result = handler(args, workspace, level, web_ok, should_stop=should_stop)
+            else:
+                result = handler(args, workspace, level, web_ok)
         if isinstance(result, dict):
             # 保持旧 dict 身份与字段（todo/后台/看图），就地补 changed/effect_hash/meta。
             return _finalize_result(result, requested, meta_name, args_map, workspace,
@@ -226,6 +230,11 @@ def run(name: str, args: dict, level: str, workspace: str, web_ok: bool | None =
                "elapsed": round(time.time() - t0, 2)}
         return _finalize_result(out, requested, meta_name, args_map, workspace, before,
                                 _elapsed_ms(t0), kind, truncated=len(result) > MAX_OUTPUT)
+    except ResourceGovernorError as exc:
+        return _finalize_result(
+            _err(name, f"资源准入未通过，工具未执行：{exc}",
+                 "稍后重试；若持续失败，请在控制台查看资源治理状态"),
+            requested, meta_name, args_map, workspace, before, _elapsed_ms(t0), kind)
     except PermissionError as exc:
         return _finalize_result(
             _err(name, str(exc), "路径越界：工作区外的路径需要 full 权限，或改用工作区内的相对路径"),

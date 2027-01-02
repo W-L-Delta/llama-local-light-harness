@@ -26,14 +26,14 @@
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
-import secrets
 import threading
 import time
 from pathlib import Path
+
+from core import approval_tickets as _ticket_store
 
 import tools as local_tools
 from core import auditlog, shellguard
@@ -42,6 +42,8 @@ from core.paths import is_outside, normalize_raw
 
 STATE_FILE = DATA_DIR / "approval-state.json"
 AUDIT_FILE = DATA_DIR / "approval.log"
+# 票据持久化默认与 STATE_FILE 同目录；测试可显式覆盖。
+TICKETS_FILE = None
 AUDIT_MAX_BYTES = 4 << 20
 
 TICKET_TTL = 300.0          # 一张票 5 分钟内有效（看参数的时间也要留够）
@@ -382,215 +384,21 @@ def check(conv: str, name: str, args: dict, level: str, role: str,
     return info
 
 # --------------------------------------------------------------------------
-# 一次性票据
+# 一次性票据：实现与持久化在 core/approval_tickets.py；这里保留原有公开名。
 # --------------------------------------------------------------------------
-def _norm_level(value) -> str:
-    return str(value or "").strip().lower()
-
-def _norm_role(value) -> str:
-    return str(value or "").strip().lower()
-
-def _ws_key(value) -> str:
-    """工作区归一化：解析符号链接/相对段，再按平台忽略大小写。
-
-    票据里存的是归一化后的路径；请求侧和消费侧都经过同一个函数，
-    这样 `带不带末尾斜杠`、`大小写`、`..` 之类不会误伤，真正换目录则一定不相等。
-    """
-    raw = str(value or "").strip()
-    if not raw:
-        return ""
-    try:
-        p = os.path.realpath(os.path.expanduser(raw))
-    except (OSError, RuntimeError):
-        p = raw
-    return os.path.normcase(os.path.normpath(p))
-
-def _args_hash(name: str, args: dict, level: str = "", role: str = "",
-               workspace: str = "") -> str:
-    """票据指纹：工具名 + 参数 + 级别 + 模型卡 + 工作区（任何一项变了都不匹配）。"""
-    raw = json.dumps({
-        "name": name,
-        "args": args or {},
-        "level": _norm_level(level),
-        "role": _norm_role(role),
-        "workspace": _ws_key(workspace),
-    }, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    # 只做请求级关联键，不用于安全摘要；显式声明非安全用途以满足 B324。
-    return hashlib.sha1(raw.encode("utf-8"), usedforsecurity=False).hexdigest()
-
-def _prune_tickets() -> None:
-    now = time.time()
-    for tid in [k for k, v in _TICKETS.items() if float(v.get("expires") or 0) <= now]:
-        rec = _TICKETS.pop(tid, None)
-        if rec and rec.get("allow") is None:
-            _audit({"event": "expired", "ticket": tid, "tool": rec.get("name"),
-                    "conv": rec.get("conv")})
-    # 不再「超量就丢最旧」：手上那张票突然失效比「这次申请不到票」更难理解
-    # （审计 S2）。容量由 request() 显式拒绝，旧票保持可用。
-
-def request(conv: str, name: str, args: dict, level: str, role: str,
-            workspace: str, *, force: bool = False, force_reason: str = "") -> dict:
-    """要问人：签发一张一次性票据。不需要问时返回 needs_confirm=False。
-
-    `force=True` 用于「每工具单轮限额超限」这类强制审批（executor.force_confirm）：
-    `check()` 在 never 档 / read 类工具 / kind 档已记住同类时本来会说"不用问"，
-    但超限必须能弹窗，所以 force 场景**跳过 needs_confirm 直接签票**（审计 B-19 后续小 bug）。
-    force 票仍走同一套一次性/绑定/TTL/审计；`ask` 记为 `"force"`，`decide()` 不会把它
-    写进 `asked`（否则一次强制批准会污染同类记忆），`remember` 勾选仍可显式 grant。
-    """
-    conv = str(conv or "").strip()
-    args = args if isinstance(args, dict) else {}
-    if not _valid_id(conv):
-        return {"needs_confirm": False, "error": "缺少会话 id，无法记录审批"}
-    verdict = check(conv, name, args, level, role, workspace)
-    if force:
-        # 保留 check 的 kind/risk/ask_key/outside 等展示/审计信息，只强制要确认；
-        # reason 用调用方给的实际超限原因（如「本轮 write 已调用 2 次（上限 1）…」）。
-        forced_reason = str(force_reason or "").strip() or "本轮调用已超过该工具上限，需要人工确认"
-        verdict = {**verdict, "needs_confirm": True, "forced": True,
-                   "reason": forced_reason, "ask": "force"}
-    elif not verdict["needs_confirm"]:
-        return verdict
-    lvl = _norm_level(level)
-    rl = _norm_role(role)
-    wk = _ws_key(workspace)
-    with _TICKET_LOCK:
-        _prune_tickets()
-        tid = ""
-        now = time.time()
-        full = len(_TICKETS) >= MAX_TICKETS
-        if not full:
-            tid = secrets.token_hex(9)
-            now = time.time()
-            _TICKETS[tid] = {
-                "conv": conv, "name": str(name or ""),
-                "hash": _args_hash(name, args, lvl, rl, wk),
-                "level": lvl, "role": rl, "workspace": wk,
-                # 记录这张票是在哪种询问模式下发起的：decide() 只给 kind 模式的同类记账，
-                # risk/always/force 都不写 asked（否则批准过一次 = 同类/超限永久静默）。
-                "ask": str(verdict.get("ask") or "kind").strip().lower(),
-                "forced": bool(force),
-                "created": now, "expires": now + TICKET_TTL,
-                "allow": None, "ask_key": verdict["ask_key"], "used": False,
-            }
-    if full:
-        # 满了就明确拒绝，并且**不丢旧票**（审计 S2）：丢最旧会让操作者手上的票突然失效
-        _audit({"event": "capacity", "conv": conv, "tool": name})
-        return {**verdict, "ticket": "", "capacity": True,
-                "error": "待审批过多，请稍后重试"}
-    _audit({"event": "asked", "ticket": tid, "conv": conv, "tool": name,
-            "kind": verdict["kind"], "risk": verdict["risk"], "level": level,
-            "role": role, "reason": verdict["reason"], "forced": bool(force)})
-    return {**verdict, "ticket": tid, "expires_at": int(now + TICKET_TTL)}
-
-def wait_decided(ticket: str, timeout: float = TICKET_TTL, step: float = 0.1,
-                 should_stop=None) -> str:
-    """等一张票据被决定（服务端控制面要在事件流里等点按钮）。
-
-    返回：
-    - ``"allow"``   点了允许；
-    - ``"deny"``    点了拒绝；
-    - ``"timeout"`` 过期或超过 ``timeout``；
-    - ``"gone"``    票据早就不在了（已被核销/清理）；
-    - ``"aborted"`` ``should_stop()`` 返回真（取消/连接断开）。
-
-    这里只**等**，不做判定：真正的放行仍然在 `consume()`——票据是「在 A 目录、按 write
-    级别、用这张卡执行」的一次性授权，等到了也不等于可以执行。
-    """
-    tid = str(ticket or "").strip()
-    if not tid:
-        return "gone"
-    deadline = time.time() + max(0.0, float(timeout))
-    while True:
-        with _TICKET_LOCK:
-            rec = _TICKETS.get(tid)
-            if not rec:
-                return "gone"
-            allow = rec.get("allow")
-            expires = float(rec.get("expires") or 0)
-        if allow is True:
-            return "allow"
-        if allow is False:
-            return "deny"
-        now = time.time()
-        if now > expires or now > deadline:
-            return "timeout"
-        if should_stop is not None:
-            try:
-                if should_stop():
-                    return "aborted"
-            except Exception:  # noqa: BLE001 - 回调坏了就当没取消
-                pass
-        time.sleep(max(0.01, float(step)))
-
-def decide(ticket: str, allow: bool, remember: bool = False) -> dict:
-    """回填决定；允许时顺手记录「始终允许」或「同类已问过」。"""
-    tid = str(ticket or "")
-    with _TICKET_LOCK:
-        _prune_tickets()
-        rec = _TICKETS.get(tid)
-        if not rec:
-            return {"ok": False, "allow": False, "error": "审批已失效（过期或已处理），请重新发起"}
-        if rec.get("allow") is not None:
-            return {"ok": False, "allow": False, "error": "这次审批已经决定过了"}
-        rec["allow"] = bool(allow)
-        conv, name, key = rec["conv"], rec["name"], rec.get("ask_key") or ""
-        ask = str(rec.get("ask") or "").strip().lower()
-        forced = bool(rec.get("forced"))
-    if allow and remember:
-        # 只有前端显式勾了「始终允许」才会走到这里：grant 是明示的本会话永久放行
-        grant(conv, name)
-    elif allow and key and ask == "kind" and not forced:
-        # 「同类只问一次」只属于 kind（标准）模式；risk/always/force 不记 asked，
-        # 否则批准过一次高危/超限操作后，同类调用会被静默放行。
-        # force 票（每工具超限）尤其不能写 asked：否则浏览器/脚本批准一次后，
-        # 同工具下一次超限（甚至下一轮）会被误认为「已经问过」而不再弹窗。
-        with _STATE_LOCK:
-            r = _conv_rec(conv, create=True)
-            if key not in r["asked"]:
-                r["asked"].append(key)
-                r["updatedAt"] = round(time.time(), 3)
-                _save_state()
-    _audit({"event": "decided", "ticket": tid, "conv": conv, "tool": name,
-            "allow": bool(allow), "remember": bool(remember), "ask": ask,
-            "forced": forced})
-    return {"ok": True, "allow": bool(allow)}
-
-def consume(ticket: str, conv: str, name: str, args: dict,
-            level: str = "", role: str = "", workspace: str = "") -> str:
-    """核销票据；返回空串表示可以执行，否则返回拒绝原因。
-
-    level / role / workspace 必须和执行时实际使用的值一致：批准的是「在 A 目录、
-    按 write 级别、用这张卡执行」，换了任何一项都算「批准 A 执行 B」，一律拒绝。
-    """
-    tid = str(ticket or "").strip()
-    lvl = _norm_level(level)
-    rl = _norm_role(role)
-    wk = _ws_key(workspace)
-    with _TICKET_LOCK:
-        rec = _TICKETS.get(tid)
-        if not rec:
-            return "没有有效的审批票据（未请求、已过期或已使用），已拒绝执行"
-        if time.time() > float(rec.get("expires") or 0):
-            _TICKETS.pop(tid, None)
-            return "审批已过期，已拒绝执行"
-        if rec.get("allow") is not True:
-            return "操作者没有批准这次操作，已拒绝执行"
-        if str(rec.get("conv") or "") != str(conv or ""):
-            return "审批票据属于别的会话，已拒绝执行"
-        if str(rec.get("name") or "") != str(name or ""):
-            return "审批票据对应的是别的工具，已拒绝执行"
-        if str(rec.get("level") or "") != lvl:
-            return "审批票据对应的是别的权限级别，已拒绝执行"
-        if str(rec.get("role") or "") != rl:
-            return "审批票据对应的是别的模型卡，已拒绝执行"
-        if str(rec.get("workspace") or "") != wk:
-            return "审批票据对应的是别的工作区，已拒绝执行"
-        if rec.get("hash") != _args_hash(name, args or {}, lvl, rl, wk):
-            return "批准之后调用参数被改过，已拒绝执行"
-        _TICKETS.pop(tid, None)
-    _audit({"event": "consumed", "ticket": tid, "conv": conv, "tool": name})
-    return ""
+_norm_level = _ticket_store._norm_level
+_norm_role = _ticket_store._norm_role
+_ws_key = _ticket_store._ws_key
+_args_hash = _ticket_store._args_hash
+_prune_tickets = _ticket_store.prune_tickets
+request = _ticket_store.request
+wait_decided = _ticket_store.wait_decided
+decide = _ticket_store.decide
+consume = _ticket_store.consume
+bind_ticket = _ticket_store.bind_ticket
+invalidate = _ticket_store.invalidate
+invalidate_turn = _ticket_store.invalidate_turn
+ticket_state = _ticket_store.ticket_state
 
 def refuse(conv: str, name: str, reason: str) -> None:
     """执行侧拒绝时记一条，方便事后查「为什么没跑」。"""

@@ -308,8 +308,16 @@ class ResumeTurnCase(unittest.TestCase):
             self.assertEqual(child.plan.max_replans, 1)
             self.assertEqual(child.resume_info["remaining"], ["s2", "s3"])
             self.assertEqual(child.resume_info["completed"], ["s1"])
-            self.assertEqual(child.resume_info["budget_policy"], "fresh_turn_budget")
+            self.assertEqual(child.resume_info["budget_policy"], "shared_parent_budget")
+            self.assertTrue(child.resume_info["budget_shared"])
             self.assertEqual(child.resume_info["parent_budget"], parent_budget)
+            self.assertEqual(child.resume_info["shared_budget"]["remaining"]["rounds"], 19)
+            # 父已用预算与用量并入新回合，新回合消耗继续累加（父 5 轮 + 子 3 轮）。
+            self.assertEqual(child.budget["used"]["rounds"], 8)
+            self.assertEqual(child.budget["used"]["total_tokens"], 542)
+            self.assertGreaterEqual(child.budget["used"]["active_ms"], 100)
+            self.assertEqual(child.usage["rounds"], 8)
+            self.assertEqual(child.usage["total_tokens"], 542)
             self.assertEqual(child.budget["limits"]["max_rounds"], 24)
             parent = store.load("c1", "t_parent")
             self.assertEqual(parent.resumed_by, "t_fix")
@@ -351,6 +359,106 @@ class ResumeTurnCase(unittest.TestCase):
             self.assertIn("上次失败：上次工具超时", child.plan.steps[1].evidence)
             self.assertIn("重试成功", child.plan.steps[1].evidence)
             self.assertEqual(child.status, "done")
+            self.assertEqual(child.resume_info["budget_policy"], "shared_parent_budget")
+            self.assertFalse(child.resume_info["budget_shared"],
+                             "无父预算快照的旧记录回落新回合预算")
+            self.assertEqual(child.budget["used"]["rounds"], 4)
+
+    def test_resume_rejects_exhausted_parent_budget(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = OrchestrationStore(tmp)
+            limits = {"max_rounds": 24, "max_active_ms": 60000, "max_total_tokens": 10000}
+            cases = (("t_rounds", {"rounds": 24, "active_ms": 0, "total_tokens": 0}),
+                     ("t_time", {"rounds": 0, "active_ms": 60000, "total_tokens": 0}),
+                     ("t_tokens", {"rounds": 0, "active_ms": 0, "total_tokens": 10000}))
+            for turn, used in cases:
+                _parent(store, turn=turn, budget={"used": used, "limits": limits})
+            for turn, _used in cases:
+                with self.assertRaises(resume_mod.ResumeError) as ctx:
+                    resume_mod.preview("c1", turn, store=store)
+                self.assertEqual((ctx.exception.code, ctx.exception.status),
+                                 ("budget_exhausted", 409))
+                with self.assertRaises(resume_mod.ResumeError) as ctx:
+                    resume_mod.load_plan(store, "c1", turn, child_turn_id="t_next")
+                self.assertEqual(ctx.exception.code, "budget_exhausted")
+            transport = FakeTransport([_end(text="不应走到模型")])
+            events, executor, _session = run(
+                transport, executor=FakeExecutor([]), session=FakeSession(),
+                view=_view(), tools=TOOLS,
+                limits=_limits(tmp, resume={"parent_turn_id": "t_rounds"}))
+            self.assertEqual(transport.payloads, [])
+            self.assertEqual(executor.calls, [])
+            self.assertEqual(events[-1].finish_reason, "error")
+            self.assertEqual(store.load("c1", "t_rounds").resumed_by, "")
+
+    def test_resume_turn_stops_after_shared_budget_exhausts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = OrchestrationStore(tmp)
+            parent_budget = {"used": {"rounds": 23, "active_ms": 0, "total_tokens": 0},
+                             "limits": {"max_rounds": 24, "max_active_ms": 60000,
+                                        "max_total_tokens": 10000}}
+            _parent(store, budget=parent_budget)
+            update = tool_mod.internal_tool_schema("update_plan")
+            transport = FakeTransport([
+                _end(calls=[call("c1", "update_plan", json.dumps(
+                    {"action": "complete", "step_id": "s2",
+                     "evidence": "预算用尽前完成"}, ensure_ascii=False))]),
+                _end(text="预算用尽，先总结"),
+            ])
+            events, executor, _session = run(
+                transport, executor=FakeExecutor([]), session=FakeSession(),
+                view=_view(), tools=[*TOOLS, update],
+                limits=_limits(tmp, resume={"parent_turn_id": "t_parent"}))
+            self.assertEqual(executor.calls, [])
+            self.assertEqual(len(transport.payloads), 2, "父剩余 1 轮：工具轮后只能无工具收尾")
+            self.assertNotIn("tools", transport.payloads[-1])
+            self.assertEqual([e.type for e in events].count("budget.exhausted"), 1)
+            self.assertEqual(events[-1].finish_reason, "budget_exhausted")
+            self.assertEqual(events[-1].message["content"], "预算用尽，先总结")
+            child = store.latest("c1")
+            self.assertGreaterEqual(child.budget["used"]["rounds"], 24)
+            self.assertLessEqual(len(transport.payloads), 2, "预算耗尽后不得再发起带工具轮次")
+
+    def test_resumed_child_budget_chains_cumulatively_into_next_resume(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = OrchestrationStore(tmp)
+            limits = {"max_rounds": 24, "max_active_ms": 60000, "max_total_tokens": 10000}
+            _parent(store, turn="t_root", resumed_by="t_child",
+                    budget={"used": {"rounds": 5, "active_ms": 100, "total_tokens": 500},
+                            "limits": limits})
+            _parent(store, turn="t_child",
+                    budget={"used": {"rounds": 8, "active_ms": 200, "total_tokens": 542},
+                            "limits": limits},
+                    usage={"rounds": 8, "total_tokens": 542})
+            update = tool_mod.internal_tool_schema("update_plan")
+            scripts = [
+                _end(calls=[call("c1", "update_plan", json.dumps(
+                    {"action": "complete", "step_id": "s2", "evidence": "已完成"},
+                    ensure_ascii=False))]),
+                _end(calls=[call("c2", "update_plan", json.dumps(
+                    {"action": "complete", "step_id": "s3", "evidence": "复核通过"},
+                    ensure_ascii=False))]),
+                _end(text="再次续跑完成"),
+            ]
+            transport = FakeTransport(scripts)
+            events, _executor, _session = run(
+                transport, executor=FakeExecutor([]), session=FakeSession(),
+                view=_view(), tools=[*TOOLS, update],
+                limits=_limits(tmp, resume={"parent_turn_id": "t_child"}))
+            self.assertEqual(events[-1].finish_reason, "stop")
+            child = store.latest("c1")
+            self.assertEqual(child.parent_turn_id, "t_child")
+            self.assertEqual(child.resume_info["parent_budget"]["used"]["rounds"], 8)
+            self.assertEqual(child.resume_info["shared_budget"]["remaining"]["rounds"], 16)
+            self.assertEqual(child.budget["used"]["rounds"], 11)
+            self.assertEqual(child.budget["used"]["total_tokens"], 584)
+            self.assertEqual(child.usage["rounds"], 11)
+            self.assertEqual(child.usage["total_tokens"], 584)
+            self.assertEqual(child.budget["limits"]["max_rounds"], 24)
+            for turn in ("t_root", "t_child"):
+                with self.assertRaises(resume_mod.ResumeError) as ctx:
+                    resume_mod.preview("c1", turn, store=store)
+                self.assertEqual(ctx.exception.code, "already_resumed")
 
     def test_resume_requires_plan_execute_strategy(self):
         with tempfile.TemporaryDirectory() as tmp:

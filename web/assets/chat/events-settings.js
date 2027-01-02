@@ -14,6 +14,7 @@
   let setOpener = null;
   const setClose = () => {
     if (setMask.style.display === "none") return;
+    window.hideTooltip?.(true);
     setMask.style.display = "none";
     resetAppearancePreview();
     const back = setOpener || $("openSettings");

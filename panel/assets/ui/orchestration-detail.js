@@ -85,12 +85,33 @@
   }
 
   function canResume(run) {
-    if (!run || run.strategy !== "plan_execute" || !run.plan) return false;
+    if (!run) return false;
     if (run.abandoned || run.resumed_by) return false;
     if (!RESUME_INTERRUPTED[String(run.status || "").toLowerCase()]) return false;
-    var plan = run.plan;
-    if (String(plan.status || "").toLowerCase() === "cancelled") return false;
-    return remainingOf(run).length > 0;
+    if (budgetExhausted(run)) return false;
+    var strategy = String(run.strategy || "");
+    if (strategy === "plan_execute") {
+      if (!run.plan) return false;
+      if (String(run.plan.status || "").toLowerCase() === "cancelled") return false;
+      return remainingOf(run).length > 0;
+    }
+    if (strategy === "manager_worker") {
+      return Array.isArray(run.workers) && run.workers.length > 0;
+    }
+    return false;
+  }
+
+  function budgetExhausted(run) {
+    var budget = run && run.budget && typeof run.budget === "object" ? run.budget : {};
+    var used = budget.used && typeof budget.used === "object" ? budget.used : {};
+    var limits = budget.limits && typeof budget.limits === "object" ? budget.limits : {};
+    var pairs = [["rounds", "max_rounds"], ["active_ms", "max_active_ms"],
+      ["total_tokens", "max_total_tokens"]];
+    for (var i = 0; i < pairs.length; i++) {
+      var limit = num(limits[pairs[i][1]]);
+      if (limit > 0 && num(used[pairs[i][0]]) >= limit) return true;
+    }
+    return false;
   }
 
   function canAbandon(run) {
@@ -273,7 +294,11 @@
       if (!canResume(run) && run && run.strategy === "plan_execute" && run.plan
           && RESUME_INTERRUPTED[status]
           && String(run.plan.status || "").toLowerCase() !== "cancelled") {
-        out.push('<div class="hint">' + h(t("无剩余步骤")) + '</div>');
+        if (budgetExhausted(run)) {
+          out.push('<div class="hint">' + h(t("预算已耗尽，不能续跑")) + '</div>');
+        } else {
+          out.push('<div class="hint">' + h(t("无剩余步骤")) + '</div>');
+        }
       }
       return out.join("");
     }
@@ -303,6 +328,13 @@
     }
     if (Array.isArray(info.repaired_calls) && info.repaired_calls.length) {
       out.push('<div class="hint">' + h(t("已补中断回执：{calls}", { calls: info.repaired_calls.join("、") })) + '</div>');
+    }
+    if (info.budget_policy === "shared_parent_budget") {
+      var parentBudget = info.parent_budget && typeof info.parent_budget === "object" ? info.parent_budget : {};
+      var parentUsed = parentBudget.used && typeof parentBudget.used === "object" ? parentBudget.used : {};
+      out.push('<div class="hint">' + h(t("预算与父运行共享：已计入父运行已用 {rounds} 轮 / {tokens} token", {
+        rounds: String(num(parentUsed.rounds)), tokens: String(num(parentUsed.total_tokens)),
+      })) + '</div>');
     }
     out.push(runActionsHtml(item));
     out.push(planHtml(item.plan));
@@ -386,7 +418,7 @@
       return String((step && step.id) || "") + " " + String((step && step.title) || "");
     }).join("；") || "—";
     if (action === "resume") {
-      return t("从剩余步骤续跑该计划？\n\n回合：{turn}\n目标：{goal}\n剩余步骤：{steps}\n\n续跑会新建一个回合，只执行剩余步骤，不重放已完成步骤，也不会自动执行任何工具；审批仍在聊天页逐个确认。", {
+      return t("从剩余步骤续跑该计划？\n\n回合：{turn}\n目标：{goal}\n剩余步骤：{steps}\n\n续跑会新建一个回合，只执行剩余步骤，不重放已完成步骤，也不会自动执行任何工具；续跑与父运行共享预算，已用预算会继续累加，预算耗尽时不能续跑；审批仍在聊天页逐个确认。", {
         turn: String((run && run.turn_id) || ""), goal: goal, steps: remaining,
       });
     }

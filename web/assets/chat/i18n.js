@@ -53,6 +53,7 @@ I18N.register({
   "关闭": "Close",
   "保存": "Save",
   "取消": "Cancel",
+  "说明": "Help",
   "删除": "Delete",
   "重命名": "Rename",
   "重命名工作区": "Rename workspace",

@@ -42,9 +42,9 @@ def post_orchestration_resume(h, path, payload, A):
         view = runtime.resolve_view(conv)
     except runtime.RuntimeError_ as exc:
         return h._error(str(exc), 400)
-    if view.orchestration != "plan_execute":
+    if view.orchestration not in ("plan_execute", "manager_worker"):
         return h._json({"ok": False, "code": "strategy_mismatch",
-                        "error": "续跑需要模型卡编排策略为「计划-执行」；当前为 "
+                        "error": "续跑需要模型卡编排策略为「计划-执行」或「主从协作」；当前为 "
                                  + str(view.orchestration)}, 409)
     if agent_runs.active_for(conv) is not None:
         return h._json({"ok": False, "code": "turn_busy",
@@ -53,6 +53,10 @@ def post_orchestration_resume(h, path, payload, A):
         preview = resume_mod.preview(conv, turn_id)
     except resume_mod.ResumeError as exc:
         return h._json({"ok": False, "error": str(exc), "code": exc.code}, exc.status)
+    if str(preview.get("strategy") or "") != str(view.orchestration):
+        return h._json({"ok": False, "code": "strategy_mismatch",
+                        "error": "当前模型卡编排策略与父运行不一致：父运行 "
+                                 + str(preview.get("strategy") or "")}, 409)
 
     from . import agent as agent_api
     from agent.cancel import CancelSignal
@@ -83,7 +87,8 @@ def post_orchestration_resume(h, path, payload, A):
             return h._json({"ok": False, "error": str(exc), "code": exc.code}, exc.status)
         ctx["limits"] = {"resume": {
             "parent_turn_id": turn_id, "plan_id": preview["plan_id"],
-            "repaired_calls": applied["repaired_calls"]}}
+            "repaired_calls": applied["repaired_calls"],
+            "budget_policy": preview.get("budget_policy", "")}}
         if applied["repaired_calls"]:
             # 回执是在 _prepare 之后补的：刷新内存历史，避免新回合把悬空调用再发给模型。
             try:
@@ -129,8 +134,11 @@ def post_orchestration_resume(h, path, payload, A):
         return h._json({"ok": False, "code": "agent_internal", "error": detail}, 500)
     return h._json({
         "ok": True, "conv": conv, "turn_id": job.turn_id, "parent_turn_id": turn_id,
+        "strategy": preview.get("strategy", ""),
         "plan_id": preview["plan_id"], "remaining": list(preview["remaining"]),
         "repaired_calls": list(applied["repaired_calls"]),
+        "budget_policy": preview.get("budget_policy", ""),
+        "budget_remaining": dict((preview.get("shared_budget") or {}).get("remaining") or {}),
         "stream": "/api/agent/attach",
     }, 202)
 
