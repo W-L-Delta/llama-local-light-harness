@@ -1,0 +1,9 @@
+/* 聊天设置弹窗：恢复 560px 原宽 + 四标签页；只允许活动标签内部滚动。 */
+#settingsMask .settings-dlg { width: min(560px, 100%); max-width: 100%; max-height: 86vh; border-radius: 12px; }
+#settingsMask.set-tabs-ready .settings-dlg .dlg-b { display: flex; flex-direction: column; overflow: hidden; }
+#settingsMask .set-tabs { display: flex; flex: 0 0 auto; gap: 6px; margin-bottom: 10px; }
+#settingsMask .set-tab { flex: 1; min-width: 0; padding: 7px 6px; border: 1px solid var(--line); border-radius: 9px; background: var(--field); color: var(--dim); font-size: 12px; cursor: pointer; }
+#settingsMask .set-tab.is-active { border-color: var(--accent); color: var(--text); background: var(--accent-faint); }
+#settingsMask.set-tabs-ready .set-grid { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+#settingsMask.set-tabs-ready .set-mod { display: none; flex: 1; min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+#settingsMask.set-tabs-ready .set-mod.is-active { display: block; }

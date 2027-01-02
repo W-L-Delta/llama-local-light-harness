@@ -237,12 +237,6 @@ main { --tlh-chat-width: 860px; }
 .ask-card textarea:disabled { opacity: .58; cursor: default; }
 .ask-card textarea::placeholder { color: var(--theme-dim2); }
 
-/* ---- 设置弹窗四栏布局（个性化 / 文件选取 / 显示设置 / harness 设置）---- */
-#settingsMask .settings-dlg { width: min(1420px, 100%); max-width: 100%; max-height: 92vh; border-radius: 18px; }
-#settingsMask .settings-dlg .dlg-h { padding: 15px 20px; }
-#settingsMask .settings-dlg .dlg-b { padding: 16px 20px 18px; }
-#settingsMask .settings-dlg .dlg-f { padding: 12px 20px 15px; }
-.set-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; align-items: start; }
 .set-mod { min-width: 0; padding: 13px 14px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--field); }
 .set-mod-title { margin: 0 0 12px; padding-bottom: 8px; border-bottom: 1px solid var(--line); color: var(--text); font-size: 13px; font-weight: 650; letter-spacing: .2px; }
 .set-mod .fld { margin-bottom: 12px; }
@@ -264,14 +258,6 @@ main { --tlh-chat-width: 860px; }
 #setHarness textarea { resize: vertical; }
 #setHarness .sys-adv { margin: 8px 0 14px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
 #setHarness .sys-adv > summary { cursor: pointer; }
-@media (max-width: 1180px) {
-  .set-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-@media (max-width: 680px) {
-  .set-grid { grid-template-columns: minmax(0, 1fr); }
-  #settingsMask .settings-dlg .dlg-b { padding: 12px; }
-}
-
 /* ---- prefill progress: inline bar + percentage after the Prefill label ---- */
 .bub .turn-pending { flex-wrap: wrap; row-gap: 4px; }
 .bub .turn-pending-progress { display: inline-flex; align-items: center; gap: 7px; flex: 1 1 150px; min-width: 110px; max-width: 280px; }

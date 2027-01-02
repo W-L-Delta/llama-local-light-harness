@@ -10,6 +10,7 @@
   setMask.setAttribute("aria-modal", "true");
   setMask.setAttribute("aria-labelledby", "settingsTitle");
   if (window.I18N) I18N.apply(setMask);
+  if (window.TLHSettingsTabs) window.TLHSettingsTabs.init(setMask);
   let setOpener = null;
   const setClose = () => {
     if (setMask.style.display === "none") return;

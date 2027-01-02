@@ -1,7 +1,7 @@
 # TLH 自更新助手（暂存 + 退出后切换/回滚）
 
 内核在 `panel/core/update_assistant*.py`，API 在 `panel/api/post_update*.py`，
-对话页设置「组件与下载」与控制台均有 TLH 更新卡片，外部助手在本目录。
+聊天设置「组件与下载」提供 TLH 更新卡片（控制台不保留入口），外部助手在本目录。
 Windows 不能覆盖正在运行的 exe/DLL，所以流程分成两段：TLH 运行期间只把新版本
 **暂存**为组件管理器里的 active（旧版本留在 previous），完全退出后再由外部助手
 替换文件、备份、健康检查、失败回滚。
@@ -18,7 +18,7 @@ Windows 不能覆盖正在运行的 exe/DLL，所以流程分成两段：TLH 运
 | `panel/core/update_assistant_apply.py` | 退出助手的并发锁、等待 `waitForExit` 退出、结果落盘与侧车更新 |
 | `panel/api/post_update_assistant.py` | HTTP 路由：状态/检查/暂存/准备计划/显式应用 |
 | `panel/api/post_update_support.py` | 路由支持：安装根/索引读取、启动器解析、计划与日志/结果汇总 |
-| `panel/assets/ui/update-assistant.js` | 两页共用的 TLH 更新卡片逻辑与 i18n 接入 |
+| `panel/assets/ui/update-assistant.js` | 聊天设置 TLH 更新卡片逻辑与 i18n 接入 |
 | `scripts/apply-tlh-update.py` | 外部助手：校验计划、等待退出、备份、原子替换、健康检查、回滚、重启 |
 | `scripts/apply-tlh-update.ps1` / `.sh` | 薄启动器，只把 `--plan` 参数转给 Python 助手 |
 

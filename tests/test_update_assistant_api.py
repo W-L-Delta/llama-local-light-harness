@@ -475,19 +475,19 @@ class HealthProbeAndUiTests(UpdateApiCase):
         for path in UPDATE_ROUTES:
             self.assertIn(path, POST_ROUTES)
 
-    def test_ui_card_ids_exist_in_console_and_chat_markup(self):
+    def test_ui_card_ids_exist_only_in_chat_markup(self):
         module = API_MODULE.read_text(encoding="utf-8")
         console = UI_HTML.read_text(encoding="utf-8")
         chat = SETTINGS_MARKUP.read_text(encoding="utf-8")
         for item in UI_IDS:
-            self.assertIn('id="%s"' % item, console, "console missing " + item)
             self.assertIn('id="%s"' % item, chat, "chat markup missing " + item)
+            self.assertNotIn('id="%s"' % item, console, "console must not expose " + item)
             self.assertIn('"%s"' % item, module, "module does not reference " + item)
-        self.assertIn('id="tlhUpdateGroupTitle"', console)
+        self.assertNotIn('id="tlhUpdateGroupTitle"', console)
         self.assertIn('"tlhUpdateGroupTitle"', module)
-        self.assertIn('id="updateAssistantGroup"', console)
+        self.assertNotIn('id="updateAssistantGroup"', console)
 
-    def test_ui_uses_registered_routes_and_is_loaded_by_both_pages(self):
+    def test_ui_uses_registered_routes_and_is_loaded_by_chat_page(self):
         module = API_MODULE.read_text(encoding="utf-8")
         for path in ("/api/components/update/status", "/api/components/update/check",
                      "/api/components/update/stage", "/api/components/update/apply"):
@@ -496,7 +496,8 @@ class HealthProbeAndUiTests(UpdateApiCase):
             self.assertIn(path, POST_ROUTES)
         console = UI_HTML.read_text(encoding="utf-8")
         main_js = CHAT_MAIN.read_text(encoding="utf-8")
-        self.assertIn('/ui-assets/ui/update-assistant.js', console)
+        self.assertNotIn('/ui-assets/ui/update-assistant.js', console)
+        self.assertNotIn('id="updateAssistantGroup"', console)
         self.assertIn('/ui-assets/ui/i18n-en-update.js', console)
         self.assertIn('import "../../ui-assets/ui/update-assistant.js";', main_js)
         self.assertIn('import "../../ui-assets/ui/i18n-en-update.js";', main_js)

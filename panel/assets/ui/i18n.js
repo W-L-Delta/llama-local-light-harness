@@ -13,7 +13,6 @@
   // 词条数据文件（ui.html 里先于本文件加载，纯数据挂在 window 上）
   I18N.register(window.UI_I18N_EN || {});
   I18N.register(window.UI_I18N_EN_CONSOLE || {});
-  I18N.register(window.UI_I18N_UPDATE || {});
 
   // ---- 语言初始化：本脚本在 body 末尾加载（DOM 已解析），先按 localStorage 定语言。
   //      共享 i18n 之后还会在 DOMContentLoaded 再 apply 一次，重复执行无害。

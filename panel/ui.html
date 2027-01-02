@@ -180,6 +180,36 @@
         </div>
       </div>
   </section>
+    <details class="group harness-group" id="orchestrationOpsGroup">
+      <summary class="group-head harness-head">
+        <h3 data-i18n="编排详情与续跑">编排详情与续跑</h3>
+        <span class="hint" data-i18n="查看计划步骤、worker、预算与审批归属；中断或取消的运行可显式续跑/放弃，不会自动执行任何工具。">查看计划步骤、worker、预算与审批归属；中断或取消的运行可显式续跑/放弃，不会自动执行任何工具。</span>
+        <span class="group-caret" aria-hidden="true">▸</span>
+      </summary>
+      <section class="card" id="orchestrationOpsCard">
+        <div class="hint" id="orchDetailError" hidden></div>
+        <div id="orchDetail"></div>
+      </section>
+    </details>
+
+    <details class="group harness-group" id="orchestrationStatusGroup">
+      <summary class="group-head harness-head">
+        <h3 data-i18n="Agent 编排状态">Agent 编排状态</h3>
+        <span class="harness-summary" id="orchestrationStatusSummary">
+          <span id="orchCur">策略：—</span><span class="dot">·</span><span id="orchPlan">计划：—</span><span class="dot">·</span><span id="orchWorkers">worker：—</span>
+        </span>
+        <span class="group-caret" aria-hidden="true">▸</span>
+      </summary>
+      <section class="card" id="orchestrationStatusCard">
+        <div class="card-head">
+          <h2 data-i18n="运行与计划">运行与计划</h2>
+          <span class="hint" id="orchUpdated">—</span>
+        </div>
+        <div class="hint" id="orchError" hidden></div>
+        <div id="orchRuns"></div>
+      </section>
+    </details>
+
     <details class="group harness-group" id="modelHarnessGroup">
       <summary class="group-head harness-head">
         <h3 data-i18n="harness 功能（模型卡）">harness 功能（模型卡）</h3>
@@ -800,36 +830,6 @@
       </div>
     </div>
 
-    <details class="group harness-group" id="orchestrationOpsGroup">
-      <summary class="group-head harness-head">
-        <h3 data-i18n="编排详情与续跑">编排详情与续跑</h3>
-        <span class="hint" data-i18n="查看计划步骤、worker、预算与审批归属；中断或取消的运行可显式续跑/放弃，不会自动执行任何工具。">查看计划步骤、worker、预算与审批归属；中断或取消的运行可显式续跑/放弃，不会自动执行任何工具。</span>
-        <span class="group-caret" aria-hidden="true">▸</span>
-      </summary>
-      <section class="card" id="orchestrationOpsCard">
-        <div class="hint" id="orchDetailError" hidden></div>
-        <div id="orchDetail"></div>
-      </section>
-    </details>
-
-    <details class="group harness-group" id="orchestrationStatusGroup">
-      <summary class="group-head harness-head">
-        <h3 data-i18n="Agent 编排状态">Agent 编排状态</h3>
-        <span class="harness-summary" id="orchestrationStatusSummary">
-          <span id="orchCur">策略：—</span><span class="dot">·</span><span id="orchPlan">计划：—</span><span class="dot">·</span><span id="orchWorkers">worker：—</span>
-        </span>
-        <span class="group-caret" aria-hidden="true">▸</span>
-      </summary>
-      <section class="card" id="orchestrationStatusCard">
-        <div class="card-head">
-          <h2 data-i18n="运行与计划">运行与计划</h2>
-          <span class="hint" id="orchUpdated">—</span>
-        </div>
-        <div class="hint" id="orchError" hidden></div>
-        <div id="orchRuns"></div>
-      </section>
-    </details>
-
   <section class="card" id="paramsCard">
     <div class="card-head">
       <h2 data-i18n="参数">参数</h2>
@@ -1081,33 +1081,6 @@
   </section>
 
 
-    <details class="group harness-group" id="updateAssistantGroup">
-      <summary class="group-head harness-head">
-        <h3 id="tlhUpdateGroupTitle">TLH 更新</h3>
-        <span class="harness-summary"><span id="tlhUpdateVersion">—</span></span>
-        <span class="group-caret" aria-hidden="true">▸</span>
-      </summary>
-      <section class="card" id="tlhUpdateCard">
-        <div class="card-head">
-          <h2 id="tlhUpdateTitle">TLH 更新助手</h2>
-          <span class="hint" id="tlhUpdateStatus">—</span>
-          <button class="ghost" id="tlhUpdateRefresh" type="button"></button>
-        </div>
-        <div class="hintx" id="tlhUpdateHint"></div>
-        <div class="hintx" id="tlhUpdateLinks"></div>
-        <div class="rowline">
-          <button class="btn" id="tlhUpdateCheck" type="button"></button>
-          <button class="btn" id="tlhUpdateStage" type="button"></button>
-          <button class="btn" id="tlhUpdateApply" type="button"></button>
-        </div>
-        <div class="hintx" id="tlhUpdateApplyHint"></div>
-        <div class="hintx" id="tlhUpdateRollbackHint"></div>
-        <div class="hintx" id="tlhUpdateResult" style="white-space:pre-wrap"></div>
-        <div class="hintx" id="tlhUpdateError" hidden></div>
-      </section>
-    </details>
-
-
   </div>
 
   <div class="group diag" id="diagGroup">
@@ -1242,7 +1215,6 @@
 <script src="/ui-assets/ui/my-tools.js"></script>
 <script src="/ui-assets/ui/my-tools-actions.js"></script>
 <script src="/ui-assets/ui/mcp-servers.js"></script>
-<script src="/ui-assets/ui/update-assistant.js"></script>
 <script src="/ui-assets/ui/init.js"></script>
 </body>
 </html>

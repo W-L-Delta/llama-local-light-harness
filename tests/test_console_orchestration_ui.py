@@ -50,19 +50,23 @@ class OrchestrationEntryTest(unittest.TestCase):
         self.assertNotIn('id="orchestrationSection"', surface)
         self.assertIn('data-i18n="Agent 编排"', group)
 
-    def test_status_group_is_readonly_collapsed_in_right_column(self):
+    def test_status_group_is_readonly_collapsed_in_left_column(self):
+        left = between(HTML, 'class="leftcol"', 'class="rightcol"')
+        self.assertIn('id="orchestrationStatusGroup"', left)
+        self.assertLess(left.index('id="orchestrationOpsGroup"'),
+                        left.index('id="orchestrationStatusGroup"'))
+        self.assertLess(left.index('id="orchestrationStatusGroup"'), left.index('id="modelHarnessGroup"'))
         right = between(HTML, 'class="rightcol"', 'id="diagGroup"')
-        self.assertIn('id="orchestrationStatusGroup"', right)
-        self.assertLess(right.index('id="applyBar"'), right.index('id="orchestrationStatusGroup"'))
-        self.assertLess(right.index('id="orchestrationStatusGroup"'), right.index('id="paramsCard"'))
+        self.assertNotIn('id="orchestrationStatusGroup"', right)
+        self.assertNotIn('id="orchestrationOpsGroup"', right)
         tag = HTML[HTML.rindex("<", 0, HTML.index('id="orchestrationStatusGroup"')):
                    HTML.index(">", HTML.index('id="orchestrationStatusGroup"')) + 1]
         self.assertIn("<details", tag)
         self.assertNotIn(" open", tag)
         for ident in ("orchestrationStatusCard", "orchCur", "orchPlan", "orchWorkers",
                       "orchUpdated", "orchError", "orchRuns"):
-            self.assertIn('id="%s"' % ident, right, ident)
-        status = between(HTML, 'id="orchestrationStatusGroup"', 'id="paramsCard"')
+            self.assertIn('id="%s"' % ident, left, ident)
+        status = between(HTML, 'id="orchestrationStatusGroup"', 'id="modelHarnessGroup"')
         for control in ("<input", "<select", "<button", "<textarea"):
             self.assertNotIn(control, status, "状态区应为只读，不应出现 " + control)
         self.assertIn('data-i18n="Agent 编排状态"', status)
@@ -93,9 +97,9 @@ class OrchestrationEntryTest(unittest.TestCase):
 
 class OrchestrationCopyTest(unittest.TestCase):
     def test_html_and_js_i18n_keys_exist(self):
-        # 只需检查新增区块：从设置区到该卡结束、状态组到参数卡。
+        # 只需检查新增区块：从设置区到该卡结束、状态组到下一个左栏分组。
         entry = between(HTML, 'id="orchestrationSection"', 'id="harnessGroup"')
-        status = between(HTML, 'id="orchestrationStatusGroup"', 'id="paramsCard"')
+        status = between(HTML, 'id="orchestrationStatusGroup"', 'id="modelHarnessGroup"')
         for key in re.findall(r'data-i18n(?:-title|-placeholder|-aria-label)?="([^"]+)"',
                               entry + status):
             self.assertIn('"%s":' % key, I18N_EN, key)
@@ -109,7 +113,7 @@ class OrchestrationCopyTest(unittest.TestCase):
         self.assertNotIn("\u7528\u6237", JS)
         self.assertNotIn("user", JS.lower())
         entry = between(HTML, 'id="orchestrationSection"', 'id="harnessGroup"')
-        status = between(HTML, 'id="orchestrationStatusGroup"', 'id="paramsCard"')
+        status = between(HTML, 'id="orchestrationStatusGroup"', 'id="modelHarnessGroup"')
         for chunk in (entry, status):
             self.assertNotIn("\u7528\u6237", chunk)
             self.assertNotIn("user", chunk.lower())
