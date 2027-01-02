@@ -191,3 +191,31 @@ git revert 81fa70a
   `tests/js/approval_ui.test.cjs` 覆盖，但**没有长时间真机（真实模型 + 真实浏览器）连续会话验证**。
 - **延迟预算**（外部设计资料 §9）没有实测：需要真模型 + 真前端，本环境只能测服务端一跳。
 - 浏览器冒烟用例依赖本机有 Edge/Chrome 与 node；无浏览器/CI 环境会 skip，不等同于已验证 UI 行为。
+
+## v0.3.2 LoRA 适配器与技能验收（2027-01-02）
+
+### 自动化覆盖
+
+- 专项：`tests/test_lora_store.py`、`test_lora_modelcard.py`、`test_lora_api.py`、`test_lora_args.py`、
+  `test_lora_budget.py`、`test_lora_cli.py`、`test_lora_runtime.py`、`test_lora_recommend.py`、
+  `test_lora_tuning.py`、`test_lora_integration.py`、`test_skill_store.py`、`test_skills_api.py`、
+  `test_skill_injection.py`、`test_model_assets_ui.py`、`test_pick_files.py`；
+  JS：`tests/js/model_assets_card.test.cjs`、`model_assets_global.test.cjs`、`pick_files.test.cjs`。
+- 重点断言：导入去重/同名冲突/坏文件/删除确认清理；`lora_enabled`/`lora_scales`/`skills_enabled` 读写与
+  自动保存只改 scale；启动参数按 `--help` 能力选择、旧构建/缺 `--lora-scaled` 带缩放时失败关闭；
+  `/api/apply` 结构化 LoRA 与全局/卡段 `--lora*` 冲突返回 409 且不写配置；运行时按实例返回的路径/id 映射、
+  只 POST 已加载项、回读校验、b12410 门槛、失败可见且不发上游、下一条消息重试、未加载项不假装生效；
+  推荐/精调预算计入 LoRA 且集合/文件变化后过期、仅 scale 变化不过期；技能内置只读/上传/frontmatter 不注入/
+  解析失败回退/固定顺序/唯一 system/无启用无段/`sysOverride` 不影响/缺失失败/API 与 CLI 一致；
+  控制台全局与模型卡 UI 行为、多选文件选择器（Windows PowerShell 与 Linux zenity/kdialog 参数、C# 编译）。
+- 本批全量结果：`python -X utf8 -m unittest discover -s tests` 见交接与进度记录；`ruff check panel tests shell`、
+  `python -m compileall -q panel tests shell`、58 个 `tests/js/*.cjs`、golden
+  `scripts/dev/record_prompt_fixtures.cjs --check`、`git diff --check` 全过。
+
+### 尚需在合并/同步后用真实服务确认
+
+- 真实 llama-server 加载 LoRA 后的 `GET/POST /lora-adapters` 缩放与缓存安全（本机为 b13880，满足
+  ≥ b12410；自动化使用伪造 HTTP/假 transport，未对 live 模型做真实 LoRA 推理）；
+- 真实浏览器/WebView2 外壳里多选上传、缩放输入防抖保存、失败提示与删除确认的交互表现；
+- Linux 分支 `start-llama-common.sh` 注入与 `test_lora_launcher.py` 的 CI 实跑结果；
+- 未改动 9 个 Linux-only 文件；live 配置/模型卡/会话不在自动化中触碰。

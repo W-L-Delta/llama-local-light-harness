@@ -328,6 +328,12 @@ def _prepare(payload, *, interactive: bool = True, persist_user: bool = True) ->
 
     conv = str(payload.get("conv") or "").strip()
     view = runtime.resolve_view(conv)
+    # 技能在回合准备阶段按卡保存的 skills_enabled 组装；缺失/不可读直接抛
+    # RuntimeError_ → 400，不落提问、不静默忽略。同一回合内保持不变。
+    skill_block = runtime.skill_block_for(view)
+    # 运行中 LoRA 缩放只在下一回合开始前、任何模型请求（含自动摘要）之前同步；
+    # 失败可见地拒绝本回合，下一条消息重试；未加载项提示写面板日志。
+    runtime.sync_lora_for_turn(view)
     from agent.loop_v2 import make_context_ledger
 
     ledger = make_context_ledger(view)
@@ -447,6 +453,7 @@ def _prepare(payload, *, interactive: bool = True, persist_user: bool = True) ->
         "history": history,
         "summary": summary,
         "prompt_input": prompt_input,
+        "skill_block": skill_block,
         "tools": tools_schema,
         "chat_template_kwargs": runtime.thinking_kwargs(view),
         "transport": runtime.make_transport(base=runtime.server_base_for(view)),

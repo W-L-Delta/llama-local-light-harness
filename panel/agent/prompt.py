@@ -312,6 +312,7 @@ def ctx_cut(messages: Sequence[Any], summary_up_to: int) -> int:
 def assemble(
     *,
     system: str = "",
+    skill_block: str = "",
     summary: str = "",
     perm_note: str = "",
     history: Sequence[Mapping[str, Any]] = (),
@@ -324,6 +325,8 @@ def assemble(
     """拼出最终请求的 `messages`。
 
     顺序固定：system（0 或 1 条）→ 摘要之后的真实历史 → 本轮临时消息。
+    唯一一条 system 的内部顺序固定：系统提示 → 技能块 → 摘要 → 权限/工具提醒；
+    技能块独立于 build_system 与 sys_override，未启用时为空串、不产生该段。
     `turn_msgs` 是"【系统提醒】"这类只在本次请求里出现的 user 消息，不写进会话。
 
     注意 system 只能在第 0 条（Qwen 模板会直接报 `System message must be at the beginning`），
@@ -331,7 +334,7 @@ def assemble(
     """
     summary_prefix = SUMMARY_PREFIX_EN if is_en_lang(lang) else SUMMARY_PREFIX
     summary_part = (summary_prefix + summary) if summary else ""
-    sys_text = SEP.join(x for x in (system, summary_part) if x)
+    sys_text = SEP.join(x for x in (system, skill_block, summary_part) if x)
     sys_content = SEP.join(x for x in (sys_text, perm_note) if x)
 
     out: list[dict[str, Any]] = []

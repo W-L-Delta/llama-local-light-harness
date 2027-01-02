@@ -124,7 +124,7 @@ from core.panelfs import (
     fs_move,
     _protected_path_reason,
 )
-from core.pickfile import KINDS as PICK_FILE_KINDS, pick_file
+from core.pickfile import KINDS as PICK_FILE_KINDS, pick_file, pick_files
 from core.llama_bin import (
     scan_candidates as llama_scan,
     server_info as llama_info,

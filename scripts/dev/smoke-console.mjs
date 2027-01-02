@@ -72,6 +72,7 @@ export async function runConsoleRedesign(session, args) {
     arrangeModelSpecificFields(cur);
     const sw = document.querySelector("#paramSwitches .switch-grid");
     const fileRows = Array.from(document.querySelectorAll("#filesCard .file-item")).map((el) => el.id);
+    const harnessCards = Array.from(document.querySelectorAll("#harnessGroup > .card")).map((el) => el.id);
     const params = document.getElementById("paramsCard");
     const visibleInside = (sel, root) => Array.from(root.querySelectorAll(sel)).filter((el) => {
       const d = el.closest("details");
@@ -86,6 +87,7 @@ export async function runConsoleRedesign(session, args) {
       harnessNet: summary("harnessNet"), harnessDownload: summary("harnessDownload"),
       harnessSandbox: summary("harnessSandbox"),
       fileRows,
+      harnessCards,
       visibleSwitches: visibleInside(".switch-cell", sw || params),
       visibleSamplerMain: visibleInside(".sampling-main input", params),
       dense, moe,

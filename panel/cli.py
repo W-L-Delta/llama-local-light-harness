@@ -77,6 +77,19 @@ def main(argv: list[str] | None = None, *, transport=None, executor=None,
         print(f"无法确定会话权限：{exc}", file=sys.stderr)
         return EXIT_FAIL
 
+    try:
+        skill_block = runtime.skill_block_for(view)
+    except runtime.RuntimeError_ as exc:
+        print(f"无法加载技能：{exc}", file=sys.stderr)
+        return EXIT_FAIL
+
+    try:
+        for notice in runtime.sync_lora_for_turn(view):
+            print("LoRA 缩放：" + notice, file=sys.stderr)
+    except runtime.RuntimeError_ as exc:
+        print(f"无法同步 LoRA 缩放：{exc}", file=sys.stderr)
+        return EXIT_FAIL
+
     prompt_input = _prompt_input(view)
     executor = executor or _executor(view, args.allow_write, args.allow_full)
     tools = _tool_schema(view, getattr(executor, "cap", ""))
@@ -137,6 +150,7 @@ def main(argv: list[str] | None = None, *, transport=None, executor=None,
             limits=limits,
             signal=sink.signal,
             image_resolver=runtime.image_resolver,
+            skill_block=skill_block,
         ):
             sink.on_event(event)
             if event.type == "turn.finished":

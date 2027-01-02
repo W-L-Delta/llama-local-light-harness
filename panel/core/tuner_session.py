@@ -7,10 +7,11 @@ import subprocess
 import tempfile
 import threading
 import time
+import os
 from pathlib import Path
 
 from config import CONF
-from core import tuner_cache
+from core import lora_budget, tuner_cache
 from core.engram import budget as engram_budget
 from core.llama_bin import server_info
 from core.panelhwinfo import gpu_info
@@ -41,7 +42,7 @@ class _ProbeSession:
 
     def __init__(self, role: str, values: dict, info: dict, meta: dict, hw: dict,
                  specs: list[dict], *, cancel_event: threading.Event,
-                 deadline: float, log_fn):
+                 deadline: float, log_fn, lora: dict | None = None):
         self.role = role
         self.values = values
         self.info = info
@@ -61,6 +62,12 @@ class _ProbeSession:
         self._tmp: Path | None = None
         self._current_spill: dict = {}
         self.build = ""
+        self.lora = lora
+
+    def _lora_budget(self) -> dict:
+        if self.lora is None:
+            self.lora = lora_budget.role_budget(self.values, self.role)
+        return self.lora
 
     # ---- 环境 ----
     def exe_path(self) -> str:
@@ -74,8 +81,71 @@ class _ProbeSession:
         p = normalized_params(params)
         nmoe = self.layers if p["cpu_moe"] else p["n_cpu_moe"]
         weights_mb = float(engram_budget(self.info)["weights_mb"])
+        # LoRA 按文件大小全额计入候选进程的 GPU 占用上界（scale=0 仍占）
+        lora_mb = float(self._lora_budget().get("total_mb") or 0)
         return weights_mb * gpu_share(self.ngl, self.layers, nmoe=nmoe,
-                                      experts=self.experts)
+                                      experts=self.experts) + lora_mb
+
+    def _verify_lora(self, port: int) -> None:
+        """候选进程就绪后核对其实际加载的 LoRA 集合/缩放与正式配置一致。"""
+        items = self._lora_budget().get("items") or []
+        if not items:
+            return
+        try:
+            data = http_json(f"http://127.0.0.1:{port}/lora-adapters", 3.0)
+        except Exception as exc:  # noqa: BLE001 - 无法确认 = 精调结果无效
+            raise lora_budget.LoraLoadError(
+                "候选进程 LoRA 适配器列表读取失败，无法确认与正式服务加载了相同的 LoRA：%s"
+                % exc) from exc
+        if not isinstance(data, list):
+            raise lora_budget.LoraLoadError(
+                "候选进程 /lora-adapters 返回格式异常，无法确认 LoRA 已加载：%r"
+                % (type(data).__name__,))
+
+        def _norm(path) -> str:
+            text = str(path or "").strip()
+            return os.path.normcase(os.path.normpath(text)) if text else ""
+
+        def _matches(adapter: dict, item: dict) -> bool:
+            got = _norm(adapter.get("path"))
+            if not got:
+                return False
+            options = {_norm(item.get("path"))}
+            raw = item.get("arg_path")
+            if raw:
+                options.add(_norm(raw))
+                options.add(_norm(lora_budget.resolve_path(raw)))
+            return got in options
+
+        rows = [a for a in data if isinstance(a, dict)]
+        if len(rows) != len(items):
+            raise lora_budget.LoraLoadError(
+                "候选进程加载的 LoRA 数量与模型卡启用集合不一致：期望 %d 项，实际 %d 项（%s）"
+                % (len(items), len(rows),
+                   "、".join(str(a.get("path") or "?") for a in rows) or "无"))
+        used: set[int] = set()
+        for item in items:
+            match = None
+            for idx, adapter in enumerate(rows):
+                if idx in used or not _matches(adapter, item):
+                    continue
+                match = idx
+                break
+            if match is None:
+                raise lora_budget.LoraLoadError(
+                    "候选进程没有加载期望的 LoRA：%s（%s）"
+                    % (item.get("name") or item.get("id"), item.get("path")))
+            used.add(match)
+            adapter = rows[match]
+            try:
+                got_scale = float(adapter.get("scale"))
+            except (TypeError, ValueError):
+                got_scale = float("nan")
+            want_scale = float(item.get("scale", 1.0))
+            if not abs(got_scale - want_scale) <= 0.005:
+                raise lora_budget.LoraLoadError(
+                    "候选进程 LoRA 缩放值与已保存值不一致：%s 期望 %s，实际 %r"
+                    % (item.get("name") or item.get("id"), want_scale, adapter.get("scale")))
 
     # ---- 进程 ----
     def kill_current(self) -> None:
@@ -135,6 +205,8 @@ class _ProbeSession:
             props = {}
         build = str(props.get("build_info") or "")
         self.build = build
+        # 确认候选进程实际加载了与正式服务相同的 LoRA 集合/缩放（不是只看 argv）
+        self._verify_lora(port)
         spill = spill_detected(self._read_log(), free_before, self._weight_gpu_mb(params))
         self._current_spill = spill
         if spill.get("overflow"):
@@ -159,6 +231,9 @@ class _ProbeSession:
                 raise TuneError("时间预算用完")
             if proc.poll() is not None:
                 tail = self._read_log()[-1200:]
+                if lora_budget.looks_like_lora_load_error(tail):
+                    raise lora_budget.LoraLoadError(
+                        f"候选进程加载 LoRA 失败（code {proc.returncode}）：{tail}")
                 raise TuneError(f"候选进程提前退出（code {proc.returncode}）：{tail}")
             if health(port):
                 return
@@ -222,6 +297,10 @@ class _ProbeSession:
         """一次候选会话：启动 → 2 次预热 → 丢弃首个正式结果 → 三类 probe → 停止。"""
         try:
             port, build = self._start(params)
+        except lora_budget.LoraLoadError as exc:
+            self._stop()
+            return {"ok": False, "fatal": True, "error": str(exc),
+                    "params": normalized_params(params)}
         except Exception as exc:  # noqa: BLE001
             self._stop()
             return {"ok": False, "error": str(exc), "params": params}
@@ -246,6 +325,9 @@ class _ProbeSession:
                     "probes": probes, "metrics": metrics_from_probes(probes),
                     "spill": self._current_spill, "probe_version": PROBES_VERSION}
         except Exception as exc:  # noqa: BLE001
+            if isinstance(exc, lora_budget.LoraLoadError):
+                return {"ok": False, "fatal": True, "error": str(exc),
+                        "params": normalized_params(params)}
             return {"ok": False, "error": str(exc), "params": normalized_params(params)}
         finally:
             self._stop()

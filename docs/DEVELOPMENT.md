@@ -57,6 +57,7 @@ python -m unittest discover -s tests -v
 - **纯逻辑单测**：GGUF 头解析、一键推荐（KV / 显存预算 / 卸载 / tps）、路径与越界、配置读写、模型槽位与命名、信任策略、头像存储、个人资料不进入上下文
 - **API 冒烟**：自动起一个临时面板（随机端口 + 临时 conf/data），检查静态页、`state` / `tools` / `skins` / `sessions`、`fs/mkdir` / `fs/move`、已删除的 `tools/exec` 返回 404、未知路由 404；不动真实会话
 - 只依赖 Python 标准库，不需要 pytest、外网或模型文件；部分测试会起**本地回环**服务、短暂子进程（最长 30 秒）和硬件探测桩——都是本机行为，不访问外网（审计 P2-15 后如实描述）
+- **v0.3.2 LoRA/Skill 专项**：`tests/test_lora_*.py`（存储/模型卡/API/启动参数/预算/CLI/启动脚本/运行时/推荐/精调/集成）、`tests/test_skill_*.py`、`tests/test_skills_api.py`、`tests/test_model_assets_ui.py`、`tests/test_pick_files.py`，以及 `tests/js/model_assets_*.test.cjs`、`pick_files.test.cjs`；`test_lora_launcher.py` 在无 Linux-only `start-llama.sh` 的分支自动 skip，Linux CI 实际运行。运行时缩放门槛、数据目录与 API 形状见 `docs/CONFIG.md`「LoRA 适配器与技能」。
 - **浏览器冒烟**：`tests/test_browser_sse_smoke.py` 启动临时面板 + 假上游 + 无头 Edge，覆盖 module/chat/审批/取消/
   续传/prefill/布局/设置/语言/控制台等场景；需要 Node 21+（全局 `WebSocket`）与 Edge/Chrome，缺环境时 skip。
   `scripts/dev/browser_sse_smoke.mjs` 是入口，场景拆在 `scripts/dev/smoke-*.mjs`，共享夹具在 `tests/_browser_smoke.py`。

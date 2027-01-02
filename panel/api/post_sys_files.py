@@ -3,7 +3,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from core.helpers import as_bool
 from core.paths import normalize_raw
+
+MULTI_KINDS = ("lora", "skill")
 
 def _resolved(path, A):
     """把工作区/目标解析成真实路径；非法路径返回 None。"""
@@ -131,38 +134,68 @@ def post_fs_move(h, path, payload, A):
 
 
 def post_pick_file(h, path, payload, A):
-    """W9：打开服务端原生文件选择框，只返回选中的一个路径。
+    """W9：打开服务端原生文件选择框，返回选中的路径。
 
-    `kind` 限 model / mtp / engram / mmproj / server（`mtp` 沿用旧 kind 名，
-    选择框标题为「选择草稿头文件」，MTP / DSpark 共用）；`start_dir` 只是初始目录，
-    不反回目录列表。取消返回 HTTP 200 + `{ok:false, canceled:true}`，不是错误。
+    `kind` 限 model / mtp / engram / mmproj / server / lora / skill（`mtp` 沿用旧
+    kind 名，选择框标题为「选择草稿头文件」，MTP / DSpark 共用）；`start_dir` 只是
+    初始目录，不返回目录列表。取消返回 HTTP 200 + `{ok:false, canceled:true}`，不是错误。
+
+    `multi=true` 只对 kind=lora/skill 生效：返回 `{ok:true, paths:[...], path:paths[0]}`；
+    其余 kind 即使带 multi 也保持单选，返回 `{ok:true, path:...}`。
     """
     if not isinstance(payload, dict):
         return h._error("请求体必须是 JSON 对象", 400)
     kind = str(payload.get("kind") or "").strip().lower()
     if kind not in A.PICK_FILE_KINDS:
         return h._error("未知文件类型：" + (kind or "（空）"), 400)
+    multi = kind in MULTI_KINDS and as_bool(payload.get("multi"), False)
     start_dir = str(payload.get("start_dir") or "").strip()
     title = str(payload.get("title") or "").strip()[:80]
     try:
-        result = A.pick_file(kind, start_dir=start_dir, title=title)
+        if multi:
+            result = A.pick_files(kind, start_dir=start_dir, title=title)
+        else:
+            result = A.pick_file(kind, start_dir=start_dir, title=title)
     except Exception as exc:  # noqa: BLE001 - 对话框异常不能变成 500 堆栈
         return h._error("文件选择框启动失败：" + str(exc), 500)
     if result.get("canceled"):
         return h._json({"ok": False, "canceled": True})
     if not result.get("ok"):
         return h._error(str(result.get("error") or "无法打开文件选择框，请手填路径"), 400)
+    if multi:
+        chosen_paths = result.get("paths")
+        if not isinstance(chosen_paths, list) or not chosen_paths:
+            return h._error("文件选择框没有返回路径，请手填路径", 400)
+        checked_paths: list[str] = []
+        for item in chosen_paths:
+            if not isinstance(item, str) or not item.strip():
+                return h._error("文件选择框返回了无效路径，请手填路径", 400)
+            chosen = Path(item)
+            error = _picked_file_error(kind, chosen, A)
+            if error:
+                return h._error(error, 400)
+            checked_paths.append(str(chosen))
+        return h._json({"ok": True, "paths": checked_paths, "path": checked_paths[0]})
     chosen = Path(str(result.get("path") or ""))
+    error = _picked_file_error(kind, chosen, A)
+    if error:
+        return h._error(error, 400)
+    return h._json({"ok": True, "path": str(chosen)})
+
+
+def _picked_file_error(kind, chosen, A) -> str:
+    """校验一个被选中的路径；合法返回空串，否则返回可读错误。"""
     if not chosen.is_file():
-        return h._error("选择的文件不存在：" + str(chosen), 400)
+        return "选择的文件不存在：" + str(chosen)
     if kind == "server":
         checked = A.validate_server_exe(str(chosen))
         if not checked.get("ok"):
-            return h._error(str(checked.get("error") or "可执行文件无效"), 400)
-        return h._json({"ok": True, "path": str(chosen)})
-    if chosen.suffix.lower() != ".gguf":
-        return h._error("只能选择 .gguf 文件", 400)
-    return h._json({"ok": True, "path": str(chosen)})
+            return str(checked.get("error") or "可执行文件无效")
+        return ""
+    ext = ".md" if kind == "skill" else ".gguf"
+    if chosen.suffix.lower() != ext:
+        return "只能选择 .md 文件" if kind == "skill" else "只能选择 .gguf 文件"
+    return ""
 
 
 def post_llama_server_exe(h, path, payload, A):

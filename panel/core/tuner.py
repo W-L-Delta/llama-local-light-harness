@@ -21,7 +21,7 @@ Windows 用 ``terminate()`` + wait 结束候选；一次性临时 conf 不写正
 from __future__ import annotations
 
 from config import cfg_get, parse_conf
-from core import tuner_cache
+from core import lora_budget, tuner_cache
 from core.llama_bin import server_info
 from core.tuning import apply_recommend, hardware_snapshot
 from models import all_roles, build_models
@@ -108,10 +108,20 @@ def _tune_overview(role: str) -> dict:
     hw = hardware_snapshot(exclude_role=role)
     si = server_info(values) or {}
     build = si.get("running_version") or si.get("version") or si.get("version_raw") or ""
-    fp = tuner_cache.make_fingerprint(info, hw, build, PROBES_VERSION)
+    lora = None
+    lora_problem = ""
+    try:
+        lora = lora_budget.role_budget(values, role)
+        lora_fp = lora["fingerprint"]
+    except lora_budget.LoraBudgetError as exc:
+        lora_fp = ""
+        lora_problem = str(exc)
+    fp = tuner_cache.make_fingerprint(info, hw, build, PROBES_VERSION, lora_fp=lora_fp)
     entry = (tuner_cache.read_all() or {}).get(role) or {}
     tune = tuner_cache.tuned_record(entry)
     reasons = tuner_cache.stale_reasons(entry, fp)
+    if lora_problem and tune:
+        reasons.append("LoRA 配置无法核对：" + lora_problem)
     if tune and isinstance(tune.get("winner"), dict) and tune.get("winner"):
         try:
             if params_key(base_params_from_info(info)) != params_key(tune.get("winner")):
@@ -132,6 +142,7 @@ def _tune_overview(role: str) -> dict:
         "baseline": baseline,
         "threshold_pct": DEFAULT_THRESHOLD_PCT,
         "probes_version": PROBES_VERSION,
+        "lora": lora_budget.public_summary(lora) if lora is not None else None,
     }
 
 
