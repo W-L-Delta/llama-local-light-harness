@@ -5,7 +5,8 @@
 
 - ``status`` 只读：本地版本（安装根 pyproject.toml）、组件索引 TLH 条目、暂存侧车、
   上次外部助手结果与日志；不联网、不写文件；
-- ``check`` 只读本地索引；``stage`` 才调用组件管理器下载并校验 SHA-256/大小/归档路径；
+- ``check`` 默认只读本地索引；显式 network=true/环境变量时附带可选上游报告，
+  资产与固定哈希仍只来自本地索引；``stage`` 才调用组件管理器下载并校验 SHA-256/大小/归档路径；
 - ``prepare`` 生成并写出退出后执行计划（不执行）；``apply`` 需要 ``confirm=true``，
   由后台外部助手等待 TLH 面板进程退出后再备份、替换、健康检查与回滚/重启；
 - 不接受调用方传入任意路径、命令或健康检查；安装根、组件根、索引、助手路径都用
@@ -25,6 +26,7 @@ from typing import Any
 
 from core import components as component_kernel
 from core.component_errors import ComponentError
+from core.component_signature import describe_signature
 from core.component_locks import FileLock
 from core.component_model import detect_platform, safe_relative_path
 from core.update_assistant import UpdateAssistant, UpdateAssistantError
@@ -252,6 +254,7 @@ def _index_info(assistant: UpdateAssistant) -> dict[str, Any]:
                 "backend": item.backend, "installType": item.install_type,
                 "size": item.size, "entry": item.entry, "url": item.url,
                 "mirrors": list(item.mirrors),
+                "signature": describe_signature(item.signature),
             })
         versions.append({"version": name, "releasedAt": version.released_at,
                          "notes": version.notes, "variants": variants})
@@ -324,7 +327,7 @@ def _status_payload(assistant: UpdateAssistant) -> dict[str, Any]:
         warnings.append("无法从安装根的 pyproject.toml 读取当前版本")
     else:
         try:
-            check_data = assistant.check(local)
+            check_data = assistant.check(local, network=False)
         except ComponentError as exc:
             warnings.append(str(exc))
 

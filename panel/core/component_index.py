@@ -42,6 +42,8 @@ from .component_package_schema import (
     PackageDependency, http_url, parse_dependencies, parse_package,
 )
 from .component_restart_schema import parse_restart
+from .component_signature import parse_signature
+from .component_container_schema import parse_container
 
 
 @dataclass(frozen=True)
@@ -66,6 +68,8 @@ class VariantSpec:
     package: dict = field(default_factory=dict)
     dependencies: tuple = ()
     restart: dict = field(default_factory=dict)
+    signature: dict = field(default_factory=dict)
+    container: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -228,6 +232,12 @@ def _parse_variant(name: str, raw: Any, where: str) -> VariantSpec:
     if isinstance(size_raw, bool) or not isinstance(size_raw, int) or size_raw < 0:
         raise ComponentSpecError(f"{where}.size 必须是非负整数")
     sha = normalize_sha256(raw.get("sha256"), required=install_type in DOWNLOAD_TYPES)
+    container = parse_container(raw.get("container"), where, install_type)
+    if container:
+        if sha and sha != container["digest"]:
+            raise ComponentSpecError(
+                f"{where}.sha256 与 container.digest 不一致（容器变体必须固定同一镜像摘要）")
+        sha = container["digest"]
     if install_type in DOWNLOAD_TYPES:
         if not url:
             raise ComponentSpecError(f"{where}.url 缺失（installType={install_type} 需要下载来源）")
@@ -255,6 +265,8 @@ def _parse_variant(name: str, raw: Any, where: str) -> VariantSpec:
         command=_parse_command(raw.get("command"), where), strip_components=strip_raw,
         homepage=homepage, install_to=install_to, package=package,
         dependencies=dependencies, restart=restart,
+        signature=parse_signature(raw.get("signature"), f"{where}.signature"),
+        container=container,
     )
 
 
@@ -332,8 +344,9 @@ def _parse_component(raw: Any) -> ComponentSpec:
 class ComponentIndex:
     """已校验的组件索引；所有查找失败都显式报错，不做模糊匹配。"""
 
-    def __init__(self, components: Mapping[str, ComponentSpec]):
+    def __init__(self, components: Mapping[str, ComponentSpec], runtimes=None):
         self._components = dict(components)
+        self.runtimes = dict(runtimes or {})
 
     @classmethod
     def from_dict(cls, data: Any) -> "ComponentIndex":
@@ -363,7 +376,9 @@ class ComponentIndex:
             if spec.id in components:
                 raise ComponentSpecError(f"组件 id 重复：{spec.id}")
             components[spec.id] = spec
-        return cls(components)
+        from .component_runtime import parse_runtimes
+
+        return cls(components, parse_runtimes(data.get("runtimes")))
 
     @classmethod
     def from_file(cls, path: Any) -> "ComponentIndex":

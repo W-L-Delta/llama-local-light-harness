@@ -26,6 +26,8 @@ from typing import Any
 from core import components as component_kernel
 from core import custom_tools_exec
 from core.component_errors import ComponentError
+from core.component_signature import describe_signature
+from core.component_tasks import TASKS as COMPONENT_TASKS
 from core.custom_tools import CustomToolStore
 from core.custom_tools_io import _is_link_like
 from core.custom_tools_schema import (
@@ -53,6 +55,8 @@ _TOOL_ERROR_STATUS = {
     "already_exists": 409,
     "name_locked": 409,
     "invalid_tool": 409,
+    "tool_locked": 409,
+    "lock_error": 500,
     "io_error": 500,
 }
 
@@ -215,6 +219,7 @@ def _index_summary(manager) -> list[dict[str, Any]]:
                     "restart": dict(variant.restart or {}),
                     "installType": variant.install_type,
                     "size": variant.size,
+                    "signature": describe_signature(variant.signature),
                 }
                 for variant in sorted(version_spec.variants.values(), key=lambda item: item.name)
             ]
@@ -473,6 +478,7 @@ def post_p0_components_list(h, path, payload, A):
         "arch": getattr(manager, "_arch", ""),
         "root": str(getattr(manager, "root", "") or ""),
         "installSync": True,
+        "tasks": COMPONENT_TASKS.active(),
     })
 
 

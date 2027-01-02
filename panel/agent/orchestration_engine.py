@@ -47,26 +47,6 @@ def _evidence(value: Any, fallback: str) -> list[str]:
     return items or [fallback]
 
 
-class OrchestrationExecutor:
-    """叠加在真实 executor 上的内部工具入口；能力工具原样委派。"""
-
-    def __init__(self, controller: "Controller", base: Any) -> None:
-        self._controller = controller
-        self._base = base
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._base, name)
-
-    def run(self, name: str, arguments: Mapping[str, Any] | None = None, *,
-            signal: Any = None, force_confirm: str = "") -> Any:
-        args = dict(arguments or {})
-        if name == tools_mod.UPDATE_PLAN and self._controller.strategy == "plan_execute":
-            return self._controller.update_plan(args)
-        if name == tools_mod.SPAWN_AGENT and self._controller.strategy == "manager_worker":
-            return self._controller.spawn_agent(args)
-        return self._base.run(name, args, signal=signal, force_confirm=force_confirm)
-
-
 class Controller:
     """一个非线性的编排回合；所有方法都不让编排故障打断线性主循环。"""
 
@@ -90,6 +70,7 @@ class Controller:
             self.limits.get("resource_timeout_ms"), 2000, 1, 600000)
         self.model_key = str(getattr(t.view, "role", "") or "default")
         self._resume_plan: Plan | None = None
+        self._resume_workers: list[str] = []
         self.resume_mode = False
         try:
             self.store.recover_previous(t.view.conv, t.turn)
@@ -104,21 +85,33 @@ class Controller:
         parent = str(spec.get("parent_turn_id") or "").strip()
         if not parent:
             raise ValueError("续跑缺少 parent_turn_id")
-        if self.strategy != "plan_execute":
-            raise ValueError("续跑需要计划-执行策略")
         from agent import orchestration_resume as resume_mod
 
-        plan, info = resume_mod.load_plan(self.store, self.t.view.conv, parent,
-                                          child_turn_id=self.run.turn_id)
-        info["repaired_calls"] = [str(x) for x in spec.get("repaired_calls") or []]
-        self.run.parent_turn_id = parent
-        self.run.resume_info = dict(info)
-        self.run.attach_plan(plan)
-        self.run.status = "plan_ready"
-        self._resume_plan = plan
+        if self.strategy == "plan_execute":
+            plan, info = resume_mod.load_plan(self.store, self.t.view.conv, parent,
+                                              child_turn_id=self.run.turn_id)
+            resume_mod.apply_budget(self.t, info)
+            info["repaired_calls"] = [str(x) for x in spec.get("repaired_calls") or []]
+            self.run.parent_turn_id = parent
+            self.run.resume_info = dict(info)
+            self.run.attach_plan(plan)
+            self.run.status = "plan_ready"
+            self._resume_plan = plan
+        elif self.strategy == "manager_worker":
+            workers, info = resume_mod.load_workers(
+                self.store, self.t.view.conv, parent, child_turn_id=self.run.turn_id)
+            resume_mod.apply_budget(self.t, info)
+            info["repaired_calls"] = [str(x) for x in spec.get("repaired_calls") or []]
+            self.run.parent_turn_id = parent
+            self.run.resume_info = dict(info)
+            self.run.workers = workers
+            self.run.status = "running"
+            self.worker_count = len(workers)
+            self._resume_workers = list(info.get("remaining_workers") or [])
+        else:
+            raise ValueError("续跑需要计划-执行或主从协作策略")
         self.resume_mode = True
     # ------------------------------------------------------------ 状态 / 资源
-
     def _save(self) -> None:
         try:
             self.run.unclosed_calls = sorted(self.open_calls)
@@ -187,6 +180,8 @@ class Controller:
             yield event
         if self._resume_plan is not None:
             yield from self._resume_phase()
+        elif self.resume_mode and self.strategy == "manager_worker":
+            yield from self._resume_workers_phase()
         elif self.strategy == "plan_execute":
             yield from self._plan_phase()
         else:
@@ -215,6 +210,29 @@ class Controller:
             yield self.t.builder.emit(
                 PlanStepUpdated, plan_id=plan.id, step_id=step.id, status=step.status,
                 revision=plan.revision, note="续跑：从剩余步骤开始")
+        self._save()
+
+    def _resume_workers_phase(self):  # noqa: ANN201
+        """主从协作续跑：只重跑未完成 worker，已完成 worker/结果原样保留。"""
+        from agent import orchestration_resume as resume_mod
+        from agent import orchestration_spawn
+
+        resume_mod.mark_resumed(self.store, self.t.view.conv,
+                                self.run.parent_turn_id, self.run.turn_id)
+        outputs: dict[str, Any] = {}
+        for wid in list(self._resume_workers):
+            worker = self.run.workers.get(wid)
+            if worker is None or worker.status != "queued":
+                continue
+            outcome = yield from orchestration_spawn.resume_worker_events(self, worker)
+            outputs[wid] = {"ok": bool(getattr(outcome, "ok", False)),
+                            "output": str(getattr(outcome, "output", "") or "")[:6000]}
+            self.run.resume_info["worker_outputs"] = dict(outputs)
+            self._save()
+            if bool(getattr(getattr(self.t, "signal", None), "aborted", False)):
+                break
+        self.run.status = "running"
+        self.run.touch()
         self._save()
 
     def _plan_phase(self):  # noqa: ANN201
@@ -408,10 +426,22 @@ class Controller:
             outcome = stop.value
         outcome.events = events + list(getattr(outcome, "events", ()) or ())
         return outcome
-    def approval_pending(self, call_id: str, agent: str, name: str, reason: str = "") -> None:
+    def approval_pending(self, call_id: str, agent: str, name: str, reason: str = "",
+                         pending: Mapping[str, Any] | None = None) -> None:
         try:
-            self.run.note_approval(call_id, agent, name, reason)
+            data = pending if isinstance(pending, Mapping) else {}
+            ticket = str(data.get("ticket") or "")
+            expires_in = _as_int(data.get("expires_in"), 0, 0, 86400)
+            self.run.note_approval(
+                call_id, agent, name, reason, ticket=ticket,
+                expires_at=(time.time() + expires_in) if expires_in else 0.0)
             self._save()
+            if ticket:
+                from core import approval
+
+                approval.bind_ticket(ticket, conv=self.t.view.conv,
+                                     turn_id=self.run.turn_id, call_id=call_id,
+                                     agent_id=agent)
         except Exception:  # noqa: BLE001 - 审批归属记账失败不能阻断审批本身
             pass
 
@@ -427,6 +457,8 @@ class Controller:
     def note(self) -> str:
         plan = self.run.plan
         if plan is None:
+            if self.strategy == "manager_worker" and self.resume_mode:
+                return self._worker_note()
             return ""
         en = is_en_lang(getattr(self.t, "lang", "zh"))
         current = next((step for step in plan.steps if step.status == "running"), None) \
@@ -456,6 +488,26 @@ class Controller:
             lines.append("需要时调用 update_plan：action=complete/fail 并附 evidence，"
                          "或 action=replan；重规划已用 %d/%d。" % (
                              plan.replans, plan.max_replans))
+        return "\n".join(lines)
+
+    def _worker_note(self) -> str:
+        en = is_en_lang(getattr(self.t, "lang", "zh"))
+        lines = []
+        if en:
+            lines.append("[Worker run resumed] Completed workers and results are preserved; "
+                         "unfinished workers were retried.")
+        else:
+            lines.append("【worker 续跑】已完成的 worker 及其结果原样保留；未完成的已重跑。")
+        for worker in self.run.workers.values():
+            detail = worker.summary or worker.error or ""
+            if len(detail) > 500:
+                detail = detail[:500] + "…"
+            if en:
+                lines.append("- %s [%s] %s: %s" % (worker.id, worker.status,
+                                                   worker.task[:160], detail))
+            else:
+                lines.append("- %s [%s] %s：%s" % (worker.id, worker.status,
+                                                   worker.task[:160], detail))
         return "\n".join(lines)
 
     def finish(self, state: str = "done"):  # noqa: ANN201
@@ -500,101 +552,43 @@ class Controller:
         if not self.finished:
             try:
                 if self.run.status not in TERMINAL_RUN:
-                    self.run.recover_interrupted()
+                    cancelled_tickets = {
+                        str(item.get("ticket") or ""): "gone"
+                        for item in self.run.approvals
+                        if isinstance(item, Mapping)
+                        and item.get("decision") == "pending" and item.get("ticket")}
+                    self.run.recover_interrupted(ticket_states=cancelled_tickets)
+                    for item in self.run.approvals:
+                        if item.get("decision") in ("pending", "gone", "timeout"):
+                            item["decision"] = "cancelled"
                     self.run.termination = "interrupted"
                     self.run.termination_reason = "回合未正常收尾，已标记中断"
                     self._save()
+                    try:
+                        from core import approval
+
+                        tickets = [str(item.get("ticket") or "")
+                                   for item in self.run.approvals
+                                   if isinstance(item, Mapping) and item.get("ticket")]
+                        approval.invalidate_turn(self.t.view.conv, self.run.turn_id,
+                                                 tickets=tickets, reason="回合已取消或中断")
+                    except Exception:  # noqa: BLE001 - 票据撤销失败不阻断收尾
+                        pass
             except Exception:  # noqa: BLE001 - 收尾不能反向抛错
                 pass
             self.finished = True
         self._release_parent()
 
-def begin(t: Any):  # noqa: ANN201 - 生成器
-    """在 turn.started 之后接入策略；linear 或初始化失败时保持原线性路径。"""
-    t.orchestration = None
-    strategy = normalize_strategy(getattr(t.view, "orchestration", "linear"))
-    limits = getattr(t, "limits", None)
-    resume = limits.get("resume") if isinstance(limits, Mapping) else None
-    if strategy == "linear" and not isinstance(resume, Mapping):
-        return
-    controller = None
-    try:
-        controller = Controller(t, strategy)
-        t.orchestration = controller
-        t.executor = OrchestrationExecutor(controller, t.executor)
-    except Exception:  # noqa: BLE001 - 编排装配失败安全降级线性
-        t.orchestration = None
-        if isinstance(resume, Mapping):
-            raise
-        return
-    try:
-        yield from controller.begin()
-    except Exception as exc:  # noqa: BLE001
-        if controller.resume_mode:
-            raise
-        controller._fallback("编排启动失败，降级线性：" + str(exc))
 
-def finish(t: Any, state: str = "done"):  # noqa: ANN201
-    controller = getattr(t, "orchestration", None)
-    if controller is None:
-        return
-    try:
-        yield from controller.finish(state)
-    except Exception:  # noqa: BLE001 - 状态收尾故障不能阻断最终回答
-        pass
-
-
-def note(t: Any) -> str:
-    controller = getattr(t, "orchestration", None)
-    if controller is None:
-        return ""
-    try:
-        return controller.note()
-    except Exception:  # noqa: BLE001
-        return ""
-
-
-def call_started(t: Any, call_id: str) -> None:
-    controller = getattr(t, "orchestration", None)
-    if controller is not None:
-        controller.call_started(t, call_id)
-
-
-def call_finished(t: Any, call_id: str) -> None:
-    controller = getattr(t, "orchestration", None)
-    if controller is not None:
-        controller.call_finished(t, call_id)
-
-
-def approval_pending(t: Any, call_id: str, name: str, pending: Any) -> None:
-    controller = getattr(t, "orchestration", None)
-    if controller is None:
-        return
-    data = pending if isinstance(pending, Mapping) else {}
-    controller.approval_pending(call_id, ROOT_AGENT, name, str(data.get("reason") or ""))
-
-
-def approval_resolved(t: Any, call_id: str, outcome: Any) -> None:
-    controller = getattr(t, "orchestration", None)
-    if controller is None:
-        return
-    from agent.orchestration_worker import approval_decision
-
-    controller.approval_resolved(call_id, approval_decision(outcome))
-
-
-def execute_tool(t: Any, name: str, args: Any, *, force: str = ""):
-    """loop 钩子（生成器）：spawn_agent 实时转发 worker 事件，其余工具原样委派。"""
-    controller = getattr(t, "orchestration", None)
-    if (controller is not None and controller.strategy == "manager_worker"
-            and name == tools_mod.SPAWN_AGENT):
-        return (yield from controller.spawn_events(args))
-    from agent import loop_retry
-
-    return loop_retry.execute_tool(t, name, args, force=force)
-
-
-def close(t: Any) -> None:
-    controller = getattr(t, "orchestration", None)
-    if controller is not None:
-        controller.close()
+from agent.orchestration_hooks import (  # noqa: E402 - 钩子延迟到控制器定义后导入
+    OrchestrationExecutor,
+    approval_pending,
+    approval_resolved,
+    begin,
+    call_finished,
+    call_started,
+    close,
+    execute_tool,
+    finish,
+    note,
+)

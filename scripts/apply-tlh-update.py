@@ -33,7 +33,8 @@ if str(PANEL_DIR) not in sys.path:
 from core.component_model import safe_relative_path  # noqa: E402
 from core.component_errors import ComponentError  # noqa: E402
 from core.update_assistant_apply import (  # noqa: E402
-    publish_result, update_lock, wait_for_exit,
+    blocked_restart_outcome, publish_result, restart_blocked_by_model_load,
+    update_lock, wait_for_exit,
 )
 from core.update_assistant_plan import (  # noqa: E402
     UpdateAssistantError, protected_relative_reason, sha256_file, validate_plan,
@@ -257,6 +258,10 @@ def _restart_outcome(info: dict, *, enabled: bool) -> dict:
             "status": "skipped", "manualRequired": True, "pid": None,
             "error": "", "message": "本次跳过重启；面板已更新，请手动启动 TLH",
         }
+    check = restart_blocked_by_model_load()
+    if check.get("blocked"):
+        return blocked_restart_outcome(check)
+    model_warning = str(check.get("error") or "")
     try:
         pid = _start_restart(info)
     except Exception as exc:  # noqa: BLE001 - 启动器失败只报告，不回滚已通过健康检查的更新
@@ -265,11 +270,12 @@ def _restart_outcome(info: dict, *, enabled: bool) -> dict:
             "status": "failed", "manualRequired": True, "pid": None,
             "error": f"{type(exc).__name__}: {exc}",
             "message": "自动重启失败；面板已更新，请手动启动 TLH",
+            "modelLoadWarning": model_warning,
         }
     return {
         "configured": True, "attempted": True, "started": True,
         "status": "started", "manualRequired": False, "pid": pid,
-        "error": "", "message": "",
+        "error": "", "message": "", "modelLoadWarning": model_warning,
     }
 
 

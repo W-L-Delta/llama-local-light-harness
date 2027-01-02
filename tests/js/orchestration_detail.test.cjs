@@ -173,7 +173,7 @@ const BASE = {
       check(html.includes(needle), "详情缺少：" + needle);
     }
     check(html.includes('data-orch-action="abandon"'), "中断运行应提供放弃按钮");
-    check(!html.includes('data-orch-action="resume"'), "非计划-执行运行不应提供续跑按钮");
+    check(html.includes('data-orch-action="resume"'), "主从协作运行有 worker 时应提供续跑按钮");
     check(calls.api.length === 0 && calls.confirm.length === 0, "详情渲染不得自动触发操作");
   }
 
@@ -218,6 +218,7 @@ const BASE = {
     await tick();
     check(calls.confirm.length === 1, "续跑点击应先确认");
     check(calls.confirm[0].includes("只执行剩余步骤"), "确认文案缺少安全说明：" + calls.confirm[0]);
+    check(calls.confirm[0].includes("共享预算"), "确认文案缺少共享预算说明：" + calls.confirm[0]);
     check(calls.api.length === 0, "取消确认后不得请求续跑");
     check(calls.toast.length === 0, "取消确认不应提示成功");
     check(btn.disabled === false, "取消后按钮应恢复可用");
@@ -252,6 +253,32 @@ const BASE = {
     check(calls.api[0].url === "/api/orchestration/abandon", "放弃接口地址不对");
     check(calls.confirm[0].includes("不能再续跑"), "放弃确认文案缺少后果说明");
     check(calls.toast.length === 1 && calls.toast[0].msg.includes("已放弃"), "放弃成功应有提示");
+  }
+
+  // ---- 共享预算：续跑详情说明父已用；父预算耗尽时不提供续跑 ----
+  {
+    const { sandbox, el } = makeSandbox();
+    const resumedRun = Object.assign({}, BASE, {
+      turn_id: "t_child", status: "interrupted",
+      resume_info: { mode: "resume", budget_policy: "shared_parent_budget",
+        parent_budget: { used: { rounds: 5, active_ms: 100, total_tokens: 500 } } },
+    });
+    const exhaustedRun = Object.assign({}, BASE, {
+      turn_id: "t_exhausted",
+      budget: { used: { rounds: 24, active_ms: 0, total_tokens: 0 },
+        limits: { max_rounds: 24, max_active_ms: 60000, max_total_tokens: 10000 } },
+    });
+    const runs = [resumedRun, exhaustedRun];
+    sandbox.state.data.orchestration.runs = runs;
+    sandbox.renderOrchestrationDetail({ schemaVersion: 1, runs: runs });
+    const html = el("orchDetail").innerHTML;
+    check(html.includes("预算与父运行共享：已计入父运行已用 5 轮 / 500 token"),
+      "续跑详情缺少共享预算说明");
+    check(html.includes("预算已耗尽，不能续跑"), "预算耗尽的运行缺少提示");
+    const exhaustedBlock = html.slice(html.indexOf('data-orch-turn="t_exhausted"'));
+    check(exhaustedBlock.includes('data-orch-action="abandon"'), "预算耗尽的运行仍应可放弃");
+    check(!exhaustedBlock.includes('data-orch-action="resume"'),
+      "预算耗尽的运行不应提供续跑按钮");
   }
 
   // ---- 已放弃 / 已续跑 / 无剩余步骤：不提供操作，并给出状态文案 ----

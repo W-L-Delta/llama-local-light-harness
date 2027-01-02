@@ -1,61 +1,51 @@
 (function () {
-// tooltip.js —— 把原生 title 的黑框换成主题化提示：渐变强调色胶囊 + 自适应文字
-// 说明：聊天页和控制台页各有一份（两个页面用不同的 CSS 变量），逻辑一致。
-// 原理：hover 时把 title 摘下来放进 data-tip，原生黑框就不会再弹；移开再还原。
-
-  let box = null;
-  let timer = 0;
-  let target = null;
-
+// tooltip.js —— title 主题化提示；.help-dot 点击/键盘固定，再点/点外/Esc 收起。
+  let box = null, timer = 0, target = null, pin = null;
+  const dotOf = (e) => e.target && e.target.closest ? e.target.closest(".help-dot") : null;
   function ensure() {
     if (box && box.isConnected) return box;
     box = document.createElement("div");
-    box.className = "tip";
-    box.hidden = true;
+    box.className = "tip"; box.hidden = true;
     document.body.appendChild(box);
     return box;
   }
-
   function textOf(el) {
     const title = el.getAttribute("title");
-    if (title && title.trim()) {
-      el.setAttribute("data-tip", title);
-      el.removeAttribute("title");
-      return title.trim();
-    }
-    const saved = el.getAttribute("data-tip");
-    return saved && saved.trim() ? saved.trim() : "";
+    if (title && title.trim()) { el.setAttribute("data-tip", title); el.removeAttribute("title"); return title.trim(); }
+    const s = el.getAttribute("data-tip");
+    return s && s.trim() ? s.trim() : "";
   }
-
   function restore(el) {
-    if (!el || !el.getAttribute) return;
-    const saved = el.getAttribute("data-tip");
-    if (saved != null && !el.getAttribute("title")) el.setAttribute("title", saved);
+    const s = el && el.getAttribute && el.getAttribute("data-tip");
+    if (s && !el.getAttribute("title")) el.setAttribute("title", s);
   }
-
   function place(el, text) {
     const tip = ensure();
-    tip.textContent = text;
-    tip.hidden = false;
-    const r = el.getBoundingClientRect();
-    const w = tip.offsetWidth;
-    const h = tip.offsetHeight;
-    let left = r.left + r.width / 2 - w / 2;
-    left = Math.max(6, Math.min(left, window.innerWidth - w - 6));
+    tip.textContent = text; tip.hidden = false;
+    const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+    const left = Math.max(6, Math.min(r.left + r.width / 2 - w / 2, window.innerWidth - w - 6));
     let top = r.top - h - 8;
     if (top < 6) top = r.bottom + 8;
-    tip.style.left = Math.round(left) + "px";
-    tip.style.top = Math.round(top) + "px";
+    tip.style.left = Math.round(left) + "px"; tip.style.top = Math.round(top) + "px";
   }
-
-  function hideTooltip() {
+  function hideTooltip(all) {
     clearTimeout(timer);
     if (target) restore(target);
     target = null;
+    if (pin) {
+      if (all !== true) return;
+      restore(pin); pin.setAttribute("aria-expanded", "false"); pin = null;
+    }
     if (box) box.hidden = true;
   }
-
+  function togglePinned(el) {
+    const same = pin === el;
+    hideTooltip(true);
+    if (same) return;
+    pin = el; el.setAttribute("aria-expanded", "true"); place(el, textOf(el));
+  }
   function over(e) {
+    if (pin) return;
     const el = e.target && e.target.closest ? e.target.closest("[title],[data-tip]") : null;
     if (!el) { hideTooltip(); return; }
     if (el === target) return;
@@ -64,13 +54,11 @@
     const text = textOf(el);
     if (!text) return;
     target = el;
-    timer = setTimeout(() => {
-      if (target === el && el.isConnected) place(el, text);
-    }, 220);
+    timer = setTimeout(() => { if (!pin && target === el && el.isConnected) place(el, text); }, 220);
   }
-
   document.addEventListener("mouseover", over, true);
   document.addEventListener("mouseout", (e) => {
+    if (pin) return;
     if (!target) return;
     if (e.relatedTarget && target.contains(e.relatedTarget)) return;
     hideTooltip();
@@ -78,7 +66,22 @@
   window.addEventListener("scroll", hideTooltip, true);
   window.addEventListener("blur", hideTooltip);
   document.addEventListener("mousedown", hideTooltip, true);
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") hideTooltip(); }, true);
+  document.addEventListener("click", (e) => {
+    const help = dotOf(e);
+    if (!help) { if (pin) hideTooltip(true); return; }
+    e.preventDefault(); e.stopPropagation(); togglePinned(help);
+  }, true);
+  document.addEventListener("keydown", (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === "Escape") {
+      if (pin) { e.preventDefault(); e.stopPropagation(); hideTooltip(true); return; }
+      hideTooltip(); return;
+    }
+    if (e.key !== "Enter" && e.key !== " ") return;
+    const help = dotOf(e);
+    if (!help) return;
+    e.preventDefault(); e.stopPropagation(); togglePinned(help);
+  }, true);
 
   // ---- 显式导出：classic script 之间只通过这份清单通信 ----
   window.hideTooltip = hideTooltip;

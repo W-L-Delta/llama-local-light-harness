@@ -4,7 +4,8 @@
 边界：
 - ``stage()`` 只调用组件管理器把新版本放到组件目录并切换 active/previous，
   不替换安装根里运行中的 exe/DLL，也不执行组件声明的 postInstall 代码；
-- ``check()`` 只读本地索引与组件状态，不联网；
+- ``check()`` 默认只读本地索引与组件状态，不联网；显式 ``network=True`` 时附带可选
+  上游查询报告（GitHub/npm），远端版本不进入 ``candidates``，资产信息仍只取本地索引；
 - ``apply_after_exit()`` 只输出计划 JSON 与启动脚本文本（可选写到组件根下），
   真正替换由操作者退出 TLH 后运行 ``scripts/apply-tlh-update.py`` 完成；
 - 只操作 ``component_id``（默认 tlh），不触碰 panel/data、模型、会话、配置。
@@ -21,6 +22,8 @@ from typing import Any, Mapping
 from .atomicfile import write_json
 from .component_errors import ComponentNotInstalled, ComponentSpecError
 from .component_index import ComponentIndex, evaluate_requires, variant_matches
+from .component_mirrors import order_mirrors, read_mirror_order
+from .component_signature import describe_signature
 from .component_model import (
     DOWNLOAD_TYPES, detect_platform, normalize_platform, validate_component_id,
     validate_variant, validate_version,
@@ -34,6 +37,7 @@ from .update_assistant_plan import (
     UpdateAssistantError, UpdatePlanError, component_record,
 )
 from .update_assistant_semver import compare_semver, parse_semver, semver_key
+from .update_assistant_upstream import attach_upstream
 
 
 class UpdateAssistant(ExternalPlanMixin):
@@ -169,7 +173,8 @@ class UpdateAssistant(ExternalPlanMixin):
             pass
 
     # ---- 1. 只读检查更新 ----
-    def check(self, current_version: Any, index: Any = None) -> dict:
+    def check(self, current_version: Any, index: Any = None, *,
+              network: bool = False) -> dict:
         current = str(current_version)
         semver_key(current)
         idx = self._index_for(index)
@@ -184,6 +189,7 @@ class UpdateAssistant(ExternalPlanMixin):
                     if isinstance(version, str) and version:
                         active_versions[str(cid)] = version
         platform, arch, hardware = self._platform_name(), self._arch_name(), self._hardware()
+        mirror_tokens = read_mirror_order()
         candidates: list[dict] = []
         ignored: list[str] = []
         for version, version_spec in spec.versions.items():
@@ -216,14 +222,16 @@ class UpdateAssistant(ExternalPlanMixin):
                 compatible = not reasons
                 if compatible:
                     compatible_variants.append(name)
-                links[name] = {"url": variant.url, "mirrors": list(variant.mirrors)}
+                ordered_mirrors = order_mirrors(variant.url, variant.mirrors, mirror_tokens)
+                links[name] = {"url": variant.url, "mirrors": ordered_mirrors}
                 variants.append({
                     "name": name, "platform": variant.platform, "arch": variant.arch,
                     "backend": variant.backend, "installType": variant.install_type,
                     "size": variant.size, "sha256": variant.sha256,
                     "entry": variant.entry, "command": list(variant.command),
                     "files": list(variant.files), "url": variant.url,
-                    "mirrors": list(variant.mirrors),
+                    "mirrors": ordered_mirrors,
+                    "signature": describe_signature(variant.signature),
                     "requiresLocalPath": variant.install_type == "link-only",
                     "compatible": compatible, "reasons": reasons,
                 })
@@ -245,7 +253,7 @@ class UpdateAssistant(ExternalPlanMixin):
         candidates.sort(key=lambda item: semver_key(item["version"]), reverse=True)
         latest = copy.deepcopy(candidates[0]) if candidates else None
         best = next((copy.deepcopy(item) for item in candidates if item["compatible"]), None)
-        return {
+        result = {
             "ok": True,
             "component": self.component_id,
             "currentVersion": current,
@@ -259,11 +267,13 @@ class UpdateAssistant(ExternalPlanMixin):
             "recommendedVersion": spec.recommended_version,
             "recommendedVariant": spec.recommended_variant,
             "networkUsed": False,
+            "upstream": None,
         }
+        return attach_upstream(result, spec, self.component_id, current, network=network)
 
     # ---- 2. 暂存（只写组件目录 + active/previous） ----
     def stage(self, version: Any, variant: Any = None, cancel: Any = None, *,
-              path: Any = None) -> dict:
+              path: Any = None, progress: Any = None) -> dict:
         cid = self.component_id
         idx = self._index_for(None)
         ver = (idx.pick_version(cid) if version in (None, "")
@@ -282,7 +292,7 @@ class UpdateAssistant(ExternalPlanMixin):
                     "link-only 变体需要本地路径：请通过 path= 指定，或让索引 url 指向本地路径")
             result = self.manager.link(cid, ver, var, str(link_path), cancel=cancel)
         else:
-            result = self.manager.install(cid, ver, var, cancel=cancel)
+            result = self.manager.install(cid, ver, var, cancel=cancel, progress=progress)
         comp = self._component_state()
         record_data = component_record(comp, result.version, result.variant) if comp else None
         staged_info = {

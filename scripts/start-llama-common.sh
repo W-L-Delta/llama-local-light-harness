@@ -11,6 +11,52 @@ warn() { printf '  !!  %s\n' "$*"; }
 die()  { printf '  XX  %s\n' "$*" >&2; exit 1; }
 guard(){ printf '%s  %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$GUARD_LOG"; }
 
+# ------------------------------------------------------------ 模型加载共享租约
+# 保活/手动/面板启动都会走到这里；拉起 llama-server 前在共享账本登记一次模型加载
+# 租约，就绪或失败后立即释放（记录另有 TTL 兜底）。找不到 Python/助手或准入失败时
+# 拒绝启动并留出明确告警，而不是绕过资源治理。
+model_lease_python() {
+  local candidate
+  for candidate in "${PYTHON:-}" python3 python; do
+    [ -n "$candidate" ] || continue
+    command -v "$candidate" >/dev/null 2>&1 && { printf '%s' "$candidate"; return 0; }
+  done
+  return 1
+}
+
+invoke_model_lease() {  # action role lease_id format
+  local action="$1" role="${2:-}" lease_id="${3:-}" format="${4:-json}"
+  local py helper
+  py="$(model_lease_python)" || return 2
+  helper="$ROOT/panel/resource_lease_cli.py"
+  [ -f "$helper" ] || return 2
+  local -a args=("$helper" "$action" "--conf" "$CONF" "--origin" "launcher" "--format" "$format")
+  [ -n "$role" ] && args+=("--role" "$role")
+  [ -n "$lease_id" ] && args+=("--lease-id" "$lease_id")
+  "$py" "${args[@]}"
+}
+
+acquire_model_load_lease() {  # role -> lease_id
+  local role="$1" lease_id
+  if ! lease_id="$(invoke_model_lease acquire "$role" "" id)"; then
+    warn "模型加载资源准入未通过，未启动 llama-server"
+    guard "model-lease denied role=$role"
+    return 1
+  fi
+  if [ -z "$lease_id" ]; then
+    warn "模型加载租约助手没有返回 lease_id，未启动 llama-server"
+    guard "model-lease denied role=$role reason=no-lease-id"
+    return 1
+  fi
+  printf '%s' "$lease_id"
+}
+
+release_model_load_lease() {  # lease_id
+  local lease_id="${1:-}"
+  [ -n "$lease_id" ] || return 0
+  invoke_model_lease release "" "$lease_id" json >/dev/null 2>&1 || true
+}
+
 # ------------------------------------------------------------ 启动互斥
 # start / switch / ensure / restart 以及 stop / instance-* 可能同时被面板保活、
 # open-panel.sh、手动命令触发，全部走同一把文件锁串行化，避免两只手各拉一份
@@ -264,6 +310,10 @@ do_start() {
   local server; server="$(find_server)" || die "找不到可用的 llama-server（默认探测失败请运行 scripts/setup-linux.sh；配置了 [llama] server_exe 请检查路径与可执行权限）"
   build_args
   say "启动：$ROLE_NAME → $(basename "$MODEL_PATH")  (ctx=$CTX_SIZE, 端口 $PORT)"
+  local model_lease_id
+  if ! model_lease_id="$(acquire_model_load_lease "$ROLE_NAME")"; then
+    return 1
+  fi
 
   # shellcheck disable=SC2086
   # 日志轮转：超过 8MB 先挪一份，避免每次重启都清空历史
@@ -284,6 +334,7 @@ do_start() {
   wait_ready "$pid" || rc=$?
   if [ "$rc" -eq 0 ]; then
     ok "就绪：http://127.0.0.1:$PORT （PID $pid）"
+    release_model_load_lease "$model_lease_id"
     return 0
   fi
   if [ "$rc" -eq 2 ]; then
@@ -303,6 +354,7 @@ do_start() {
     say "    --- $ERR_LOG 末尾 ---"
     tail -n 15 "$ERR_LOG" 2>/dev/null | sed 's/^/      /'
   fi
+  release_model_load_lease "$model_lease_id"
   return 1
 }
 
@@ -310,6 +362,10 @@ do_foreground() {
   local server; server="$(find_server)" || die "找不到可用的 llama-server（默认探测失败请运行 scripts/setup-linux.sh；配置了 [llama] server_exe 请检查路径与可执行权限）"
   build_args
   say "前台运行：$ROLE_NAME → $(basename "$MODEL_PATH")  (端口 $PORT)"
+  local model_lease_id
+  if ! model_lease_id="$(acquire_model_load_lease "$ROLE_NAME")"; then
+    die "模型加载资源准入未通过，未启动 llama-server"
+  fi
   export LD_LIBRARY_PATH="$(dirname "$server"):${LD_LIBRARY_PATH:-}"
   # systemd 下没人替我们记 PID，也没人重定向日志，而面板的 PID / uptime / 上次生成速度
   # 全都读这两样。exec 换成 llama-server 后 PID 不变，所以 $$ 就是它。

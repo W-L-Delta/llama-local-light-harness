@@ -1,9 +1,9 @@
 (function () {
-// components-download.js —— 对话页设置「文件选取」里的「组件与下载」卡片。
-// 只调用面板的 /api/components/*；不启动 llama-server、不改模型卡权限/信任。
+// components-download.js —— 设置里的组件与下载卡片。
   const ComponentsDownload = (function () {
     let busy = false;
     let bound = false;
+    let poll = 0;
     const CATEGORY_TEXT = { runtime: "推理运行时", mcp: "MCP 服务器", "app-update": "TLH 更新", extension: "扩展" };
 
     function el(id) { return document.getElementById(id); }
@@ -20,6 +20,17 @@
       if (box) box.textContent = text || "—";
     }
 
+    async function mirror(body) {
+      const info = (await call("/api/components/mirror-order", body || {})).mirrorOrder;
+      el("componentsMirrorOrder").value = info.env || (info.configured && info.configured.length ? info.configured : info.effective || []).join(", ");
+    }
+
+    function saveMirror() {
+      mirror({ order: el("componentsMirrorOrder").value }).catch((err) => {
+        setError(String(err && err.message || err));
+      });
+    }
+
     function activeText(ref) {
       if (!ref || !ref.version) return I18N.t("未安装");
       return String(ref.version) + (ref.variant ? " / " + String(ref.variant) : "");
@@ -34,6 +45,7 @@
       if (!box) return;
       const snapshot = (data && data.snapshot && data.snapshot.components) || {};
       const index = Array.isArray(data && data.index) ? data.index : [];
+      const tasks = Array.isArray(data && data.tasks) ? data.tasks : [];
       const ids = [];
       index.forEach((spec) => {
         const cid = String((spec && spec.id) || "");
@@ -52,6 +64,7 @@
         const active = state && state.active ? state.active : null;
         const previous = state && state.previous ? state.previous : null;
         const pinned = !!(state && state.pinned);
+        const running = tasks.some((t) => t && t.component === cid);
         const name = spec && spec.name ? String(spec.name) : cid;
         const category = spec && spec.category ? String(spec.category) : "";
         const categoryText = category ? I18N.t(CATEGORY_TEXT[category] || category) : "";
@@ -83,8 +96,8 @@
             + '<select class="comp-variant" aria-label="' + escAttr(I18N.t("变体")) + '">' + variantOpts + "</select>"
             + "</div>"
             + '<div class="rowline">'
-            + '<button type="button" data-comp="' + escAttr(cid) + '" data-act="install">'
-            + esc(I18N.t("安装 / 更新")) + "</button>"
+            + '<button type="button" data-comp="' + escAttr(cid) + '" data-act="' + (running ? "cancel" : "install") + '">'
+            + esc(I18N.t(running ? "取消" : "安装 / 更新")) + "</button>"
             + '<button type="button" data-comp="' + escAttr(cid) + '" data-act="link">'
             + esc(I18N.t("绑定本地路径…")) + "</button>"
             + "</div>"
@@ -127,9 +140,11 @@
       let path = "";
       const body = { id: cid };
       if (act === "install") {
-        path = "/api/components/install";
+        path = "/api/components/tasks/start";
         body.version = version;
         body.variant = variant;
+      } else if (act === "cancel") {
+        path = "/api/components/tasks/cancel";
       } else if (act === "link") {
         path = "/api/components/link";
         body.version = version;
@@ -157,10 +172,28 @@
         await call(path, body);
         busy = false;
         await refresh();
+        if (act === "install") watch(cid);
       } catch (err) {
         busy = false;
         setHint("—");
         setError(I18N.t("组件操作失败：{msg}", { msg: String((err && err.message) || err) }));
+      }
+    }
+
+    async function watch(cid) {
+      try {
+        const t = (await call("/api/components/tasks/status", { id: cid })).task;
+        if (t && t.active) {
+          setHint(I18N.t("正在处理…") + " " + (t.progress || ""));
+          poll = setTimeout(() => watch(cid), 600);
+          return;
+        }
+        poll = 0;
+        await refresh();
+        if (t && t.status === "failed") setError(String(t.error || ""));
+      } catch (err) {
+        poll = 0;
+        setError(String(err));
       }
     }
 
@@ -181,6 +214,8 @@
         run(act, cid, row);
       });
       reload.addEventListener("click", () => { refresh(); });
+      const save = el("componentsMirrorSave");
+      if (save) save.addEventListener("click", saveMirror);
     }
 
     async function refresh() {
@@ -194,6 +229,7 @@
         const data = await call("/api/components/list", {});
         setError("");
         render(data);
+        await mirror({}).catch(() => {});
       } catch (err) {
         setHint("—");
         setError(I18N.t("组件操作失败：{msg}", { msg: String((err && err.message) || err) }));

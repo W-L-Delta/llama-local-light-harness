@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from . import post_update_support as S
@@ -14,6 +15,15 @@ from .post_update_support import (
     _python_executable, _result_file, _status_payload,
 )
 from core.component_errors import ComponentError
+from core.update_assistant_upstream import NETWORK_ENV as UPDATE_NETWORK_ENV
+
+
+def _network_requested(data):
+    """显式 network 字段优先；未提供时读取环境变量；默认关闭。"""
+    if "network" in data:
+        return _flag(data.get("network"), False)
+    return _flag(os.environ.get(UPDATE_NETWORK_ENV), False)
+
 
 # ---- 路由 ----
 def post_update_status(h, path, payload, A):
@@ -26,7 +36,9 @@ def post_update_status(h, path, payload, A):
 
 
 def post_update_check(h, path, payload, A):
-    del path, payload, A
+    del path, A
+    data = _dict(payload)
+    network = _network_requested(data)
     try:
         assistant = _assistant()
         local = _local_version(assistant.install_root)
@@ -36,11 +48,12 @@ def post_update_check(h, path, payload, A):
             raise _fail("local_version_unavailable",
                         "无法从安装根的 pyproject.toml 读取当前版本")
         base = _status_payload(assistant)
-        check_data = base.get("check") or assistant.check(local)
+        check_data = (assistant.check(local, network=True) if network
+                      else (base.get("check") or assistant.check(local, network=False)))
         out = dict(base)
         out.update({
             "ok": True,
-            "networkUsed": False,
+            "networkUsed": bool(check_data.get("networkUsed")),
             "latest": check_data.get("latest"),
             "bestCompatible": check_data.get("bestCompatible"),
             "candidates": check_data.get("candidates", []),
@@ -49,10 +62,55 @@ def post_update_check(h, path, payload, A):
             "arch": check_data.get("arch"),
             "recommendedVersion": check_data.get("recommendedVersion"),
             "recommendedVariant": check_data.get("recommendedVariant"),
+            "upstream": check_data.get("upstream"),
         })
         return h._json(out)
     except ComponentError as exc:
         return _component_error(h, exc)
+
+
+def resolve_stage_target(assistant, version, variant):
+    """校验并选出可暂存的 (version, variant)；没有可用更新时返回 (None, None)。"""
+    if _index_spec(assistant) is None:
+        raise _fail("tlh_not_in_index", "组件索引中没有 TLH 条目；无法暂存更新")
+    local = _local_version(assistant.install_root)
+    if not local:
+        raise _fail("local_version_unavailable",
+                    "无法从安装根的 pyproject.toml 读取当前版本")
+    check_data = assistant.check(local, network=False)
+    candidates = check_data.get("candidates") or []
+    if version is None:
+        if variant:
+            candidate = next((item for item in candidates
+                              if variant in (item.get("compatibleVariants") or [])),
+                             None)
+        else:
+            candidate = check_data.get("bestCompatible")
+        if not candidate:
+            return None, None
+        version = str(candidate.get("version") or "")
+        if not variant:
+            variant = str(candidate.get("recommendedVariant") or "") or None
+        if not variant:
+            raise _fail("no_compatible_variant", "目标版本没有兼容当前平台的变体")
+        return version, variant
+    candidate = next((item for item in candidates
+                      if item.get("version") == version), None)
+    if candidate is None:
+        raise _fail("version_not_available",
+                    "索引里没有比当前版本更新且存在的该版本：" + version)
+    if variant is not None:
+        if variant not in (candidate.get("compatibleVariants") or []):
+            raise _fail("variant_not_compatible",
+                        "变体不兼容当前平台或含 postInstall/container 限制：" + variant)
+        return version, variant
+    variant = str(candidate.get("recommendedVariant") or "") or None
+    if not variant:
+        compatible = candidate.get("compatibleVariants") or []
+        variant = compatible[0] if compatible else None
+    if not variant:
+        raise _fail("no_compatible_variant", "目标版本没有兼容当前平台的变体")
+    return version, variant
 
 
 def post_update_stage(h, path, payload, A):
@@ -64,46 +122,12 @@ def post_update_stage(h, path, payload, A):
         assistant = _assistant()
         if _index_spec(assistant) is None:
             raise _fail("tlh_not_in_index", "组件索引中没有 TLH 条目；无法暂存更新")
-        local = _local_version(assistant.install_root)
-        if not local:
-            raise _fail("local_version_unavailable",
-                        "无法从安装根的 pyproject.toml 读取当前版本")
         with _api_lock(assistant):
-            check_data = assistant.check(local)
-            candidates = check_data.get("candidates") or []
-            if version is None:
-                if variant:
-                    candidate = next((item for item in candidates
-                                      if variant in (item.get("compatibleVariants") or [])),
-                                     None)
-                else:
-                    candidate = check_data.get("bestCompatible")
-                if not candidate:
-                    out = _status_payload(assistant)
-                    out.update({"staged": False, "message": "没有可暂存的更新"})
-                    return h._json(out)
-                version = str(candidate.get("version") or "")
-                if not variant:
-                    variant = str(candidate.get("recommendedVariant") or "") or None
-                if not variant:
-                    raise _fail("no_compatible_variant", "目标版本没有兼容当前平台的变体")
-            else:
-                candidate = next((item for item in candidates
-                                  if item.get("version") == version), None)
-                if candidate is None:
-                    raise _fail("version_not_available",
-                                "索引里没有比当前版本更新且存在的该版本：" + version)
-                if variant is not None:
-                    if variant not in (candidate.get("compatibleVariants") or []):
-                        raise _fail("variant_not_compatible",
-                                    "变体不兼容当前平台或含 postInstall/container 限制：" + variant)
-                else:
-                    variant = str(candidate.get("recommendedVariant") or "") or None
-                    if not variant:
-                        compatible = candidate.get("compatibleVariants") or []
-                        variant = compatible[0] if compatible else None
-                    if not variant:
-                        raise _fail("no_compatible_variant", "目标版本没有兼容当前平台的变体")
+            version, variant = resolve_stage_target(assistant, version, variant)
+            if not version:
+                out = _status_payload(assistant)
+                out.update({"staged": False, "message": "没有可暂存的更新"})
+                return h._json(out)
             staged = assistant.stage(version, variant)
         out = _status_payload(assistant)
         out.update({

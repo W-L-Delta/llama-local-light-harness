@@ -64,6 +64,33 @@ class UsageLedger:
         self.reasoning_tokens += fields["reasoning_tokens"]
         self.peak_prompt_tokens = max(self.peak_prompt_tokens, fields["prompt_tokens"])
 
+    def seed_snapshot(self, snapshot: Mapping[str, Any] | None) -> None:
+        """把父运行/先前链路的累计用量并入本回合账本（续跑共享用量）。
+
+        ``snapshot`` 来自 ``UsageLedger.snapshot()`` 或旧记录；缺少
+        prompt/completion 明细时用 ``total_tokens`` 补齐，保证累计总量不丢。
+        """
+        raw = snapshot if isinstance(snapshot, Mapping) else {}
+        has_prompt = "prompt_tokens" in raw
+        has_completion = "completion_tokens" in raw
+        prompt = _int(raw.get("prompt_tokens"))
+        completion = _int(raw.get("completion_tokens"))
+        total = _int(raw.get("total_tokens"))
+        if not has_prompt and not has_completion:
+            prompt, completion = (total, 0) if total > 0 else (0, 0)
+        elif not has_prompt:
+            prompt = max(0, total - completion)
+        elif not has_completion:
+            completion = max(0, total - prompt)
+        cached = min(prompt, max(0, _int(raw.get("cached_tokens"))))
+        self.rounds += max(0, _int(raw.get("rounds")))
+        self.prompt_tokens += prompt
+        self.completion_tokens += completion
+        self.cached_tokens += cached
+        self.reasoning_tokens += max(0, _int(raw.get("reasoning_tokens")))
+        self.peak_prompt_tokens = max(self.peak_prompt_tokens,
+                                      max(0, _int(raw.get("peak_prompt_tokens"))), prompt)
+
     def note_summary_cost(self, cost: Mapping[str, Any] | None) -> None:
         """把回合开始前自动摘要的成本并入本回合累计（usage_total 与 TurnBudget 同源）。"""
         raw = cost if isinstance(cost, Mapping) else {}

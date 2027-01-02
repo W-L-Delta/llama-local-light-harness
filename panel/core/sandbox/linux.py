@@ -492,6 +492,9 @@ class LinuxBackend:
     def run(self, spec: RunSpec) -> Mapping[str, Any]:
         if spec.sandbox_level not in ("L1", "L2", "L3"):
             raise SandboxError(f"Linux 沙箱不支持级别 {spec.sandbox_level}")
+        if spec.profile == "readonly" or int(getattr(spec, "memory_mb", 0) or 0) > 0:
+            from .custom_linux import run as run_custom
+            return run_custom(spec)
         if spec.sandbox_level != "L1" and not _seccomp_available():
             raise SandboxError("本机没有 seccomp，无法按 L2/L3 运行")
         ws = os.path.abspath(spec.workspace)

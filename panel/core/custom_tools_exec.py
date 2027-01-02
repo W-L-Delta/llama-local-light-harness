@@ -6,7 +6,10 @@
 - 面板进程只读取源码做静态校验，绝不 import / exec 工具代码，也不在沙箱失败时回落；
 - 走 ``sandbox.run_tool("run_python", ...)`` → 平台 worker → 沙箱子进程；脚本按契约
   “stdin 读 JSON 参数 → stdout 输出结果 / 非零退出即错误”运行；
-- 权限固定 ``full``（没有只读沙箱档案），四档免询问 0 由工具记录声明；
+- 权限固定 ``full``、四档免询问 0 由工具记录声明；manifest 的 ``sandbox_profile`` 决定
+  执行档案（``readonly``：工作区只读 + 私有临时目录 + 禁网；``workspace``：可写工作区），
+  ``memory_mb`` 落为平台内存配额（Windows Job Object / Linux RLIMIT_AS）；平台不支持时
+  fail-closed，不回落面板进程；
 - 统一返回结构化结果：stdout / stderr / exit_code / 耗时 / 超时 / 截断 / 取消 / 错误码；
 - 试运行（``trial_run``）与真实调用共用 ``execute_record``，只多了 ``trial`` 标记与
   “允许运行已停用工具”的差别，便于管理页预演而不进入模型对话；
@@ -15,8 +18,8 @@
   ``writes.params`` 声明的路径同时用于产物报告。快照失败一律拒绝执行，不伪报成功。
 
 已知边界：外层复用现有 ``run_python``（worker 侧硬超时 60 秒、输出合并为文本），所以
-工具超时被夹到 ``SAFE_INNER_TIMEOUT_MS``；真正的内存配额/只读档案/细粒度取消仍需平台
-后续支持。沙箱不支持或未启用时一律返回结构化失败，不执行、不回落。
+工具超时被夹到 ``SAFE_INNER_TIMEOUT_MS``；内存配额与只读档案由平台原生机制落实，
+细粒度取消仍需平台后续支持。沙箱不支持或未启用时一律返回结构化失败，不执行、不回落。
 """
 from __future__ import annotations
 
@@ -31,6 +34,11 @@ from typing import Any, Callable
 
 from core import sandbox
 from core.custom_tools import CustomToolStore
+from core.custom_tools_policy import (
+    DEFAULT_MEMORY_MB,
+    SANDBOX_PROFILES,
+    default_sandbox_profile,
+)
 from core.custom_tools_schema import (
     DEFAULT_OUTPUT_CHARS,
     DEFAULT_TIMEOUT_MS,
@@ -65,6 +73,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 
 TOOL_SOURCE = __TLH_TOOL_SOURCE__
 ARGS_JSON = __TLH_ARGS_JSON__
@@ -78,18 +87,20 @@ def _emit(obj):
     sys.stdout.flush()
 
 
-def _kill(proc):
+def _kill(proc, new_session=False):
     if os.name == "nt":
         try:
             subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)],
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
         except Exception:
             pass
-    else:
+    elif new_session:
         try:
             os.killpg(os.getpgid(proc.pid), 9)
         except Exception:
             pass
+    # 沙箱的 seccomp 可能拒绝 setsid/setpgid；没有新会话时只杀直接子进程，
+    # 残留孙进程由外层 sandbox worker 退出时按进程组回收。
     try:
         proc.kill()
     except Exception:
@@ -108,9 +119,26 @@ def _read_limited(path, cap):
         return "", False
 
 
+def _make_workdir():
+    # Windows AppContainer 下 tempfile.mkdtemp 的 0o700 创建会被拒绝（WinError 5），
+    # 改用默认权限 os.mkdir；POSIX 仍保持 0o700。
+    base = tempfile.gettempdir()
+    for _ in range(10):
+        path = os.path.join(base, "tlh-custom-" + uuid.uuid4().hex)
+        try:
+            if os.name == "nt":
+                os.mkdir(path)
+            else:
+                os.mkdir(path, 0o700)
+            return path
+        except FileExistsError:
+            continue
+    raise RuntimeError("cannot create temporary work directory")
+
+
 def main():
     started = time.monotonic()
-    workdir = tempfile.mkdtemp(prefix="tlh-custom-")
+    workdir = _make_workdir()
     try:
         script = os.path.join(workdir, "tool.py")
         infile = os.path.join(workdir, "args.json")
@@ -121,20 +149,28 @@ def main():
         with open(infile, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(ARGS_JSON)
         env = dict(os.environ)
-        kwargs = {}
-        if os.name == "posix":
-            kwargs["start_new_session"] = True
         timed_out = False
         exit_code = -1
         with open(infile, "rb") as fin, open(outfile, "wb") as fout, open(errfile, "wb") as ferr:
-            proc = subprocess.Popen(
-                [sys.executable or "python", "-I", "-X", "utf8", script],
-                stdin=fin, stdout=fout, stderr=ferr, cwd=os.getcwd(), env=env, **kwargs)
+            argv = [sys.executable or "python", "-I", "-X", "utf8", script]
+            new_session = False
+            if os.name == "posix":
+                try:
+                    proc = subprocess.Popen(argv, stdin=fin, stdout=fout, stderr=ferr,
+                                            cwd=os.getcwd(), env=env,
+                                            start_new_session=True)
+                    new_session = True
+                except OSError:
+                    proc = subprocess.Popen(argv, stdin=fin, stdout=fout, stderr=ferr,
+                                            cwd=os.getcwd(), env=env)
+            else:
+                proc = subprocess.Popen(argv, stdin=fin, stdout=fout, stderr=ferr,
+                                        cwd=os.getcwd(), env=env)
             try:
                 exit_code = int(proc.wait(timeout=TIMEOUT_MS / 1000.0))
             except subprocess.TimeoutExpired:
                 timed_out = True
-                _kill(proc)
+                _kill(proc, new_session)
                 try:
                     exit_code = int(proc.wait(timeout=5))
                 except Exception:
@@ -202,6 +238,8 @@ def _base_result(name: str, trial: bool) -> dict[str, Any]:
         "origin": "user",
         "permission": PERMISSION,
         "level": PERMISSION,
+        "sandbox_profile": "workspace",
+        "memory_mb": 0,
         "trial": bool(trial),
         "stdout": "",
         "stderr": "",
@@ -223,12 +261,22 @@ def _apply_identity(result: dict[str, Any], record: Mapping[str, Any]) -> None:
     configured = record.get("timeout_ms")
     if isinstance(configured, bool) or not isinstance(configured, int):
         configured = DEFAULT_TIMEOUT_MS
+    writes = record.get("writes") if isinstance(record.get("writes"), Mapping) else {}
+    write_params = list(writes.get("params") or [])
+    profile = str(record.get("sandbox_profile") or "").strip().lower()
+    if profile not in SANDBOX_PROFILES:
+        profile = default_sandbox_profile(write_params, bool(writes.get("snapshot")))
+    memory_mb = record.get("memory_mb")
+    if isinstance(memory_mb, bool) or not isinstance(memory_mb, int) or memory_mb <= 0:
+        memory_mb = DEFAULT_MEMORY_MB
     result.update({
         "tool": str(record.get("name") or ""),
         "slug": str(record.get("slug") or ""),
         "origin": str(record.get("origin") or "user"),
         "permission": PERMISSION,
         "level": PERMISSION,
+        "sandbox_profile": profile,
+        "memory_mb": memory_mb,
         "configured_timeout_ms": configured,
         "timeout_ms": min(configured, SAFE_INNER_TIMEOUT_MS),
     })
@@ -266,6 +314,8 @@ def audit_summary(tool: str, args: Any, result: Mapping[str, Any],
         "tool": str(tool or ""),
         "origin": "user",
         "level": PERMISSION,
+        "sandbox_profile": str(result.get("sandbox_profile") or ""),
+        "memory_mb": int(result.get("memory_mb") or 0),
         "trial": bool(trial),
         "ok": bool(result.get("ok")),
         "error_code": str(result.get("error_code") or ""),
@@ -354,7 +404,9 @@ def execute_record(record: Mapping[str, Any], source: str, args: Any, workspace:
     try:
         outer = sandbox.run_tool(
             "run_python", {"code": runner}, ws, PERMISSION,
-            timeout=(effective_timeout / 1000.0 + 10.0))
+            timeout=(effective_timeout / 1000.0 + 10.0),
+            profile=str(result.get("sandbox_profile") or "workspace"),
+            memory_mb=int(result.get("memory_mb") or DEFAULT_MEMORY_MB))
     except sandbox.SandboxConsentRequired as exc:
         return _fail(result, "sandbox_consent_required",
                      _sandbox_failure_text(exc, "sandbox_consent_required"), args, started)
@@ -370,6 +422,15 @@ def execute_record(record: Mapping[str, Any], source: str, args: Any, workspace:
                      args, started)
     if not isinstance(outer, Mapping):
         return _fail(result, "sandbox_protocol_error", "沙箱返回了非法结果", args, started)
+    result["isolation"] = {
+        "profile": str(result.get("sandbox_profile") or "workspace"),
+        "filesystem": "read_only" if result.get("sandbox_profile") == "readonly"
+        else "workspace_write",
+        "network": "denied" if result.get("sandbox_profile") == "readonly"
+        else "sandbox_policy",
+        "memory_mb": int(result.get("memory_mb") or 0),
+        "memory_enforced": True,
+    }
     raw_output = outer.get("output")
     output = raw_output if isinstance(raw_output, str) else ("" if raw_output is None else str(raw_output))
     envelope = parse_runner_envelope(output)

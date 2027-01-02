@@ -284,7 +284,8 @@ class ComponentMaintenanceMixin:
                 except ComponentBusy:
                     skipped.append(cid)
             for directory, match in (
-                (self.store.parts_dir, lambda n: n.endswith(".part") or n.startswith(".tmp")),
+                (self.store.parts_dir,
+                 lambda n: n.endswith(".part") or n.endswith(".part.json") or n.startswith(".tmp")),
                 (self.store.blobs_dir, lambda n: n.startswith(".tmp") or n.endswith(".tmp")),
             ):
                 if not directory.is_dir():

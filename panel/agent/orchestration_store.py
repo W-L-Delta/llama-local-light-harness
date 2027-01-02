@@ -94,7 +94,7 @@ class OrchestrationStore:
         for run in self.list_runs(limit=limit):
             if run.status in TERMINAL_RUN or run.turn_id in active:
                 continue
-            changes = run.recover_interrupted()
+            changes = run.recover_interrupted(ticket_states=approval_states(run))
             self.save(run)
             recovered.append({"conv": run.conv, "turn_id": run.turn_id,
                               "changed": changes["changed"]})
@@ -105,7 +105,7 @@ class OrchestrationStore:
         run = self.latest(conv, exclude_turn=current_turn_id)
         if run is None or run.status in TERMINAL_RUN:
             return None
-        changes = run.recover_interrupted()
+        changes = run.recover_interrupted(ticket_states=approval_states(run))
         self.save(run)
         return {"conv": run.conv, "turn_id": run.turn_id, "changed": changes["changed"]}
 
@@ -115,6 +115,9 @@ class OrchestrationStore:
         self.recover_pending(active_turn_ids=active)
         runs = []
         for run in self.list_runs(limit=max(1, int(limit or 8))):
+            states = approval_states(run)
+            if states and run.sync_approvals(states):
+                self.save(run)
             item = run.to_dict()
             workers = item.get("workers") or {}
             item["workers"] = list(workers.values()) if isinstance(workers, dict) else []
@@ -129,6 +132,21 @@ def from_limits(limits: Any) -> OrchestrationStore:
         return limits["orchestration_store"]
     root = limits.get("orchestration_root") if isinstance(limits, dict) else None
     return OrchestrationStore(root)
+
+
+def approval_states(run: ConversationRun) -> dict[str, str] | None:
+    """把运行里 pending 审批的票据状态映射成 {ticket: state}；读取失败返回 None。"""
+    pending = {str(item.get("ticket") or "") for item in run.approvals
+               if isinstance(item, dict) and item.get("decision") == "pending"
+               and item.get("ticket")}
+    if not pending:
+        return {}
+    try:
+        from core import approval
+
+        return {ticket: approval.ticket_state(ticket) for ticket in pending}
+    except Exception:  # noqa: BLE001 - 审批存储不可用时保留未过期票据的 pending
+        return None
 
 
 def state_summary(active_turn_ids: Iterable[str] = (), limit: int = 8) -> dict[str, Any]:

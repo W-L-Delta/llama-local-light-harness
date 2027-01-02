@@ -44,6 +44,26 @@ class DefaultComponentIndexCase(unittest.TestCase):
             self.assertEqual(dep.mirrors[0], "https://registry.npmmirror.com/" +
                              dep.url[len("https://registry.npmjs.org/"):])
 
+    def test_default_index_has_python_mcp_server_and_node_runtime(self):
+        idx = ComponentIndex.from_file(INDEX)
+        memory = idx.variant("mcp.episoda", "1.1.2", "any-any-python310")
+        self.assertEqual(memory.install_type, "python-package")
+        self.assertEqual(memory.size, 19067)
+        self.assertEqual(memory.sha256,
+                         "7c280f3e662c976b056a717ca2a4242eb390a29307c850a4fb5560d3c81300e3")
+        self.assertEqual(memory.package["runtime"], {"python": ">=3.10"})
+        self.assertEqual(memory.entry, "site-packages/episoda_core_mcp/server.py")
+        node = idx.runtimes["node"]
+        self.assertEqual(node.recommended_version, "24.21.0")
+        win = node.versions["24.21.0"].variants["win-x64"]
+        linux = node.versions["24.21.0"].variants["linux-x64"]
+        self.assertEqual(win.size, 37618919)
+        self.assertEqual(win.sha256,
+                         "158f7685b44de51f6c0df1d153526cbcd3e1bc739a8dfc607721cef75de9e541")
+        self.assertEqual(linux.sha256,
+                         "fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6")
+        self.assertEqual(linux.entry, "bin/node")
+
 
 if __name__ == "__main__":
     unittest.main()

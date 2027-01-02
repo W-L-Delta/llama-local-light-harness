@@ -170,6 +170,9 @@ class JobRunner:
         for role in previous:
             resource_runtime.release_model_load(role)
         admitted: list[str] = []
+        replace = self.kind in ("apply", "restart", "pool-off", "pool-restart", "pool-apply")
+        if replace:
+            self._append("[panel] 切卡/重启会先停旧实例：按资源总量预检，启动器停旧后按可用量复核")
         try:
             values = parse_conf()
             models = build_models(values) or {}
@@ -181,7 +184,7 @@ class JobRunner:
                 plan = resource_runtime.model_load_plan(role, values=values, info=info)
                 self._append("[panel] 检查模型加载资源准入：" + role + "（"
                              + self._plan_text(plan) + "）")
-                lease = resource_runtime.acquire_model_load(role, plan=plan)
+                lease = resource_runtime.acquire_model_load(role, plan=plan, replace=replace)
                 if lease is None:
                     self._append("[panel] 模型加载" + self._plan_text(plan) + "：" + role)
                     resource_runtime.remember_model_load(role, None)
@@ -199,7 +202,8 @@ class JobRunner:
                     old_info = models.get(role) if isinstance(models, dict) else None
                     old_plan = resource_runtime.model_load_plan(
                         role, values=values, info=old_info)
-                    old_lease = resource_runtime.acquire_model_load(role, plan=old_plan, timeout_ms=50)
+                    old_lease = resource_runtime.acquire_model_load(
+                        role, plan=old_plan, timeout_ms=50, replace=True)
                     if old_lease is not None:
                         resource_runtime.remember_model_load(role, old_lease)
                 except Exception:  # noqa: BLE001 - 旧模型仍在运行，租约恢复失败仅记录
