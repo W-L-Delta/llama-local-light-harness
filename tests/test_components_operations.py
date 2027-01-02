@@ -11,6 +11,7 @@ import stat
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import zipfile
 from pathlib import Path
@@ -490,6 +491,10 @@ class OperationTests(ComponentCase):
         (blobs_dir / "tmp-dead.tmp").write_bytes(b"y")
         state_tmp = self.root / ".state.json.dead.tmp"
         state_tmp.write_text("x", encoding="utf-8")
+        past = time.time() - 10
+        for path in (stale_dir, stale_dir / "junk", parts_dir / "dead.part",
+                     blobs_dir / "tmp-dead.tmp", state_tmp):
+            os.utime(path, (past, past))
         cleaned = mgr.cleanup_stale(older_than_seconds=0)
         self.assertTrue(cleaned["ok"])
         self.assertFalse(stale_dir.exists())
