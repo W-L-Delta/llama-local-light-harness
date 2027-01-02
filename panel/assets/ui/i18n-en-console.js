@@ -379,7 +379,6 @@ window.UI_I18N_EN_CONSOLE = {
   "保存凭据": "Save secret",
   "凭据通过现有 secrets 存储保存，只显示名称，不回显值。": "Secrets are stored in the existing secrets store; only names are shown, never values.",
   "MCP 工具清单": "MCP tool list",
-  "勾选后需点「保存工具设置」；重新发现后请重新确认。": "Tick tools and click “Save tool settings”; re-confirm after rediscovering.",
   "已选 MCP 工具（逗号分隔）": "Selected MCP tools (comma-separated)",
   "预览中…": "Previewing…",
   "将解析为 {n} 个工具：{names}": "Resolves to {n} tools: {names}",

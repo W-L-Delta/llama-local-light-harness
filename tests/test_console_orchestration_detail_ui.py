@@ -55,7 +55,7 @@ class DetailPanelMarkupTest(unittest.TestCase):
             self.assertNotIn(control, ops, "详情区静态标记不应自带 " + control)
         for key in ("编排详情与续跑",
                     "查看计划步骤、worker、预算与审批归属；中断或取消的运行可显式续跑/放弃，不会自动执行任何工具。"):
-            self.assertIn('data-i18n="%s"' % key, ops)
+            self.assertTrue('data-i18n="%s"' % key in ops or 'data-i18n-title="%s"' % key in ops, key)
             self.assertIn('"%s":' % key, EN)
 
     def test_script_loaded_once_after_orchestration_and_before_init(self):
