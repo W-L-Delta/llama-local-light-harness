@@ -56,20 +56,11 @@ class ToolConfigTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 ctl.apply_tool_config({})
 
-    def test_max_rounds_only(self):
-        out, upd = self._apply({"max_rounds": 12})
-        self.assertEqual(upd.call_args[0][0], {"tools": {"max_rounds": "12"}})
-        self.assertEqual(out["level"], "read")
-
-    def test_max_rounds_validation(self):
-        for bad in (0, -1, 1000, "abc", 1.5):
-            with self.subTest(bad=bad):
-                with mock.patch.object(ctl, "update_conf") as upd:
-                    with self.assertRaises(ValueError):
-                        ctl.apply_tool_config({"max_rounds": bad})
-                upd.assert_not_called()
-        _, upd = self._apply({"max_rounds": "999"})
-        self.assertEqual(upd.call_args[0][0], {"tools": {"max_rounds": "999"}})
+    def test_global_max_rounds_is_gone(self):
+        with mock.patch.object(ctl, "update_conf") as upd:
+            with self.assertRaises(ValueError):
+                ctl.apply_tool_config({"max_rounds": 12})
+        upd.assert_not_called()
 
 
 class CardPermissionFallbackTest(unittest.TestCase):
@@ -102,15 +93,17 @@ class ConsolePermissionUiTest(unittest.TestCase):
         self.assertNotIn("trustGlobalCeiling", TRUST)
         self.assertNotIn("loadToolsConfig", TRUST)
 
-    def test_global_max_rounds_control_exists(self):
+    def test_per_card_max_rounds_control_exists(self):
         self.assertIn('id="maxRounds"', UI)
         self.assertIn('id="maxRoundsSave"', UI)
         self.assertIn('id="maxRoundsRow"', UI)
-        self.assertIn("总回合上限（全局）", UI)
-        self.assertIn("所有模型卡/会话共用", UI)
-        self.assertIn('api("/api/tools/config"', TRUST)
+        self.assertIn("最大工具轮次", UI)
+        self.assertNotIn("总回合上限（全局）", UI)
+        self.assertIn('api("/api/trust"', TRUST)
         self.assertIn("max_rounds: raw", TRUST)
-        self.assertIn("state.data.maxRounds", TRUST)
+        self.assertNotIn("state.data.maxRounds", TRUST)
+        group = UI[UI.index('id="modelHarnessGroup"'):UI.index('id="harnessGroup"')]
+        self.assertIn('id="maxRoundsRow"', group)
 
     def test_download_max_mb_control_exists(self):
         self.assertIn('id="downloadMaxMb"', UI)

@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from core import background_limits
+from core import resource_runtime
 from core.background_limits import (MAX_FINISHED_PER_CONV, MAX_FINISHED_TOTAL,  # noqa: F401
                                     warn_audit as _warn_audit)
 from core.panelhwinfo import decode_bytes
@@ -65,18 +66,15 @@ class BackgroundJobs:
     def __init__(self) -> None:
         self._lock = threading.RLock()
         self._jobs: dict[str, BackgroundJob] = {}
-
     def reset(self) -> None:
         """测试用：只清记录，不杀仍运行的线程（测试用短任务等其结束）。"""
         with self._lock:
             self._jobs.clear()
-
     def _prune_locked(self, now: float) -> None:
         for key in background_limits.finished_to_drop(self._jobs, now, KEEP_FINISHED_SECONDS):
             job = self._jobs.pop(key, None)
             if job:
                 background_limits.remove_job_dir(job.log_dir)
-
     def _cleanup_old_dirs(self, workspace: str, now_wall: float) -> None:
         """只回收 TLH 自己建的后台任务目录（严格命名 + 仅含日志/取消标记）。"""
         active = {j.log_dir for j in self._jobs.values() if j.status == "running"}
@@ -164,6 +162,7 @@ class BackgroundJobs:
                 error = job.error
             if status != "running" or time.monotonic() >= deadline:
                 break
+            resource_runtime.cancel_request(resource_runtime.background_request_id(key))
             time.sleep(0.05)
         if requested:
             try:
@@ -201,28 +200,31 @@ class BackgroundJobs:
         result: Any = None
         error = ""
         try:
-            from core import sandbox
+            from core import resource_estimates, sandbox
+            plan = resource_estimates.estimate_background_job(job.command, log_limit_bytes=MAX_LOG_BYTES)
+            with resource_runtime.background_lease(job.id, ram_bytes=plan["ram_bytes"], disk_bytes=plan["disk_bytes"]):
+                rel_log = os.path.relpath(job.log_path, job.workspace).replace("\\", "/")
+                args = {"command": job.command, "_log_file": rel_log, "_timeout": JOB_TIMEOUT}
 
-            rel_log = os.path.relpath(job.log_path, job.workspace).replace("\\", "/")
-            args = {"command": job.command, "_log_file": rel_log, "_timeout": JOB_TIMEOUT}
+                def fallback() -> Any:
+                    import tools
 
-            def fallback() -> Any:
-                import tools
+                    return tools.run("run_command_bg", args, "full", job.workspace)
 
-                return tools.run("run_command_bg", args, "full", job.workspace)
-
-            try:
-                result = sandbox.run_tool(
-                    "run_command_bg", args, job.workspace, "full",
-                    fallback=fallback, timeout=JOB_TIMEOUT + 30.0)
-            except sandbox.SandboxError as exc:
-                error = str(exc)
-            except Exception as exc:  # noqa: BLE001 - 线程必须收尾，状态给 read_output
-                error = f"{type(exc).__name__}: {exc}"
+                try:
+                    result = sandbox.run_tool(
+                        "run_command_bg", args, job.workspace, "full",
+                        fallback=fallback, timeout=JOB_TIMEOUT + 30.0)
+                except sandbox.SandboxError as exc:
+                    error = str(exc)
+                except Exception as exc:  # noqa: BLE001 - 线程必须收尾，状态给 read_output
+                    error = f"{type(exc).__name__}: {exc}"
         except Exception as exc:  # noqa: BLE001
             error = f"{type(exc).__name__}: {exc}"
+            if getattr(exc, "code", "") == "cancelled":
+                job.cancel_requested = True
 
-        status = "failed"
+        status = "cancelled" if job.cancel_requested and error and result is None else "failed"
         exit_code: int | None = None
         if error:
             job.error = error[:1000]

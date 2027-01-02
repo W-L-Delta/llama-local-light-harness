@@ -53,17 +53,22 @@
     } else if (pol.ask === "risk") {
       askHint = '<div class="hintx" style="margin-top:10px">' +
         I18N.t("「只问高危」：越界写 / 删除 / 执行命令每次都会确认。") + '</div>';
-    } else {
+    } else if (pol.ask === "kind") {
       askHint = '<div class="hintx" style="margin-top:10px">' +
         I18N.t("本等级固定：本会话内「{kind}」只问一次，之后同类自动放行（🔒 菜单可清除已记住的批准）", { kind: kindText }) + '</div>';
+    } else {
+      askHint = '<div class="hintx" style="margin-top:10px">' +
+        I18N.t("每回合每个工具前 N 次免询问；超限后每次确认。") + '</div>';
     }
     // shell 的提醒要按实际询问策略写：只有 always/risk 才是「每次都确认」；
     // kind 是同类只问一次、超限后每次问；never 默认不问（仅超限）。
-    const shellHint = pol.ask === "never"
+    const shellHint = pol.ask === "quota"
+      ? I18N.t("执行命令受免询问次数与硬底线控制；超限或命中高危模式时确认；执行记录写入审计日志 panel/data/shell-audit.log")
+      : (pol.ask === "never"
       ? I18N.t("这张卡设为「从不询问」：执行命令默认不再确认（只有超过本轮限额才会问）；执行记录写入审计日志 panel/data/shell-audit.log")
       : (pol.ask === "always" || pol.ask === "risk"
         ? I18N.t("执行命令每次都会确认一次，并写入审计日志 panel/data/shell-audit.log")
-        : I18N.t("本等级下「执行命令」同类只问一次；超过本轮限额后每次都会确认；执行记录写入审计日志 panel/data/shell-audit.log"));
+        : I18N.t("本等级下「执行命令」同类只问一次；超过本轮限额后每次都会确认；执行记录写入审计日志 panel/data/shell-audit.log")));
     return new Promise((resolve) => {
       dialog({
         title: I18N.t("{risk}操作：{kind}（{name}）", { risk: riskText, kind: kindText, name: name }),
@@ -115,9 +120,27 @@
   // 写/追加成功后把大段正文换成「路径 + 字数」的逻辑已服务端化（panel/agent/loop.py）；
   // 前端不再裁剪 tool_call 参数（旧 trimWrittenArgs / TRIM_KEEP 已删除）。
 
+  function artifactPaths(result) {
+    const out = [];
+    const re = /^\[\u4ea7\u7269\]\s*(.+)$/gm;
+    const text = String(result || "");
+    let match;
+    while ((match = re.exec(text))) {
+      const item = match[1].trim();
+      if (item && out.indexOf(item) < 0) out.push(item);
+    }
+    return out;
+  }
+
   function createdPath(tc, result) {
     const name = tc.function.name;
-    if (name !== "write_file" && name !== "edit_file") return null;
+    if (name !== "write_file" && name !== "edit_file") {
+      if (String(name).indexOf("custom_") === 0) {
+        const paths = artifactPaths(result);
+        return paths.length ? paths[0] : null;
+      }
+      return null;
+    }
     const m = /已(?:写入|追加|修改)\s+([^（\n]+)/.exec(result || "");
     if (!m) return null;
     return m[1].trim();
@@ -148,6 +171,16 @@
     }
     if (name === "write_file" || name === "edit_file" || name === "delete_file" || name === "move_file") {
       return { icon: "✏️", name: name, text: args.path || args.destination || "", meta: I18N.t("已执行") };
+    }
+    if (String(name).indexOf("custom_") === 0) {
+      const paths = artifactPaths(result);
+      return {
+        icon: "🧩", name: name, text: args.path || args.command || "",
+        meta: paths.length
+          ? I18N.t("{n} 个产物：{names}", { n: paths.length, names: paths.slice(0, 3).join("、") })
+            + (paths.length > 3 ? " …" : "")
+          : I18N.t("已执行"),
+      };
     }
     if (name === "run_command") {
       return { icon: "⌘", name: "run_command", text: (args.command || "").slice(0, 40), meta: I18N.t("已执行") };
@@ -407,6 +440,7 @@
 
   // ---- 显式导出：classic script 之间只通过这份清单通信 ----
   window.shortJson = shortJson;
+  window.artifactPaths = artifactPaths;
   window.approveTool = approveTool;
   window.parseSearchResults = parseSearchResults;
   window.hostOf = hostOf;

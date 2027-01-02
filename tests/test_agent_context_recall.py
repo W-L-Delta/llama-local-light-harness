@@ -403,8 +403,8 @@ class CatalogViewTest(unittest.TestCase):
                           models=models or self._models())
 
     def test_catalog_meta_tool_fields_and_counts(self):
-        self.assertEqual(len(tools.TOOLS), 35)
-        self.assertEqual(len(tools.BY_NAME), 35)
+        self.assertEqual(len(tools.TOOLS), 55)
+        self.assertEqual(len(tools.BY_NAME), 55)
         self.assertEqual(tools_catalog.META_TOOLS, frozenset({"recall_context"}))
         entry = tools.BY_NAME["recall_context"]
         self.assertEqual((entry["name"], entry["level"], entry["approval"], entry["meta"]),
@@ -423,7 +423,7 @@ class CatalogViewTest(unittest.TestCase):
         self.assertIn("meta", en.lower())
         self.assertIn("untrusted", en.lower())
 
-        self.assertEqual([len(t["tools"]) for t in tools.tier_catalog()], [11, 21, 34])
+        self.assertEqual([len(t["tools"]) for t in tools.tier_catalog()], [11, 20, 54])
         for tier in ("tier1", "tier2", "tier3"):
             self.assertNotIn("recall_context", tools.tier_tool_names(tier))
         self.assertEqual(tools.tier_tool_names("custom", ["recall_context", "read_file"]),
@@ -444,7 +444,7 @@ class CatalogViewTest(unittest.TestCase):
 
     def test_allowed_tools_meta_unconditional_and_permission_gated(self):
         cat = tools.catalog("read")
-        for tier, want in (("tier1", 12), ("tier2", 22), ("tier3", 35)):
+        for tier, want in (("tier1", 12), ("tier2", 21), ("tier3", 55)):
             tier_names = list(tools.tier_tool_names(tier))
             card = {"tools_allowed": tier_names}
             full = vw._allowed_tools(cat, "full", card)
@@ -521,15 +521,17 @@ class CatalogViewTest(unittest.TestCase):
 
     def test_trust_defaults_and_console_limits_include_recall_12(self):
         self.assertEqual(trust_mod.DEFAULT_LIMITS["recall_context"], 12)
-        for level in ("conservative", "standard", "lenient"):
+        for level in ("t1", "t2", "t3", "t4"):
             self.assertEqual(trust_mod.TOOL_LIMITS[level]["recall_context"], 12, level)
         self.assertEqual(trust_mod.trust_policy({}, "base")["limits"]["recall_context"], 12)
         custom = trust_mod.trust_policy({"gpu": {"trust": "custom",
                                                  "limit_recall_context": "5"}}, "base")
         self.assertEqual(custom["limits"]["recall_context"], 5)
         js = (ROOT / "panel" / "assets" / "ui" / "trust.js").read_text(encoding="utf-8")
-        self.assertIn('"recall_context"]', js)
-        self.assertIn('"recall_context": 12', js)
+        # 信任目录来自服务端 state.data.tools，不再在控制台硬编码 recall_context。
+        self.assertIn("function trustToolNames()", js)
+        self.assertIn("state.data.tools", js)
+        self.assertNotIn('"recall_context": 12', js)
         self.assertIn("!x.meta", js, "自定义工具档位勾选要排除 meta 工具")
 
 

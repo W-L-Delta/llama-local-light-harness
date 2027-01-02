@@ -35,6 +35,8 @@ level = off
 
 [gpu]
 tools_level = full
+# 契约测试要验证写工具被服务端审批拦住：T1 的 write_file 免询问次数为 0。
+trust = t1
 
 [server]
 alias = qwen

@@ -27,8 +27,10 @@ DEFAULT_TRUST = "t2"
 
 
 def legacy_trust_id(raw: Any) -> str:
-    """旧信任等级 → 新五维稳定 ID；未知/缺失按 T2（旧默认 standard）。"""
+    """旧信任等级或新 T 档 → 五维稳定 ID；未知/缺失按 T2。"""
     text = str(raw or "").strip().lower() or "standard"
+    if text in ("t1", "t2", "t3", "t4"):
+        return text
     return LEGACY_TRUST.get(text, DEFAULT_TRUST)
 
 
@@ -94,6 +96,7 @@ def card_dimensions(card: Mapping[str, Any], catalog: Iterable[Mapping[str, Any]
         "trust": legacy_trust_id(card.get("trust")),
         "permission": perm,
         "custom_tools": selected,
+        "extra_custom_tools": [],
     }
 
 

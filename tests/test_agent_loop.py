@@ -39,7 +39,7 @@ class SingleRoundCase(unittest.TestCase):
         events, _, session = run(t, session=session)
 
         self.assertEqual(kinds(events), ["turn.started", "message.delta", "message.delta",
-                                         "usage", "turn.finished"])
+                                         "model.usage", "usage", "turn.finished"])
         done = events[-1]
         self.assertEqual(done.finish_reason, "stop")
         self.assertEqual(done.message["content"], "你好")

@@ -118,6 +118,22 @@
     const spdTitle = Number(meta.spd) > 0
       ? I18N.t("completion ÷ 解码耗时（不含 prompt 预填充与工具往返）")
       : I18N.t("completion ÷ 本轮耗时（旧消息：可能含预填充）");
+    const ended = meta.terminated_by && typeof meta.terminated_by === "object"
+      ? meta.terminated_by : null;
+    const stopLabel = ended && ended.kind === "guard_stop"
+      ? I18N.t("已停止：连续无进展")
+      : (ended && ended.kind === "budget_exhausted" ? I18N.t("已停止：预算用尽") : "");
+    const totals = meta.usage_total && typeof meta.usage_total === "object" ? meta.usage_total : null;
+    const tRounds = Number(totals && totals.rounds) || 0;
+    const tPrompt = Number(totals && totals.prompt_tokens) || 0;
+    const tComp = Number(totals && totals.completion_tokens) || 0;
+    const tTotal = Math.max(0, Number(totals && totals.total_tokens) || (tPrompt + tComp));
+    const tCached = Number(totals && totals.cached_tokens) || 0;
+    const tPeak = Number(totals && totals.peak_prompt_tokens) || 0;
+    const totalTitle = tRounds ? I18N.t("本回合累计（{n} 轮）：prompt {p} · completion {c} · 缓存 {k} · 峰值 {peak}",
+      { n: tRounds, p: tPrompt, c: tComp, k: tCached, peak: tPeak }) : "";
+    const totalLabel = tRounds ? I18N.t("合计 {t} tok · {n} 轮 · 峰值 {peak}",
+      { t: fmtTok(tTotal), n: tRounds, peak: fmtTok(tPeak) }) : "";
     const box = document.createElement("div");
     box.className = "amsg-meta";
     box.innerHTML =
@@ -131,6 +147,9 @@
       + (tok ? '<span class="tok" title="' + esc(I18N.t("⚡ 为 completion tokens（{c}）；prompt {p} 另计", { p: pTok, c: cTok }))
               + '">⚡ ' + fmtTok(tok) + " tok</span>" : "")
       + (spd ? '<span class="spd" title="' + esc(spdTitle) + '">' + spd.toFixed(1) + " tok/s</span>" : "")
+      + (totalLabel ? '<span class="utotal" title="' + esc(totalTitle) + '">' + esc(totalLabel) + "</span>" : "")
+      + (stopLabel ? '<span class="stop-reason" title="' + esc(String(ended.reason || ""))
+              + '">' + esc(stopLabel) + "</span>" : "")
       + '<span class="spacer"></span>'
       + (meta.at ? '<span class="atime" title="' + esc(I18N.t("回答完成时间")) + '">' + fmtClock(meta.at) + "</span>" : "");
     const btn = box.querySelector(".copy");

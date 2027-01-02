@@ -108,8 +108,8 @@ class W8StoreCase(unittest.TestCase):
 
 
 class ToolsSigCase(W8StoreCase):
-    def test_view_reads_persisted_sig_and_trust_ask(self):
-        """resolve() 必须把 conv.toolsSig 与卡上 trust_ask 带进 SessionView。"""
+    def test_view_reads_persisted_sig_and_trust_level(self):
+        """resolve() 必须把 conv.toolsSig 与卡片信任档带进 SessionView。"""
         index = {"workspaces": [{
             "id": "w1", "folder": "D:/ws", "includeListing": False,
             "convs": [{"id": "w8c1", "perm": "read", "model": "qwen",
@@ -121,15 +121,41 @@ class ToolsSigCase(W8StoreCase):
         }
         models = {"base": {
             "alias": "qwen", "tools_level": "read", "max_tokens": 1024,
-            "trust": "conservative", "trust_ask": "risk", "trust_limits": {"read": 1},
+            "trust": "t1", "trust_ask": "risk", "trust_limits": {"read": 1},
             "exists": True,
         }}
         resolved = view_mod.resolve("w8c1", index=index, tools=tools,
                                     models=models, active="base")
         self.assertEqual(resolved.tools_sig, "SIG-FROM-DISK")
         self.assertEqual(resolved.tools_notice, "NOTICE-FROM-DISK")
-        self.assertEqual(resolved.trust_level, "conservative")
-        self.assertEqual(resolved.trust_ask, "risk")
+        self.assertEqual(resolved.trust_level, "t1")
+        self.assertEqual(resolved.trust_ask, "quota")
+
+    def test_view_uses_card_max_rounds_not_global(self):
+        index = {"workspaces": [{
+            "id": "w1", "folder": "D:/ws", "includeListing": False,
+            "convs": [{"id": "w8c1", "perm": "read", "model": "qwen"}],
+        }]}
+        tools = {
+            "level": "read", "workspace": "D:/ws", "max_rounds": 50,
+            "tools": [{"name": "read", "level": "read", "kind": "read"}],
+        }
+        models = {"base": {
+            "alias": "qwen", "tools_level": "read", "max_tokens": 1024,
+            "trust": "t2", "trust_limits": {"read": 1}, "max_rounds": 77,
+            "exists": True,
+        }}
+        resolved = view_mod.resolve("w8c1", index=index, tools=tools,
+                                    models=models, active="base")
+        self.assertEqual(resolved.max_rounds, 77)
+        models["base"].pop("max_rounds")
+        resolved = view_mod.resolve("w8c1", index=index, tools=tools,
+                                    models=models, active="base")
+        self.assertEqual(resolved.max_rounds, 24, "缺省不再是旧的全局 50")
+        tools["max_rounds"] = 12
+        resolved = view_mod.resolve("w8c1", index=index, tools=tools,
+                                    models=models, active="base")
+        self.assertEqual(resolved.max_rounds, 24, "旧 [tools] max_rounds 不再生效")
 
     def test_first_turn_records_then_change_notifies(self):
         self.write_convs([self._conv()])

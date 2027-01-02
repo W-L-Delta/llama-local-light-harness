@@ -78,7 +78,15 @@ class LegacyAdapterTest(unittest.TestCase):
     def test_legacy_grep_only_via_custom_selection(self):
         surface = tool_card.resolve_card_surface(
             {"tools_allowed": ["grep"]}, self.catalog, "read", permission="read")
-        self.assertEqual(surface.tool_names, ("grep", "recall_context"))
+        # 旧 grep 已从目录移除：旧卡里残留的 grep 勾选不再形成工具面（也不会下发给模型）；
+        # 需要搜索时用新的 search_text（旧名调用仍由 tools.run / ctl 的兼容别名兜底）。
+        self.assertEqual(surface.tool_names, ("recall_context",))
+        self.assertNotIn("grep", {t["name"] for t in self.catalog})
+        self.assertEqual(
+            tool_card.resolve_card_surface(
+                {"tools_allowed": ["search_text"]}, self.catalog, "read",
+                permission="read").tool_names,
+            ("search_text", "recall_context"))
 
     def test_legacy_view_wrapper_still_matches(self):
         cat = tools.catalog("read")
@@ -93,7 +101,7 @@ class CatalogTagsTest(unittest.TestCase):
         meta = set(tools_catalog.META_TOOLS)
         tagged = set(tools_catalog.TOOL_TAGS)
         self.assertTrue(tagged <= names)
-        self.assertEqual(names - meta - tagged, {"grep"})
+        self.assertEqual(names - meta - tagged, set())
         for name, tags in tools_catalog.TOOL_TAGS.items():
             for mode, tier in tags.items():
                 self.assertIn(mode, tool_surface.BUILTIN_MODES, name)
@@ -113,8 +121,9 @@ class CatalogTagsTest(unittest.TestCase):
             "web_fetch", "run_command", "view_image", "move_file",
             "run_python", "system_info", "get_time", "ask_user",
             "http_request", "download_file", "list_checkpoints", "undo",
-            "search_codebase", "diff_view", "notify", "schedule",
-            "recall_context",
+            "diff_view", "notify", "schedule", "copy_file", "archive",
+            "http_local", "screenshot", "capture_window", "capture_desktop",
+            "clipboard", "search_text", "read_document", "recall_context",
         )
         expected_code = (
             "list_dir", "read_file", "glob", "write_file", "apply_patch",
@@ -122,14 +131,19 @@ class CatalogTagsTest(unittest.TestCase):
             "web_fetch", "run_command", "run_in_background", "read_output",
             "stop_background", "list_jobs", "view_image", "move_file",
             "run_python", "ask_user", "http_request", "list_checkpoints",
-            "undo", "search_codebase", "run_tests", "diff_view", "env_info",
-            "watch", "template", "recall_context",
+            "undo", "run_tests", "diff_view", "env_info", "watch",
+            "template", "copy_file", "archive", "http_local", "screenshot",
+            "capture_window", "git_inspect", "git_commit", "git_branch",
+            "git_clone", "search_text", "recall_context",
         )
         expected_office = (
             "list_dir", "read_file", "glob", "write_file", "edit_file",
             "delete_file", "web_search", "web_fetch", "view_image",
             "move_file", "ask_user", "list_checkpoints", "undo",
-            "search_codebase", "diff_view", "recall_context",
+            "diff_view", "copy_file", "archive", "http_local", "screenshot",
+            "search_text", "read_document", "create_docx", "create_xlsx",
+            "create_pptx", "edit_docx", "edit_xlsx", "edit_pptx",
+            "export_pdf", "pdf_pages", "diff_document", "recall_context",
         )
         for mode, want in (("standard", expected_standard),
                            ("code", expected_code),
@@ -143,6 +157,20 @@ class CatalogTagsTest(unittest.TestCase):
 
 
 class NewCardBootstrapTest(unittest.TestCase):
+    def test_card_rounds_and_trust_recommended_from_e(self):
+        weights = int(30 * 0.58e9)
+        f = modelcards_build._tools_tier_fields(
+            {"gpu": {}}, "gpu", {"has_tools": True}, weights, "M-Q4_K_M.gguf")
+        self.assertEqual(f["trust"], "t3")
+        self.assertEqual(f["max_rounds"], 50)
+        self.assertEqual(f["trust_suggested"], "t3")
+        f = modelcards_build._tools_tier_fields(
+            {"gpu": {"trust": "t4", "max_rounds": "77"}}, "gpu",
+            {"has_tools": True}, weights, "M-Q4_K_M.gguf")
+        self.assertEqual(f["trust"], "t4")
+        self.assertEqual(f["max_rounds"], 77)
+        self.assertEqual(f["max_rounds_suggested"], 50, "手动信任档不改变轮次推荐")
+
     def test_new_code_card_fields(self):
         values = {"gpu": {"tools_source": "tlh", "tools_mode": "code",
                           "tools_tier": "tier1", "tools_level": "full",

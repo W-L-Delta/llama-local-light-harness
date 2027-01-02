@@ -4,7 +4,7 @@
 //       必须在 tools.js 之前加载（加载顺序见 main.js 的 import 图；新增模块要同步进安装/更新清单）。
 
   // ---------------- 工具（照 DSH 分级） ----------------
-  let toolCfg = { level: "off", tools: [], workspace: "", max_rounds: 50 };
+  let toolCfg = { level: "off", tools: [], workspace: "" };
   let connecting = false;
   async function loadTools() {
     try { toolCfg = await apiGet("/api/tools"); } catch (e) {}
@@ -80,16 +80,16 @@
   const KIND_LABEL = { read: "读取", write: "写入", delete: "删除", move: "移动", exec: "执行命令", background: "后台任务", web: "联网", http: "HTTP 请求", ask: "向操作者提问", other: "其它" };
   const KIND_RISK = { read: "low", write: "mid", delete: "high", move: "high", exec: "high", background: "high", web: "mid", http: "high", ask: "low", other: "mid" };
   const RISK_LABEL = { high: "高危", mid: "中等风险", low: "低风险" };
-  const TRUST_LABEL = { conservative: "保守", standard: "标准", lenient: "宽松", custom: "自定义" };
+  const TRUST_LABEL = { t1: "T1 谨慎", t2: "T2 基础", t3: "T3 熟练", t4: "T4 充裕", custom: "自定义", conservative: "保守", standard: "标准", lenient: "宽松" };
   // never = C 方案（既定）：工作区内写/删/shell 都不弹窗；只有越界路径与超限仍会问。
-  const ASK_LABEL = { always: "每次都问", kind: "同类问一次", risk: "只问高危",
+  const ASK_LABEL = { quota: "按免询问次数", always: "每次都问", kind: "同类问一次", risk: "只问高危",
                       never: "从不询问（越界/超限仍问）" };
 
   function trustPolicy() {
     const c = cardOf(modelId) || {};
     return {
-      level: c.trust || "standard",
-      ask: c.trust_ask || "kind",
+      level: c.trust || "t2",
+      ask: c.trust_ask || "quota",
       limits: c.trust_limits || {},
     };
   }
@@ -230,20 +230,18 @@
     if (!state || !ws()) return;   // 会话还没加载完时别让这里把整页渲染打断
     const perm = effectivePerm();
     const raw = convPerm();
-    // 按钮文案/标题都是动态的（权限 + 信任 + 自动批准）：apply 不覆盖，语言切换由 renderAll 重写
+    // 按钮文案/标题都是动态的（权限 + 信任）：apply 不覆盖，语言切换由 renderAll 重写
     btn.setAttribute("data-i18n-dynamic", "1");
     btn.textContent = "🔒 " + permText(perm);
     btn.classList.toggle("on", perm !== "off");
     btn.classList.toggle("warn", perm === "full");
-    const auto = approvalGrants();
     const pol = trustPolicy();
     const clamp = PERM_RANK[raw] > PERM_RANK[perm]
       ? I18N.t("（这张卡上限 {perm}，已按上限收着）", { perm: permText(cardCeiling()) }) : "";
     btn.title = I18N.t("本会话的工具权限：{perm}", { perm: permText(perm) }) + clamp +
       I18N.t(" · 信任等级：{trust}（{ask}）",
              { trust: I18N.t(TRUST_LABEL[pol.level] || pol.level),
-               ask: I18N.t(ASK_LABEL[pol.ask] || pol.ask) }) +
-      (auto.length ? I18N.t(" · 自动批准：{list}", { list: auto.join(" / ") }) : "") + I18N.t("（点击修改）");
+               ask: I18N.t(ASK_LABEL[pol.ask] || pol.ask) }) + I18N.t("（点击修改）");
   }
 
   function closePermMenu() {
@@ -333,33 +331,10 @@
       tip.setAttribute("tabindex", "-1");
       tip.setAttribute("aria-disabled", "true");
       // 被这张卡上限挡住的档位：明确告知操作者去控制台哪一项改
-      tip.textContent = I18N.t("这张卡上限：{perm}（在控制台「模型权限」里改）",
+      tip.textContent = I18N.t("这张卡上限：{perm}（在控制台「harness 功能（模型卡）」里改）",
         { perm: permText(cardCeiling()) });
       menu.appendChild(tip);
     }
-    const auto = approvalGrants();
-    if (auto.length) {
-      const sep = document.createElement("div");
-      sep.style.cssText = "border-top:1px solid var(--line2);margin:6px 2px";
-      menu.appendChild(sep);
-      const clr = document.createElement("div");
-      clr.className = "it";
-      clr.innerHTML = "<div>" + I18N.t("清除自动批准") + "</div><small></small>";
-      clr.querySelector("small").textContent = I18N.t("当前：{list}", { list: auto.join(" / ") });
-      clr.setAttribute("role", "menuitem");
-      clr.setAttribute("tabindex", "0");
-      itemActivate(clr, async () => {
-        try { await apiPost("/api/tools/confirm/revoke", { conv: conv().id }); } catch (e) {}
-        conv().autoApprove = [];
-        save();
-        await loadApproval(conv().id);
-        updatePermChip();
-        closePermMenu();
-        toast(I18N.t("已清除本会话的自动批准"));
-      });
-      menu.appendChild(clr);
-    }
-
     const r = btn.getBoundingClientRect();
     menu.style.display = "block";
     const mw = menu.offsetWidth, mh = menu.offsetHeight;

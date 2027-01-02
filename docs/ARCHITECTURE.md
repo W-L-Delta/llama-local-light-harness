@@ -118,15 +118,23 @@ extra_args = --cpu-moe
   窗口 6；同一工具+参数重复 ≥2 软提醒、≥3 硬停止；连续无进展 2 轮软提醒、4 轮硬停止；
   `changed/new_information/plan_progress` 为进度信号，轮询类有新信息不算重复）与 `TurnBudget`
   （`max_rounds`/`max_active_ms`/`max_total_tokens`，`defaults_for_tier()` 给 T1–T4 初值）。
-  `panel/agent/loop_guard_wire.py` 为每个工具结果生成近似进度信号（成功写文件类工具→changed、
-  结果哈希首次出现→new_information、polling 工具标记；`plan_progress` 暂恒 False），软提醒追加到
-  `perm_note`（进入 system，每回合一次），硬停止设置 `guard_stop` 后 loop 走无工具收尾轮。
+  `panel/agent/loop_guard_wire.py` 为每个工具结果生成进度信号：优先采用 `ToolOutcome.changed` /
+  `effect_hash` / `meta`（`executor.ToolOutcome` 已增加这三个字段），未自报时按成功写类工具保守推断
+  changed、结果哈希首次出现算 new_information、polling 工具标记；`plan_progress` 已由编排引擎接入，
+  不再恒 False。软提醒追加到 `perm_note`（进入 system，每回合一次），硬停止设置 `guard_stop` 后 loop
+  走无工具收尾轮；两者分别发 `guard.warning` / `guard.stop` 事件，硬停止把 `terminated_by` 记为
+  `guard_stop`。
   `TurnBudget` 已接入 loop：`_Turn` 按卡片 `tools_tier` 与 `ctx` 取 `defaults_for_tier()` 默认值
-  （`max_rounds` 仍由现有循环配置覆盖），每个工具轮结束用本轮墙钟耗时与 `usage.prompt_tokens +
-  completion_tokens` 累计；任一预算耗尽时写 `perm_note` 预算提醒并 break 进入无工具收尾轮。
+   （`max_rounds` 由每卡 `max_rounds` 覆盖，缺省按模型 E 推荐），每个工具轮结束用本轮墙钟耗时与 `usage.prompt_tokens +
+  completion_tokens` 累计；任一预算耗尽时写 `perm_note` 预算提醒并 break 进入无工具收尾轮，同时发
+  `budget.exhausted` 并把终止元数据记为 `budget_exhausted`。
   卡段 `max_active_ms` / `max_total_tokens`（缺省回落 `[tools]` 同名键）可覆盖默认 active/token 预算。
   active_ms 由 `wait_call()` 在 `executor.resume/resume_ask` 前后累计人工等待并从该轮墙钟扣除；
+  资源排队等待另由 `agent/resource_wire.py` 记入 `_resource_wait_ms` 并同样从 active_ms 扣除。
   最终回答轮也通过 `_finish_answer` 调用 `budget_finish_round` 计入 usage；轮数上限仍由原有 for 循环兜底。
+  `panel/agent/loop_retry.py` 只对目录声明为只读幂等（`parallel-read` / `parallel-safe`）且出现瞬时
+  超时/连接重置的失败自动重试一次（退避 300ms）；写/执行/未知/外部工具、需强制确认或已取消的调用
+  不重试，重试不新增模型轮次且仍在一份配额预留内。
 
 完整对照表见 `docs/CONFIG.md` 的「键的读取范围与回退」。
 
@@ -260,12 +268,12 @@ extra_args = --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU
     `panel/data/approval-state.json`，不再混在客户端可整体覆盖的会话快照里；切换权限档位时
     前端会调 `confirm/revoke` 清空本会话授权
   - 全程写 `panel/data/approval.log`（asked / decided / consumed / refused / grant / revoke / reset-asked / capacity，JSONL + 轮转）
-  - `ask` 四档、越界/超限两道底线与 C 方案（`never` 下工作区内写/删/shell 不问，仅越界路径与
-    超限强制审批仍问）、每工具限额与 `max_rounds` 都在服务端判定，详见 `docs/TOOLS.md` 与
+  - 是否询问由每回合每工具免询问次数决定（T1–T4/自定义）；旧 `trust_ask` 四档不再参与判定。
+    越界写、高危命令、定时任务新增始终确认；每工具免询问次数与每卡 `max_rounds` 都在服务端判定，详见 `docs/TOOLS.md` 与
     `docs/agent-mode-verification.md`
-  - 工具变更提醒：`conv.toolsSig` 按会话持久化（含权限、工具名、信任/询问/限额）；
+  - 工具变更提醒：`conv.toolsSig` 按会话持久化（含权限、工具名、信任档/免询问次数，以及内置工具目录、自定义工具/ MCP 清单的版本摘要）；目录或清单内容变化即使工具名相同也会触发签名更新与前缀缓存失效；
     只有工具集合增删/变化（权限/档位导致）时，变化当轮把「新增/移除工具」delta 拼进唯一 system，
-    之后轮次不再重复（每轮 tools schema 已表达当前工具集）；签名变化仍重置本会话「同类已问过」。
+    之后轮次不再重复（每轮 tools schema 已表达当前工具集）。
     只改信任/询问/限额或只改不影响工具集的权限档时签名更新但不生成文案。提醒文案跟随请求 `lang`
     （中文界面中文、英文界面英文）；聊天页用 `perm_changed` 展示字段画分隔（不发给模型）。
 - 联网：SSRF 校验（解析后逐个 IP 拦截；直连时**连接钉在已校验 IP 上**，Host/SNI 仍用原主机名，
@@ -451,7 +459,7 @@ AI 还在回答时，操作者继续输入并点发送（或 Ctrl+Enter）不会
 
 ### 控制台两栏工作台（2026-12-22 大改版）
 
-- **结构**（`panel/ui.html`）：仍保留全部既有控件 id / classic script 绑定 / 保存接口，只重排 DOM 与新增分组边界。左栏 = `modelsCard → statusGroup(statusCard + testCard) → permsGroup(trustCard) → lookCard`；右栏 = `applyBar → paramsCard → filesCard → harnessGroup( requestCard + sandboxCard )`；`diagGroup` 诊断全宽放最后。`lookCard` 现在标题「个性化设置」、不折叠，末尾持有 `sModelPrompt` 表单；`requestCard` 只剩联网/摘要，再加原 `maxRoundsRow`；`sandboxCard` 从旧权限组搬到右下折叠区。`sandbox.js/render-card.js/ctl.py/executor.py/sandbox engine` 里提示旧位置「权限与外观」的文案已改成「信任与权限」或「harness 功能（全局）」。
+- **结构**（`panel/ui.html`）：仍保留全部既有控件 id / classic script 绑定 / 保存接口，只重排 DOM 与新增分组边界。当前左栏 = `modelsCard → statusGroup(statusCard + testCard) → lookCard → orchestrationOpsGroup(编排详情与续跑) → orchestrationStatusGroup(Agent 编排状态) → modelHarnessGroup(信任/工具面/权限/运行预算/迁移等) → harnessGroup(requestCard + resourceStatusGroup + sandboxCard)`；右栏 = `applyBar → paramsCard → filesCard`；`diagGroup` 诊断全宽放最后。两个编排分组都在两个 harness 分组上方，且默认折叠；控制台不提供 TLH 更新入口。
 - **参数模块**：`paramSwitches`（`.switch-grid` 的 `.switch-cell`：fa/contBatching/noKvOffload/noOpOffload/mlock/noMmap，以及 MoE 的 cpuMoe）、`paramSelects`（ctk/ctv）、`paramNumerics`（ngl/ctx/sThinkMax/threads,parallel,threadsBatch/batchSize,ubatchSize，以及 MoE nCpuMoe/moeCacheMib/moeCacheCpuShare）→ `advancedStartup`（默认装 MoE 字段，非 MoE 模型时显示）→ 分割线 → `paramSampling`（`.sampling-main` 固定 6 项 sTemp/sTopP/sTopK/sMinP/sPres/sRep；其余采样全在同卡后一个 `details.advanced` 里）→ 分割线 → `paramExtra`（extraArgs）。`render-form.js::arrangeModelSpecificFields(m)` 在 `fillFormValues` 末尾按 `m.experts>0` 把 `#moeSwitchField`/`#moeNumericField` 节点在 `#switchFields`/`#numericFields` 与 `#advancedStartupFields` 间移动（同一 DOM 节点，无重复 id），并切换 `#advancedStartup.hidden`。其他模型条件项沿用此模式。
 - **文件模块**：`filesCard` 拥有 `modelFileItem`（模型文件 + 自动发现）、`mmprojItem`（mmprojFile + vision 开关/visionHint + btnAutoMmproj/保存投影）、`mtpItem`（草稿头：mtp 开关 + draftType/draftTypeHint + mtpModel + mtpHint/mtpVramHint + draftThreads/draftThreadsBatch/draftNMax/draftNMin）、`engramItem`（engramMode/engramPath/清空/保存/engramStatus）。草稿头合并为一套开关（`mtp`，旧键名）+ 类型（`#draftType` / `draft_type`）+ 共享文件（`mtp_model`，旧键名）：MTP 可留空（内置头）或选独立文件，DSpark 必须选 `.gguf` 草稿头；文件（浏览/自动发现/手填）名字含 `dspark` 时自动切到 DSpark；切换类型/识别文件时，若 `draftNMax` 未被手动改过则自动带出默认（MTP 2；DSpark 读 block size 否则 7），手动改过则保留输入；`mtpHint` / `draftTypeHint` 按当前类型与文件状态更新，`mtpVramHint` 用通用「草稿头」文案。Engram 的内置优先、外置覆盖语义与启动器代码不变；视觉仅认真实 mmproj，不做内置探测。
 - **harness 功能（全局）**：`<details id="harnessGroup">` 默认关闭（无 open），`summary.group-head` 含 `#harnessNet/#harnessSum/#harnessRounds`（`render-form.js::refreshHarnessSummary`，`render.js::refresh` 每次轮询调用）与 `#harnessSandbox`（`sandbox.js::sandboxSummary` 在 `/api/sandbox` 响应里更新）；展开后含 `requestCard`（web/summary/`maxRoundsRow`）与 `sandboxCard`。`trustCard` 不再有 maxRoundsRow。
@@ -475,15 +483,15 @@ AI 还在回答时，操作者继续输入并点发送（或 Ctrl+Enter）不会
 - **content 里的开头 `<think>` 块**：`panel/agent/thinktags.py::LeadThinkSplitter` 在 `HttpTransport.stream()` 中把 `content` 最开头的 `<think>…</think>` 折成 `reasoning` 增量，随后正文仍走 `content`。只认开头（正文中间出现的标签原样保留），支持标签跨 SSE 分片与大小写，流结束会 flush 半截标签；上游已给 `reasoning_content` 时不做内联拆分；`_deltas()` 仍是纯函数，拆分只在 `stream()` 里做。
 - 测试：新增 `tests/test_loop_models.py`、`tests/test_think_tags.py`、`tests/js/chat_display_name_refresh.test.cjs`（首轮不重绘、名字未变不重绘、display_name 改/清空与 label 变化触发 `renderChat({noScroll:true})` + `renderSideStatus`、connect=0、仅 trust 变化不重绘；modelCatalog.label 保持真实名）、`chat_model_poll.test.cjs`（下拉文本为 c.id、显示名不进签名）、`test_chat_agent_render_js.py`（nameFor 只服务气泡、modelNameFor 用于侧栏/toast）。真机实测：Nanbeige4.2-3B-Q8_0 在 llama.cpp b13721 报 `n_layer=44`、KV 512 cells f16 = 88 MiB；Inkling-2-Mini 报 `n_layer=48`、KV 512 cells f16 = 96 MiB；Nanbeige `/v1/chat/completions` 流的 `delta.content` 以 `<think>` 开头，经 `HttpTransport` 后 261 字进 reasoning、正文只剩 `\n\n5`。
 
-### 聊天设置四栏模块 + 全局默认背景（2026-12-23）
+### 聊天设置四模块标签页 + 全局默认背景（2026-12-23 初版，2027-01-02 收紧）
 
-- 设置弹窗模板（2026-12-23 拆分后在 `web/assets/chat/settings-markup.js` 的 `window.SETTINGS_MARKUP`，`events-settings.js` 负责 `setMask.innerHTML = SETTINGS_MARKUP` 与全部事件绑定）重排为 `.settings-dlg` / `.dlg-b > .set-grid`，四张 `.set-mod` 卡片（保持全部旧控件 id）：`#setPersonal` 个性化（sUserName/sUserAvatarImg/sAccent/sAccentColor/sBgImage/btnBgImage/btnBgImageReset）、`#setFiles` 文件选取（sLlamaExe…、sRootFolder/sMigrateLegacy、sConsoleRow）、`#setDisplay` 显示设置（sLang、sShowSpaces/sTextOutline/sStream 三个拨动开关、sScrollReply）、`#setHarness` harness设置（sSystem、默认折叠的 sSysAdv/buildSystem 高级、sToolLevel，以及 toolHint/modelPromptHint/sumHint 动态状态）。顶部「我的资料」旧 profile-box/标题移除；CSS 在 `web/assets/chat-layout.css` 末尾（`settings four-module layout`，原 chat-refresh 仍 <40KB）：宽屏 `repeat(4,minmax(0,1fr))`、≤1180 两列、≤680 单列，模块各带边框/圆角/标题分隔线，弹窗 max-width1420。
+- 设置弹窗模板（`web/assets/chat/settings-markup.js` 的 `window.SETTINGS_MARKUP`，`events-settings.js` 负责 `setMask.innerHTML = SETTINGS_MARKUP` 与全部事件绑定）保留四张 `.set-mod` 模块（全部旧控件 id）：`#setPersonal` 个性化、`#setFiles` 文件选取、`#setDisplay` 显示设置、`#setHarness` harness设置。2027-01-02 起弹窗恢复 560px 原宽 / 86vh 上限；共享 `panel/assets/ui/settings-tabs.js`（由聊天 `main.js` 在 `events-settings.js` 前导入，`events-settings.js` 调用 `TLHSettingsTabs.init(setMask)`）动态生成顶部标签页、ARIA 与隐藏状态，切换时保存/恢复各标签自己的滚动位置；`panel/assets/ui/settings-tabs.css` 提供标签/独立滚动布局与问号圆框 `.help-dot` 样式。模板本身保留四模块静态兜底，不写静态标签；非关键的设置说明改用 `title` + `data-i18n-title` 收进字段标题旁问号圆框（聊天页悬停显示），buildSystem 完全接管安全警告与动态状态/错误仍直接可见。控制台同类静态提示也收进可点击固定的 `.help-dot`（migration/MCP/trust matrix/资源容量配置/编排标题等），重复的 MCP 保存提醒已删除。
 - **全局默认背景**：`DEF_SETTINGS.background=""`（`core.js`）存 rev（非 data URL）；`syncSkinCfg` 把 `background` 放入 `window.__skinCfg`。`skins.js::tick` 的 `imageUrl` 优先级：`custom.bg`（当前模型卡的 modelLook 背景 URL）→ `cfg.background`（`/api/model-background?role=__default__&rev=<rev>`）→ 空（主题渐变）；`window.__hasModelBackground` 同时覆盖全局默认背景，因此欢迎空态磨砂/自适应字色都走既有路径。
 - 后端复用 `panel/core/modellook.py` sidecar：新增 `DEFAULT_BACKGROUND_ROLE="__default__"`；同一个 `save_background/clear_background/background_bytes/public_entry/background_rev` 校验（data URL ≤1.5M、同目录原子写）。`state_look()` 跳过 `__` 开头保留键，所以全局背景不会出现在 `/api/model-look` 的模型卡 entries/aliases，不会误覆盖某张卡；`/api/model-background?role=__default__` 能读到字节。未加新路由/未改启动器。
 - 设置 UI：`settings.js::fillSettings` 根据 `state.settings.background` 显示 `#sBgImage` 缩略图/隐藏与 `#sBgHint`（已设置自定义背景/未设置：使用主题渐变）；`events-settings.js` 的 `resizeBackgroundToDataUrl(file)`（FileReader→Image→canvas 最宽1920 JPEG .82）→ `POST /api/model-background {role:"__default__",background:dataUrl}` → `state.settings.background=j.look.bg` → `syncSkinCfg()` 即时预览 → `settings.js::updateDefaultBackgroundUI()`（只刷新背景预览/状态，**不整表 fillSettings**，保留设置弹窗里其它未保存草稿）/toast「背景图已更新」；清除按钮 POST `{role:"__default__",clear:true}` → 清 settings.background → sync/`updateDefaultBackgroundUI()`/toast「已清除背景图」；上传/清除的失败只写 `#sBgHint`。保存按钮仍保存整套 state.settings（含 background rev）；恢复默认时若曾有全局背景会异步 POST 清 sidecar，并重置 settings（模型卡自己的背景不动）。
 - 控制台 `render-look.js` 的 `defaultLook` 增读 `/api/sessions settings.background`：模型卡无背景时 `#bgHint` 显示「跟随设置里的默认背景」而不是「不显示默认渐变」（新增 panel i18n-en 翻译）。
-- 控制台 `trust.js` 的 `#trustLine`（原「询问：<b>只问高危</b> · 每轮限额：…（只有执行命令/删除/工作区外写才问）」长段）改为 `.help-dot`（`title/data-tip/aria-label` 承载纯文本，hover/点击问号圈才出现）；i18n key 改为无 HTML 的 `询问：{ask} · 每轮限额：{limits}`。
-- 测试：新 `tests/test_chat_settings_modules.py`（四栏模块标题/顺序/字段归属/响应式CSS/背景优先级/上传清除角色）、`tests/test_model_look.py` 增默认角色不入 entries；`tests/test_console_redesign.py` 增 trustLine 问号圈守卫；`test_browser_sse_smoke.py::test_19_settings_four_modules_and_global_background_in_real_browser`（1600×1000 真无头 Edge /chat 临时面板：四栏同排宽334、弹窗1420、4列、无横向溢出；真实上传1×1 PNG→rev写入 settings/__skinCfg/预览 URL，默认背景 skin URL 生效，模型卡 themeCfg bg 覆盖，清模型覆盖恢复全局；点清除后 settings/rev/预览/背景 class 全清、回到主题渐变；无 errors）。`test_browser_sse_smoke` 的 console-redesign 真浏览器还验证 help-dot 点击、模型卡改名。
+- 控制台 `harness 功能（模型卡）` 位于左栏两个编排分组下方，默认折叠，头部显示信任/工具/权限/轮次摘要；内部分为信任等级、工具模式、工具面、权限、运行预算。T1–T4 与自定义信任、每卡轮次均由此处配置。
+- 测试：`tests/test_chat_settings_modules.py`（四模块标题/顺序/字段归属、560px 标签页布局、`panel/assets/ui/settings-tabs.*` 独立滚动与加载、背景优先级/上传清除角色）、`tests/test_model_look.py` 增默认角色不入 entries；`tests/test_console_redesign.py` 增 trustLine 问号圈守卫；`test_browser_sse_smoke.py::test_19_settings_four_modules_and_global_background_in_real_browser`（1600×1000 真无头 Edge /chat 临时面板：弹窗约 560px、86vh 上限、四标签页切换/各面板独立滚动并保留滚动位置、无横向溢出；真实上传1×1 PNG→rev写入 settings/__skinCfg/预览 URL，默认背景 skin URL 生效，模型卡 themeCfg bg 覆盖，清模型覆盖恢复全局；点清除后 settings/rev/预览/背景 class 全清、回到主题渐变；无 errors）。`test_browser_sse_smoke` 的 console-redesign 真浏览器还验证 help-dot 点击、模型卡改名。
 
 ### Prefill 实时进度条 + Markdown 表格竖线（2026-12-23）
 
@@ -749,7 +757,7 @@ Permissions-Policy: camera=(), microphone=(), geolocation=()
   权威由服务端从会话与模型卡推导。
 - 服务端复用既有审批 / 审计 / 沙箱执行面（`ctl.exec_tool`）与工具目录；浏览器不再直连推理服务
   跑工具循环。
-- 事件协议 v1（`panel/agent/events.py`）是唯一输出；会话写入方只有服务端，浏览器只写 UI 状态（`uiOnly`）。
+- 事件协议 v2（`panel/agent/events.py`，`PROTO=2`；旧 v1 字段兼容保留）是唯一输出；会话写入方只有服务端，浏览器只写 UI 状态（`uiOnly`）。
 - 旧浏览器控制面（`tools.js` 的工具循环、`pure.js` 的旧 SSE 解析等）已删除，没有运行时开关；
   回退路径见 `docs/agent-mode-verification.md`。
 
@@ -767,7 +775,12 @@ panel/api/agent_context.py  GET /api/agent/context | /api/agent/archive；POST /
 panel/agent/runs.py  后台回合登记表：事件缓冲/游标等待/取消/完成保留（上限 8、终态 TTL 120s）
       ▼
 panel/agent/loop.py  run_turn()：多轮工具、步数、中断、强制收尾轮
-      ├─ events.py      协议 v1：10 种事件（含 tool.approval / tool.ask / prompt.progress，以 TYPE 为准），顺序/终止校验
+      ├─ events.py      协议 v2（PROTO=2）：信封 proto/seq/turn_id/agent_id、旧 v1 事件兼容保留、顺序/终止校验
+      ├─ events_v2.py   v2 扩展事件：model.usage / tool.state / guard.* / budget.* / plan.* / agent.* / resource.*
+      ├─ context_ledger.py  上下文/token 账本纯内核（真实 usage、实际 n_ctx、工具可见预算、图片保留）
+      ├─ loop_retry.py  只读幂等工具瞬时失败内部重试一次（300ms）
+      ├─ orchestration_*.py  编排策略/状态/持久化/worker（linear / plan_execute / manager_worker）
+      ├─ resource_wire.py  资源租约/等待记账/事件接线
       ├─ prompt.py      纯函数：system 组装、历史→消息、权限提醒、附件围栏
       ├─ transport.py   上游 SSE 解析 + 流式 HTTP + 非流式 complete()
       ├─ thinktags.py   开头 <think>…</think> 块 → reasoning 通道（content 混入时）
@@ -791,7 +804,7 @@ panel/cli.py        无头入口：python -m panel.cli --prompt "..."
 ### 浏览器侧
 
 - `web/assets/chat/agent-client.js`：把 `/api/agent/stream` / `attach` 的帧解成事件；`followAgentTurn` 记录已收事件数并在断流后续订；
-- `web/assets/chat/agent-render.js`：事件 → 气泡/工具卡片，审批弹窗、图片上传、重新生成、`attach` 重放；
+- `web/assets/chat/agent-render.js`：事件 → 气泡/工具卡片，审批弹窗、图片上传、重新生成、`attach` 重放；忽略未知事件，把 `guard.warning` / `guard.stop` / `budget.exhausted` 渲染为提示（`render-meta.js` 显示停止标记）；
 - `web/assets/chat/agent-runs.js`：页面重载后查活跃后台回合、恢复忙碌占位、当前会话自动重连、终态刷新会话；
 - `web/assets/chat/agent-status.js`：首字前阶段提示（准备/Prefill/调用工具/继续生成）；
 - `web/assets/chat/soft-refresh.js`：原生壳聊天页「刷新」的应用内刷新（不重建文档）；
@@ -823,9 +836,11 @@ panel/cli.py        无头入口：python -m panel.cli --prompt "..."
 
 这一轮把「大工具结果被 8k 截断后就丢掉」和「阈值到了写一次性 200 字摘要」改成：大工具结果先本地归档、
 可回读；模型摘要只压真正旧的已完成对话，输入带工具预览与 ref、结构化槽位、语言跟随、长度随上下文动态，
-并记录可回滚的元数据/历史；聊天页「上下文」面板可看摘要/历史/归档原文。**本轮不包含**真实 usage 预算/
-成本门控、前缀缓存实验、阶段折叠（属下一批）；摘要仍拼进唯一 system 消息，不改 `role:user`，
-`sum_threshold` / `ctxUsed` 的触发语义不变；`sum_keep` 不足以覆盖历史提问轮数时（2027-01-01 修正）自动/手动摘要都收窄为「至少保留最后一轮」，
+并记录可回滚的元数据/历史；聊天页「上下文」面板可看摘要/历史/归档原文。后续 P0 已接入
+`ContextLedger`（真实 usage 记账、实际 `n_ctx`、工具 token 可见预算、图片保留最近 2 张，见下节及文末）；
+摘要触发仍由 `sum_threshold` / `ctxUsed` 的阈值语义决定，自动摘要/压缩逻辑与所有图片 token 估算尚未
+全面替换；前缀缓存实验、阶段折叠（属下一批）仍未实现。摘要仍拼进唯一 system 消息，不改 `role:user`。
+`sum_keep` 不足以覆盖历史提问轮数时（2027-01-01 修正）自动/手动摘要都收窄为「至少保留最后一轮」，
 不再把 `cut` 算成 0 导致长会话永远提示没有可摘要内容。
 
 ### 数据流（归档、回读与摘要）
@@ -875,12 +890,12 @@ panel/cli.py        无头入口：python -m panel.cli --prompt "..."
   `context_archive_enabled` 由 `runtime.make_executor` 读 `chat_cfg()` 传入。
 - **meta 工具定位**：`tools_catalog` 的目录项带 `meta=True`（`level=read`、`approval=False`、`kind=read`）；
   `META_TOOLS` 从能力档位（`TIER_TOOLS` 的 `tier1/2/3`）与 `normalize_custom_tools`（卡上自定义能力清单）中排除，
-  能力工具是 34 个（档 1 11 / 档 2 21 / 档 3 34）。`core.tool_surface`（旧 `view._allowed_tools` 兼容包装）
+  能力工具是 54 个（档 1 11 / 档 2 20 / 档 3 54）。`core.tool_surface`（旧 `view._allowed_tools` 兼容包装）
   对 meta 工具单独放行：只要目录项 `level` ≤ 有效权限就加入（与 `tools_allowed` / `custom_tools` 无关，
   旧卡显式清单缺它也能用）；有效权限 `off` 仍不可用。
   旧卡 `trust_limits` 缺 `recall_context` 时 `view.resolve` 按 `DEFAULT_META_TOOL_LIMITS` 补 12；
-  `panel/trust.py:TOOL_LIMITS` 三套预设与 `panel/assets/ui/trust.js` 的 `TRUST_TOOLS`/`STANDARD_LIMITS`
-  都含 `recall_context: 12`，控制台每工具限额列表可调；`tools_exec._tool_recall_context` 是直接 `tools.run`
+  `panel/trust.py:TOOL_LIMITS` 四档预设都含 `recall_context: 12`，控制台自定义信任按当前工具目录动态列出
+  每工具次数；`tools_exec._tool_recall_context` 是直接 `tools.run`
   的兜底（返回「需在会话上下文中使用」），`tools.py` 注册表包含它。
 
 ### 摘要
@@ -908,6 +923,38 @@ panel/cli.py        无头入口：python -m panel.cli --prompt "..."
   面板在只有 `summary` 时合成一条只读「旧版摘要」（无时间/模型、无回滚入口），下次摘要后由真实 `summaryMeta` 取代。
 - `summaryMeta`/`summaryHistory` 是服务端权威字段（`panelsess` 的 `_META_KEYS` + `panelsess_authority`
   保护）：`uiOnly` 与普通整包保存都不能被客户端覆盖。
+
+### 上下文账本（ContextLedger，P0）
+
+`panel/agent/context_ledger.py` 是只做记账与预算计算的纯内核（不读写配置、不改消息、不归档、不持久化）：
+一回合一个 `ContextLedger`，由 `loop` 每轮调用 `record_model_usage` 喂真实 usage/timings（同时构造
+`model.usage` 事件；上游无 usage 时按字符估算并标 `source=estimated`），并把回合汇总写入消息
+`meta.context`；`context_ledger` 也会赋给 `Executor`，工具结果在落库/进历史前按账本结算可见预算。
+
+- **窗口预算**（`W` = 实际 `n_ctx`，`R` = 卡 `max_tokens`）：`output_reserve = min(R, max(256, floor(0.25W)))`；
+  `soft_limit = floor(0.75W)`；`hard_limit = W - output_reserve - max(256, floor(0.05W))`；
+  单条工具可见预算 = `clamp(floor(0.05W), 256, 2048)`；回合工具可见预算 = `clamp(floor(0.20W), 1024, 8192)`；
+  摘要目标 = `clamp(floor(0.03W), 256, 1500)`。`recall_context` 回读计入可见预算与 `hard_limit`，但不再次归档。
+- **实际 `n_ctx`**：`runtime.runtime_props` 优先读服务实例 `/props.default_generation_settings.n_ctx`，
+  再回退卡 `ctx` / 估算 / 默认；`runtime.ctx_limit` 已优先 `actual_ctx`，账本记录 `n_ctx_source`。
+  摘要目标长度仍沿用现有字符目标公式（不直接换成账本的 `summary_target_tokens`）。
+- **图片**：`ContextLedger` 规划只保留最近 2 张历史图片（`DEFAULT_KEEP_IMAGES=2`）；`prompt.assemble`
+  已把更早的图片历史裁成文字占位，不再全部发送。`prompt._slim_old_images` 统一处理 `attachment_ids`
+  与旧 `images`（data URL），按有效图片位置保留最近 `keep` 张（默认 2）；被省略的消息同时清空对应
+  `images` 展示引用，避免 `to_api_message` 回退读取旧 images 重新发送；不改落库历史，每张 512 token
+  的估算不变。
+- **边界**：自动摘要触发仍是 `ctxUsed` + `sum_threshold` / `sum_keep`；旧摘要/压缩与所有图片
+  token 估算未全面替换；账本随回合在内存中，不是跨会话持久统计（`meta.context` 只记该回合摘要）。
+  账本另有窗口预检/图片规划接口，但 loop 当前已接的是每轮 usage、工具结果可见预算与 `meta.context`，
+  未把全部摘要/压缩路径切到账本决策。
+- **请求前自动降级（`agent/context_guard.py`）**：`loop` 每次模型请求前（含强制收尾）按校准后
+  chars/token、工具 schema、最近 2 图（512 token/占位）与上一轮真实 usage 估算；软线且缓存命中高、
+  未近硬线时 `defer_summary`/`soft_limit_cache_high` 延后摘要；硬线先按最旧裁剪工具结果为带 ref 占位
+  （`force archive`，复用已有 ref），再摘要最早历史，最多 `MAX_DEGRADE_STEPS=5` 步；保留 system/权限/
+  当前提问与 `tool_calls`-`tool` 成对顺序，只改本次请求视图与摘要指针，不改落库原始消息；摘要成本
+  进入同一 `ContextLedger` 并兼容 `sum_*`。仍超限/摘要失败/无内容时发 `context_overflow` +
+  `turn.finished(error)`，不向上游发超窗请求。边界：预检仍以 token 估算为主、实际 usage 校准；自动
+  裁剪只针对工具结果（删最旧内容，不删 system/当前回合），当前回合自身超硬线直接报错。
 
 ### 观测
 
@@ -986,3 +1033,232 @@ panel/cli.py        无头入口：python -m panel.cli --prompt "..."
 - 通知：`tools_extras._tool_notify` → `core.notifications.notify`（限频 + `panel/data/notifications.json` 待展示队列 + daemon best-effort 系统通知）；`panel/api/get_routes.py` 新增 `GET /api/notifications?conv=…`（pop_pending）；`web/assets/chat/init.js` 启动/每 4s/focus 轮询当前会话并 `toast(message)`。前端 bundle 预算相应更新（`tests/test_bundle_budget.py`）。
 - 控制台：`[tools] download_max_mb`（1–4096，默认 512）；`ctl.apply_tool_config` 校验并写配置、`build_state` 暴露 `downloadMaxMb`；`panel/ui.html` 在「harness 功能（全局）」增加「下载大小上限（全局）」输入/保存；`panel/assets/ui/trust.js` 读取/保存（`POST /api/tools/config {download_max_mb}`）；`i18n-en-console.js` 补英文；`test_permission_ui.py` 加静态守卫。
 - 测试：`test_download_file_2026_12_23.py`（本地 HTTP 服务 + SSRF/重定向/上限/原子写/配置）、`test_run_tests_2026_12_23.py`、`test_checkpoints_2026_12_23.py`、`test_schedule_tools_2026_12_23.py`、`test_devread_tools_2026_12_23.py`、`test_extras_tools_2026_12_23.py`、`test_new_tools_integration_2026_12_23.py`（approval add、ctl 快照→undo、run_tests 注入、通知 API）。运行 `python -m unittest`。
+
+## 2027-01-01：Office / PDF 10 个工具接入
+
+- 目录数据：`panel/tools_catalog_office.py`（10 个工具的 schema、中英文描述、kind、用途标签与并发属性，独立拆出保持总目录 <600 行）；`panel/tools_catalog.py` 合并进 `TOOLS`/`TOOL_KIND`/`DESC_EN`/`TOOL_TAGS`，`core/tool_parallel.py` 合并并发属性（`read_document`/`diff_document` 为 `parallel-read`，8 个写工具为 `serial`）。
+- handler：`panel/tools_office.py`（`read_document`/`create_docx`/`create_xlsx`/`create_pptx`/`edit_docx`/`edit_xlsx`/`edit_pptx`/`diff_document`）与 `panel/tools_pdf.py`（`export_pdf`/`pdf_pages`）；`panel/tools.py` 注册到 `HANDLERS`（55 个公开目录项 + 内部 `run_command_bg` + `grep`/`search_codebase` 隐藏兼容）。
+- 实现模块：`panel/core/office_util.py`、`office_ooxml.py`、`office_content.py`、`office_docx.py`/`office_docx_build.py`、`office_xlsx.py`/`office_xlsx_build.py`/`office_xlsx_edit.py`/`office_xlsx_ref.py`、`office_pptx.py`/`office_pptx_build.py`/`office_pptx_edit.py`/`office_pptx_common.py`、`office_pdf.py`/`office_pdf_ops.py`/`office_pdf_read.py`/`office_pdf_write.py`、`office_render.py`。
+- 审批：`panel/core/approval.py` 的 `_OUTSIDE_TOOL_KEYS` 为 8 个写工具补齐越界扫描键（`path`/`source`/`output`/`output_dir`/`inputs` 等，`pdf_pages` 的 `inputs` 逐项检查）；读工具为 `read`/低风险；`panel/trust.py` 已包含 10 个工具的 T1–T4 次数。
+- 快照：`panel/core/checkpoints.py::SNAPSHOT_TARGETS` 登记 8 个写工具名与路径键；`panel/ctl.py` 只把这些工具加入 `_conv_tools` 注入会话 id，不加入中心 `snapshot_before` 自动块；handler 覆盖已有目标前经 `core.office_util.snapshot_existing` 桥接快照，`pdf_pages split` 对每个已有输出逐一快照（manifest `tool` 标签为对应工具名）。
+- 边界：10 个工具均未加入 `core/sandbox/contract.py::HOST_TOOLS`，走面板主进程/本地受控路径；Office/PDF 写工具仍受权限、审批、越界扫描与审计约束；图表写入、扫描 PDF OCR、旧版 `.doc/.xls/.ppt` 明确不支持。
+- 测试：`tests/test_office_tools.py`（Office/PDF handler 行为与快照钩子）、`tests/test_office_wiring.py`（目录/schema/审批/并发/ctl 注入与快照不重复）；目录与计数相关守卫同步更新为 54 能力工具 + `recall_context`。
+
+## 2027-01-01：P0 控制面落地（上下文账本 / 事件 v2 / 编排 / 资源 / 动态工具 / 组件）
+
+### 工具目录与关系
+
+- **目录口径**：`panel/tools.py::TOOLS` 共 55 项 = **54 个能力工具 + 1 个 `recall_context`**；旧 `tools_tier` 档 1/2/3 = 11/20/54，`recall_context` 不占档位。本批新增的 schema 与标签数据拆在 `panel/tools_catalog_new.py`、`panel/tools_catalog_office.py`，由 `panel/tools_catalog.py` 合并与查询。旧 `grep` / `search_codebase` 只做执行侧兼容别名（`canonical_tool_name` 映射到 `search_text`），不在 `TOOLS` / `BY_NAME` / 目录 / 新卡自定义清单；隐藏 handler 保留给旧调用与旧测试。
+- **五维解析**：`core.tool_surface.resolve_tool_surface` 按来源（`tlh`/`mcp`）、用途包（`standard`/`office`/`code`/`custom`）、能力档、权限与勾选清单裁剪。用途包计数（不含 meta/动态工具）为 standard 8/20/33、office 6/17/29、code 8/17/37。`tools_catalog.catalog()` / `surface_records()` 除旧字段外输出 `overlaps` 与 `exclusive_group`。
+- **工具关系**：`panel/core/tool_relations.py` 维护 21 组内置重叠提示（`overlaps` 为 `{with, reason}` 列表），选择器按 `overlapPairs` 显示；内置目录当前没有强制互斥组（`exclusive_group` 全空）。自定义 manifest 与 MCP `tool_overrides` 已支持 `exclusive_group`/`overlaps`；同组≥2、引用存在等关系在目录装配时校验，冲突/无效关系被过滤并在记录的 `relation_errors` 暴露，工具本体仍保留。运行时仍不做强制互斥调用拦截。
+- **动态目录**：`core/source_runtime.external_records()` 把已启用的自定义工具与 MCP 缓存记录并入 `tools_state` / `/api/tools`，`tools_catalog` 与 `runtime.tools_schema` 经同一来源读取；`ctl.exec_tool` 经 `core/dynamic_exec.py` 分派 `custom_*` 与 `mcp__server__tool`。
+
+### 动态来源：自定义工具与 MCP
+
+- **自定义工具**：`core/custom_tools*.py` 管 manifest v1（`tool.json`）+ `tool.py`，默认存 `panel/data/custom-tools/<slug>/`；名称固定 `custom_<slug>`，内置冲突、重名、非法名、符号链接/联接、超限文件均拒绝。`permission` 只允许 `full`，`TRUST_COUNTS` 四档都是 0；`suggested` 生成目录 `tags`（仅元数据/筛选提示）。`writes.params`/`writes.snapshot` 已落地：`custom_tools_writes.py` 在动态调用执行前解析工作区内声明路径并快照（快照失败拒绝执行），执行后只比较声明路径指纹，成功有变化才报 `changed`/产物/`[产物]` 行，`trial` 不建快照；新建/目录/越界/超限不建快照。TLH `standard`/`office`/`code` 只接受卡片 `tools_custom_extra` 显式列出的 `custom_*`，且 `tags` 支持当前模式、`min_tier <= tools_tier`；`custom` 模式忽略该字段、仍用 `tools_custom`；默认空、不自动注入、不覆盖内置；`tool_dims.extra_custom_tools` 供读侧/API，控制台工具面/选择器/信任矩阵/新建卡 UI 支持，旧卡默认不变。仍未实现只读沙箱档案、内存配额、跨进程锁。面板进程只做文件读写/校验（不 import/exec），真实执行与试运行都经 `sandbox.run_tool("run_python")`，要求有效权限 `full` 且沙箱可用；管理 API 为 `/api/custom-tools/*`，控制台模块 `panel/assets/ui/my-tools.js` / `tool-picker*.js`。
+- **MCP**：`core/mcp_registry.py` 管 `panel/data/mcp-servers.json`（schemaVersion 1；transport stdio/http/sse、profile、timeout、`idle_timeout_s`、workspace_roots、tool_overrides、缓存工具等）；`mcp_client.py`（stdio + idle 退出）/`mcp_http.py`（http 的 JSON/SSE 响应，以及 `mcp_sse_client.py`/`mcp_sse.py` 的旧版 HTTP+SSE GET endpoint）/`mcp_protocol.py` 实现 JSON-RPC；`mcp_runtime.py` 每次按需初始化并做 per-server 并发门（默认 1）。`mcp_idle.py`：stdio 默认空闲 300 秒（0 禁用、5..86400），只清 TLH 启动的进程树/管道/temp，活跃调用不被杀，下次按需重启；控制台编辑页可设置、列表显示值。`mcp_profile.py` 的本地 stdio `read`/`write` 由 `core/sandbox/mcp.py` 的 `McpPlatformSandbox` 承载（`source_runtime.mcp_runtime()` 已注入 `mcp_sandbox()` 适配器）：Windows 为独立 AppContainer profile + Job Object（工作区 RO/RW、禁网、私有 temp、KILL_ON_JOB_CLOSE 清进程树，已真实验证）；Linux 为 Landlock + seccomp（禁网、放行本地 AF_UNIX），已在 WSL Ubuntu 24.04.5 LTS（内核 6.18.58.1-microsoft-standard-WSL2、Python 3.12.3）实测 MCP 定向 108/108、沙箱 13/13。`read`/`write` 至少需要一个已存在且有效的 `workspace_roots`（拒绝盘符/文件系统根，cwd 须在根内）；适配器缺失、平台/内核不支持或 prepare 失败都 fail-closed、不回落宿主。本地 `full` 仍显式宿主侧运行，远端 http/sse 固定 `full` 且 `data_leaves_host`；`http` 响应既可为 JSON 也可为 SSE 流，`sse` 先 GET 事件流等待 `endpoint` 事件并校验同源/会话头，单行/总 SSE 字节有上限，超时/取消/断线清理并脱敏。仍不支持 Streamable HTTP 独立 GET 服务端监听、自动重连/`Last-Event-ID`、显式 DELETE 终止会话、服务端 `sampling`/`roots`/`elicitation` 回调。schema 发现必须显式调用 `discover` / `rediscover` 并缓存，再在 `tools_mcp` 勾选；不会按 server 自动注入卡片。MCP 工具 T1–T4 免询问 0、`meta=false`；调用经 `dynamic_exec` → `mcp_runtime.call_tool`，审批通过票据与 Executor `quota_automatic` 路径放行。`tool_overrides` 另支持 `exclusive_group`/`overlaps`，无效关系过滤后暴露 `relation_errors`。凭据经 `core/source_runtime.py` 注入的 `SecretStore` 查询，`env`/`headers` 只存 `env:NAME`、`${NAME}` 或 `secret:NAME` 引用；控制台模块 `panel/assets/ui/mcp-servers.js`（含空闲超时与「从组件填充」只填表单，`/api/components/mcp-suggestion`），API 在 `panel/api/post_mcp.py`。
+
+### 事件协议 v2
+
+- `panel/agent/events.py::PROTO=2`：信封字段 `proto` / `seq` / `turn_id` / `agent_id`，`Builder` 分配严格递增 `seq`，根 `agent_id=root`；`validate()`/`validate_stream()` 校验跨事件一致性、配对与终止，同 proto 的未知非终止事件忽略。`usage` 旧整回合事件兼容保留，proto=2 起每轮用 `model.usage`。
+- `panel/agent/events_v2.py` 新增并校验：`model.usage`、`tool.state`（queued/running/waiting_resource/waiting_approval/…）、`guard.warning`、`guard.stop`、`budget.updated`、`budget.exhausted`、`plan.created/updated/step_updated`、`agent.spawned/state/finished`、`resource.queued/granted`；`finish_reason` 增加 `guard_stop` / `budget_exhausted`。
+- 兜底终止：`agent/http_support.terminal_events` 与 `agent/runs._fallback_terminal` 也带 v2 信封。`loop_v2.finish_extras` 把 `terminated_by`、`guard`、`budget`、`usage_total`、`context` 写入落库消息 meta。
+- 聊天页：`web/assets/chat/agent-render.js` 忽略未知事件，把 `guard.warning` / `guard.stop` / `budget.exhausted` 渲染为 notice、把 `resource.*` / `plan.*` / `agent.*` 转成事件动作；`agent-status.js::agentEventNotice/appendAgentEvents` 在气泡内渲染可折叠的「执行动态」条目（资源排队/获得、计划/步骤、子代理状态）。`render-meta.js` 显示「已停止：…」的停止标记。聊天页只做执行动态展示；完整计划/worker/审批/续跑详情由控制台「编排详情与续跑」面板提供。
+
+### 编排（`orchestration_*`）
+
+- 模型卡 `orchestration` = `linear`（默认，不建状态、不写盘）/ `plan_execute` / `manager_worker`（缺省回退 `[tools] orchestration`）；`agent/loop.py` 在回合开始前交给 `orchestration_engine` 分派，`linear` 保持原路径。
+- **`plan_execute`**：回合开始做一次 JSON 规划（最多 12 步，失败降级线性）；内部工具 `update_plan` 更新步骤/完成/失败/重规划；计划状态持久化（`panel/data/orchestration`，`LLAMA_ORCHESTRATION_DIR` 覆盖），并产生 `plan.*` 事件。
+- **`manager_worker`**：内部工具 `spawn_agent` 派发只读、单层 worker（`SAFE_WORKER_TOOLS` 为只读工具 + `web_search`/`web_fetch`，不能写文件或执行命令）；worker 共享父回合 `TurnBudget` / `UsageLedger` / `ContextLedger`，默认串行、最多 4、有超时与取消；worker 不自动写文件。
+- **worker 审批与事件泵**：`orchestration_worker.run_worker` 为生成器，把 worker 的 `tool.approval` 以根
+  事件流实时发出，`agent_id` 为正确 worker id、`call_id` 为格式化 id；批准带票据继续，拒绝/超时/票据
+  失效回交明确拒绝结果，父取消/worker 超时级联，超限 `force_confirm` 仍走审批，不绕过权限/配额/审计/
+  预算。`ConversationRun.approvals` 记录 `pending/approved/denied/timeout/gone/cancelled/skipped`，
+  重启未决置 `cancelled`；聊天页显示 worker 审批归属。
+- **恢复、续跑与边界**：进程/会话中断恢复把未完成运行/步骤/worker 标为 `interrupted` 并落盘，不自动重放
+  工具或模型调用；显式 `POST /api/orchestration/resume` 仅续跑有剩余步骤的 `interrupted`/`cancelled`
+  `plan_execute` 运行（先修复未闭合工具调用为取消回执、拒绝非末尾悬空、不重放已完成/有副作用步骤、新回合
+  独立预算、父预算只审计、同一父运行只续跑一次），`POST /api/orchestration/abandon` 标记取消且不可续跑；
+  `manager_worker` 仅可放弃。`orchestration_resume.py`/`orchestration_spawn.py` 与 `api/orchestration.py`
+  实现校验；不恢复进行中的流式输出或单个工具执行，票据不持久化，续跑不共享父预算计数，`manager_worker`
+  不支持中间状态续跑。状态摘要由 `orchestration_store.state_summary` 暴露在
+  `GET /api/state.orchestration`（含 `plan`、`workers`、`budget`、`approvals`、续跑信息）。控制台
+  `orchestration.js` 设置策略并展示只读摘要；`orchestration-detail.js`（`ui.html#orchestrationOpsGroup`）
+  展示计划步骤/证据/重规划、worker 父子/状态/预算/摘要、审批归属与续跑信息，续跑/放弃需二次确认；
+  聊天页有事件 v2 的「执行动态」与 worker 审批归属展示。
+
+### ResourceGovernor（`core/resource_governor.py` + `resource_runtime.py` + `agent/resource_wire.py`）
+
+- 工具池 `read`/`network`/`exec`/`heavy`/`background`/`storage` 默认容量 4/4/2/1/2/2；探测不到 RAM/可用内存过低时用保守 2/2/1/1/1/1；模型池按实例默认 1，MCP 池按 server 默认 1。支持排队、取消、超时、释放，`Lease` 记录 `waited_ms`。`resource_estimates.py` 提供模型加载（权重+KV+运行时余量，KV 不乘槽位，GPU/CPU 分；VRAM 不可探测保守并入 RAM，RAM 不可探测 fail-closed）、Office/PDF（`export_pdf`/Office 创建编辑）与 `archive` 创建/解包的 heavy 池 RAM/disk 字节估算，以及后台任务 RAM/disk 估算。
+- `agent/resource_wire.py` 在 executor 执行前后申请/释放租约，只把真正的资源等待转成 `resource.queued` / `resource.granted`（以及 `tool.state=waiting_resource`），等待时长写入 `_resource_wait_ms`，不计入 `active_ms`；`GET /api/state.resources` 给出现状、`config`（有效容量/预留/错误）与 `parallel`（信任档/每工具/每来源并发上限与分类，来自 `tool_parallel.parallel_policy_snapshot`）。控制台「资源与并发」折叠区（`panel/assets/ui/resource-status.js`、`ui.html#resourceStatusGroup`）的状态区只读渲染资源池、租约、等待队列与并发策略，展开或点「刷新」读取 `/api/state`，不写配置、不申请/释放租约、不改权限/审批；同一区块另有可编辑的容量配置子块（见下）。
+- `background_jobs` 的 `_run` 线程用 `resource_runtime.background_lease` 持有 `background` 池租约，完成/停止/超时/异常退出时释放；`scheduler_exec.run_scheduled_command` 执行定时命令期间同样持有该租约，执行失败或租约等待超时都释放。后台/定时按命令特征估算 RAM：`resource_background_ram_mb` 默认 32（1..4096），封顶 `resource_background_ram_max_mb` 默认 512（1..65536）；磁盘=日志上限（后台 1,000,000 字节或定时 8MB 临时日志）+64KB，内存不足排队/拒绝。排队中的后台 job 可被 stop 取消，已运行的任务不会被自动杀掉腾资源。
+- `download_file` 通过 `storage` 池申请 disk/RAM 字节租约；组件安装的下载与解压阶段也分别申请（大小取索引声明值，无信息时按上限回退，解压阶段用 4 倍/64MiB 保守估算）。`resource_runtime.acquire_tool` 支持可选 `ram_bytes/vram_bytes/disk_bytes`；字节等待由 `resource_wire` 并入 `_resource_wait_ms`。Office/PDF/归档估算作为 heavy 池租约传入 Executor 全局限流，小任务正常通过；直接工具/调试路径不经 executor 字节门，估算存在执行前文件变化的时间窗。
+- 模型加载/切卡/卸载：`resource_runtime` 提供 `acquire_model_load/model_load_plan/remember/release/model_load_roles`，用 `model` 池 `load:<role>` key，`JobRunner` 对启停/切卡/池操作先释放旧角色再申请新租约，准入失败不启动脚本，成功保留租约；控制台启停/切卡经 JobRunner。**边界**：精调/保活/更新脚本/外部直接启动未接入；租约仅进程内；真实硬件 VRAM 探测未接入（保守 RAM 回退）；未实际启动 llama-server/真实模型加载验收。
+- 可选配置键在 `[tools]`：`resource_read_pool` / `resource_network_pool` / `resource_exec_pool` / `resource_heavy_pool` / `resource_background_pool` / `resource_storage_pool` / `resource_model_pool` / `resource_mcp_pool`（0..64）、`resource_ram_reserve_mb` / `resource_vram_reserve_mb` / `resource_disk_reserve_mb`（0..1048576 MB）、`resource_background_ram_mb` / `resource_background_ram_max_mb`；非法值回退默认并在状态里记录，0 容量表示该池 fail-closed。控制台「资源与并发」区的容量配置子块可显示/编辑这 13 个键：校验、确认、错误回显，保存只 POST `/api/tools/config` 的变更键（`resource_runtime.split_resource_config_payload`），备份后写入并 reload 配置元数据；**需重启面板才生效，不自动重启**。该面板其余部分只读展示资源池/租约/等待队列/并发策略，不写配置、不申请/释放租约、不改权限/审批。
+- **边界**：模型加载只接 JobRunner 的启停/切卡/池操作路径（且当前无真实硬件 VRAM 探测/真实 llama-server 加载验收）；精调/保活/更新脚本/外部直接启动未接入；Office/PDF/归档/后台字节准入已接但仍是估算；后台任务资源租约不覆盖命令结束后仅保留日志的阶段。
+
+### 组件、配置 schema 与凭据
+
+- **组件**：`core/component*.py`（模型/索引/拉取/归档/状态/存储/锁/维护/链接/包安装/重启元数据）实现 `archive`（zip/tar）、`link-only`、`node-package`、`python-package`；`component_package*.py` 把主包/依赖下载到内容寻址 blob，校验 SHA-256/SRI 后安全解压到组件版本目录自己的 `node_modules`/`site-packages`，校验包名/版本，不执行 npm/pip/setup 脚本、不污染全局，并保留依赖 blob 引用保护；`container` 仍不执行运行时安装，真实 python MCP 条目未加入。`panel/components.index.json` 已收录 llama.cpp b13893 三变体、`mcp.filesystem` v3.0.0（`@modelcontextprotocol/server-filesystem@3.0.0`，主包+12 依赖，node>=24，any-any-node24，postInstall `mcp-config`）与 `tlh` v0.3.1 win-x64/linux-x64（真实 GitHub 资产大小/SHA-256；`restart` 元数据标记 entry 仅作安装/布局校验（Windows 为 `setup.ps1`）、不是隐式启动器，启动器优先已有 `chat-app/tlh.exe` / Linux `scripts/open-tlh.sh`）。API 在 `panel/api/post_p0_assets.py` 的 `/api/components/*` 与 `post_p0_component_mcp.py` 的只读 `/api/components/mcp-suggestion`，UI 在设置「文件选取」组件区（`web/assets/chat/components-download.js`）与 MCP 管理页「从组件填充」（只填表单，不自动保存/启用/发现）；`mcp-config` 只在版本目录写 `mcp.config.suggested.json`，不写 MCP 配置/工具/卡片/信任。无签名验证（SHA/SRI）、断点续传、后台进度/取消 UI；运行时 Node/Python 不自动安装。TLH 自更新：`core/update_assistant*.py` 暂存，`scripts/apply-tlh-update.py|.ps1|.sh` 在完全退出后备份/替换/健康检查/回滚/重启；API `/api/components/update/status|check|stage|prepare|apply`（`post_update*.py`），apply 需 `confirm=true`，check 只读本地索引（不联网，本地版本读 pyproject），status 只读；控制台与聊天设置共用 `panel/assets/ui/update-assistant.js` 卡片。跨进程更新锁/结果侧车/备份健康失败回滚/重启健康分离，启动器缺失或启动失败不回滚已通过健康检查的更新并返回 `needsManualStart`；临时安装根真实外部助手 e2e 已通过，真实 live TLH 外壳退出、真实发布 zip 替换与真实浏览器/服务重启探测未验收。
+- **配置 schema**：`core/config_schema.py::CARD_SCHEMA_VERSION=2`；卡段 `schema_version` 缺省/非法按 1；`POST /api/models/new` 新建卡时直接写入 `schema_version=2`；迁移旧 `conservative`/`standard`/`lenient` → `t1`/`t2`/`t3`，旧 `custom` 的 `limit_*` → `trust_overrides`，`trust_ask` 清空。模型卡状态带 `schema_version` / `needs_migration` / `compatible`；`POST /api/config/migrate` 默认只读预检，`apply=true` 才备份核验后写入（`panel/api/post_sys.py`）；控制台已有迁移卡片与旧 schema 页面提示，但不会自动迁移（P1 扩展见下节）。
+- **凭据**：`core/secrets_store.py` 写 `panel/data/secrets.json`：Windows DPAPI、POSIX `0600`；`/api/secrets/list|set|delete`（`panel/api/post_secrets.py`）只回名称/后端/时间，不回显值；`core/source_runtime.py` 把 SecretStore 查询函数注入 MCP runtime。
+
+### 测试（定向，本轮未跑全量）
+
+- 事件/账本：`tests/test_agent_events_v2.py`、`test_context_ledger.py`、`test_loop_context_ledger.py`、`test_executor_context_ledger.py`、`test_runtime_context.py`。
+- 守卫/重试：`test_loop_retry.py`、`test_agent_progress.py`、`test_agent_loop_v2.py`。
+- 编排/资源：`test_agent_orchestration_wiring.py`、`test_orchestration_state.py`、`test_console_orchestration_ui.py`、`test_resource_governor.py`、`test_resource_runtime.py`、`test_resource_integration.py`、`test_resource_config.py`、`test_resource_bytes.py`、`test_resource_background_scheduler.py`。
+- 动态来源：`test_custom_tools_store.py`、`test_custom_tools_schema.py`、`test_custom_tools_exec.py`、`test_dynamic_sources.py`、`test_dynamic_ctl.py`、`test_dynamic_exec.py`、`test_mcp_*.py`、`test_tool_relations.py`。
+- 组件/配置/凭据：`test_components*.py`、`test_component_index_default.py`、`test_update_assistant.py`、`test_update_assistant_plan.py`、`test_config_schema.py`、`test_config_migrate_api.py`、`test_secrets_store.py`、`test_secrets_api.py`。
+
+## 2027-01-02：P1 第二批（工具元数据 / 结果信封 / 信任矩阵 / 配置迁移 / 并发 / 校准 / 图片）
+
+### 工具元数据与结果信封
+
+- `panel/core/tool_metadata.py` 为内置工具提供声明层；`tools_catalog.catalog()` 每工具新增平铺字段
+  `timeout_ms`、`output_limit`、`dependencies`、`dependency_probes`、`vision_gate`、`snapshot`、
+  `mutating`。`timeout_ms`/`output_limit` 只是声明，**不新增运行时强制中断或改写既有裁剪**；
+  `mutating` 只用于结果信封的 `changed` 推断，不参与授权。`CATALOG_VERSION` 已包含这些元数据字段，
+  因此元数据变化也会改变 `toolsSig`（不进文字工具差异提醒）。
+- `panel/core/tool_deps.py` + `panel/tools_devread.py`：`env_info` 探测浏览器（Chrome/Edge/Firefox）、
+  可选命令（pandoc/libreoffice/soffice/pdftoppm/pdftotext）、可选模块（docx/openpyxl/pptx/PIL）、
+  截图/剪贴板后端与各工具就绪状态（`ready/partial/missing/unsupported`）；只查 PATH/固定路径/
+  `find_spec`/固定环境，不启动浏览器、不安装、不联网，单项降级，按工作区缓存 60s。就绪状态不替代
+  运行期错误。
+- `panel/core/tool_envelope.py` 由 `panel/tools.py`（handler 后）与 `panel/agent/executor.py`
+  （归档/裁剪后）统一补 `changed`/`effect_hash`/`meta`；旧字符串结果与旧字段兼容。只读
+  `changed=False`；写工具用执行前后目标指纹（文件 size/mtime/≤1MB 内容摘要、目录最多 500 项摘要），
+  无可靠证据 `changed=None`；失败 `changed=False`、`meta.status=error`，若观察到前后差异另记
+  `meta.observed_change=True`。`meta` 含 `tool/kind/status/elapsed_ms/truncated/changed_source`，
+  旧别名带 `canonical_tool`，Executor 追加 `archive_ref`；`ToolOutcome` 携带同一组字段供循环守卫。
+
+### 信任矩阵与配置迁移
+
+- **信任矩阵**：`panel/assets/ui/trust-matrix-core.js` / `trust-matrix.js`，`ui.html#trustMatrixSection`
+  （模型卡 harness 功能内）；从 `/api/state` 的 `tools`、`trustPresets` 与当前卡字段构建，按来源/用途包/
+  搜索/当前卡有效面筛选，逐工具显示权限、审批、T1–T4 限额与当前卡值（含草稿/自定义覆盖）。风险提示
+  常量为 `TMC_WIDE_LIMIT=30`、`TMC_OPEN_LIMIT=200`、`TMC_WIDE_MIN=5`：高风险工具任一档 ≥30 标
+  「明显放宽」；单工具 ≥200/负数或全部高风险工具 ≥30 标「全放开」；未全放开但至少 5 个高风险工具
+  ≥30 标「大范围放宽」。矩阵只读；重置/导入只改 `trustDraft`，保存仍走原信任保存路径。
+- **配置迁移**：`panel/core/config_migration.py` / `config_migration_plan.py`（纯函数预检/迁移）、
+  `panel/api/post_config_migrate.py`（辅助）与 `post_sys.py::/api/config/migrate`、控制台
+  `panel/assets/ui/migration-core.js` / `migration.js`（`ui.html#migrationCard`）。默认只读预检，返回
+  `plan/sections/cards/tools/warnings/backup` 等，逐字段 diff、工具引用别名/稳定 ID、工具面变化、
+  schema 版本与备份信息；页面加载仅从 `/api/state` 检测旧 schema 并提示，不自动 POST/迁移。
+- 迁移规则：旧 `grep`/`search_codebase` → `search_text`；`custom_*`/`mcp__*` 稳定 ID 保留；旧卡显式转
+  五维固定走 TLH `custom` 面，不把外部工具静默注入标准/办公/代码面；未知/缺失引用保留为
+  `unresolved` warning；未来版本/坏类型/非法值不自动改写并给 warning。`apply=true` 时由路由注入备份：
+  `backup_fn` 备份配置，`backup_check_fn` 用原始字节核验备份，成功后写入，`verify_fn` 调用
+  `config_migration.verify_after` 检查字段落盘、schema 达标、幂等、未计划字段与密钥引用不变；失败返回
+  错误且不写半截配置。不会自动迁移或自动重启。
+
+### 并发策略
+
+- `panel/core/tool_parallel.py` 新增信任档并发：T1/T2 上限 0（走原串行路径）、T3 上限 2、T4 上限 4、
+  `custom` 跟随 `trust_base`（缺失/非法按 0）；旧夹具中的非 T 档值保留兼容。只允许 TLH 来源、
+  ResourceGovernor 分类 `read`/`network` 且声明 `parallel-read`/`parallel-safe` 的只读工具进入并发；
+  MCP/自定义/写/重型/执行串行（Executor 资源池照常限流）。批次内另有每工具（read 2、write/heavy 1）与
+  每来源（TLH 上限、MCP/custom 1）信号量。
+- `panel/agent/loop_parallel.py` 只对**连续自动只读段**并发：混合批次中连续只读段并发，其余（写/重型/
+  待审批等）按原顺序逐个处理；待审批调用逐个排队，等待审批期间不占工具租约；结果/历史/事件按原顺序
+  结算，取消/异常补终止回执。**不支持任意非连续混合并发**。Executor 的 ResourceGovernor 只做资源限流，
+  不改变此批次边界。
+
+### 信任校准
+
+- `panel/core/trust_calibration.py`（分析/特征/回退）、`trust_calibration_model.py`（离线岭回归拟合、
+  更新、校验、应用）、`trust_calibration_log.py`（可选脱敏本地日志）接入 `trust.py`。初判
+  `E0 = P_total × Q(bpw)` 与 T1–T4 对应 12/24/50/100 轮次、既有 `level/max_rounds/reasons/e_score`
+  保持兼容；MoE 用专家/激活专家元数据估算活跃参数量，缺失时保守回退总参数并标 `fallback`；结果含
+  家族/模板能力信号与 `calibrated_e_score`/`calibration_applied`/`calibration_status`/
+  `calibration_version`/`calibration_basis`/`calibration` 等元数据。无模型/样本不足/坏数据时保持初判。
+- 仅在显式环境变量下加载模型/写日志：`TLH_TRUST_CALIBRATION_FILE`、
+  `TLH_TRUST_CALIBRATION_LOG`、`TLH_TRUST_CALIBRATION_LOG_MAX`（默认 200，1..1000）。仓库不附带公开
+  benchmark 数据，默认不拟合、没有已存在的实测拟合模型；离线拟合需要调用方提供本地观测，默认日志
+  不开启。
+
+### 图片上下文小修
+
+`panel/agent/prompt.py::_slim_old_images` 统一处理 `attachment_ids` 与旧 `images`（data URL），按有效
+图片位置保留最近 `keep` 张（默认 2，`KEEP_RECENT_IMAGES`）；被省略的消息同时清空其 `images` 展示引用
+（新格式消息保留 `attachment_ids` 中未省略项、`images=[]`），防止 `to_api_message` 在 `attachment_ids`
+被清空后回退读取旧 `images` 把已省略图片重新发送。只影响本次请求的克隆副本，不改落库历史；每张 512
+token 的估算不变。
+
+### 测试（P1 定向）
+
+- 元数据/信封：`tests/test_tool_metadata.py`、`test_tool_deps_env.py`、`test_tool_result_envelope.py`。
+- 信任矩阵/迁移：`tests/test_trust_matrix_ui.py`、`test_config_migration_p1.py`、`test_migration_ui.py`、
+  `tests/js/trust_matrix_core.test.cjs`、`tests/js/trust_matrix_ui.test.cjs`、`tests/js/migration_core.test.cjs`、
+  `tests/js/migration_ui.test.cjs`。
+- 并发/校准/图片：`tests/test_parallel_tiers.py`、`test_trust_calibration.py`、`test_agent_prompt.py`。
+
+## 2027-01-02：P0 遗留补齐（第二批 P0）
+
+### 后台回合落库游标
+
+- `panel/agent/runs.py` 的回合描述符新增 `since_seq`（已落库事件游标）与 `event_seq`（当前内存缓冲
+  事件数）；`/api/agent/runs` 返回它们，`/api/agent/run` 与 `/api/agent/stream` 绑定落库提供者。
+- `http_support.SessionSink` 每次写消息/推进会话后调用 `mark_persisted()`，游标只随落库推进；
+  `since_seq` 不会跳过尚未落库的增量，`/attach` 仍接受 `since`/`since_seq`。旧字段保留；旧版本没有
+  落库提供者时回退为当前事件数。该游标是重连/展示的落库位置，不改变事件重放协议。
+
+### 第二批 P0 模块与接线
+
+- **MCP**：`mcp_sse.py`（SSE 解析/泵/单行与总字节上限）、`mcp_sse_client.py`（旧版 GET endpoint +
+  `Mcp-Session-Id`）、`mcp_idle.py`（stdio 空闲退出）与 `mcp_http.py`（http 的 JSON/SSE 响应兼容）；
+  `idle_timeout_s` 进入 registry/CRUD/UI，默认 300、0 禁用、5..86400；空闲退出只清 TLH 启动的本地
+  stdio 进程树/管道/temp，活跃调用不被杀，下次重启。仍不支持 Streamable HTTP 独立 GET 服务端监听、
+  自动重连/`Last-Event-ID`、显式 DELETE 终止会话、服务端 sampling/roots/elicitation 回调。
+- **组件/更新**：`component_package*.py`/`component_restart_schema.py` 支持 node-package/python-package
+  隔离安装（内容寻址 blob、SHA/SRI、包名校验、不跑 npm/pip/setup、组件自己的 `node_modules`/
+  `site-packages`、依赖 blob 引用保护）；索引补齐 `mcp.filesystem` v3.0.0 与 `tlh` v0.3.1；
+  `mcp-config` 只在版本目录写建议文件，`/api/components/mcp-suggestion` 只读返回 `entry`/command/roots/
+  profile=read/steps；MCP 管理页编辑区 `mcp-component-entries.js` 下拉列出已安装 active MCP 组件及只读
+  入口路径，选定后「从组件填充」只填 stdio 表单，不保存/启用/发现。默认索引为 GitHub 资产配置
+  `gh-proxy.com`/`gh-proxy.org`、为 npm tarball 配置 `registry.npmmirror.com` 镜像；`components.py::_ensure_blob`
+  按官方 `url → mirrors` 顺序尝试，下载/来源失败或大小/哈希不匹配会换下一个源，候选均通过固定哈希才入缓存。TLH 更新：
+  `update_assistant_apply.py` 提供跨进程锁、等待退出、结果侧车；`post_update*.py` 提供
+  `/api/components/update/status|check|stage|prepare|apply`；check/status 只读、check 只查本地索引，
+  apply 必须 `confirm=true` 且等待当前面板 PID 退出；`update-assistant.js`/`i18n-en-update.js` 仅在
+  聊天设置「组件与下载」生成 TLH 更新卡片（控制台不再提供入口，也不加载 `update-assistant.js`）。重启/健康分离，`needsManualStart` 不回滚已通过健康检查的更新。真实 live
+  退出/发布 zip 替换/浏览器或服务重启探测未验收。
+- **自定义工具**：`custom_tools_writes.py` 接入 `custom_tools_exec.py` 与 `dynamic_exec.py`：
+  `writes.params` 声明路径在动态调用前快照（仅 `snapshot=true`；失败拒绝执行）、执行后指纹对比、
+  成功变化上报产物/`[产物]`，失败不报成功，trial 不建快照；仍无只读沙箱档案/内存配额/跨进程锁。
+  `tools_custom_extra` 进入 `tool_surface.py`/`tool_surface_admin.py`/`modelcards_fields.py`/
+  `config_migration.py` 与 UI（tools surface/picker/trust matrix/new card），`tool_dims.extra_custom_tools`
+  为读侧字段；标准/办公/代码模式显式启用且 tags 支持当前 mode、min_tier<=tier；`custom` 模式忽略，
+  旧卡默认不变。
+- **资源**：`resource_estimates.py` 提供模型加载/Office/PDF/归档/后台估算；`resource_runtime` 的
+  model 池 `load:<role>`、`JobRunner` 启停/切卡/池操作租约、后台/定时 background 租约与 Office/归档
+  executor 字节门；容量配置 13 键由 `resource-status.js` 在「资源与并发」区编辑，经
+  `/api/tools/config` 局部保存（只变更键、备份、reload 元数据，需重启面板生效）。未接入：精调/保活/
+  更新脚本/外部直接启动的模型加载租约、真实 VRAM 探测、真实 llama-server 加载验收；直接工具/调试
+  路径不经字节门。
+- **编排**：`orchestration_worker.py` 以生成器事件泵把 worker `tool.approval` 实时送入根事件流，
+  `orchestration_state.ConversationRun.approvals` 记录归属与决策；`orchestration_resume.py`、
+  `orchestration_spawn.py` 与 `api/orchestration.py` 实现 `/api/orchestration/resume|abandon`；控制台
+  `orchestration-detail.js`（`ui.html#orchestrationOpsGroup`）展示详情并二次确认续跑/放弃。续跑仅限有
+  剩余步骤的 `interrupted`/`cancelled` plan_execute，不重放已完成/有副作用步骤、新回合独立预算、同父
+  只续跑一次；`manager_worker` 仅可放弃；不恢复进行中的流式/工具执行，票据不持久化。
+- **上下文/事件**：`context_guard.py` 已接入 loop 每次请求前（含强制收尾）：按校准 chars/token、工具
+  schema、最近 2 图（512/占位）与上一轮 usage 估算；软线缓存高且未近硬线延后摘要；硬线先裁剪最旧工具
+  结果为带 ref 占位（force archive，复用 ref），再摘要最早历史，最多 5 步；只改请求视图/摘要指针，
+  不改落库；摘要成本入同一账本；仍超限/摘要失败/无内容发 `context_overflow` + `turn.finished(error)`
+  且不发超窗请求。历史图片裁剪仍按有效位置保留最近 2 张并清展示引用，不改落库、512 token/张不变。
+
+### 第二批 P0 定向测试
+
+- MCP：`tests/test_mcp_http.py`、`test_mcp_registry.py`、`test_mcp_runtime.py`、`test_mcp_sandbox.py`、
+  `test_mcp_ui.py`、`test_mcp_api.py`、`test_p0_components_mcp_api.py`、`tests/js/mcp_servers_ui.test.cjs`。
+- 组件/更新：`tests/test_components_packages.py`、`test_p0_components_mcp_api.py`、
+  `test_update_assistant.py`、`test_update_assistant_plan.py`、`test_update_assistant_api.py`、
+  `test_update_assistant_e2e.py`；临时安装根真实外部助手 e2e 与真实 live 验收分开记录。
+- 自定义/资源：`tests/test_custom_p0_remainder.py`、`tests/js/custom_tools_p0.test.cjs`、
+  `test_resource_p0_limits.py`、`test_resource_bytes.py`、`test_resource_background_scheduler.py`、
+  `test_resource_config.py`、`test_resource_status_ui.py`。
+- 编排/上下文/游标：`tests/test_orchestration_approval_bubbling.py`、`test_orchestration_resume.py`、
+  `test_orchestration_api.py`、`test_console_orchestration_detail_ui.py`、
+  `test_chat_orchestration_approval_events.py`、`test_context_auto_degrade.py`、
+  `test_agent_runs_cursor.py`、`tests/js/orchestration_detail.test.cjs`。

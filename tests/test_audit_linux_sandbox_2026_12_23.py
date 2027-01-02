@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "panel"))
 
 from core.sandbox import linux as L  # noqa: E402
+from core.sandbox import mcp_linux as ML  # noqa: E402
 
 UI = ROOT / "panel" / "assets" / "ui"
 SANDBOX_JS = (UI / "sandbox.js").read_text(encoding="utf-8")
@@ -234,6 +235,51 @@ class ArchCapabilityTest(unittest.TestCase):
             self.assertEqual(L._blocked_syscalls("L1"), [])
             self.assertEqual(L._blocked_syscalls("L2"), [])
             L._apply_seccomp("L1")
+
+
+class McpLinuxSandboxPolicyTest(unittest.TestCase):
+    def test_workspace_access_is_read_only_for_read_profile(self):
+        handled = L._fs_all(4)
+        self.assertEqual(ML._workspace_access("read", handled), L._fs_read_exec())
+        self.assertEqual(ML._workspace_access("write", handled), handled)
+        self.assertNotEqual(ML._workspace_access("read", handled), handled)
+
+    def test_mcp_filter_allows_only_af_unix_socket_and_socketpair(self):
+        table = L._SYSCALL_TABLE["x86_64"]
+        blocked = L._blocked_syscalls("L2")
+        ins = ML._mcp_seccomp_program(table, blocked)
+        socket_nr = table["socket"]
+        pair_nr = table["socketpair"]
+        found = set()
+        for index, insn in enumerate(ins[:-4]):
+            if insn.code == (L._BPF_JMP | L._BPF_JEQ | L._BPF_K) \
+                    and insn.k in (socket_nr, pair_nr):
+                found.add(insn.k)
+                self.assertEqual(insn.jf, 3)
+                self.assertEqual(ins[index + 1].code,
+                                 L._BPF_LD | L._BPF_W | L._BPF_ABS)
+                self.assertEqual(ins[index + 1].k, 16)
+                self.assertEqual(ins[index + 2].k, 1)
+                self.assertEqual(ins[index + 3].k,
+                                 L._SECCOMP_RET_ERRNO | errno.EPERM)
+        self.assertEqual(found, {socket_nr, pair_nr})
+        connect_nr = table["connect"]
+        self.assertTrue(any(
+            insn.code == (L._BPF_JMP | L._BPF_JEQ | L._BPF_K)
+            and insn.k == connect_nr for insn in ins))
+        self.assertEqual(ins[-2].k, L._SECCOMP_RET_ALLOW)
+        self.assertEqual(ins[-1].k, L._SECCOMP_RET_ERRNO | errno.EPERM)
+
+    def test_probe_fails_closed_without_landlock_or_seccomp(self):
+        with mock.patch.object(ML.L, "_landlock_abi", return_value=0):
+            ok, reason = ML.probe()
+        self.assertFalse(ok)
+        self.assertIn("Landlock", reason)
+        with mock.patch.object(ML.L, "_landlock_abi", return_value=4), \
+                mock.patch.object(ML.L, "_seccomp_available", return_value=False):
+            ok, reason = ML.probe()
+        self.assertFalse(ok)
+        self.assertIn("seccomp", reason)
 
 
 def _plain(text: str) -> str:

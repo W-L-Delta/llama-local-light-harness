@@ -8,11 +8,13 @@ import subprocess
 import threading
 import time
 
+from config import parse_conf
+from core import resource_runtime
 from core.panelhwinfo import decode_bytes
 from core.panelpaths import CREATE_NO_WINDOW, PANEL_DIR, SCRIPTS
 from core.panelproc import ROLE_ARG_MAP, control_cmd
 from core.systemd import UNIT
-from models import ROLE_KEY_RE
+from models import ROLE_KEY_RE, build_models, first_available_role
 
 JOB_TIMEOUT = 300          # start-llama.ps1 自身最多等 240s 就绪
 
@@ -33,10 +35,12 @@ class JobRunner:
         self.steps: list[list[str]] = []
         self._extra_flags = 0
         self._on_done = None
+        self._release_roles: list[str] = []
 
     def start(self, kind: str, args: list[str] | None = None,
               steps: list[list[str]] | None = None,
-              extra_flags: int = 0, on_done=None) -> bool:
+              extra_flags: int = 0, on_done=None,
+              release_roles: list[str] | None = None) -> bool:
         """起一个后台任务。
 
         ``steps`` 给了就按顺序跑（常驻模式要「停 A 起 A 停 B 起 B」），
@@ -55,6 +59,8 @@ class JobRunner:
             self.steps = [list(x) for x in (steps or [])]
             self._extra_flags = int(extra_flags or 0)
             self._on_done = on_done
+            self._release_roles = [str(x).strip().lower() for x in (release_roles or [])
+                                   if str(x).strip()]
             self.started = time.time()
         threading.Thread(target=self._run, args=(list(args or []),), daemon=True).start()
         return True
@@ -99,9 +105,116 @@ class JobRunner:
             return [control_cmd("stop")]
         return self._with_reset(control_cmd("start"))
 
+    @staticmethod
+    def _roles_from_steps(steps: list[list[str]] | None) -> list[str]:
+        roles: list[str] = []
+        for command in steps or []:
+            items = [str(x) for x in (command or [])]
+            for index, item in enumerate(items[:-1]):
+                if item in ("-InstanceRole", "--instance-role", "--instance_role"):
+                    role = items[index + 1].strip().lower()
+                    if role and role not in roles:
+                        roles.append(role)
+        return roles
+
+    def _active_role(self) -> str:
+        try:
+            values = parse_conf()
+            active = str((values.get("models") or {}).get("active") or "").strip().lower()
+            if active:
+                return active
+            models = build_models(values) or {}
+            role = first_available_role(values, models)
+            return str(role or "").strip().lower()
+        except Exception:  # noqa: BLE001 - 读不到模型配置时不阻断原任务
+            return ""
+
+    def _target_roles(self, args: list[str]) -> list[str]:
+        kind = self.kind
+        if kind == "apply":
+            role = ""
+            if args:
+                cand = str(args[0]).strip().lstrip("-").lower()
+                if cand in ROLE_ARG_MAP:
+                    cand = ROLE_ARG_MAP[cand]
+                if cand == "base" or cand in ("qwen36", "deepseek") or ROLE_KEY_RE.match(cand):
+                    role = cand
+            role = role or self._active_role()
+            return [role] if role else []
+        if kind in ("restart", "pool-off"):
+            role = self._active_role()
+            return [role] if role else []
+        if kind in ("pool-restart", "pool-apply", "pool-instance"):
+            return self._roles_from_steps(self.steps)
+        return []
+
+    @staticmethod
+    def _plan_text(plan: dict) -> str:
+        if not plan.get("known"):
+            return "估算信息不足（跳过字节准入）"
+        return (f"RAM 约 {plan.get('ram_mb')} MB，VRAM 约 {plan.get('vram_mb')} MB"
+                f"（权重 {plan.get('weights_bytes')} 字节，KV {plan.get('kv_total_mb')} MB，"
+                f"槽位 {plan.get('slots')}）")
+
+    def _admit_models(self, args: list[str]) -> list[str]:
+        """申请模型加载字节租约；失败时抛异常，由 _run 记录明确失败状态。"""
+        roles = self._target_roles(args)
+        if not roles:
+            return []
+        previous = list(roles)
+        if self.kind in ("apply", "restart"):
+            old = self._active_role()
+            if old and old not in previous:
+                previous.append(old)
+        loaded_before = set(resource_runtime.model_load_roles())
+        for role in previous:
+            resource_runtime.release_model_load(role)
+        admitted: list[str] = []
+        try:
+            values = parse_conf()
+            models = build_models(values) or {}
+        except Exception:  # noqa: BLE001 - 配置/模型卡读取失败时交给 plan 的保守回退
+            values, models = None, {}
+        try:
+            for role in roles:
+                info = models.get(role) if isinstance(models, dict) else None
+                plan = resource_runtime.model_load_plan(role, values=values, info=info)
+                self._append("[panel] 检查模型加载资源准入：" + role + "（"
+                             + self._plan_text(plan) + "）")
+                lease = resource_runtime.acquire_model_load(role, plan=plan)
+                if lease is None:
+                    self._append("[panel] 模型加载" + self._plan_text(plan) + "：" + role)
+                    resource_runtime.remember_model_load(role, None)
+                    continue
+                resource_runtime.remember_model_load(role, lease)
+                admitted.append(role)
+                self._append("[panel] 模型加载资源准入通过：" + role + "，" + self._plan_text(plan))
+        except Exception as exc:  # noqa: BLE001 - 准入失败必须给明确状态且不启动脚本
+            for role in admitted:
+                resource_runtime.release_model_load(role)
+            for role in previous:
+                if role not in loaded_before:
+                    continue
+                try:
+                    old_info = models.get(role) if isinstance(models, dict) else None
+                    old_plan = resource_runtime.model_load_plan(
+                        role, values=values, info=old_info)
+                    old_lease = resource_runtime.acquire_model_load(role, plan=old_plan, timeout_ms=50)
+                    if old_lease is not None:
+                        resource_runtime.remember_model_load(role, old_lease)
+                except Exception:  # noqa: BLE001 - 旧模型仍在运行，租约恢复失败仅记录
+                    pass
+            self._append("[panel] 模型加载资源准入未通过：" + str(exc))
+            self._append("[panel] 未启动加载脚本；等待占用内存/显存的生成或任务结束，"
+                         "或在控制台核对资源预留后重试")
+            raise
+        return roles
+
     def _run(self, args: list[str]) -> None:
         code = -1
+        admitted: list[str] = []
         try:
+            admitted = self._admit_models(args)
             steps = self.steps or self._plan(args)
             code = 0
             for index, command in enumerate(steps):
@@ -118,6 +231,12 @@ class JobRunner:
             self._append(f"[panel] 任务异常：{type(exc).__name__}: {exc}")
             code = -1
         finally:
+            if code != 0:
+                for role in admitted:
+                    resource_runtime.release_model_load(role)
+            elif self._release_roles:
+                for role in self._release_roles:
+                    resource_runtime.release_model_load(role)
             with self._lock:
                 self.running = False
                 self.code = code
@@ -223,4 +342,3 @@ class JobRunner:
             }
 
 JOB = JobRunner()
-

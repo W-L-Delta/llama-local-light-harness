@@ -23,7 +23,7 @@ CHAT_I18N = (ROOT / "web" / "assets" / "chat" / "i18n.js").read_text(encoding="u
 
 class SandboxUiTest(unittest.TestCase):
     def test_card_is_inside_harness_group(self):
-        # 沙箱是全局 harness 功能，随 harness 折叠区放在右栏底部。
+        # 沙箱是全局 harness 功能，随全局折叠区放在左栏底部。
         start = UI.index('id="harnessGroup"')
         end = UI.index('id="diagGroup"', start)
         block = UI[start:end]
@@ -32,8 +32,8 @@ class SandboxUiTest(unittest.TestCase):
         self.assertIn('data-i18n="沙箱"', block)
         for level in ("off", "L1", "L2", "L3"):
             self.assertIn(f'value="{level}"', block)
-        perms = UI[UI.index('id="permsGroup"'):UI.index('id="lookCard"')]
-        self.assertNotIn('id="sandboxCard"', perms)
+        model_group = UI[UI.index('id="modelHarnessGroup"'):UI.index('id="harnessGroup"')]
+        self.assertNotIn('id="sandboxCard"', model_group)
 
     def test_console_script_is_loaded_and_wired(self):
         self.assertIn('/ui-assets/ui/sandbox.js', UI)
@@ -46,8 +46,8 @@ class SandboxUiTest(unittest.TestCase):
     def test_i18n_has_sandbox_strings(self):
         for key in ("沙箱", "隔离级别", "不启用", "文件隔离", "文件 + 网络隔离",
                     "严格隔离", "允许按实际级别继续（承担风险）",
-                    "harness 功能（全局）", "信任与权限",
-                    "仅作用于当前模型的信任等级、工具权限与工具等级"):
+                    "harness 功能（全局）", "harness 功能（模型卡）", "工具与信任",
+                    "每回合、每个工具前 N 次调用免询问；超限后每次确认。"):
             self.assertIn('"%s"' % key, I18N_EN, key)
 
     def test_chat_hint_reads_sandbox_status(self):

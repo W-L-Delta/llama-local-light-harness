@@ -237,12 +237,6 @@ main { --tlh-chat-width: 860px; }
 .ask-card textarea:disabled { opacity: .58; cursor: default; }
 .ask-card textarea::placeholder { color: var(--theme-dim2); }
 
-/* ---- 设置弹窗四栏布局（个性化 / 文件选取 / 显示设置 / harness 设置）---- */
-#settingsMask .settings-dlg { width: min(1420px, 100%); max-width: 100%; max-height: 92vh; border-radius: 18px; }
-#settingsMask .settings-dlg .dlg-h { padding: 15px 20px; }
-#settingsMask .settings-dlg .dlg-b { padding: 16px 20px 18px; }
-#settingsMask .settings-dlg .dlg-f { padding: 12px 20px 15px; }
-.set-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; align-items: start; }
 .set-mod { min-width: 0; padding: 13px 14px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--field); }
 .set-mod-title { margin: 0 0 12px; padding-bottom: 8px; border-bottom: 1px solid var(--line); color: var(--text); font-size: 13px; font-weight: 650; letter-spacing: .2px; }
 .set-mod .fld { margin-bottom: 12px; }
@@ -264,14 +258,6 @@ main { --tlh-chat-width: 860px; }
 #setHarness textarea { resize: vertical; }
 #setHarness .sys-adv { margin: 8px 0 14px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
 #setHarness .sys-adv > summary { cursor: pointer; }
-@media (max-width: 1180px) {
-  .set-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-@media (max-width: 680px) {
-  .set-grid { grid-template-columns: minmax(0, 1fr); }
-  #settingsMask .settings-dlg .dlg-b { padding: 12px; }
-}
-
 /* ---- prefill progress: inline bar + percentage after the Prefill label ---- */
 .bub .turn-pending { flex-wrap: wrap; row-gap: 4px; }
 .bub .turn-pending-progress { display: inline-flex; align-items: center; gap: 7px; flex: 1 1 150px; min-width: 110px; max-width: 280px; }
@@ -280,6 +266,13 @@ main { --tlh-chat-width: 860px; }
 .bub .turn-pending-bar > i { display: block; width: 0%; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--accent), var(--accent-strong)); transition: width .18s linear; }
 .bub .turn-pending-pct { flex: 0 0 auto; min-width: 3.4ch; text-align: right; color: var(--dim2); font-family: var(--mono); font-size: 11px; font-variant-numeric: tabular-nums; line-height: 1.35; }
 @media (prefers-reduced-motion: reduce) { .bub .turn-pending-bar > i { transition: none; } }
+
+/* ---- 事件协议 v2：执行动态（计划 / 子代理 / 资源排队）与真实累计用量 ---- */
+.turn-events { margin-top: 8px; padding: 4px 9px; border: 1px solid var(--line2); border-radius: 8px; color: var(--dim); font-size: 11.5px; }
+.turn-events > summary { cursor: pointer; color: var(--dim2); }
+.turn-event { margin-top: 3px; line-height: 1.5; overflow-wrap: anywhere; }
+.turn-event.child { padding-left: 12px; border-left: 2px solid var(--line2); }
+.amsg-meta .utotal { color: var(--dim2); white-space: nowrap; }
 
 /* ---- 侧栏：界面文字不可选中；工作区/会话行可拖拽排序 ---- */
 #sidebar, #sidebar * { -webkit-user-select: none; user-select: none; }
@@ -294,3 +287,16 @@ main { --tlh-chat-width: 860px; }
 }
 #sidebar .ws.drop-before::before, #sidebar .conv.drop-before::before { top: -1px; }
 #sidebar .ws.drop-after::after, #sidebar .conv.drop-after::after { top: auto; bottom: -1px; }
+
+/* ---- 设置「文件选取」里的组件与下载 ---- */
+.set-sub { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line);
+  display: flex; flex-direction: column; gap: 8px; }
+.set-sub-title { margin: 0; font-size: 12.5px; font-weight: 650; color: var(--text); }
+.comp-list { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.comp-item { display: flex; flex-direction: column; gap: 6px; padding: 9px 10px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--panel2); min-width: 0; }
+.comp-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; word-break: break-word; }
+.comp-badge { font-size: 11px; padding: 1px 6px; border: 1px solid var(--line); border-radius: 999px; color: var(--dim); }
+.comp-item .hintx { margin: 0; word-break: break-word; }
+.comp-pick select { min-width: 0; max-width: 100%; flex: 1 1 100px; }
+.comp-item .rowline { flex-wrap: wrap; gap: 6px; }

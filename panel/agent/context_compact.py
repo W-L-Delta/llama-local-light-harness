@@ -17,6 +17,7 @@ from agent import context_log as _context_log
 from agent import runtime as _runtime
 from agent import sessions as _sessions
 from agent import summarize as _summarize
+from agent.context_ledger import ContextLedger
 
 
 class CompactError(RuntimeError):
@@ -108,10 +109,125 @@ def _thinking_off(rt, view) -> dict | None:
     return dict(out) if isinstance(out, Mapping) and out else None
 
 
+def _ledger_for(view, ledger=None):
+    """自动摘要用的账本：显式注入 > view.context_ledger > 按真实 n_ctx 独立实例。"""
+    if ledger is not None:
+        return ledger
+    existing = getattr(view, "context_ledger", None)
+    if existing is not None:
+        return existing
+    actual = int(getattr(view, "actual_ctx", 0) or 0)
+    if actual <= 0:
+        return None
+    return ContextLedger(
+        actual, max_tokens=getattr(view, "max_tokens", None),
+        tier=str(getattr(view, "tools_tier", "t3") or "t3"), n_ctx_source="props")
+
+
+def _history_prompt(history, upto: int, summary: str) -> tuple[int, list[dict[str, str]]]:
+    """活动历史（摘要点之后）与已有摘要的字符数、图片附件清单。"""
+    rows = list(history or ())
+    start = max(0, min(int(upto or 0), len(rows)))
+    chars = len(str(summary or ""))
+    images: list[dict[str, str]] = []
+    for message in rows[start:]:
+        if not isinstance(message, Mapping):
+            continue
+        content = message.get("content")
+        if isinstance(content, str):
+            chars += len(content)
+        for call in message.get("tool_calls") or ():
+            function = call.get("function") if isinstance(call, Mapping) else None
+            arguments = function.get("arguments") if isinstance(function, Mapping) else ""
+            chars += len(str(arguments or "")) + 40
+        ids = message.get("attachment_ids") or ()
+        if isinstance(ids, str):
+            ids = (ids,)
+        if isinstance(ids, (list, tuple)) and ids:
+            images.extend({"attachment_id": str(x)} for x in ids if str(x or ""))
+            continue
+        legacy = message.get("images") or ()
+        if isinstance(legacy, str):
+            legacy = (legacy,)
+        if isinstance(legacy, (list, tuple)):
+            images.extend({"path": "legacy-image"} for _ in legacy)
+    return chars, images
+
+
+def _ledger_target_chars(sm, ledger) -> int:
+    """ContextLedger 的摘要目标 token → 摘要目标字符（夹在摘要器兼容上限内）。"""
+    window = getattr(ledger, "window", None)
+    tokens = int(getattr(window, "summary_target_tokens", 0) or 0)
+    try:
+        chars = int(tokens * float(getattr(ledger, "chars_per_token", 0) or 0))
+    except (TypeError, ValueError):
+        chars = 0
+    if chars <= 0:
+        return 0
+    low = int(getattr(sm, "TARGET_MIN", 300))
+    high = int(getattr(sm, "TARGET_MAX", 1500))
+    return max(low, min(high, chars))
+
+
+def _message_chars(messages) -> int:
+    chars = 0
+    for message in messages or ():
+        if isinstance(message, Mapping):
+            content = message.get("content")
+            chars += len(content) if isinstance(content, str) else 0
+    return chars
+
+
+def _complete_result(transport, payload) -> tuple[str, Mapping[str, Any] | None]:
+    """摘要上游返回正文；可选 usage 来自 (text, usage) 或 transport.last_usage。"""
+    raw = transport.complete(payload)
+    usage = None
+    if isinstance(raw, tuple) and len(raw) == 2 and isinstance(raw[1], Mapping):
+        text, usage = raw[0], raw[1]
+    else:
+        text = raw
+        candidate = getattr(transport, "last_usage", None)
+        if isinstance(candidate, Mapping):
+            usage = candidate
+    return str(text or ""), usage
+
+
+def _note_summary_cost(ledger, usage, payload, text) -> None:
+    """摘要请求成本记入预检同一账本；真实 usage 缺失时按字符估算并标记 estimated。"""
+    if ledger is None:
+        return
+    keys = ("prompt_tokens", "completion_tokens", "total_tokens", "total")
+    actual = isinstance(usage, Mapping) and any(key in usage for key in keys)
+    try:
+        ledger.note_summary_cost(
+            usage if actual else None,
+            prompt_chars=_message_chars(payload.get("messages")),
+            completion_chars=len(str(text or "")),
+            estimated=False if actual else True,
+        )
+    except Exception:  # noqa: BLE001 - 记账失败不能影响摘要主流程
+        pass
+
+
+def _report(report: dict[str, Any] | None, **fields: Any) -> None:
+    """把本次摘要的结果/原因写回调用方（可选；只用于观测，不改变返回值）。"""
+    if isinstance(report, dict):
+        report.update(fields)
+
+
 def maybe_summarize(view, history: Sequence[Mapping[str, Any]], *, lang: str = "zh",
                     sessions=None, summarize=None, runtime=None, log=None,
-                    transport=None, now_ms: int | None = None) -> tuple[str, int]:
-    """阈值触发自动摘要；任何失败都返回已读到的旧摘要/裁剪点，不挡对话。"""
+                    transport=None, now_ms: int | None = None,
+                    context_ledger=None, force: bool = False, extra_tokens: int = 0,
+                    keep_bonus: int = 0, summary_hint: str | None = None,
+                    up_to_hint: int | None = None,
+                    report: dict[str, Any] | None = None) -> tuple[str, int]:
+    """阈值触发自动摘要；任何失败都返回已读到的旧摘要/裁剪点，不挡对话。
+
+    可选参数供 loop 中途降级复用：force 忽略阈值、extra_tokens 把 system/tools
+    等额外占用计入预检、keep_bonus 保留进行中的提问回合、hints 传当前内存摘要，
+    report 收集本次结果与失败原因（只给调用方观测，不改变返回值语义）。
+    """
     sessions = sessions or _sessions
     sm = summarize or _summarize
     rt = runtime or _runtime
@@ -119,38 +235,72 @@ def maybe_summarize(view, history: Sequence[Mapping[str, Any]], *, lang: str = "
     summary = ""
     up_to = 0
     started = time.monotonic()
+    ledger = _ledger_for(view, context_ledger)
     fields = _attempt_fields(view, reason="threshold", lang=lang)
+    _report(report, reason="", attempted=False, ok=False, forced=bool(force))
+    if force:
+        fields["forced"] = True
     try:
         meta = sessions.read_meta(view.conv)
         summary = str(meta.get("summary", ""))
         up_to = int(meta.get("summary_up_to") or 0)
+        if summary_hint is not None:
+            summary = str(summary_hint)
+        if up_to_hint is not None:
+            up_to = max(0, min(int(up_to_hint), len(history)))
         cfg = rt.chat_cfg() or {}
         used = int(meta.get("ctx_used") or 0) or sm.estimate_tokens(history, up_to)
         limit = int(rt.ctx_limit(view) or 0)
-        plan = sm.plan(
-            history, summary_up_to=up_to, used=used, limit=limit,
-            threshold=float(cfg.get("sum_threshold") or sm.DEFAULT_THRESHOLD),
-            keep=int(cfg.get("sum_keep") or sm.DEFAULT_KEEP),
-            enabled=cfg.get("summarize") is not False,
-        )
+        keep = max(1, int(cfg.get("sum_keep") or sm.DEFAULT_KEEP) + int(keep_bonus or 0))
+        enabled = cfg.get("summarize") is not False
+        target = 0
+        if ledger is not None:
+            chars, images = _history_prompt(history, up_to, summary)
+            check = ledger.check_window(prompt_chars=chars, images=images,
+                                        pending_tokens=int(extra_tokens or 0))
+            fields.update({"ledger_action": check.action, "ledger_reason": check.reason,
+                           "projected_prompt_tokens": check.projected_prompt_tokens,
+                           "summary_target_tokens": check.summary_target_tokens})
+            cut = sm.split_index(history, sm.effective_keep(history, keep))
+            wanted = enabled and (bool(force) or check.action in ("compress", "trim", "error"))
+            plan = {"should": bool(wanted and cut > up_to), "from": up_to,
+                    "upto": cut if cut > up_to else up_to, "used": used, "limit": limit}
+            target = _ledger_target_chars(sm, ledger)
+            if not plan["should"]:
+                why = ("disabled" if not enabled else
+                       ("no_new_content" if cut <= up_to else "below_threshold"))
+                _report(report, reason=why, action=check.action)
+                return summary, up_to
+        else:
+            plan = sm.plan(
+                history, summary_up_to=up_to, used=used, limit=limit,
+                threshold=float(cfg.get("sum_threshold") or sm.DEFAULT_THRESHOLD),
+                keep=keep, enabled=enabled,
+            )
+            if not plan["should"]:
+                _report(report, reason="disabled" if not enabled else "not_planned")
+                return summary, up_to
         fields.update({"from": int(plan.get("from") or 0),
                        "upto": int(plan.get("upto") or 0),
                        "used": used, "limit": limit})
-        if not plan["should"]:
-            return summary, up_to
+        _report(report, attempted=True, reason="planned", from_=int(plan.get("from") or 0),
+                upto=int(plan.get("upto") or 0))
         body = sm.build_body(history, start=plan["from"], upto=plan["upto"],
                              prev_summary=summary, lang=lang)
         if not body:
             _log_compact(log, fields, started=started, ok=False, error="empty_body")
+            _report(report, reason="empty_body")
             return summary, up_to
-        target = sm.summary_target_chars(limit)
+        target = target or sm.summary_target_chars(limit)
         payload = sm.request_payload(view.alias, body, lang=lang, target_chars=target,
                                      chat_template_kwargs=_thinking_off(rt, view))
         if transport is None:
             transport = rt.make_transport(base=rt.server_base_for(view))
-        text = transport.complete(payload)
+        text, usage = _complete_result(transport, payload)
+        _note_summary_cost(ledger, usage, payload, text)
         if not text:
             _log_compact(log, fields, started=started, ok=False, error="empty_summary")
+            _report(report, reason="empty_summary")
             return summary, up_to
         applied = sm.apply(history, text, plan["upto"])
         est_before = _est_before(sm, history)
@@ -167,9 +317,13 @@ def maybe_summarize(view, history: Sequence[Mapping[str, Any]], *, lang: str = "
         fields.update({"est_before": est_before, "est_after": est_after,
                        "summary_chars": len(applied["summary"])})
         _log_compact(log, fields, started=started, ok=True)
+        _report(report, reason="applied", ok=True,
+                est_before=est_before, est_after=est_after,
+                summary_chars=len(applied["summary"]))
         return applied["summary"], applied["summary_up_to"]
     except Exception as exc:  # noqa: BLE001 - 摘要只是优化，失败不能挡对话
         _log_compact(log, fields, started=started, ok=False, error=type(exc).__name__)
+        _report(report, reason="error", error=type(exc).__name__)
         return summary, up_to
 
 

@@ -18,6 +18,9 @@
 TLH 自定义模式的勾选名单位于 ``custom_tools``，MCP 勾选名单位于 ``mcp_tools``
 （序列或逗号分隔字符串均可）。``source`` 缺省 ``tlh``，``mode`` 缺省
 ``standard``；能力档与信任档必须显式给出有效值（推荐值由卡片创建流程计算）。
+TLH 标准/办公/代码模式若要把自定义工具加入工具面，必须写入卡片级
+``extra_custom_tools`` 显式名单，且该工具的 ``tags`` 需声明支持当前模式与能力档；
+缺省为空，不会自动注入。
 
 工具记录是普通映射：
 
@@ -144,7 +147,8 @@ def _tags_allow(tags: Any, mode: str, card_tier_rank: int) -> bool:
     return 0 < rank <= card_tier_rank
 
 
-def _card_dimensions(card: Any) -> tuple[str, str, str, str, str, frozenset[str]]:
+def _card_dimensions(card: Any) -> tuple[
+        str, str, str, str, str, frozenset[str], frozenset[str]]:
     if not isinstance(card, Mapping):
         raise SurfaceError("卡片维度必须是映射")
     source = _text(card.get("source")) or SOURCE_TLH
@@ -158,10 +162,12 @@ def _card_dimensions(card: Any) -> tuple[str, str, str, str, str, frozenset[str]
     mode = ""
     tier = ""
     selected: frozenset[str] = frozenset()
+    extra: frozenset[str] = frozenset()
     if source == SOURCE_TLH:
         mode = _text(card.get("mode")) or MODE_STANDARD
         if mode not in MODES:
             raise SurfaceError(f"未知用途包：{mode}")
+        extra = _names(card.get("extra_custom_tools"))
         if mode == MODE_CUSTOM:
             selected = _names(card.get("custom_tools"))
             raw_tier = _text(card.get("tier"))
@@ -174,7 +180,7 @@ def _card_dimensions(card: Any) -> tuple[str, str, str, str, str, frozenset[str]
     else:
         # MCP 是整张卡替代 TLH：TLH 用途包/能力档不参与，勾选来自 MCP 工具清单。
         selected = _names(card.get("mcp_tools"))
-    return source, mode, tier, trust, permission, selected
+    return source, mode, tier, trust, permission, selected, extra
 
 
 def resolve_tool_surface(
@@ -189,7 +195,7 @@ def resolve_tool_surface(
     （能力档不参与）。MCP：来源为 MCP、在 ``mcp_tools`` 勾选名单内、权限足够
     （勾选默认空）。信任档只校验并回显，不影响可见性。
     """
-    source, mode, tier, trust, card_perm, selected = _card_dimensions(card)
+    source, mode, tier, trust, card_perm, selected, extra = _card_dimensions(card)
     session_perm = normalize_permission(session_permission, "off")
     effective = card_perm if PERM_RANK[card_perm] <= PERM_RANK[session_perm] else session_perm
     limit = PERM_RANK[effective]
@@ -217,6 +223,11 @@ def resolve_tool_surface(
         if source == SOURCE_TLH:
             if mode == MODE_CUSTOM:
                 if name not in selected:
+                    continue
+            elif str(record.get("origin") or "") == "user":
+                # 自定义工具默认只在自定义模式显式勾选；标准/办公/代码模式还须
+                # 卡片级 extra_custom_tools 显式列出，且标签声明支持当前模式与档位。
+                if name not in extra or not _tags_allow(record.get("tags"), mode, tier_rank):
                     continue
             elif not _tags_allow(record.get("tags"), mode, tier_rank):
                 continue

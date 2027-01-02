@@ -384,7 +384,13 @@ function baseState(models, selected) {
         engine: "bing", max_chars: 8000, engines: {} },
       sampling: {},
       models: models,
-      maxRounds: 50,
+      trustPresets: {
+        t1: { label: "T1 谨慎", limits: { read_file: 3, write_file: 0, run_command: 0 } },
+        t2: { label: "T2 基础", limits: { read_file: 8, write_file: 2, run_command: 0 } },
+        t3: { label: "T3 熟练", limits: { read_file: 25, write_file: 15, run_command: 8 } },
+        t4: { label: "T4 充裕", limits: { read_file: 70, write_file: 40, run_command: 40 } },
+      },
+      downloadMaxMb: 512,
       tools: [{ name: "read_file" }, { name: "write_file" }, { name: "run_command" }],
       toolTiers: [
         { id: "tier1", tools: ["read_file"] },

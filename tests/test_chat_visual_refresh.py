@@ -264,7 +264,7 @@ class VisualTokenTest(unittest.TestCase):
         self.assertIn("#app.has-model-bg.bg-ink-dark .chat .file-pill,", CSS)
         self.assertIn(".bub .stream-raw .stream-chunk {", CSS)
         # 流式代码仍不必修改（轮廓是继承的 text-shadow；agent-render 因 ask_user 接线、
-        # prompt.progress 映射与启动锁/失败恢复，上限随 bundle budget 一起调到 24KB）
+        # prompt.progress 映射与启动锁/失败恢复；v2 事件映射已拆到 agent-events-v2.js）
         renderer = read("agent-render.js")
         self.assertNotIn("decorateInkChips", renderer)
         self.assertLess(len(renderer.encode("utf-8")), 24_000)
@@ -276,7 +276,7 @@ class VisualTokenTest(unittest.TestCase):
         settings_ui = settings_src()
         self.assertIn('id="sTextOutline"', settings_ui)
         self.assertIn('data-i18n="背景图文字加淡轮廓"', settings_ui)
-        self.assertIn('data-i18n="关闭后仍按背景明暗自动切换黑/白字"', settings_ui)
+        self.assertIn('data-i18n-title="关闭后仍按背景明暗自动切换黑/白字"', settings_ui)
         self.assertIn('textOutline: $("sTextOutline").checked,', settings_ui)
         self.assertIn("s.textOutline = draft.textOutline;", settings_ui)
         self.assertIn('$("sTextOutline").checked = s.textOutline === true;', read("settings.js"))
