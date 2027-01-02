@@ -67,6 +67,10 @@ ALLOW = {
         re.compile(r'write: "再加写文件、改文件、删除（限工作区）"'),
         re.compile(r'full: "再加执行命令，可访问工作区外"'),
     ],
+    "components-download.js": [
+        # 组件分类键表，渲染时经 I18N.t() 按当前语言翻译。
+        re.compile(r"const CATEGORY_TEXT = "),
+    ],
     "tools-ui.js": [
         # 匹配后端工具结果的协议前缀（已写入/追加/修改），不是展示文案。
         re.compile(r"/已\(\?:写入\|追加\|修改\)"),
