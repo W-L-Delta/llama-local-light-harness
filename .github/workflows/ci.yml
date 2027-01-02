@@ -163,6 +163,14 @@ jobs:
         with:
           node-version: "22"
 
+      # Office/PDF 用例要求英文与中文都能从 Edge/Chromium 打印出的 PDF 提取文本；
+      # ubuntu-latest 镜像只有 Noto 彩色 emoji，没有 CJK 字体，缺失时中文变成空字形。
+      - name: 安装中文字体（PDF 文本提取用例）
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-noto-cjk
+          fc-cache -f
+
       - name: 全量单元测试（Linux）
         run: python -m unittest discover -s tests -v
 
@@ -184,6 +192,13 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
+
+      # 同 tests-linux：ref=linux 在合并后也会包含 Office/PDF 中文提取用例。
+      - name: 安装中文字体（PDF 文本提取用例）
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-noto-cjk
+          fc-cache -f
 
       - name: 全量单元测试（linux 分支树）
         run: |
