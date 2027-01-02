@@ -42,6 +42,7 @@ import "./queue.js";
 import "./events-input.js";
 import "./events-model.js";
 import "./settings-markup.js";
+import "../../ui-assets/ui/settings-tabs.js";
 import "./components-download.js";
 import "./events-settings.js";
 import "../../ui-assets/ui/update-assistant.js";

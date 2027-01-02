@@ -706,8 +706,8 @@ python panel\app.py --port 8091
   返回启动命令、建议 roots、`executionProfile=read`、步骤/备注；控制台 MCP 管理页可「从组件填充」，
   仅 stdio、先要求工作区根，只填表单，不自动保存/启用/发现。
 - **TLH 更新助手**：`panel/core/update_assistant*.py` + `scripts/apply-tlh-update.py|.ps1|.sh` +
-  `panel/api/post_update*.py` + 共享 `panel/assets/ui/update-assistant.js`（控制台与聊天设置都有
-  TLH 更新卡片，英文词条在 `i18n-en-update.js`）。API：`/api/components/update/status|check|stage|prepare|apply`。
+  `panel/api/post_update*.py` + 共享 `panel/assets/ui/update-assistant.js`（仅在聊天设置「组件与下载」
+  提供 TLH 更新卡片；控制台不保留入口，英文词条在 `i18n-en-update.js`）。API：`/api/components/update/status|check|stage|prepare|apply`。
   `status` 只读（本地版本读安装根 `pyproject.toml`、组件索引 TLH 条目、暂存侧车、结果/备份）；`check`
   只读且只查本地索引、不联网；`stage` 下载并校验暂存；`prepare` 写退出后计划；`apply` 必须
   `confirm=true`，等待当前面板 PID 退出后由外部助手执行替换。当前仓库/索引同为 0.3.1，UI 显示已是最新。

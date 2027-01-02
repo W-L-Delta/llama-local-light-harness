@@ -426,28 +426,29 @@ class BrowserSseSmokeCase(BrowserSmokeBase):
         self.assertTrue(ren["copyEntry"])
         self.assertEqual(ren["serverName"], "新名字", "display_name 仍要保存给聊天页使用")
         self.assertEqual(ren["nameInput"], "新名字")
-
     def test_19_settings_four_modules_and_global_background_in_real_browser(self):
-        # 设置弹窗：四栏（个性化/文件选取/显示设置/harness设置）各自一张模块卡；
-        # FE-15 外观即时预览：上传/选色/清除先只进预览层（页面立即可见，sidecar/settings/服务端都不写），
-        # 关闭（Esc/×）未保存要还原且不写；点「保存」才 POST sidecar + 写 settings 并落盘；
-        # 全局默认背景默认生效、模型卡背景覆盖、清除后回主题渐变。
+        # 设置弹窗：560px 原宽 + 四标签页各自独立滚动；外观预览仅在保存后写 state/sidecar。
         self._reset()
         payload = self._run_smoke("settings-layout", "/chat")
         self.assertEqual(payload["errors"], [], payload["errors"])
         snap = payload["snapshot"]
-        self.assertEqual([m["id"] for m in snap["mods"]],
-                         ["setPersonal", "setFiles", "setDisplay", "setHarness"])
-        self.assertEqual([m["title"] for m in snap["mods"]],
-                         ["个性化", "文件选取", "显示设置", "harness设置"])
-        self.assertEqual(snap["gridCols"], 4, "宽屏设置弹窗应并排四栏")
-        self.assertGreater(snap["modalWidth"], 1300)
-        self.assertTrue(snap["noHorizontalOverflow"])
-        tops = [m["top"] for m in snap["mods"]]
-        lefts = [m["left"] for m in snap["mods"]]
-        self.assertTrue(max(tops) - min(tops) <= 1, "四栏应在同一行顶部对齐")
-        self.assertEqual(lefts, sorted(lefts))
-        self.assertTrue(all(m["width"] >= 250 for m in snap["mods"]))
+        self.assertEqual([(m["id"], m["title"]) for m in snap["mods"]], [("setPersonal", "个性化"), ("setFiles", "文件选取"), ("setDisplay", "显示设置"), ("setHarness", "harness设置")])
+        self.assertEqual([(t["id"], t["target"]) for t in snap["tabs"]], [("setTabPersonal", "setPersonal"), ("setTabFiles", "setFiles"), ("setTabDisplay", "setDisplay"), ("setTabHarness", "setHarness")])
+        self.assertTrue(snap["tabs"][0]["selected"])
+        self.assertTrue(500 <= snap["modalWidth"] <= 600, "设置弹窗应恢复约 560px 原宽")
+        self.assertTrue(snap["noHorizontalOverflow"] and snap["modalHeight"] <= 861,
+                        "高度应保持默认 86vh 上限且不横向溢出")
+        for tab_id in ("setPersonal", "setFiles", "setDisplay", "setHarness"):
+            check = snap["tabChecks"][tab_id]
+            self.assertTrue(check["active"] and not check["hidden"]
+                            and check["display"] == "block" and check["overflowY"] == "auto", tab_id)
+            self.assertEqual(check["open"], [tab_id], "同一时间只显示一个标签页")
+        files_scroll = snap["filesScroll"]
+        self.assertGreater(files_scroll["scrollHeight"], files_scroll["clientHeight"],
+                           "文件选取标签内容应可独立滚动")
+        self.assertTrue(files_scroll["scrolled"] > 0
+                        and files_scroll["restored"] == files_scroll["scrolled"],
+                        "切换标签后应保留各标签自己的滚动位置")
         self.assertEqual(snap["owners"], {
             "personal": ["setPersonal"] * 7,
             "files": ["setFiles"] * 5,

@@ -32,12 +32,18 @@ class DetailPanelMarkupTest(unittest.TestCase):
         self.assertIn('id="orchestrationOpsCard"', HTML)
         self.assertIn('id="orchDetail"', HTML)
         self.assertIn('id="orchDetailError"', HTML)
-        # 新操作区在右侧栏、状态区之前，且不把按钮塞回只读状态区
+        # 两栏放到左栏两个 harness 功能上方；且不把按钮塞回只读状态区
+        left = between(HTML, 'class="leftcol"', 'class="rightcol"')
+        self.assertIn('id="orchestrationOpsGroup"', left)
+        self.assertIn('id="orchestrationStatusGroup"', left)
+        self.assertLess(left.index('id="orchestrationOpsGroup"'),
+                        left.index('id="orchestrationStatusGroup"'))
+        self.assertLess(left.index('id="orchestrationStatusGroup"'),
+                        left.index('id="modelHarnessGroup"'))
+        self.assertLess(left.index('id="modelHarnessGroup"'), left.index('id="harnessGroup"'))
         right = between(HTML, 'class="rightcol"', 'id="diagGroup"')
-        self.assertIn('id="orchestrationOpsGroup"', right)
-        self.assertLess(right.index('id="applyBar"'), right.index('id="orchestrationOpsGroup"'))
-        self.assertLess(right.index('id="orchestrationOpsGroup"'),
-                        right.index('id="orchestrationStatusGroup"'))
+        self.assertNotIn('id="orchestrationOpsGroup"', right)
+        self.assertNotIn('id="orchestrationStatusGroup"', right)
         status_start = HTML.index('id="orchestrationStatusGroup"')
         status_end = HTML.index("</details>", status_start)
         status = HTML[status_start:status_end]
