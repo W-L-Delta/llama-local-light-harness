@@ -108,7 +108,7 @@ class ComponentLinkMixin:
             ctx = InstallContext(
                 component_id=cid, version=ver, variant=var, root=target, entry=entry_path,
                 install_type="link-only", verified=verified, previous=previous_ref,
-                required_files=tuple(spec.files))
+                required_files=tuple(spec.files), command=tuple(spec.command))
             self._run_post_install(spec, ctx, post_install, cancel)
             record = InstalledRecord(
                 sha256=expected or file_sha, size=size, install_type="link-only",
@@ -191,7 +191,7 @@ class ComponentLinkMixin:
                 component_id=cid, version=prev.version, variant=prev.variant, root=base,
                 entry=entry_path, install_type=target.install_type,
                 verified=bool(target.verified), previous=old_active,
-                required_files=tuple(target.files))
+                required_files=tuple(target.files), command=tuple(target.command))
             self._run_health_check(cid, ctx)
             raise_if_cancelled(cancel)
             new_state = copy.deepcopy(state)

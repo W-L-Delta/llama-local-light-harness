@@ -200,9 +200,9 @@ class BackgroundJobs:
         result: Any = None
         error = ""
         try:
-            with resource_runtime.background_lease(job.id, ram_bytes=64 * 1024 * 1024):
-                from core import sandbox
-
+            from core import resource_estimates, sandbox
+            plan = resource_estimates.estimate_background_job(job.command, log_limit_bytes=MAX_LOG_BYTES)
+            with resource_runtime.background_lease(job.id, ram_bytes=plan["ram_bytes"], disk_bytes=plan["disk_bytes"]):
                 rel_log = os.path.relpath(job.log_path, job.workspace).replace("\\", "/")
                 args = {"command": job.command, "_log_file": rel_log, "_timeout": JOB_TIMEOUT}
 

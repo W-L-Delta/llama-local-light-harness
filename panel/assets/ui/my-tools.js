@@ -53,6 +53,16 @@
       return tool && tool.enabled ? T("已启用") : T("已停用");
     }
 
+    function suggestedText(tool) {
+      const modes = tool && tool.suggested && Array.isArray(tool.suggested.modes)
+        ? tool.suggested.modes : [];
+      if (!modes.length) return "";
+      const labels = { standard: "标准", office: "办公", code: "代码" };
+      return T("建议用途：{modes}", {
+        modes: modes.map((mode) => T(labels[String(mode)] || String(mode))).join("、"),
+      });
+    }
+
     function renderSummary() {
       const box = $("#myToolsSummary");
       if (!box) return;
@@ -147,10 +157,13 @@
           tok: Number(stats.estimated_tokens || 0),
           status: statusText(tool),
         });
+        const suggested = suggestedText(tool);
         return '<div class="my-tools-item" data-tool="' + esc(name) + '">'
           + '<div class="my-tools-main"><b>' + esc(title) + "</b> "
           + '<span class="hint">' + esc(name) + "</span>"
-          + '<div class="hint">' + esc(meta) + "</div></div>"
+          + '<div class="hint">' + esc(meta) + "</div>"
+          + (suggested ? '<div class="hint">' + esc(suggested) + "</div>" : "")
+          + "</div>"
           + '<div class="rowline">'
           + '<button class="btn ghost" type="button" data-mt="trial">' + esc(T("试运行")) + "</button>"
           + '<button class="btn ghost" type="button" data-mt="edit">' + esc(T("编辑")) + "</button>"

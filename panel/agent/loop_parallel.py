@@ -142,6 +142,7 @@ def _run_group(t: Any, assistant_msg: dict[str, Any], round_tools: list[dict[str
                         expires_in=int(pending.get("expires_in") or 0))
                     outcome = wait_call(t, t.executor.resume_ask, pending, signal=t.signal)
                 else:
+                    orchestration.approval_pending(t, call_id, name, pending)
                     yield t.builder.tool_approval(
                         call_id, name, args,
                         ticket=str(pending.get("ticket") or ""),
@@ -149,6 +150,7 @@ def _run_group(t: Any, assistant_msg: dict[str, Any], round_tools: list[dict[str
                         risks=tuple(pending.get("risks") or ()),
                         expires_in=int(pending.get("expires_in") or 0))
                     outcome = wait_call(t, t.executor.resume, pending, signal=t.signal)
+                    orchestration.approval_resolved(t, call_id, outcome)
             except ExecutionCancelled:
                 cancelled = True
                 outcome = ToolOutcome(ok=False, output=CANCEL_NOTE)
@@ -191,7 +193,7 @@ def _serial_call(t: Any, assistant_msg: dict[str, Any], round_tools: list[dict[s
     force, reservation = t.quota.admit(name, args)
     begin = resource_wire.begin_call(t.executor, call["id"], name, turn_id=t.turn)
     try:
-        outcome = execute_tool(t, name, args, force=force)
+        outcome = yield from orchestration.execute_tool(t, name, args, force=force)
         for inner in getattr(outcome, "events", ()) or ():
             yield inner
         t.quota.seen(outcome, reservation)
@@ -205,6 +207,7 @@ def _serial_call(t: Any, assistant_msg: dict[str, Any], round_tools: list[dict[s
                     expires_in=int(pending.get("expires_in") or 0))
                 outcome = wait_call(t, t.executor.resume_ask, pending, signal=t.signal)
             else:
+                orchestration.approval_pending(t, call["id"], name, pending)
                 yield t.builder.tool_approval(
                     call["id"], name, args,
                     ticket=str(pending.get("ticket") or ""),
@@ -212,6 +215,7 @@ def _serial_call(t: Any, assistant_msg: dict[str, Any], round_tools: list[dict[s
                     risks=tuple(pending.get("risks") or ()),
                     expires_in=int(pending.get("expires_in") or 0))
                 outcome = wait_call(t, t.executor.resume, pending, signal=t.signal)
+                orchestration.approval_resolved(t, call["id"], outcome)
         yield from resource_wire.flush_resources(t)
     except ExecutionCancelled:
         yield from resource_wire.flush_resources(t)

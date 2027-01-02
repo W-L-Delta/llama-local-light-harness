@@ -275,6 +275,7 @@ I18N.register({
   "打开网页": "Open page",
   "已提取正文": "Body extracted",
   "已执行": "Done",
+  "{n} 个产物：{names}": "{n} artifacts: {names}",
   "打开所在文件夹": "Open containing folder",
   "已在资源管理器打开": "Opened in file manager",
   "打开失败：{msg}": "Failed to open: {msg}",

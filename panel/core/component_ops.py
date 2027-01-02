@@ -225,6 +225,10 @@ class ComponentMaintenanceMixin:
                         for rec in variants.values():
                             if rec.install_type != "link-only" and rec.sha256:
                                 referenced.add(rec.sha256)
+                            dep_blobs = rec.extra.get("packageBlobs")
+                            for dep_sha in dep_blobs if isinstance(dep_blobs, (list, tuple)) else []:
+                                if isinstance(dep_sha, str) and dep_sha:
+                                    referenced.add(dep_sha)
                 blobs_dir = self.store.blobs_dir
                 if blobs_dir.is_dir():
                     for entry in sorted(blobs_dir.iterdir(), key=lambda p: p.name):

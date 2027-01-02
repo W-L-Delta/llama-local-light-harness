@@ -195,6 +195,9 @@ def _text_arg(args, key):
 def mutates_call(name, args):
     """本次调用是否可能改变状态；只读 action / GET / HEAD 判定为 False。"""
     tool = str(name or "").strip()
+    if tool.startswith("custom_") or tool.startswith("mcp__"):
+        # 动态来源是任意代码/外部进程，不能按只读处理；无法观察时由调用方保留未知。
+        return True
     a = args if isinstance(args, Mapping) else {}
     actions = _READ_ONLY_ACTIONS.get(tool)
     if actions is not None:

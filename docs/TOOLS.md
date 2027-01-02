@@ -282,10 +282,12 @@
   MCP 缓存记录；schema/标签数据拆分在 `panel/tools_catalog_new.py`、`panel/tools_catalog_office.py`，
   目录合并与查询仍在 `panel/tools_catalog.py`。
 - **标签与建议**：自定义工具 manifest 的 `suggested` 会转成目录 `tags`（仅 `standard`/`office`/`code`
-  与最低档），但只作元数据/筛选提示。`core.tool_surface.resolve_tool_surface` 在 TLH
-  `standard`/`office`/`code` 模式下会跳过 `origin=user` 的自定义工具记录；自定义工具只在
-  `tools_mode=custom` 时按 `tools_custom` 显式勾选进入。建议标签不会自动写进模型卡，也不会进入
-  标准/办公/代码工具面。当前尚未做卡片级「把自定义工具显式加入标准/办公/代码模式」的 UI/字段。
+  与最低档），只作元数据/筛选提示。TLH `standard`/`office`/`code` 模式新增卡片字段
+  `tools_custom_extra`（只接受 `custom_*`，默认空）：只有显式列出的自定义工具、且其 `tags` 支持当前
+  `tools_mode`、`min_tier <= tools_tier` 时才进入对应工具面；不会被自动注入，也不能覆盖内置工具。
+  `tools_mode=custom` 忽略该字段，仍用 `tools_custom` 显式勾选。`suggested.modes` 需经卡片
+  `tools_custom_extra` 显式启用后才进入对应模式；旧卡/旧字段和默认行为保持不变。控制台工具面、
+  工具选择器、信任矩阵与新建卡 UI 均支持该字段，`tool_dims.extra_custom_tools` 供读侧/API 使用。
 
 ## 工具关系（`overlaps` / `exclusive_group`）
 
@@ -312,32 +314,40 @@ T1–T4 免询问次数均为 0，且都不计入 54 个能力工具的档位计
 - **存储与命名**：`panel/data/custom-tools/<slug>/tool.json`（manifest v1）+ `tool.py`，工具名固定为
   `custom_<slug>`；与内置工具重名、非法名称、符号链接/联接、超限 manifest/代码都会被拒绝。
 - **权限与信任**：`permission` 只允许 `full`（没有只读沙箱档案）；T1–T4 四档免询问都是 0，
-  每次调用都要走审批。只在 TLH `custom` 模式可选，且要在 `tools_custom` 显式勾选；标准/办公/代码
-  模式会跳过 `origin=user` 自定义工具记录，`suggested` 标签不改变这一点。manifest 另支持可选
-  `exclusive_group` / `overlaps` 关系元数据；无效或冲突关系会被过滤并暴露 `relation_errors`，
-  不做运行时强制互斥。
+  每次调用都要走审批。TLH `custom` 模式按 `tools_custom` 显式勾选；标准/办公/代码模式需在
+  `tools_custom_extra` 显式列出且 `tags` 支持当前模式/档位，未列出时跳过 `origin=user` 自定义工具。
+  manifest 另支持可选 `exclusive_group` / `overlaps` 关系元数据；无效或冲突关系会被过滤并暴露
+  `relation_errors`，不做运行时强制互斥。
 - **执行**：真实调用只在 `ctl.exec_tool` 经 `core.dynamic_exec` 进入 `core.custom_tools_exec`，
   再经 `core.sandbox.run_tool("run_python")` 执行；需要会话有效权限 `full` 且沙箱可用。控制台面板
   进程只读写 manifest/源码与校验，不 import/exec `tool.py`；试运行走同一条沙箱执行链。
 - **管理**：`/api/custom-tools/list|get|create|update|set-enabled|delete|trial-run`；控制台
 「我的工具」支持列表、新建/编辑（示例模板、简单参数表单/原始 schema、模型可见预览）、试运行、复制、打开工具文件夹、在自定义模式中使用、启停与删除。
-- **边界**：没有只读沙箱档案、内存配额、跨进程锁和自动快照；manifest 的 `writes.params` /
-  `writes.snapshot` 只是声明，引擎不据此自动快照或限制写入目标。`output_chars` / `timeout_ms`
-  有上限，内部超时另有安全上限。尚未提供卡片级字段/UI 把自定义工具显式加入标准/办公/代码模式
-  （当前只有 `custom` 模式的 `tools_custom` 显式勾选）。
+- **`writes` 已落地**：动态调用执行前按 manifest `writes.params` 解析工作区内声明路径；只有
+  `writes.snapshot=true` 才调用 checkpoints 建快照，**快照失败拒绝执行、不伪报成功**。新建目标、目录、
+  越界路径与超限文件不建快照；`trial` 不建快照。执行前后只对声明路径比较指纹，成功且有变化时上报
+  `changed`、产物列表与结果中的 `[产物]` 行；失败不报成功产物。未声明路径的任意代码行为不在观察范围。
+  仍然没有只读沙箱档案、内存配额与跨进程锁；任意自定义代码仍是 `full` 权限、四档 0 次免询问并走
+  现有 `run_python` 沙箱。`output_chars` / `timeout_ms` 有上限，内部超时另有安全上限。
 
 ### MCP（`mcp__server__tool`）
 
 - **配置与存储**：`panel/data/mcp-servers.json`（`schemaVersion=1`）记录 transport、url/command/args/
-  env/headers、profile、enabled、timeout、workspace_roots、tool_overrides、缓存工具清单、pinned_version 等；
-  控制台来源选 `mcp` 时显示 MCP server 管理（添加/编辑/启停/删除/重新发现/查看档案支持）。
-- **传输与档案**：本地 stdio 走 JSON-RPC；远端 http 走 HTTP JSON-RPC，固定 `full` 档案且数据离开本机；
-  SSE 传输尚未启用，发现/调用 fail-closed 并明确报错。本地 `read`/`write` 由 MCP 专用平台沙箱承载
+  env/headers、profile、enabled、timeout、`idle_timeout_s`、workspace_roots、tool_overrides、缓存工具清单、
+  pinned_version 等；`idle_timeout_s` 默认 300 秒（0 禁用、启用至少 5 秒、上限 86400，仅本地 stdio
+  进程空闲退出生效）。控制台来源选 `mcp` 时显示 MCP server 管理（添加/编辑/启停/删除/重新发现/
+  查看档案支持）；编辑页可设置空闲超时，列表显示当前值。控制台还可从已安装的 MCP 组件读取
+  `/api/components/mcp-suggestion` 建议（仅 stdio、先填工作区根）并**只填表单**，不自动保存/启用/发现。
+- **传输与档案**：本地 stdio 走 JSON-RPC；远端 `http` 为 Streamable HTTP POST，响应兼容 JSON 与
+  SSE 流（按 `id` 取结果、忽略服务器 method）；远端 `sse` 支持旧版 HTTP+SSE 流程（先 GET 事件流、
+  等待 `endpoint` 事件、同源校验、`Mcp-Session-Id`）。远端固定 `full` 档案且数据离开本机；单行/总
+  SSE 字节有上限，超时/取消/断线会清理并脱敏。本地 `read`/`write` 由 MCP 专用平台沙箱承载
   （`core/sandbox/mcp*.py`，`source_runtime` 已注入真实适配器）：Windows 使用独立 AppContainer profile +
   Job Object（工作区按档案只读/读写、禁网、私有 temp、整个进程树随 Job 关闭/超时/取消清理，已真实验证）；
-  Linux 用 Landlock + seccomp（禁网、放行本地 AF_UNIX）实现，但当前只在 Windows 宿主验证过，
-  Linux 仅有策略/过滤器单测、尚未真机验收。`read`/`write` 至少需要一个已存在且有效的 `workspace_roots`
-  （不能是盘符/文件系统根，cwd 须在其内）；平台/内核不支持时 fail-closed、**不回落宿主**。
+  Linux 用 Landlock + seccomp（禁网、放行本地 AF_UNIX），已在 WSL Ubuntu 24.04.5 LTS（内核
+  6.18.58.1-microsoft-standard-WSL2、Python 3.12.3）真实运行 MCP 定向 108/108 与沙箱 13/13
+  （工作区只读/读写、禁网、独立 temp、进程树/超时清理）。`read`/`write` 至少需要一个已存在且有效的
+  `workspace_roots`（不能是盘符/文件系统根，cwd 须在其内）；平台/内核不支持时 fail-closed、**不回落宿主**。
   本地 `full` 是显式宿主侧运行（状态标 `host_side`）；工具所需权限 = `max(server 档案, 更严格的工具标注)`，
   远端恒为 `full`。
 - **发现与勾选**：工具清单必须经 `/api/mcp/discover` / `/api/mcp/rediscover` 显式发现并缓存，再在
@@ -347,9 +357,11 @@ T1–T4 免询问次数均为 0，且都不计入 54 个能力工具的档位计
   需要审批的调用凭一次性票据放行，Executor 的 `quota_automatic` 路径处理免询问计数。
   MCP 工具 T1–T4 免询问默认 0、`meta=false`（不会自动成为 meta 工具）；每个 server 并发上限默认 1。
 - **能力与边界**：默认不发 `sampling` / `roots` / `elicitation`（server→client 请求默认拒绝）；
-  空闲自动退出未实现；SSE 未启用；凭据由 `SecretStore` 查询函数临时注入（见 `docs/CONFIG.md`）。
-  MCP `tool_overrides` 另支持 `exclusive_group`/`overlaps`；冲突/无效引用会被过滤并在目录记录
-  `relation_errors` 暴露，不做运行时互斥调用拦截（见「工具关系」）。
+  空闲退出只清 TLH 启动的本地 stdio 进程树/管道/temp（活跃调用不被杀，下次按需重启）；仍不支持
+  Streamable HTTP 的独立 GET 服务端监听、断线自动重连/`Last-Event-ID`、服务端回调与显式 DELETE
+  终止会话（旧版 HTTP+SSE 的 GET endpoint 流程已支持）。凭据由 `SecretStore` 查询函数临时注入
+  （见 `docs/CONFIG.md`）。MCP `tool_overrides` 另支持 `exclusive_group`/`overlaps`；冲突/无效引用会被
+  过滤并在目录记录 `relation_errors` 暴露，不做运行时互斥调用拦截（见「工具关系」）。
 - **管理 API**：`/api/mcp/list|get|add|update|set-enabled|remove|discover|rediscover|profile-status|profile-support`；
   控制台模块 `panel/assets/ui/mcp-servers.js`。
 

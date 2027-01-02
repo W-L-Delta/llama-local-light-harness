@@ -99,6 +99,9 @@ def init_turn_v2(t: Any) -> None:
     t._resource_wait_ms = 0
     t.window_checks = []
     t.window_check = None
+    t.context_degrade = []
+    t.context_trim = {}
+    t._context_usage_anchor = None
 
 
 def _view_ctx(view: Any) -> tuple[int, str]:
@@ -136,14 +139,26 @@ def make_context_ledger(view: Any, *, total_limit: int | None = None) -> Context
 
 
 def _seed_usage_from_context(t: Any, ledger: ContextLedger) -> None:
-    """复用摘要账本时把已记录的摘要成本并入 t.usage_ledger，避免回合 stats 漏账。"""
+    """把摘要账本新增的成本（含 loop 中途自动摘要）并入 t.usage_ledger。
+
+    以已同步的累计值为水位，只补差值，避免准备阶段与中途降级重复记账。
+    """
     usage = getattr(t, "usage_ledger", None)
-    if usage is None or getattr(t, "_context_summary_seeded", False):
+    if usage is None:
         return
     cost = getattr(ledger, "summary_cost", None)
     if not isinstance(cost, Mapping):
         return
-    usage.note_summary_cost(cost)
+    synced = getattr(t, "_context_summary_synced", None)
+    if not isinstance(synced, Mapping):
+        synced = {}
+    delta = {key: max(0, _int(cost.get(key)) - _int(synced.get(key)))
+             for key in ("calls", "prompt_tokens", "completion_tokens", "cached_tokens")}
+    if delta["calls"] <= 0:
+        return
+    usage.note_summary_cost(delta)
+    t._context_summary_synced = {key: _int(cost.get(key)) for key in (
+        "calls", "prompt_tokens", "completion_tokens", "cached_tokens")}
     t._context_summary_seeded = True
 
 
@@ -260,6 +275,13 @@ def record_model_usage(t: Any, usage: Mapping[str, Any] | None, *, round_no: int
             prompt_chars=int(getattr(t, "_last_prompt_chars", 0) or 0),
             completion_chars=int(getattr(t, "_last_completion_chars", 0) or 0),
             kind="round")
+        prompt = fields["prompt_tokens"]
+        if prompt > 0:
+            t._context_usage_anchor = {
+                "prompt_tokens": prompt,
+                "chars": int(getattr(t, "_context_last_chars", 0) or 0),
+                "image_tokens": int(getattr(t, "_last_prompt_image_tokens", 0) or 0),
+            }
     number = int(round_no or getattr(t, "model_round", 0) or 1)
     return t.builder.emit(
         ModelUsage, round=max(1, number), prompt_tokens=fields["prompt_tokens"],
@@ -355,6 +377,10 @@ def apply_turn_meta(t: Any, message: dict[str, Any]) -> None:
         if checks:
             summary["window_checks"] = [dict(record) for record in checks]
             summary["window_check"] = dict(checks[-1])
+        degrade = list(getattr(t, "context_degrade", []) or [])
+        if degrade:
+            summary["degradations"] = [dict(record) for record in degrade]
+            summary["degraded"] = True
         meta["context"] = summary
 
 

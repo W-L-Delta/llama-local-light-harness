@@ -131,6 +131,17 @@ class ValidationTest(RegistryBase):
         with self.assertRaises(McpConfigError):
             normalize_server_config(self.base(tool_overrides={"bad name": "read"}))
 
+    def test_idle_timeout_default_zero_and_bounds(self):
+        self.assertEqual(normalize_server_config(self.base())["idle_timeout_s"], 300.0)
+        self.assertEqual(
+            normalize_server_config(self.base(idle_timeout_s=0))["idle_timeout_s"], 0.0)
+        self.assertEqual(
+            normalize_server_config(self.base(idle_timeout_s=5))["idle_timeout_s"], 5.0)
+        for bad in (-1, 1, 4.99, 86400.1, True, "300", float("nan")):
+            with self.subTest(bad=bad):
+                with self.assertRaises(McpConfigError):
+                    normalize_server_config(self.base(idle_timeout_s=bad))
+
 
 class PersistenceTest(RegistryBase):
     def test_crud_single_record_and_reload(self):
@@ -168,6 +179,16 @@ class PersistenceTest(RegistryBase):
         self.assertTrue(self.registry.set_enabled("demo", True)["enabled"])
         with self.assertRaises(McpConfigError):
             self.registry.set_enabled("demo", "false")
+
+    def test_legacy_file_without_idle_timeout_gets_safe_default(self):
+        raw = {"schemaVersion": 1, "servers": {"demo": self.base()}}
+        self.registry.path.write_text(json.dumps(raw), encoding="utf-8")
+        loaded = McpRegistry(self.tmp)
+        config = loaded.require("demo")
+        self.assertEqual(config["idle_timeout_s"], 300.0)
+        self.assertEqual(config["tools"], [])
+        loaded.update("demo", {"idle_timeout_s": 0})
+        self.assertEqual(McpRegistry(self.tmp).require("demo")["idle_timeout_s"], 0.0)
 
     def test_corrupt_file_is_not_overwritten(self):
         self.registry.path.write_text("{not-json", encoding="utf-8")
@@ -221,6 +242,9 @@ class PersistenceTest(RegistryBase):
         self.assertEqual(cleared["tools_version"], "")
         self.registry.update("demo", {"profile": "full"})
         self.registry.set_tools("demo", self.records(("echo",)))
+        kept_idle = self.registry.update("demo", {"idle_timeout_s": 0})
+        self.assertEqual([t["name"] for t in kept_idle["tools"]], ["echo"])
+        self.assertEqual(kept_idle["idle_timeout_s"], 0.0)
         cleared = self.registry.update("demo", {"tool_overrides": {"echo": "write"}})
         self.assertEqual(cleared["tools"], [])
 

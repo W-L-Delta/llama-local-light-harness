@@ -36,7 +36,9 @@ CALLED_ROUTES = (
     "/api/mcp/list", "/api/mcp/add", "/api/mcp/update", "/api/mcp/set-enabled",
     "/api/mcp/remove", "/api/mcp/rediscover", "/api/mcp/profile-status",
     "/api/mcp/profile-support", "/api/secrets/list", "/api/secrets/set",
+    "/api/components/list", "/api/components/mcp-suggestion",
 )
+NODE_TEST = ROOT / "tests" / "js" / "mcp_servers_ui.test.cjs"
 
 
 def dict_keys():
@@ -123,6 +125,15 @@ class McpConsoleTest(unittest.TestCase):
         self.assertIn("数据会离开本机", self.js)
         self.assertIn("profile_status", self.js)
         self.assertIn("data_leaves_host", self.js)
+        self.assertIn("idle_timeout_s", self.js)
+        self.assertIn("mcpIdleTimeout", self.js)
+        self.assertNotIn("SSE 传输尚未启用", self.js)
+        self.assertIn("从组件填充", self.js)
+        self.assertIn("mcpComponentFill", self.js)
+        self.assertIn("mcpComponentHint", self.js)
+        self.assertIn("server.command", self.js)
+        self.assertIn("needsAllowedRoots", self.js)
+        self.assertIn("不会自动保存", self.js)
         # 远端固定 full，read/write 的实际可用性由后端 profile-support 返回，不在前端假装。
         self.assertIn('profileEl.value = "full";', self.js)
         self.assertIn("/api/mcp/profile-support", self.js)
@@ -146,6 +157,17 @@ class McpConsoleTest(unittest.TestCase):
                      ROOT / "tests" / "test_mcp_ui.py"):
             lines = path.read_text(encoding="utf-8").splitlines()
             self.assertLessEqual(len(lines), 600, f"{path.name} 超过 600 行")
+
+    def test_component_fill_js_runtime(self):
+        self.assertTrue(NODE_TEST.exists(), "组件填充 Node 测试脚本缺失")
+        node = shutil.which("node")
+        self.assertIsNotNone(node, "需要 node 运行组件填充 UI 测试")
+        proc = subprocess.run(
+            [node, str(NODE_TEST)], capture_output=True, text=True, encoding="utf-8",
+            errors="replace", timeout=120)
+        self.assertEqual(proc.returncode, 0,
+                         "组件填充 UI 测试失败：\n%s\n%s" % (proc.stdout, proc.stderr))
+        self.assertIn("全部通过", proc.stdout)
 
 
 if __name__ == "__main__":

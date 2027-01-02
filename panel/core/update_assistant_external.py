@@ -18,10 +18,10 @@ from .atomicfile import write_json
 from .component_errors import ComponentNotInstalled
 from .component_model import normalize_platform, safe_relative_path, validate_variant
 from .update_assistant_plan import (
-    DEFAULT_HEALTH_TIMEOUT, MAX_HEALTH_TIMEOUT, PLAN_KIND, PLAN_SCHEMA_VERSION,
-    SUPPORTED_INSTALL_TYPES, UpdateAssistantError, UpdatePlanError, component_record,
-    plan_json_text, protected_relative_reason, render_bash_script,
-    render_powershell_script, sha256_file,
+    DEFAULT_HEALTH_TIMEOUT, DEFAULT_WAIT_TIMEOUT, MAX_HEALTH_TIMEOUT, MAX_WAIT_TIMEOUT,
+    PLAN_KIND, PLAN_SCHEMA_VERSION, SUPPORTED_INSTALL_TYPES, UpdateAssistantError,
+    UpdatePlanError, component_record, plan_json_text, protected_relative_reason,
+    render_bash_script, render_powershell_script, sha256_file,
 )
 
 
@@ -211,7 +211,10 @@ class ExternalPlanMixin:
     # ---- 公开：生成计划（不执行） ----
     def build_plan(self, install_root: Any = None, *, restart_command: Any = None,
                    health_check: Any = None, platform: Any = None,
-                   health_timeout: Any = DEFAULT_HEALTH_TIMEOUT) -> dict:
+                   health_timeout: Any = DEFAULT_HEALTH_TIMEOUT,
+                   wait_pid: Any = None,
+                   wait_timeout: Any = DEFAULT_WAIT_TIMEOUT,
+                   derive_restart: bool = True) -> dict:
         snapshot, comp = self._plan_component_state()
         if comp is None or not isinstance(comp.get("active"), Mapping):
             raise ComponentNotInstalled(
@@ -295,6 +298,16 @@ class ExternalPlanMixin:
                                            else self._platform_name())
         if platform_name not in ("win32", "linux", "darwin"):
             raise UpdatePlanError(f"计划平台不支持：{platform_name!r}")
+        wait: dict[str, Any] | None = None
+        if wait_pid is not None:
+            if (isinstance(wait_pid, bool) or not isinstance(wait_pid, int)
+                    or wait_pid <= 0):
+                raise UpdatePlanError("wait_pid 必须是正整数进程号")
+            if (isinstance(wait_timeout, bool)
+                    or not isinstance(wait_timeout, (int, float))
+                    or not (0 < float(wait_timeout) <= MAX_WAIT_TIMEOUT)):
+                raise UpdatePlanError("wait_timeout 必须是 0..3600 之间的数字")
+            wait = {"pid": int(wait_pid), "timeoutSeconds": float(wait_timeout)}
         plan_id = uuid.uuid4().hex[:12]
         backup_dir = (components_root / ".update-assistant" / "backups"
                       / plan_id).resolve(strict=False)
@@ -306,6 +319,10 @@ class ExternalPlanMixin:
             restart = self._normalize_restart_override(restart_command, target_root) or None
         elif getattr(self, "_restart_command", None) is not None:
             restart = self._normalize_restart_override(self._restart_command, target_root) or None
+        elif not derive_restart:
+            # 调用方明确要求不按组件 entry 派生重启命令（例如源码发布包的 entry 只是
+            # 安装/检查脚本，不能当作退出后的启动器）。
+            restart = None
         elif install_type == "link-only":
             # link-only 的外部入口可能在安装根之外；默认不生成重启命令。
             restart = None
@@ -317,6 +334,7 @@ class ExternalPlanMixin:
             "任一步失败时助手恢复备份文件，并尝试把组件状态 active 切回 previous；回滚后不会自动重启旧版本。",
             "没有 healthCheck 时不会宣称更新健康；有 healthCheck 但退出码非 0 时按失败回滚。",
             "执行前不要修改暂存目录或安装根中的目标文件；计划过期或路径不一致会被拒绝。",
+            "计划带 waitForExit 时，助手先等待该进程退出再重新校验/备份/替换；等待超时不修改任何文件。",
             "本计划只覆盖文件与组件状态，不触碰 panel/data、模型、会话、配置、日志、备份与组件根。",
         ]
         return {
@@ -345,6 +363,7 @@ class ExternalPlanMixin:
             },
             "healthCheck": health,
             "restart": restart,
+            "waitForExit": wait,
             "requiresFullExit": True,
             "notes": notes,
         }
@@ -354,10 +373,15 @@ class ExternalPlanMixin:
                          health_check: Any = None, platform: Any = None,
                          write: bool = False, plan_dir: Any = None,
                          helper_path: Any = None, python_executable: Any = None,
-                         health_timeout: Any = DEFAULT_HEALTH_TIMEOUT) -> dict:
+                         health_timeout: Any = DEFAULT_HEALTH_TIMEOUT,
+                         wait_pid: Any = None,
+                         wait_timeout: Any = DEFAULT_WAIT_TIMEOUT,
+                         derive_restart: bool = True) -> dict:
         plan = self.build_plan(install_root, restart_command=restart_command,
                                health_check=health_check, platform=platform,
-                               health_timeout=health_timeout)
+                               health_timeout=health_timeout, wait_pid=wait_pid,
+                               wait_timeout=wait_timeout,
+                               derive_restart=derive_restart)
         target_root = Path(plan["installRoot"])
         helper = (Path(helper_path).resolve(strict=False) if helper_path is not None
                   else (target_root / "scripts" / "apply-tlh-update.py").resolve(strict=False))
@@ -413,6 +437,7 @@ class ExternalPlanMixin:
             "scripts": {"powershell": ps_text, "bash": sh_text},
             "script": ps_text if language == "powershell" else sh_text,
             "scriptLanguage": language,
+            "waitForExit": plan["waitForExit"],
             "written": written,
             "planPath": str(plan_path) if plan_path is not None else None,
             "psScriptPath": str(ps_path) if ps_path is not None else None,

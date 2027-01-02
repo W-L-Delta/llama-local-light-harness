@@ -35,6 +35,7 @@ from core.custom_tools_schema import (
     normalize_name_input,
 )
 from core.paths import inside
+from .post_p0_component_mcp import ROUTES as _COMPONENT_MCP_ROUTES
 
 # 测试可注入：None = 内核默认位置 / 默认空索引。
 STORE_ROOT: str | None = None
@@ -209,6 +210,9 @@ def _index_summary(manager) -> list[dict[str, Any]]:
                     "platform": variant.platform,
                     "arch": variant.arch,
                     "backend": variant.backend,
+                    "homepage": variant.homepage,
+                    "runtime": dict((variant.package or {}).get("runtime") or {}),
+                    "restart": dict(variant.restart or {}),
                     "installType": variant.install_type,
                     "size": variant.size,
                 }
@@ -224,6 +228,7 @@ def _index_summary(manager) -> list[dict[str, Any]]:
             "id": cid,
             "name": spec.name,
             "category": spec.category,
+            "homepage": spec.homepage,
             "recommendedVersion": spec.recommended_version,
             "recommendedVariant": spec.recommended_variant,
             "versions": versions,
@@ -584,4 +589,5 @@ ROUTES = {
     "/api/components/uninstall": post_p0_components_uninstall,
     "/api/components/pin": post_p0_components_pin,
     "/api/components/link": post_p0_components_link,
+    **_COMPONENT_MCP_ROUTES,
 }

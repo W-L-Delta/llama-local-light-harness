@@ -61,8 +61,6 @@ class DiscoverRuntime(McpRuntime):
         if not config.get("enabled"):
             raise McpDisabled(f"MCP server 已停用：{server_id}")
         support = require_profile(config["transport"], config["profile"], self._sandbox)
-        if str(config.get("transport")) == "sse":
-            raise McpTransportUnavailable("MCP SSE 传输尚未启用（fail-closed）；不假装成功")
         if self.fail is not None:
             raise self.fail
         records, rejected = normalize_tools(
@@ -156,6 +154,7 @@ class McpApiCase(unittest.TestCase):
         self.assertTrue(server["profile_status"]["allowed"])
         self.assertEqual(server["profile_status"]["mode"], "host")
         self.assertEqual(server["local_remote"], "local")
+        self.assertEqual(server["idle_timeout_s"], 300.0)
         self.assertEqual(server["tool_count"], 0)
         self.assertEqual(server["tools"], [])
         self.assertEqual(self.runtime.discover_calls, 0)
@@ -197,11 +196,12 @@ class McpApiCase(unittest.TestCase):
         self.add_server()
         status, body = self.call(mcp_api.post_mcp_update, {
             "id": "demo", "name": "新名字", "enabled": False,
-            "env_refs": {"FAKE_TOKEN": "secret:new_token"},
+            "env_refs": {"FAKE_TOKEN": "secret:new_token"}, "idle_timeout_s": 0,
         })
         self.assertEqual(status, 200, body)
         self.assertEqual(body["server"]["name"], "新名字")
         self.assertFalse(body["server"]["enabled"])
+        self.assertEqual(body["server"]["idle_timeout_s"], 0.0)
         self.assertEqual(body["server"]["env_refs"], {"FAKE_TOKEN": "secret:new_token"})
         self.assertEqual(body["server"]["secret_names"], ["new_token"])
 
@@ -222,6 +222,18 @@ class McpApiCase(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertEqual(body["code"], "mcp_config_error")
         self.assertNotIn("plain-secret", json.dumps(body, ensure_ascii=False))
+
+    def test_idle_timeout_is_editable_and_invalid_values_are_rejected(self):
+        self.add_server()
+        status, body = self.call(mcp_api.post_mcp_update,
+                                 {"id": "demo", "idle_timeout_s": 12.5})
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body["server"]["idle_timeout_s"], 12.5)
+        status, body = self.call(mcp_api.post_mcp_update,
+                                 {"id": "demo", "idle_timeout_s": 1})
+        self.assertEqual(status, 400)
+        self.assertEqual(body["code"], "mcp_config_error")
+        self.assertIn("idle_timeout_s", body["error"])
 
     def test_set_enabled_and_remove(self):
         self.add_server()
@@ -361,11 +373,18 @@ class McpApiCase(unittest.TestCase):
 
         self.add_server(server_id="sse", transport="sse", command="", args=[],
                         env={}, url="https://example.com/sse", profile="full")
+        self.runtime.raw_tools = sample_tools()
         status, body = self.call(mcp_api.post_mcp_discover, {"id": "sse"})
-        self.assertEqual(status, 409)
-        self.assertEqual(body["code"], "mcp_transport_unavailable")
+        self.assertEqual(status, 200, body)
+        self.assertTrue(body["is_remote"])
+        self.assertEqual(body["local_remote"], "remote")
+        self.assertEqual(body["tools"][0]["required_level"], "full")
 
         self.add_server(server_id="full")
+        self.runtime.fail = McpTransportUnavailable("传输不支持")
+        status, body = self.call(mcp_api.post_mcp_discover, {"id": "full"})
+        self.assertEqual(status, 409)
+        self.assertEqual(body["code"], "mcp_transport_unavailable")
         self.runtime.fail = McpProfileError("沙箱不可用：拒绝启动")
         status, body = self.call(mcp_api.post_mcp_discover, {"id": "full"})
         self.assertEqual(status, 409)

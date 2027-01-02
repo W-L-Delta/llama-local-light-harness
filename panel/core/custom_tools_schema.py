@@ -14,7 +14,8 @@ manifest（tool.json）v1 字段：
 - ``permission``: 只允许 ``full``（没有只读沙箱档案，不能自降）；
 - ``suggested``: ``{modes: [standard|office|code], min_tier: 1..3}``；
 - ``timeout_ms`` / ``output_chars`` / ``enabled``；
-- ``writes``: ``{params: [参数名], snapshot: bool}``（写入参数路径声明；引擎不自动快照）；
+- ``writes``: ``{params: [参数名], snapshot: bool}``（写入路径参数声明；``snapshot`` 为真时
+  真实调用前自动快照已存在目标，路径按声明解析且只在工作区内）；
 - ``version`` / ``created_at`` / ``updated_at``（引擎维护；作者填写会在保存时被覆盖）。
 - ``exclusive_group``: 可选互斥组标签（同组成员声明必须成对出现）；
 - ``overlaps``: 可选重叠提醒；字符串列表或 ``{with, reason}`` 列表。

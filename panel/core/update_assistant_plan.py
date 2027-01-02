@@ -32,6 +32,8 @@ PLAN_SCHEMA_VERSION = 1
 SUPPORTED_INSTALL_TYPES = frozenset(set(DOWNLOAD_TYPES) | {"link-only"})
 DEFAULT_HEALTH_TIMEOUT = 30.0
 MAX_HEALTH_TIMEOUT = 3600.0
+DEFAULT_WAIT_TIMEOUT = 600.0
+MAX_WAIT_TIMEOUT = 3600.0
 
 PROTECTED_TOP = frozenset({"models", "logs", "backups", "data", "components"})
 PROTECTED_SEGMENTS = frozenset({
@@ -400,7 +402,25 @@ def validate_plan(plan: Mapping[str, Any], *, check_sources: bool = True,
                        else _clean_path(cwd_raw, "restart.cwd"))
         if restart_cwd != install_root:
             raise UpdatePlanError("restart.cwd 必须是安装根")
+        suffix = Path(command[0]).suffix.lower()
+        if suffix in (".ps1", ".py", ".pyw", ".js") or (
+                platform == "win32" and suffix in (".sh", ".bat", ".cmd")):
+            raise UpdatePlanError(
+                f"重启命令不是可直接执行的文件（{suffix or '无扩展名'}）：{command[0]!r}")
         restart = {"command": [str(exe)] + command[1:], "cwd": install_root}
+    wait_raw = plan.get("waitForExit")
+    wait: dict[str, Any] | None = None
+    if wait_raw is not None:
+        if not isinstance(wait_raw, Mapping):
+            raise UpdatePlanError("waitForExit 必须是对象或 null")
+        pid = wait_raw.get("pid")
+        if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
+            raise UpdatePlanError("waitForExit.pid 必须是正整数")
+        timeout_raw = wait_raw.get("timeoutSeconds", DEFAULT_WAIT_TIMEOUT)
+        if (isinstance(timeout_raw, bool) or not isinstance(timeout_raw, (int, float))
+                or not (0 < float(timeout_raw) <= MAX_WAIT_TIMEOUT)):
+            raise UpdatePlanError("waitForExit.timeoutSeconds 必须是 0..3600 之间的数字")
+        wait = {"pid": int(pid), "timeoutSeconds": float(timeout_raw)}
     return {
         "plan": dict(plan),
         "component": component,
@@ -420,6 +440,7 @@ def validate_plan(plan: Mapping[str, Any], *, check_sources: bool = True,
         "files": entries,
         "healthCheck": health,
         "restart": restart,
+        "waitForExit": wait,
         "rollbackComponent": rollback_component,
     }
 
@@ -489,7 +510,8 @@ def render_bash_script(*, python_executable: str, helper_path: str,
 
 
 __all__ = [
-    "DEFAULT_HEALTH_TIMEOUT", "MAX_HEALTH_TIMEOUT", "PLAN_KIND", "PLAN_SCHEMA_VERSION",
+    "DEFAULT_HEALTH_TIMEOUT", "DEFAULT_WAIT_TIMEOUT", "MAX_HEALTH_TIMEOUT",
+    "MAX_WAIT_TIMEOUT", "PLAN_KIND", "PLAN_SCHEMA_VERSION",
     "PROTECTED_NAMES", "PROTECTED_SEGMENTS", "PROTECTED_TOP", "SUPPORTED_INSTALL_TYPES",
     "UpdateAssistantError", "UpdatePlanError", "component_record", "plan_json_text",
     "protected_relative_reason", "render_bash_script", "render_powershell_script",

@@ -283,7 +283,7 @@ class Executor(resource_wire.ResourceExecutorHooks):
                  signal: CancelSignal | None = None) -> ToolOutcome:
         _raise_if_aborted(signal)
         try:
-            lease = resource_wire.acquire_for(self, tool, signal)
+            lease = resource_wire.acquire_for(self, tool, signal, args=args)
         except ResourceGovernorError as exc:
             if signal is not None and signal.aborted:
                 raise ExecutionCancelled(str(getattr(signal, "reason", "") or "已取消")) from exc

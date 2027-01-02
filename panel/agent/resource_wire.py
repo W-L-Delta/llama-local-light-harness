@@ -17,6 +17,7 @@ from typing import Any, Mapping
 from agent import events_v2 as V2
 from agent.events import ROOT_AGENT
 from core import resource_runtime
+from core import resource_estimates
 from core.resource_governor import (AcquireUnavailable, ResourceGovernorError,
                                     classify_tool_pool)
 
@@ -135,7 +136,20 @@ def failure_text(exc: BaseException) -> str:
         "admission_unavailable": "缺少资源准入信息",
     }.get(code, "资源申请失败")
     where = f"（{pool}）" if pool else ""
-    return f"{detail}{where}，工具未执行"
+    text = f"{detail}{where}，工具未执行"
+    need = getattr(exc, "resource_bytes", None)
+    if isinstance(need, Mapping):
+        parts = []
+        if int(need.get("ram_bytes") or 0) > 0:
+            parts.append(f"内存约 {int(need['ram_bytes']) // (1024 * 1024)} MB")
+        if int(need.get("vram_bytes") or 0) > 0:
+            parts.append(f"显存约 {int(need['vram_bytes']) // (1024 * 1024)} MB")
+        if int(need.get("disk_bytes") or 0) > 0:
+            parts.append(f"磁盘约 {int(need['disk_bytes']) // (1024 * 1024)} MB")
+        if parts:
+            text += "；需要" + "、".join(parts)
+            text += "，可等待占用资源的任务结束、减小任务规模，或在控制台核对资源预留后重试"
+    return text
 
 
 def _queue_reason(error: BaseException | None) -> str:
@@ -281,7 +295,8 @@ def flush_resources(t: Any):
 # ---------------------------------------------------------------- 工具租约
 
 
-def acquire_for(target: Any, tool: str, signal: Any) -> LeaseHandle:
+def acquire_for(target: Any, tool: str, signal: Any, *,
+                args: Mapping[str, Any] | None = None) -> LeaseHandle:
     """执行 runner 前申请工具池租约；失败抛 ResourceGovernorError，由 Executor 转失败。"""
     call = target._resource_call()
     report = bool(call and call.get("name") == tool and call.get("call_id"))
@@ -294,6 +309,17 @@ def acquire_for(target: Any, tool: str, signal: Any) -> LeaseHandle:
     governor = getattr(target, "resource_governor", None)
     used_governor = governor if governor is not None else resource_runtime.governor()
     timeout = getattr(target, "resource_timeout_ms", None)
+    need: dict[str, Any] = {}
+    try:
+        view = getattr(target, "view", None)
+        need = resource_estimates.estimate_tool_bytes(
+            tool, args or {}, getattr(view, "workspace", ""),
+            getattr(target, "level", ""))
+    except Exception:  # noqa: BLE001 - 估算失败只按 0 字节处理，不阻断工具
+        need = {}
+    ram_bytes = int(need.get("ram_bytes") or 0)
+    vram_bytes = int(need.get("vram_bytes") or 0)
+    disk_bytes = int(need.get("disk_bytes") or 0)
     resource_runtime.take_wait_ms()
     register_cancel(request_id, signal, used_governor)
     started = time.monotonic()
@@ -303,14 +329,22 @@ def acquire_for(target: Any, tool: str, signal: Any) -> LeaseHandle:
         if governor is None:
             lease = resource_runtime.acquire_tool(
                 tool, source=source, mcp_server=server, call_id=request_id,
-                turn_id=turn_id, agent_id=agent_id, owner=owner, timeout_ms=timeout)
+                turn_id=turn_id, agent_id=agent_id, owner=owner, timeout_ms=timeout,
+                ram_bytes=ram_bytes, vram_bytes=vram_bytes, disk_bytes=disk_bytes)
         else:
             pool = classify_tool_pool(tool, source=source, mcp_server=server)
             lease = governor.acquire(
                 pool, key="", priority=resource_runtime.priority_for(owner),
                 turn_id=turn_id, agent_id=agent_id, request_id=request_id,
-                timeout_ms=timeout)
+                timeout_ms=timeout, ram_bytes=ram_bytes, vram_bytes=vram_bytes,
+                disk_bytes=disk_bytes)
     except ResourceGovernorError as exc:
+        if ram_bytes or vram_bytes or disk_bytes:
+            try:
+                exc.resource_bytes = {"ram_bytes": ram_bytes, "vram_bytes": vram_bytes,
+                                      "disk_bytes": disk_bytes}
+            except Exception:  # noqa: BLE001 - 异常对象不可写时保持原错误
+                pass
         error = exc
     finally:
         unregister_cancel(request_id)

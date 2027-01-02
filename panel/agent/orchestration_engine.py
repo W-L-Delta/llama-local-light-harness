@@ -15,16 +15,12 @@ from typing import Any, Iterable, Mapping, Sequence
 from agent import orchestration_plan as plan_mod
 from agent import orchestration_tools as tools_mod
 from agent.events import ROOT_AGENT
-from agent.events_v2 import (AgentFinished, AgentSpawned, AgentState, PlanCreated,
-                             PlanStepUpdated, PlanUpdated, ResourceGranted)
+from agent.events_v2 import PlanCreated, PlanStepUpdated, PlanUpdated, ResourceGranted
 from agent.orchestration_model import call_model, note_budget
-from agent.orchestration_state import (AgentNode, ConversationRun, Plan, PlanStep,
-                                       normalize_strategy)
+from agent.orchestration_state import ConversationRun, Plan, PlanStep, normalize_strategy
 from agent.orchestration_store import OrchestrationStore, from_limits
 from agent.prompt import is_en_lang
-from core.resource_governor import READ_TOOLS
 
-SAFE_WORKER_TOOLS = frozenset(set(READ_TOOLS) | {"web_search", "web_fetch"})
 TERMINAL_RUN = frozenset({"done", "failed", "cancelled", "interrupted"})
 
 
@@ -93,11 +89,34 @@ class Controller:
         self.resource_timeout_ms = _as_int(
             self.limits.get("resource_timeout_ms"), 2000, 1, 600000)
         self.model_key = str(getattr(t.view, "role", "") or "default")
+        self._resume_plan: Plan | None = None
+        self.resume_mode = False
         try:
             self.store.recover_previous(t.view.conv, t.turn)
         except Exception as exc:  # noqa: BLE001 - 恢复失败不能阻断新回合
             self.store_error = str(exc)
+        resume = self.limits.get("resume")
+        if isinstance(resume, Mapping):
+            self._load_resume(resume)
 
+    def _load_resume(self, spec: Mapping[str, Any]) -> None:
+        """显式续跑：载入父计划并只准备剩余步骤；校验失败交给 run_turn 异常收尾。"""
+        parent = str(spec.get("parent_turn_id") or "").strip()
+        if not parent:
+            raise ValueError("续跑缺少 parent_turn_id")
+        if self.strategy != "plan_execute":
+            raise ValueError("续跑需要计划-执行策略")
+        from agent import orchestration_resume as resume_mod
+
+        plan, info = resume_mod.load_plan(self.store, self.t.view.conv, parent,
+                                          child_turn_id=self.run.turn_id)
+        info["repaired_calls"] = [str(x) for x in spec.get("repaired_calls") or []]
+        self.run.parent_turn_id = parent
+        self.run.resume_info = dict(info)
+        self.run.attach_plan(plan)
+        self.run.status = "plan_ready"
+        self._resume_plan = plan
+        self.resume_mode = True
     # ------------------------------------------------------------ 状态 / 资源
 
     def _save(self) -> None:
@@ -124,7 +143,6 @@ class Controller:
     def call_finished(self, _t: Any, call_id: str) -> None:
         self.open_calls.discard(str(call_id))
         self._save()
-
     def _acquire(self, agent_id: str, priority: str,
                  events: list[Any] | None = None) -> Any:
         if self.governor is None:
@@ -167,11 +185,37 @@ class Controller:
         self.parent_lease = self._acquire(ROOT_AGENT, "continuation", lease_events)
         for event in lease_events:
             yield event
-        if self.strategy == "plan_execute":
+        if self._resume_plan is not None:
+            yield from self._resume_phase()
+        elif self.strategy == "plan_execute":
             yield from self._plan_phase()
         else:
             self.run.status = "running"
             self._save()
+
+    def _resume_phase(self):  # noqa: ANN201
+        """续跑回合入口：不调用规划模型，只恢复父计划并启动第一个剩余步骤。"""
+        from agent import orchestration_resume as resume_mod
+
+        plan = self._resume_plan
+        if plan is None:
+            return
+        resume_mod.mark_resumed(self.store, self.t.view.conv,
+                                self.run.parent_turn_id, self.run.turn_id)
+        yield self.t.builder.emit(
+            PlanCreated, plan_id=plan.id, revision=plan.revision, goal=plan.goal,
+            status=plan.status, steps=plan_mod.event_steps(plan))
+        plan.start()
+        step = plan.next_step()
+        if step is not None:
+            step.start()
+        self.run.status = "executing"
+        self.run.touch()
+        if step is not None:
+            yield self.t.builder.emit(
+                PlanStepUpdated, plan_id=plan.id, step_id=step.id, status=step.status,
+                revision=plan.revision, note="续跑：从剩余步骤开始")
+        self._save()
 
     def _plan_phase(self):  # noqa: ANN201
         names = [str(((item.get("function") or {}).get("name") or ""))
@@ -348,111 +392,35 @@ class Controller:
         default = _as_int(self.limits.get("worker_max_rounds"), 3, 1, 6)
         return _as_int(args.get("max_rounds"), default, 1, 6)
 
-    def spawn_agent(self, args: Mapping[str, Any]) -> Any:
-        task = str(args.get("task") or "").strip()
-        if not task:
-            return self._spawn_error("task 不能为空")
-        raw_tools = args.get("tools")
-        if not isinstance(raw_tools, list):
-            return self._spawn_error("tools 必须是数组")
-        chosen = list(dict.fromkeys(str(x).strip() for x in raw_tools
-                                    if str(x or "").strip()))
-        if not chosen:
-            return self._spawn_error("tools 不能为空")
-        parent_tools = {str(x) for x in (getattr(self.t.view, "tool_names", ()) or ())}
-        if any(name in tools_mod.INTERNAL_TOOL_NAMES for name in chosen):
-            return self._spawn_error("worker 不能获得内部编排工具")
-        outside = sorted(set(chosen) - parent_tools)
-        if outside:
-            return self._spawn_error("工具不在父代理能力面内：" + ", ".join(outside))
-        unsafe = sorted(set(chosen) - SAFE_WORKER_TOOLS)
-        if unsafe:
-            return self._spawn_error("worker 只允许只读工具：" + ", ".join(unsafe))
-        if not set(chosen) < parent_tools:
-            return self._spawn_error("worker 工具面必须是父代理的严格子集")
-        if self.worker_count >= self.max_workers:
-            return self._spawn_error("本回合 worker 数量已达上限")
-        try:
-            worker = self.run.spawn_worker(
-                "root", task=task[:4000], role=str(args.get("role") or "worker")[:80],
-                tools=chosen, model=str(getattr(self.t.view, "alias", "") or ""),
-                budget={"max_rounds": self._worker_max_rounds(args),
-                        "mode": "serial_read_only"})
-        except ValueError as exc:
-            return self._spawn_error(str(exc))
-        worker.start()
-        self.worker_count += 1
-        events: list[Any] = []
-        events.append(self.t.builder.emit(
-            AgentSpawned, agent=worker.id, parent=ROOT_AGENT, role=worker.role,
-            task=worker.task, model=worker.model, tools=tuple(worker.tools),
-            budget=dict(worker.budget)))
-        events.append(self.t.builder.emit(
-            AgentState, agent_id=worker.id, agent=worker.id, state=worker.status,
-            step="", budget={"used": self.t.budget.snapshot()}))
-        self._save()
-        base = self.t.executor._base if isinstance(self.t.executor, OrchestrationExecutor) \
-            else self.t.executor
-        from agent.orchestration_worker import run_worker
+    def spawn_events(self, args: Mapping[str, Any]):
+        """生成器：实时产出 worker 事件；loop 的 execute_tool 钩子直接转发到根流。"""
+        from agent import orchestration_spawn
+        return orchestration_spawn.spawn_events(self, args)
 
-        worker_lease = None
-        result: dict[str, Any]
-        self._release_parent()
+    def spawn_agent(self, args: Mapping[str, Any]) -> Any:
+        """同步直调兼容：消费同一个生成器并把事件附在 outcome.events 上。"""
+        events: list[Any] = []
+        gen = self.spawn_events(args)
         try:
-            lease_events: list[Any] = []
-            worker_lease = self._acquire(worker.id, "worker", lease_events)
-            events.extend(lease_events)
-            if self.governor is not None and worker_lease is None:
-                result = {"state": "failed", "summary": "", "rounds": 0,
-                          "error": "模型资源暂不可用", "usage": {}}
-            else:
-                try:
-                    result = run_worker(
-                        self.t, self, worker, executor=base,
-                        max_rounds=self._worker_max_rounds(args),
-                        timeout_s=self.worker_timeout, events=events)
-                except Exception as exc:  # noqa: BLE001 - worker 故障不拖垮父回合
-                    result = {"state": "failed", "summary": "", "rounds": 0,
-                              "error": "worker 内部异常：" + (str(exc) or type(exc).__name__),
-                              "usage": {}}
-        finally:
-            self._release(worker_lease)
-            lease_events = []
-            self.parent_lease = self._acquire(ROOT_AGENT, "continuation", lease_events)
-            events.extend(lease_events)
-        state = str(result.get("state") or "failed")
-        summary = str(result.get("summary") or "")[:6000]
-        error = str(result.get("error") or "")
-        usage = dict(result.get("usage") or {})
-        if state == "done":
-            worker.finish(result_ref="tool_result", usage=usage, summary=summary)
-        elif state == "cancelled":
-            worker.cancel()
-            worker.usage = usage
-            worker.summary = summary
-        else:
-            state = "failed"
-            worker.fail(error or "worker 失败", usage=usage)
-            worker.summary = summary
-        events.append(self.t.builder.emit(
-            AgentState, agent_id=worker.id, agent=worker.id, state=state, step="",
-            budget={"used": self.t.budget.snapshot()}))
-        events.append(self.t.builder.emit(
-            AgentFinished, agent_id=worker.id, agent=worker.id, state=state,
-            summary=summary, result_ref=worker.result_ref,
-            error=error, usage=usage))
-        self.run.status = "running"
-        self.run.touch()
-        self._save()
-        en = is_en_lang(getattr(self.t, "lang", "zh"))
-        if state == "done":
-            output = ("[worker done] " if en else "【worker 完成】") + worker.id + "\n" + summary
-        elif state == "cancelled":
-            output = ("[worker cancelled] " if en else "【worker 已取消】") + worker.id
-        else:
-            output = (("[worker failed] " if en else "【worker 失败】") + worker.id +
-                      "：" + (error or "未知错误"))
-        return _outcome(state == "done", output, events)
+            while True:
+                events.append(next(gen))
+        except StopIteration as stop:
+            outcome = stop.value
+        outcome.events = events + list(getattr(outcome, "events", ()) or ())
+        return outcome
+    def approval_pending(self, call_id: str, agent: str, name: str, reason: str = "") -> None:
+        try:
+            self.run.note_approval(call_id, agent, name, reason)
+            self._save()
+        except Exception:  # noqa: BLE001 - 审批归属记账失败不能阻断审批本身
+            pass
+
+    def approval_resolved(self, call_id: str, decision: str) -> None:
+        try:
+            if self.run.resolve_approval(call_id, decision):
+                self._save()
+        except Exception:  # noqa: BLE001
+            pass
 
     # ------------------------------------------------------------ 提醒 / 收尾
 
@@ -541,12 +509,13 @@ class Controller:
             self.finished = True
         self._release_parent()
 
-
 def begin(t: Any):  # noqa: ANN201 - 生成器
     """在 turn.started 之后接入策略；linear 或初始化失败时保持原线性路径。"""
     t.orchestration = None
     strategy = normalize_strategy(getattr(t.view, "orchestration", "linear"))
-    if strategy == "linear":
+    limits = getattr(t, "limits", None)
+    resume = limits.get("resume") if isinstance(limits, Mapping) else None
+    if strategy == "linear" and not isinstance(resume, Mapping):
         return
     controller = None
     try:
@@ -555,12 +524,15 @@ def begin(t: Any):  # noqa: ANN201 - 生成器
         t.executor = OrchestrationExecutor(controller, t.executor)
     except Exception:  # noqa: BLE001 - 编排装配失败安全降级线性
         t.orchestration = None
+        if isinstance(resume, Mapping):
+            raise
         return
     try:
         yield from controller.begin()
     except Exception as exc:  # noqa: BLE001
+        if controller.resume_mode:
+            raise
         controller._fallback("编排启动失败，降级线性：" + str(exc))
-
 
 def finish(t: Any, state: str = "done"):  # noqa: ANN201
     controller = getattr(t, "orchestration", None)
@@ -592,6 +564,34 @@ def call_finished(t: Any, call_id: str) -> None:
     controller = getattr(t, "orchestration", None)
     if controller is not None:
         controller.call_finished(t, call_id)
+
+
+def approval_pending(t: Any, call_id: str, name: str, pending: Any) -> None:
+    controller = getattr(t, "orchestration", None)
+    if controller is None:
+        return
+    data = pending if isinstance(pending, Mapping) else {}
+    controller.approval_pending(call_id, ROOT_AGENT, name, str(data.get("reason") or ""))
+
+
+def approval_resolved(t: Any, call_id: str, outcome: Any) -> None:
+    controller = getattr(t, "orchestration", None)
+    if controller is None:
+        return
+    from agent.orchestration_worker import approval_decision
+
+    controller.approval_resolved(call_id, approval_decision(outcome))
+
+
+def execute_tool(t: Any, name: str, args: Any, *, force: str = ""):
+    """loop 钩子（生成器）：spawn_agent 实时转发 worker 事件，其余工具原样委派。"""
+    controller = getattr(t, "orchestration", None)
+    if (controller is not None and controller.strategy == "manager_worker"
+            and name == tools_mod.SPAWN_AGENT):
+        return (yield from controller.spawn_events(args))
+    from agent import loop_retry
+
+    return loop_retry.execute_tool(t, name, args, force=force)
 
 
 def close(t: Any) -> None:

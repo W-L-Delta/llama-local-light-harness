@@ -181,6 +181,10 @@
         tier: T(({ tier1: "档 1", tier2: "档 2", tier3: "档 3" })[dims.tier] || dims.tier || "—"),
         perm: T(({ off: "关闭", read: "只读", write: "可写", full: "可执行" })[dims.permission] || dims.permission || "—"),
       });
+      const extraCount = Array.isArray(dims.extra_custom_tools) ? dims.extra_custom_tools.length : 0;
+      if (extraCount) {
+        surfaceText += " · " + T("显式启用的自定义工具 {n} 个", { n: String(extraCount) });
+      }
     } else {
       surfaceText += " · " + T("旧卡（按旧工具等级映射）");
     }

@@ -104,7 +104,7 @@
       id: "workspace_write",
       title: "工作区写文件",
       summary: "把给定内容写到工作区内的相对路径，并返回实际写入路径与字节数。",
-      risk: "会写入工作区文件；manifest 声明写入参数 path、content。请在允许前核对路径与内容，代码仍在沙箱里以 full 权限运行。",
+      risk: "会写入工作区文件；manifest 声明 path 为写入路径并请求调用前快照已存在文件。请在允许前核对路径与内容，代码仍在沙箱里以 full 权限运行。",
       manifest: {
         schema: 1,
         name: "custom_workspace_write",
@@ -123,7 +123,7 @@
         timeout_ms: 15000,
         output_chars: 2000,
         enabled: false,
-        writes: { params: ["path", "content"], snapshot: false },
+        writes: { params: ["path"], snapshot: true },
       },
       code: [
         "import json, sys",
@@ -157,7 +157,7 @@
       id: "local_command",
       title: "本地命令",
       summary: "在工作区里运行给出的本机命令，返回标准输出、错误输出与退出码。",
-      risk: "命令可读写工作区、可访问网络（取决于本机沙箱级别）；manifest 声明 command 为写入参数。它不是只读工具，代码在沙箱里以 full 权限运行。",
+      risk: "命令可读写工作区、可访问网络（取决于本机沙箱级别）；命令只作为 command 参数传入，manifest 不把字符串当路径声明。它不是只读工具，代码在沙箱里以 full 权限运行。",
       manifest: {
         schema: 1,
         name: "custom_local_command",
@@ -173,7 +173,7 @@
         timeout_ms: 20000,
         output_chars: 4000,
         enabled: false,
-        writes: { params: ["command"], snapshot: false },
+        writes: { params: [], snapshot: false },
       },
       code: [
         "import json, subprocess, sys",

@@ -11,8 +11,8 @@
 - 试运行（``trial_run``）与真实调用共用 ``execute_record``，只多了 ``trial`` 标记与
   “允许运行已停用工具”的差别，便于管理页预演而不进入模型对话；
 - 审计摘要只含工具名、参数长度/摘要、耗时、输出字符数、退出码等，不含参数值或输出正文；
-- 不自动触发快照：作者可在 manifest 的 ``writes`` 声明写入参数，接入方用
-  ``declared_write_targets`` / ``snapshot_requested`` 决定是否接入快照与产物上报。
+- ``writes.snapshot=true`` 时在真实调用前自动快照声明路径（``run_custom_tool`` 内完成）；
+  ``writes.params`` 声明的路径同时用于产物报告。快照失败一律拒绝执行，不伪报成功。
 
 已知边界：外层复用现有 ``run_python``（worker 侧硬超时 60 秒、输出合并为文本），所以
 工具超时被夹到 ``SAFE_INNER_TIMEOUT_MS``；真正的内存配额/只读档案/细粒度取消仍需平台
@@ -41,8 +41,12 @@ from core.custom_tools_schema import (
     CustomToolError,
     validate_args,
 )
-from core.paths import resolve_path
-
+from core.custom_tools_writes import (
+    declared_write_targets,
+    finish_writes,
+    prepare_writes,
+    snapshot_requested,
+)
 __all__ = [
     "MARKER", "SAFE_INNER_TIMEOUT_MS", "audit_summary", "build_runner_code",
     "declared_write_targets", "execute_record", "parse_runner_envelope",
@@ -425,8 +429,9 @@ def execute_record(record: Mapping[str, Any], source: str, args: Any, workspace:
 
 
 def run_custom_tool(name_or_slug: str, args: Any, workspace: Any, *, store: CustomToolStore | None = None,
-                    root: Any = None, trial: bool = False,
-                    should_stop: Callable[[], Any] | None = None) -> dict[str, Any]:
+                     root: Any = None, trial: bool = False,
+                     should_stop: Callable[[], Any] | None = None,
+                     conv: str = "") -> dict[str, Any]:
     """加载并执行一个自定义工具；``trial=True`` 时允许执行已停用工具（试运行）。"""
     started = time.monotonic()
     result = _base_result(str(name_or_slug or ""), trial)
@@ -447,7 +452,21 @@ def run_custom_tool(name_or_slug: str, args: Any, workspace: Any, *, store: Cust
         return _fail(result, "disabled",
                      f"自定义工具已停用：{record['name']}（在「我的工具」里启用后才能调用）",
                      args, started)
-    return execute_record(record, source, args, workspace, trial=trial, should_stop=should_stop)
+    state = prepare_writes(record, args, workspace, conv, trial=trial)
+    if state.get("error"):
+        result["snapshot"] = state.get("snapshot")
+        result["artifacts"] = []
+        result["changed"] = False
+        return _fail(result, "snapshot_failed", str(state["error"]), args, started)
+    executed = execute_record(record, source, args, workspace, trial=trial,
+                              should_stop=should_stop)
+    changed, artifacts = finish_writes(state, workspace, bool(executed.get("ok")))
+    if state.get("snapshot") is not None:
+        executed["snapshot"] = state["snapshot"]
+    executed["artifacts"] = artifacts
+    if changed is not None:
+        executed["changed"] = changed
+    return executed
 
 
 def trial_run(name_or_slug: str, args: Any, workspace: Any, *, store: CustomToolStore | None = None,
@@ -455,47 +474,3 @@ def trial_run(name_or_slug: str, args: Any, workspace: Any, *, store: CustomTool
     """试运行：与真实调用同一执行函数，返回结构化结果，不进入模型对话。"""
     return run_custom_tool(name_or_slug, args, workspace, store=store, root=root,
                            trial=True, should_stop=should_stop)
-
-
-def snapshot_requested(record: Mapping[str, Any]) -> bool:
-    """作者是否在 manifest 的 writes.snapshot 里请求自动快照（仅声明，引擎不自动执行）。"""
-    writes = record.get("writes") if isinstance(record, Mapping) else None
-    return bool(writes.get("snapshot")) if isinstance(writes, Mapping) else False
-
-
-def declared_write_targets(record: Mapping[str, Any], args: Any, workspace: Any) -> list[str]:
-    """按 manifest 的 writes.params 解析出工作区内的目标路径（相对 POSIX 路径）。
-
-    只做声明解析，不写文件、不调用快照；越界/符号链接逃逸/空值一律跳过。接入方可用它
-    决定是否在调用前接入 ``core.checkpoints`` 或产物上报。
-    """
-    if not isinstance(record, Mapping) or not isinstance(args, Mapping):
-        return []
-    writes = record.get("writes")
-    params = writes.get("params") if isinstance(writes, Mapping) else None
-    if not isinstance(params, (list, tuple)):
-        return []
-    ws = str(workspace or "").strip()
-    if not ws:
-        return []
-    try:
-        root = Path(ws).resolve()
-    except OSError:
-        return []
-    targets: list[str] = []
-    for key in params:
-        if not isinstance(key, str):
-            continue
-        raw = args.get(key)
-        values = [raw] if isinstance(raw, str) else raw if isinstance(raw, (list, tuple)) else []
-        for value in values:
-            if not isinstance(value, str) or not value.strip():
-                continue
-            try:
-                target = resolve_path(ws, value, allow_outside=False)
-                relative = target.resolve().relative_to(root).as_posix()
-            except (PermissionError, ValueError, OSError):
-                continue
-            if relative and relative not in targets:
-                targets.append(relative)
-    return targets

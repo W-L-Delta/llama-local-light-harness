@@ -136,14 +136,18 @@ def _effective_dims(values: dict, section_values: dict,
             from tools_catalog import normalize_custom_tools
             from core.tool_card import parse_names
             custom = list(normalize_custom_tools(section_values.get("tools_custom")))
+            extra_custom = [name for name in normalize_custom_tools(
+                section_values.get("tools_custom_extra"))
+                if name.startswith("custom_")]
             mcp = parse_names(section_values.get("tools_mcp"))
         except Exception:  # noqa: BLE001
-            custom, mcp = [], []
+            custom, extra_custom, mcp = [], [], []
         return {
             "source": source, "mode": mode, "tier": tier,
             "trust": _surface_trust(section_values),
             "permission": _effective_permission(values, section_values),
-            "custom_tools": custom, "mcp_tools": mcp,
+            "custom_tools": custom, "extra_custom_tools": extra_custom,
+            "mcp_tools": mcp,
         }
     tier = _legacy_tier(values, section_values.get("_section") or "", section_values,
                         suggested_tier)

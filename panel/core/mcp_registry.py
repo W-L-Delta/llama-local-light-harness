@@ -21,7 +21,8 @@ from typing import Any, Mapping
 from core import atomicfile, panelpaths
 from core.mcp_errors import McpConfigError, McpNotFound
 from core.mcp_profile import PROFILE_LEVELS, TRANSPORTS, is_remote_transport
-from core.mcp_protocol import (DEFAULT_TIMEOUT, MAX_TIMEOUT, MIN_TIMEOUT, TOOL_NAME_RE,
+from core.mcp_protocol import (DEFAULT_IDLE_TIMEOUT_S, DEFAULT_TIMEOUT, MAX_IDLE_TIMEOUT_S,
+                               MAX_TIMEOUT, MIN_IDLE_TIMEOUT_S, MIN_TIMEOUT, TOOL_NAME_RE,
                                make_model_name, manifest_diff, manifest_version,
                                normalize_tools)
 from core.mcp_refs import parse_reference, valid_env_name
@@ -47,11 +48,11 @@ _FORBIDDEN_HEADERS = frozenset({
 })
 _SENSITIVE_QUERY = ("token", "key", "secret", "password", "passwd", "auth", "sig",
                     "signature", "session", "credential", "code")
-_CACHE_PRESERVING = frozenset({"name", "enabled", "timeout"})
+_CACHE_PRESERVING = frozenset({"name", "enabled", "timeout", "idle_timeout_s"})
 _ALLOWED = frozenset({
     "id", "name", "transport", "command", "args", "env", "url", "headers",
     "profile", "enabled", "workspace_roots", "pinned_version", "timeout",
-    "tool_overrides", "tools", "tools_version", "tools_updated_at",
+    "idle_timeout_s", "tool_overrides", "tools", "tools_version", "tools_updated_at",
 })
 
 
@@ -146,6 +147,19 @@ def _validate_timeout(raw: Any) -> float:
     value = float(raw)
     if not math.isfinite(value) or value < MIN_TIMEOUT or value > MAX_TIMEOUT:
         raise McpConfigError(f"timeout 需要在 {MIN_TIMEOUT:g}..{MAX_TIMEOUT:g} 秒之间")
+    return value
+
+
+def _validate_idle_timeout(raw: Any) -> float:
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        raise McpConfigError("idle_timeout_s 必须是数字（秒）；0 表示禁用")
+    value = float(raw)
+    if not math.isfinite(value) or value < 0 or value > MAX_IDLE_TIMEOUT_S:
+        raise McpConfigError(
+            f"idle_timeout_s 需要为 0（禁用）或 {MIN_IDLE_TIMEOUT_S:g}..{MAX_IDLE_TIMEOUT_S:g} 秒")
+    if 0 < value < MIN_IDLE_TIMEOUT_S:
+        raise McpConfigError(
+            f"idle_timeout_s 不能小于 {MIN_IDLE_TIMEOUT_S:g} 秒；可设为 0 禁用空闲退出")
     return value
 
 
@@ -270,6 +284,8 @@ def normalize_server_config(raw: Any, *, existing_id: str | None = None,
     if not isinstance(enabled, bool):
         raise McpConfigError("enabled 必须是布尔值")
     timeout = _validate_timeout(raw.get("timeout", DEFAULT_TIMEOUT))
+    idle_timeout = _validate_idle_timeout(
+        raw.get("idle_timeout_s", DEFAULT_IDLE_TIMEOUT_S))
     pinned = _clean_text(raw.get("pinned_version") or "", field="pinned_version",
                          max_len=128, allow_empty=True)
     roots = _validate_roots(raw.get("workspace_roots"))
@@ -307,6 +323,7 @@ def normalize_server_config(raw: Any, *, existing_id: str | None = None,
         "workspace_roots": roots,
         "pinned_version": pinned,
         "timeout": timeout,
+        "idle_timeout_s": idle_timeout,
         "tool_overrides": overrides,
         "tools": [],
         "tools_version": "",

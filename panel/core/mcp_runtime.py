@@ -153,7 +153,7 @@ class ResourceGovernorGate:
 
 def _connection_fingerprint(config: Mapping[str, Any]) -> str:
     keys = ("id", "transport", "command", "args", "env", "url", "headers",
-            "profile", "pinned_version", "workspace_roots")
+            "profile", "pinned_version", "workspace_roots", "idle_timeout_s")
     payload = {key: config.get(key) for key in keys}
     raw = json.dumps(payload, ensure_ascii=False, sort_keys=True,
                      separators=(",", ":"), default=str)
@@ -332,9 +332,6 @@ class McpRuntime:
             except McpError:
                 self._drop_client(server_id)
                 raise
-            if str(config.get("transport") or "") == "sse":
-                raise McpTransportUnavailable(
-                    "MCP SSE 传输尚未启用（fail-closed）；不假装成功")
             record = self._find_tool(config, tool)
             if record is None:
                 raise McpToolNotListed(
@@ -452,12 +449,9 @@ class McpRuntime:
             return StdioMcpClient(
                 config, sandbox=self._sandbox, environ=self._environ,
                 secret_lookup=self._secret_lookup, on_stderr=self._on_stderr)
-        if transport == "http":
+        if transport in ("http", "sse"):
             return HttpMcpClient(config, environ=self._environ,
                                  secret_lookup=self._secret_lookup)
-        if transport == "sse":
-            raise McpTransportUnavailable(
-                "MCP SSE 传输尚未启用（fail-closed）；不假装成功")
         raise McpTransportUnavailable(f"不支持的 MCP 传输：{transport or '空'}")
 
     def _get_client(self, config: Mapping[str, Any]) -> Any:
@@ -512,7 +506,7 @@ class McpRuntime:
             return ("不会回落到宿主；如确认信任该 server，可由操作者显式把本地档案改为 "
                     "full（宿主侧），或接入真实沙箱适配器。")
         if isinstance(exc, McpTransportUnavailable):
-            return "SSE 尚未启用；可改用 http JSON-RPC，或显式停用该 server。"
+            return "该传输或响应形态不受支持；检查 server 配置中的 transport/url，未自动重试。"
         if isinstance(exc, McpTimeoutError):
             return "已终止进程树/中止读取；未自动重试。可调大 timeout 或拆分调用。"
         if isinstance(exc, McpCancelled):

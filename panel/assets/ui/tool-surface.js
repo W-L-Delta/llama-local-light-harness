@@ -15,6 +15,7 @@
   let tsBuiltRole = null;
   let tsBuiltSig = "";
   let tsSurfaceCtxSig = "";
+  let tsExtraSig = "";
 
   function tsToolRows() {
     const rows = (state.data && state.data.tools) || [];
@@ -46,6 +47,7 @@
         trust: String(d.trust || tsLegacyTrust(m && m.trust)),
         permission: String(d.permission || m.tools_level || "off"),
         custom_tools: (Array.isArray(d.custom_tools) ? d.custom_tools : []).map(String),
+        extra_custom_tools: (Array.isArray(d.extra_custom_tools) ? d.extra_custom_tools : []).map(String),
         mcp_tools: (Array.isArray(d.mcp_tools) ? d.mcp_tools : []).map(String),
       };
     }
@@ -64,6 +66,7 @@
       trust: tsLegacyTrust(m && m.trust),
       permission: String((m && m.tools_level) || "off"),
       custom_tools: allowed,
+      extra_custom_tools: [],
       mcp_tools: [],
     };
   }
@@ -97,6 +100,42 @@
     el.textContent = T("已选 {n} 个工具", { n: String(count) });
   }
 
+  function tsExtraCandidates(mode, tier) {
+    const core = window.TLToolPickerCore;
+    if (!core || typeof core.customCandidates !== "function") return [];
+    return core.customCandidates(tsToolRows(), mode, tier);
+  }
+
+  function tsRenderExtraChecks(candidates, pickedNames) {
+    const box = $("#tsExtraCustomTools");
+    if (!box) return;
+    const picked = (pickedNames || []).map(String);
+    const pickedSet = new Set(picked);
+    const names = candidates.map((tool) => String(tool.name || ""));
+    const keep = picked.filter((name) => names.indexOf(name) < 0);
+    const sig = state.selected + "|" + names.join(",") + "|" + picked.join(",");
+    if (tsExtraSig === sig) return;
+    box.innerHTML = candidates.map((tool) => {
+      const name = String(tool.name || "");
+      return '<label class="ts-extra-row"><input type="checkbox" data-ts-extra-tool="' + esc(name) + '"'
+        + (pickedSet.has(name) ? " checked" : "") + "><span>" + esc(String(tool.display_name || name))
+        + " <code>" + esc(name) + "</code></span></label>";
+    }).join("") + keep.map((name) => '<input type="hidden" data-ts-extra-keep value="'
+      + esc(name) + '">').join("");
+    tsExtraSig = sig;
+  }
+
+  function tsRenderExtraSummary(pickedNames) {
+    const el = $("#tsExtraCustomSummary");
+    if (!el) return;
+    const known = new Set(tsAllToolNames());
+    const count = (pickedNames || []).filter((name) => known.has(String(name))
+      && String(name).indexOf("custom_") === 0).length;
+    el.textContent = T("已显式启用 {n} 个自定义工具（只在声明支持当前用途包时生效）", {
+      n: String(count),
+    });
+  }
+
   function tsCollectDraft() {
     const m = trustCard();
     const base = tsBaseDims(m);
@@ -109,6 +148,13 @@
     document.querySelectorAll("#tsCustomTools input[data-ts-tool]").forEach((el) => {
       if (el.checked) custom.push(el.dataset.tsTool);
     });
+    const extra = [];
+    document.querySelectorAll("#tsExtraCustomTools input[data-ts-extra-tool]").forEach((el) => {
+      if (el.checked) extra.push(el.dataset.tsExtraTool);
+    });
+    document.querySelectorAll("#tsExtraCustomTools input[data-ts-extra-keep]").forEach((el) => {
+      if (el.value && extra.indexOf(el.value) < 0) extra.push(el.value);
+    });
     return {
       role: state.selected,
       source: sourceEl ? sourceEl.value : base.source,
@@ -117,6 +163,7 @@
       trust: tsLegacyTrust(m && m.trust),
       permission: permEl ? permEl.value : base.permission,
       custom_tools: custom,
+      extra_custom_tools: extra,
       mcp_tools: mcpEl
         ? mcpEl.value.split(",").map((s) => s.trim()).filter(Boolean)
         : base.mcp_tools,
@@ -127,6 +174,16 @@
 
   function tsApplyCustomSelection(names) {
     tsRenderChecks(names || []);
+    tsDraft = tsCollectDraft();
+    renderToolSurface(trustCard());
+  }
+
+  function tsApplyExtraSelection(names) {
+    const d = tsCollectDraft();
+    const candidates = tsExtraCandidates(d.mode, d.tier);
+    const namesNow = candidates.map((tool) => String(tool.name || ""));
+    const keep = (d.extra_custom_tools || []).filter((name) => namesNow.indexOf(name) < 0);
+    tsRenderExtraChecks(candidates, (names || []).concat(keep));
     tsDraft = tsCollectDraft();
     renderToolSurface(trustCard());
   }
@@ -157,6 +214,32 @@
     });
   }
 
+  function tsOpenExtraPicker() {
+    if (!window.TLToolPicker || typeof window.TLToolPicker.open !== "function") {
+      toast(T("工具选择器未加载"), true);
+      return;
+    }
+    const m = trustCard();
+    if (!m || !m.exists) {
+      toast(T("先选一张有模型文件的卡"), true);
+      return;
+    }
+    const d = tsCollectDraft();
+    if (d.source !== "tlh" || d.mode === "custom") return;
+    const tier = TS_TIER_IDS.indexOf(String(d.tier || "")) >= 0 ? String(d.tier) : "tier2";
+    window.TLToolPicker.open({
+      role: state.selected,
+      source: d.source,
+      mode: d.mode,
+      tier: tier,
+      tools: tsExtraCandidates(d.mode, tier),
+      toolTiers: [],
+      selected: d.extra_custom_tools.slice(),
+      trustLimits: m.trust_limits || {},
+      onConfirm: function (names) { tsApplyExtraSelection(names); },
+    });
+  }
+
   function tsSetSelect(el, value) {
     if (!el) return;
     if (Array.from(el.options || []).some((o) => o.value === value)) el.value = value;
@@ -165,7 +248,7 @@
   function tsSchedulePreview() {
     const d = tsCollectDraft();
     const sig = JSON.stringify([d.role, d.source, d.mode, d.tier, d.permission,
-      d.custom_tools, d.mcp_tools]);
+      d.custom_tools, d.extra_custom_tools, d.mcp_tools]);
     if (sig === tsPreviewSig) return;
     tsPreviewSig = sig;
     if (tsPreviewTimer) clearTimeout(tsPreviewTimer);
@@ -189,7 +272,8 @@
         body: JSON.stringify({
           model: role, tools_source: d.source, tools_mode: d.mode,
           tools_tier: d.tier, tools_level: d.permission,
-          tools_custom: d.custom_tools, tools_mcp: d.mcp_tools,
+          tools_custom: d.custom_tools, tools_custom_extra: d.extra_custom_tools,
+          tools_mcp: d.mcp_tools,
         }),
       });
       if (seq !== tsPreviewSeq || state.selected !== role || !box) return;
@@ -235,6 +319,14 @@
     if (tierEl) tierEl.disabled = isMcp || isCustom;
     const customBox = $("#tsCustomBox");
     if (customBox) customBox.style.display = !isMcp && isCustom ? "block" : "none";
+    const extraBox = $("#tsExtraCustomBox");
+    if (extraBox) extraBox.style.display = !isMcp && !isCustom ? "block" : "none";
+    if (!isMcp && !isCustom) {
+      const extraPicked = Array.isArray(cur.extra_custom_tools) ? cur.extra_custom_tools : [];
+      const candidates = tsExtraCandidates(cur.mode, cur.tier);
+      tsRenderExtraChecks(candidates, extraPicked);
+      tsRenderExtraSummary(extraPicked);
+    }
     const mcpBox = $("#tsMcpBox");
     if (mcpBox) mcpBox.style.display = isMcp ? "block" : "none";
     const mcpEl = $("#tsMcpTools");
@@ -254,6 +346,7 @@
         perm: T(TRUST_TOOLS_TEXT[cur.permission] || cur.permission),
       }),
       T("自定义模式下能力档仅作参考；MCP 来源整卡替换 TLH 工具面。"),
+      T("自定义工具默认只在自定义模式；标准/办公/代码模式需在「自定义工具」中显式勾选，且只在其声明支持当前用途包与能力档时生效。"),
     ];
     if (isMcp) {
       helpParts.push(T("MCP 来源只使用已配置 server 的工具缓存；请先在下方管理 server 并勾选工具，再点「保存工具设置」。"));
@@ -303,6 +396,7 @@
           tools_tier: d.tier,
           tools_level: d.permission,
           tools_custom: d.custom_tools,
+          tools_custom_extra: d.extra_custom_tools,
           tools_mcp: d.mcp_tools,
           max_active_ms: d.max_active_ms,
           max_total_tokens: d.max_total_tokens,
@@ -325,6 +419,10 @@
   if (tsCustomToolsBox) tsCustomToolsBox.addEventListener("change", tsOnChange);
   const tsCustomPickBtn = $("#tsCustomPick");
   if (tsCustomPickBtn) tsCustomPickBtn.addEventListener("click", tsOpenCustomPicker);
+  const tsExtraToolsBox = $("#tsExtraCustomTools");
+  if (tsExtraToolsBox) tsExtraToolsBox.addEventListener("change", tsOnChange);
+  const tsExtraPickBtn = $("#tsExtraCustomPick");
+  if (tsExtraPickBtn) tsExtraPickBtn.addEventListener("click", tsOpenExtraPicker);
   const tsMcpInput = $("#tsMcpTools");
   if (tsMcpInput) {
     tsMcpInput.addEventListener("input", () => {
@@ -416,6 +514,10 @@
         <div class="hint">${esc(T("自定义工具清单"))}</div>
         <div id="nmTsCustomTools" style="display:grid;grid-template-columns:repeat(3,minmax(90px,1fr));gap:4px 8px;margin:4px 0;max-height:160px;overflow:auto"></div>
       </div>
+      <div id="nmTsExtraCustomBox" style="display:none">
+        <div class="hint">${esc(T("自定义工具（显式启用，仅当前用途包声明支持的项）"))}</div>
+        <div id="nmTsExtraCustomTools" style="display:grid;grid-template-columns:repeat(2,minmax(120px,1fr));gap:4px 8px;margin:4px 0;max-height:160px;overflow:auto"></div>
+      </div>
       <div id="nmTsMcpBox" style="display:none">
         <label>${esc(T("MCP 工具名（逗号分隔）"))}
           <input id="nmTsMcpTools" type="text" placeholder="mcp_tool_a, mcp_tool_b" style="width:100%">
@@ -428,11 +530,30 @@
     const level = box.querySelector("#nmTsLevel");
     const customBox = box.querySelector("#nmTsCustomBox");
     const customTools = box.querySelector("#nmTsCustomTools");
+    const extraBox = box.querySelector("#nmTsExtraCustomBox");
+    const extraTools = box.querySelector("#nmTsExtraCustomTools");
+    const extraPicked = new Set();
     const mcpBox = box.querySelector("#nmTsMcpBox");
     const mcpInput = box.querySelector("#nmTsMcpTools");
     const tierHint = box.querySelector("#nmTsTierHint");
     customTools.innerHTML = names.map((name) => '<label style="display:flex;gap:5px;align-items:center;font-size:12px">'
       + '<input type="checkbox" data-nm-ts-tool="' + esc(name) + '"><span>' + esc(name) + "</span></label>").join("");
+    const renderExtra = () => {
+      const candidates = tsExtraCandidates(mode.value, tier.value);
+      extraTools.innerHTML = candidates.map((tool) => {
+        const name = String(tool.name || "");
+        return '<label style="display:flex;gap:5px;align-items:center;font-size:12px">'
+          + '<input type="checkbox" data-nm-ts-extra="' + esc(name) + '"'
+          + (extraPicked.has(name) ? " checked" : "") + "><span>" + esc(String(tool.display_name || name))
+          + " <code>" + esc(name) + "</code></span></label>";
+      }).join("");
+    };
+    extraTools.addEventListener("change", (ev) => {
+      const el = ev.target;
+      if (!el || !el.dataset || !el.dataset.nmTsExtra) return;
+      if (el.checked) extraPicked.add(el.dataset.nmTsExtra);
+      else extraPicked.delete(el.dataset.nmTsExtra);
+    });
     nmSurfaceTierTouched = false;
     tier.value = (trustCtl && TS_TIER_IDS.indexOf(String(trustCtl.autoTier || "")) >= 0)
       ? trustCtl.autoTier : "tier2";
@@ -442,6 +563,8 @@
       mode.disabled = isMcp;
       tier.disabled = isMcp || isCustom;
       customBox.style.display = !isMcp && isCustom ? "block" : "none";
+      extraBox.style.display = !isMcp && !isCustom ? "block" : "none";
+      renderExtra();
       mcpBox.style.display = isMcp ? "block" : "none";
       const label = { tier1: "档 1", tier2: "档 2", tier3: "档 3" }[tier.value] || tier.value;
       if (tierHint) {
@@ -467,6 +590,8 @@
       permission: () => level.value,
       customTools: () => Array.from(customTools.querySelectorAll("input[data-nm-ts-tool]"))
         .filter((el) => el.checked).map((el) => el.dataset.nmTsTool),
+      extraCustomTools: () => tsExtraCandidates(mode.value, tier.value)
+        .map((tool) => String(tool.name || "")).filter((name) => extraPicked.has(name)),
       mcpTools: () => mcpInput.value,
     };
   }

@@ -487,7 +487,7 @@
     const trustCtl = initNewCardTrust(mask, currentModel);
     const surfaceCtl = typeof initNewCardSurface === "function" ? initNewCardSurface(mask, trustCtl)
       : { source: () => "", mode: () => "", tier: () => (trustCtl.tierSel ? trustCtl.tierSel.value : trustCtl.autoTier),
-          permission: () => "", customTools: () => [], mcpTools: () => "" };
+          permission: () => "", customTools: () => [], extraCustomTools: () => [], mcpTools: () => "" };
 
     // Esc 关闭（document 冒泡阶段：自绘下拉的 Esc 已在 capture 阶段 stopPropagation，
     // 不会误关整张弹窗）；关闭时同时撤掉监听。
@@ -538,6 +538,7 @@
             tools_tier: surfaceCtl.tier(),
             tools_level: surfaceCtl.permission(),
             tools_custom: surfaceCtl.customTools(),
+            tools_custom_extra: surfaceCtl.extraCustomTools(),
             tools_mcp: surfaceCtl.mcpTools() }),
         });
         const j = await r.json();

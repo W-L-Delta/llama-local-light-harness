@@ -83,6 +83,23 @@
               <button id="componentsReload" type="button" data-i18n="刷新组件">刷新组件</button>
             </div>
             <div id="componentsError" class="hintx" hidden></div>
+            <div class="set-sub" id="tlhUpdate">
+              <h4 class="set-sub-title" id="tlhUpdateTitle"></h4>
+              <div class="hintx" id="tlhUpdateHint"></div>
+              <div class="hintx" id="tlhUpdateVersion">—</div>
+              <div class="hintx" id="tlhUpdateStatus">—</div>
+              <div class="hintx" id="tlhUpdateLinks"></div>
+              <div class="rowline">
+                <button id="tlhUpdateCheck" type="button"></button>
+                <button id="tlhUpdateStage" type="button"></button>
+                <button id="tlhUpdateApply" type="button"></button>
+                <button id="tlhUpdateRefresh" type="button"></button>
+              </div>
+              <div class="hintx" id="tlhUpdateApplyHint"></div>
+              <div class="hintx" id="tlhUpdateRollbackHint"></div>
+              <div class="hintx" id="tlhUpdateResult" style="white-space:pre-wrap"></div>
+              <div class="hintx" id="tlhUpdateError" hidden></div>
+            </div>
           </div>
         </section>
 

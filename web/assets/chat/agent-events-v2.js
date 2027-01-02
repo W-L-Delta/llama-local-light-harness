@@ -17,6 +17,17 @@
       call.state = name;
       return [{ kind: "toolState", callId: cid, name: call.name || "", state: name, reason: String(data.reason || ""), resource: String(data.resource || ""), position: Math.max(0, Number(data.position) || 0), agentId: data.agent_id || "root" }];
     }
+    if (type === "tool.approval") {
+      // worker 的待审批也在根回合流里逐个确认；归属 agent 由信封 agent_id 给出。
+      const approval = { kind: "approval", callId: String(data.call_id || ""),
+        name: String(data.name || ""),
+        arguments: data.arguments && typeof data.arguments === "object" ? data.arguments : {},
+        ticket: String(data.ticket || ""), reason: String(data.reason || ""),
+        risks: Array.isArray(data.risks) ? data.risks.slice() : [],
+        expiresIn: Math.max(0, Number(data.expires_in) || 0) };
+      if (data.agent_id && data.agent_id !== "root") approval.agentId = String(data.agent_id);
+      return [approval];
+    }
     if (type === "model.usage") {
       const u = bucket(state, "usage");
       if (u.rounds === undefined) u.prompt = u.completion = u.cached = u.reasoning = u.peakPrompt = u.rounds = 0;

@@ -11,12 +11,15 @@
 - stdout 单条消息有字节上限，stderr 先脱敏再按字符数截断；
 - 本地 read/write 档案必须由真实沙箱承载（见 ``mcp_profile`` 与
   ``core.sandbox.mcp``）；沙箱启动失败直接拒绝，不回落宿主。
+- 本地 stdio 默认空闲 300 秒自动退出（仅清理本客户端启动的进程树与临时
+  目录），下次调用按需重启；``idle_timeout_s=0`` 可显式禁用。
 """
 from __future__ import annotations
 
 import codecs
 import copy
 import json
+import math
 import os
 import queue
 import signal
@@ -25,13 +28,14 @@ import threading
 import time
 from typing import Any, Callable, Mapping
 
-from core.mcp_errors import (McpCancelled, McpError, McpProcessError, McpProtocolError,
-                             McpRequestError, McpTimeoutError)
+from core.mcp_idle import IdleExitMixin
+from core.mcp_errors import (McpCancelled, McpConfigError, McpError, McpProcessError,
+                             McpProtocolError, McpRequestError, McpTimeoutError)
 from core.mcp_profile import McpLaunchPlan, McpSandbox, build_launch_plan
-from core.mcp_protocol import (CLIENT_INFO, MAX_LIST_PAGES, MAX_MESSAGE_BYTES,
-                               MAX_STDERR_CHARS, MAX_TOOLS, PROTOCOL_VERSION,
-                               check_pinned_version, jsonrpc_error, jsonrpc_notification,
-                               jsonrpc_request)
+from core.mcp_protocol import (CLIENT_INFO, DEFAULT_IDLE_TIMEOUT_S, MAX_IDLE_TIMEOUT_S,
+                               MAX_LIST_PAGES, MAX_MESSAGE_BYTES, MAX_STDERR_CHARS,
+                               MAX_TOOLS, PROTOCOL_VERSION, check_pinned_version,
+                               jsonrpc_error, jsonrpc_notification, jsonrpc_request)
 from core.mcp_refs import redact_text
 from core.panelpaths import CREATE_NO_WINDOW
 from core.platform import IS_WIN
@@ -74,7 +78,7 @@ def _kill_tree(proc: subprocess.Popen) -> None:
             pass
 
 
-class StdioMcpClient:
+class StdioMcpClient(IdleExitMixin):
     """本地 stdio MCP server 的最小真实客户端。"""
 
     def __init__(self, config: Mapping[str, Any], *,
@@ -87,6 +91,18 @@ class StdioMcpClient:
         self._config = dict(config)
         self._server = str(config.get("id") or "mcp")
         self._timeout = float(config.get("timeout") or 30.0)
+        raw_idle = config.get("idle_timeout_s", DEFAULT_IDLE_TIMEOUT_S)
+        if isinstance(raw_idle, bool) or not isinstance(raw_idle, (int, float)) \
+                or not math.isfinite(float(raw_idle)) or float(raw_idle) < 0 \
+                or float(raw_idle) > MAX_IDLE_TIMEOUT_S:
+            raise McpConfigError(
+                f"idle_timeout_s 必须是 0 或不超过 {MAX_IDLE_TIMEOUT_S:g} 秒的数字"
+            )
+        self._idle_timeout_s = float(raw_idle)
+        self._idle_timer: threading.Timer | None = None
+        self._last_activity = 0.0
+        self._idle_exit_count = 0
+        self._active_ops = 0
         self._sandbox = sandbox
         self._plan: McpLaunchPlan = build_launch_plan(
             config, sandbox=sandbox, environ=environ, secret_lookup=secret_lookup)
@@ -145,11 +161,17 @@ class StdioMcpClient:
     def initialize(self, *, timeout: float | None = None,
                    cancel: threading.Event | None = None) -> dict:
         with self._op_lock:
-            return self._initialize_locked(timeout=timeout, cancel=cancel)
+            self._active_ops += 1
+            try:
+                return self._initialize_locked(timeout=timeout, cancel=cancel)
+            finally:
+                self._active_ops -= 1
+                self._after_operation_locked()
 
     def list_tools(self, *, timeout: float | None = None,
                    cancel: threading.Event | None = None) -> list:
         with self._op_lock:
+            self._active_ops += 1
             try:
                 self._ensure_started_locked(timeout=timeout, cancel=cancel)
                 tools: list = []
@@ -178,6 +200,9 @@ class StdioMcpClient:
             except Exception:
                 self._terminate_locked()
                 raise
+            finally:
+                self._active_ops -= 1
+                self._after_operation_locked()
 
     def call_tool(self, name: str, arguments: Mapping[str, Any] | None = None, *,
                   timeout: float | None = None,
@@ -187,6 +212,7 @@ class StdioMcpClient:
         if arguments is not None and not isinstance(arguments, Mapping):
             raise McpProtocolError("工具参数必须是对象")
         with self._op_lock:
+            self._active_ops += 1
             try:
                 self._ensure_started_locked(timeout=timeout, cancel=cancel)
                 return self._rpc_locked(
@@ -200,6 +226,9 @@ class StdioMcpClient:
             except Exception:
                 self._terminate_locked()
                 raise
+            finally:
+                self._active_ops -= 1
+                self._after_operation_locked()
 
     def close(self) -> None:
         with self._op_lock:
@@ -486,7 +515,9 @@ class StdioMcpClient:
 
     # ---- 清理 -----------------------------------------------------------
     def _terminate_locked(self) -> None:
+        self._cancel_idle_timer_locked()
         proc = self._proc
+        self._proc = None
         with self._pending_lock:
             self._initialized = False
             self._init_result = None
