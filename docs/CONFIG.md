@@ -62,7 +62,9 @@
   `/props.default_generation_settings.n_ctx` 读取实际 `n_ctx`（`n_ctx_source` 记录来源），
   `runtime.ctx_limit` 已优先 `actual_ctx`。Executor 已接入 `context_ledger` 参数（loop 已赋值），
   工具结果按账本 token 预算裁剪；`recall_context` 回读计入可见预算；历史图片只保留最近 2 张
-  （`prompt.assemble` 把更早的图片历史裁成文字占位）。
+  （`prompt.assemble` / `_slim_old_images`：统一按有效图片位置处理 `attachment_ids` 与旧 `images`，
+  保留最近 keep 张（默认 2）；省略旧图时同时清空对应 `images` 展示引用，避免 `to_api_message` 回退重发，
+  不改落库历史；每张 512 token 的估算不变）。
 - **仍保留的边界**：自动摘要触发未改成按账本 token 预算，仍是 `sum_threshold` / `sum_keep` /
   `ctxUsed` 的阈值语义；旧摘要/压缩逻辑与所有图片 token 估算尚未全面替换；账本随回合在内存中，
   不是跨会话持久统计。`system`/`tools`/回答预留与工具可见预算已由账本计算；前缀缓存实验、阶段折叠
@@ -520,6 +522,9 @@ TLH `custom` 模式按 `tools_custom` 显式勾选后进入）；manifest 的 `s
 | `TLH_COMPONENTS_INDEX` | 组件索引 JSON 路径（默认 `panel/components.index.json`） |
 | `TLH_COMPONENTS_DIR` | 组件安装根目录（默认 `<TLH 安装根>/components`） |
 | `LLAMA_ORCHESTRATION_DIR` | 编排运行状态存储目录（默认 `panel/data/orchestration`） |
+| `TLH_TRUST_CALIBRATION_FILE` | 可选本地信任校准模型 JSON 路径（默认不加载/不拟合） |
+| `TLH_TRUST_CALIBRATION_LOG` | 可选本地脱敏校准日志 JSON 路径（默认不记录） |
+| `TLH_TRUST_CALIBRATION_LOG_MAX` | 校准日志条数上限（1..1000，默认 200） |
 
 - `LLAMA_PANEL_LOG` 用于测试/多实例：`python -m unittest` 进程内测试默认不写仓库 `panel/panel.log`；
   会 spawn `panel/app.py` 的测试必须显式把 `LLAMA_PANEL_LOG` 指到临时目录。
@@ -692,13 +697,79 @@ python panel\app.py --port 8091
   未配置时运行时默认 2GiB）。配置在进程内首次创建治理器时读取，修改后重启面板生效。
   `GET /api/state.resources` 给出 `config`（有效容量/预留/错误）、`pools`、`waiting` 队列与
   `leases`。**边界**：模型加载/重载、Office 导出、大归档工具等尚未逐项接字节准入；没有容量配置 UI。
+  控制台「资源与并发」折叠区（`resource-status.js`、`ui.html#resourceStatusGroup`）只读展示资源池、当前租约、
+  等待队列与并发策略（`resources.parallel`），默认折叠、展开或点「刷新」读取 `/api/state.resources`；
+  不写配置、不申请/释放租约、不改权限或审批。
 
-## 配置 schema v2 与迁移（P0）
+## 配置 schema v2 与迁移（P0/P1）
 
 - `panel/core/config_schema.py::CARD_SCHEMA_VERSION=2`。卡段可写 `schema_version`；模型卡状态
   （`GET /api/state` / 模型卡记录）给出 `schema_version`、`needs_migration`、`compatible` 等字段。
 - **迁移内容**：旧三档信任 `conservative` / `standard` / `lenient` → `t1` / `t2` / `t3`；旧 `custom`
   的 `limit_*` 汇总为 `trust_overrides`；旧 `trust_ask` 清空（不再参与判定）；`schema_version` 写为 2。
-- **接口**：`POST /api/config/migrate` 默认只返回迁移计划（dry-run），只有带 `apply=true` 才在备份后
-  写入；当前没有自动迁移 UI 或全量 UI 提示。
+- **接口**：`POST /api/config/migrate` 默认只读预检（不写配置），只有显式 `apply=true` 才备份、核验并
+  写入；响应扩展为 `plan/sections/cards/tools/warnings/backup/verification` 等字段。命令行/脚本调用
+  不要传 `apply=true`，除非已确认预检差异和备份路径。
+- **控制台**：模型卡「harness 功能（模型卡）」里的「配置迁移」卡片（`ui.html#migrationCard`、
+  `migration-core.js`/`migration.js`）提供「只读预检」「应用迁移…」；页面加载时只检测并提示旧
+  `schema_version`，不会自动 POST 或自动迁移。应用前会确认，备份失败/核验失败不写回，写入后做迁移后核验。
 - **新卡**：`POST /api/models/new` 创建时直接写入 `schema_version = 2`；已有旧卡仍需显式迁移或读侧兼容。
+
+## P1 工具信任矩阵、迁移预检与校准（2027-01-02）
+
+### 工具信任矩阵（只读）
+
+- 控制台 `panel/assets/ui/trust-matrix-core.js` / `trust-matrix.js`（`ui.html#trustMatrixSection`，在
+  「harness 功能（模型卡）」内）按当前卡展示工具矩阵；数据来自 `/api/state` 的 `tools`、
+  `trustPresets` 与当前卡字段，当前卡有效面/轮次按真实 state 显示。
+- 可按来源（全部 / TLH 内置 / 自定义 / MCP）、用途包（标准/办公/代码/自定义）、搜索文本筛选，并可
+  「只看当前卡有效面」；逐工具展示所需权限、审批标记、T1–T4 每回合每工具免询问次数与超限确认、当前卡
+  值（含草稿/自定义覆盖）。
+- **风险提示**：对写/命令/需审批工具（`approval` 或 `level=write/full`），任一预设档每回合免询问
+  ≥30 标「明显放宽」；单工具 ≥200 或负数（不限）或**全部**高风险工具都 ≥30 标「全放开」；未到全放开
+  但至少 5 个高风险工具 ≥30 标「大范围放宽」（前端常量 `TMC_WIDE_LIMIT=30`、`TMC_OPEN_LIMIT=200`、
+  `TMC_WIDE_MIN=5`）。
+- 矩阵是只读展示：重置为默认选择、导入当前预设只改信任草稿 `trustDraft`，保存仍走既有信任保存路径；
+  不新增配置键，也不会自动应用草稿。
+
+### 配置迁移预检与应用（`config_migration*.py`）
+
+- `panel/core/config_migration.py` / `config_migration_plan.py` + `panel/api/post_config_migrate.py` +
+  `post_sys.py` 的 `/api/config/migrate`，控制台 `migration*.js`。默认只读预检；页面加载只从
+  `/api/state` 检测旧 schema 并提示，不自动迁移。
+- **预检内容**：按卡逐字段 diff（旧→新）与 warnings、工具引用别名/稳定来源 ID、工具面变化、schema
+  `old/new`、备份目录/是否必需与回滚说明；`tools` 汇总含 `aliases/renamed/deleted/invalid/unresolved/
+  injectedExternal` 等引用状态。旧 `grep` / `search_codebase` → `search_text`；自定义 `custom_*`、
+  MCP `mcp__*` 作为稳定 ID 保留；旧卡显式转五维时固定走 **TLH `custom` 面**，不会把外部工具静默注入
+  标准/办公/代码面；未知/缺失引用保留为 `unresolved` warning，不猜目标。
+- **安全处理**：未来版本卡段、坏类型/非对象字段、非法 `trust_overrides` 等不自动改写并给出 warning；
+  不把无法解析的值静默修正。
+- **应用**：`apply=true` 时先备份配置文件并核验备份内容（原文一致）、再写入；成功后核验迁移字段落盘、
+  schema 达标、幂等、未计划字段与密钥引用保持不变。备份失败或核验失败时返回错误，不写半截配置。
+  `backup` 给出目录/路径/是否执行/是否通过核验，`verification` 给出检查结果与错误。
+- **不会自动迁移**：需要显式点击/调用并确认；应用后仍需按既有流程重启/重新加载面板。
+
+### 工具并发（P1，无新增配置键）
+
+- 由卡片信任档 `trust` / `trust_base` 推导：T1/T2 关闭自动并发（上限 0），T3 上限 2，T4 上限 4，
+  `custom` 跟随 `trust_base`（缺失/非法基准按关闭处理）；旧夹具中的非 T 档值保留兼容。
+- 只有 TLH 来源、分类 `read`/`network` 且声明 `parallel-read`/`parallel-safe` 的只读工具可并发；
+  MCP/自定义/写/重型/执行仍串行。仅连续自动只读段并发，混合批次其余按原顺序串行，结果/事件顺序不变。
+  详见 `docs/TOOLS.md`「并发策略」。
+
+### 信任校准（`trust_calibration*.py`）
+
+- 初判仍是 `E0 = P_total × Q(bpw)`，T1–T4 对应的 12/24/50/100 轮次初判、既有
+  `level/max_rounds/reasons/e_score` 字段保持兼容；校准不会改变它们的历史口径。
+- `core/trust_calibration.py` 从 GGUF/模型信息估算 MoE 活跃参数量（`experts` / `experts_used` /
+  `expert_shared_count` 等），缺失激活专家数或总参数时保守回退总参数并标记 `fallback`；同时生成
+  家族/模板能力信号（`family/base_family`、`is_moe`、`has_tools`、`has_thinking` 等固定特征）。
+- `core/trust_calibration_model.py` 对 `ln(E_cal/E0)` 做离线岭回归拟合/更新（默认最小样本 8、岭
+  系数 1，带模型校验与回退）；`core/trust_calibration_log.py` 提供可选脱敏本地日志，仅在显式设置
+  `TLH_TRUST_CALIBRATION_LOG` 时记录（`TLH_TRUST_CALIBRATION_LOG_MAX` 1..1000，默认 200）。
+- 结果输出 `calibrated_e_score`、`calibration_applied`、`calibration_status`
+  （`none`/`fitted`/`fallback`/`invalid`）、`calibration_version`、`calibration_basis`、`calibration`
+  等元数据；无模型、样本不足或坏数据时保持初判并标 `fallback`。
+- **默认不拟合**：仓库不附带公开 benchmark 数据，默认没有拟合模型；校准模型只从
+  `TLH_TRUST_CALIBRATION_FILE` 显式加载，日志只从 `TLH_TRUST_CALIBRATION_LOG` 显式启用。不要对外
+  宣称已有实测拟合结果。

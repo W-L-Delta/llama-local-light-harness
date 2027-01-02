@@ -18,7 +18,7 @@ EXTRA_DESC_EN = {
     "undo": "Restore files from a checkpoint (approval required). Only restores files that existed in the snapshot; files created after the snapshot are NOT deleted. Covers write_file/edit_file/apply_patch/delete_file/move_file inside the workspace.",
     "run_tests": "Run project tests and return structured results (approval required; same sandbox/whitelist as run_command; auto-detects pytest/unittest/npm/cargo/go or takes an explicit command; returns exit_code, pass/fail/error counts and failing summaries). cwd must be inside the workspace; default timeout 180s.",
     "diff_view": "Read-only unified diff preview: path+patch dry-runs the patch in memory (never writes; invalid patch reported), or path+other compares two files; configurable context.",
-    "env_info": "Read-only dev environment probe: versions/paths of python/node/npm/git/pwsh/powershell/pip/uv/docker/cargo/go/make plus OS/arch/workspace (fixed allowlist, no arbitrary commands; cached 60s).",
+    "env_info": ("Read-only dev environment probe: versions/paths of python/node/npm/git/pwsh/powershell/pip/uv/docker/cargo/go/make plus OS/arch/workspace (fixed allowlist, no arbitrary commands). Also reports browsers (Chrome/Edge/Firefox via PATH and common install paths), optional commands (pandoc/libreoffice/soffice/pdftoppm/pdftotext, PATH lookup only), optional Python libraries (docx/openpyxl/pptx/Pillow, presence check only), screenshot/clipboard backends, and per-tool readiness for Office/PDF/screenshot tools; it does not launch browsers, install anything or use the network, and a failed probe degrades only that item. Cached 60s."),
     "watch": "Bounded wait for file changes DURING this call: baseline is taken at call time; reports added/removed/modified files that happen while waiting (up to timeout_ms, default 5000, max 30000); it does NOT report changes made before the call by earlier sequential tools. For self-triggered changes, start a concurrent writer (e.g. run_in_background) first. Not persistent, writes nothing; timeout_ms=0 returns the baseline immediately (no change).",
     "template": "Local project templates (approval required): action=list shows templates; action=create scaffolds files under dest. Refuses non-empty targets / existing files; workspace only; no network or dependency install.",
     "notify": "Send the operator a short notification (in-app toast + best-effort system notification; max 500 chars, rate-limited; no workspace writes or network). Useful to announce long-task completion or something needing attention.",
@@ -101,7 +101,12 @@ EXTRA_TOOLS = [
         "name": "env_info",
         "level": "read",
         "approval": False,
-        "desc": "只读探测开发环境：python/node/npm/git/pwsh/powershell/pip/uv/docker/cargo/go/make 等的版本与路径，以及 OS/架构/工作区（固定白名单探测，不执行任意命令；结果缓存 60 秒）。",
+        "desc": ("只读探测开发环境：python/node/npm/git/pwsh/powershell/pip/uv/docker/cargo/go/make 等的版本与路径，"
+                 "以及 OS/架构/工作区（固定白名单探测，不执行任意命令）；另查浏览器（Chrome/Edge/Firefox，"
+                 "PATH 与常见安装路径）、可选命令（pandoc/libreoffice/soffice/pdftoppm/pdftotext，仅查 PATH）、"
+                 "可选 Python 库（docx/openpyxl/pptx/Pillow，仅查是否存在）、截图/剪贴板后端，并汇总 "
+                 "Office/PDF/截图等工具的就绪状态；不启动浏览器、不安装、不联网，单项探测异常只降级该项；"
+                 "结果缓存 60 秒。"),
         "params": {"type": "object", "properties": {}},
     },
     {

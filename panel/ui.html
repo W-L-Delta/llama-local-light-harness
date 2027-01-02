@@ -45,6 +45,7 @@
       </label>
     </div>
     <div class="models" id="modelList"></div>
+    <div class="hint warn hidden" id="migrationNotice" role="status"></div>
     <div style="display:flex;align-items:center;gap:10px;margin-top:12px">
       <button class="btn" id="btnNewModel" type="button" data-i18n="＋ 新建模型卡">＋ 新建模型卡</button>
       <button class="btn ghost hidden" id="btnMoreModels" type="button"></button>
@@ -460,6 +461,50 @@
         </div>
       </div>
     </div>
+    <div class="ts-section" id="trustMatrixSection">
+      <div class="ts-section-head">
+        <h3 data-i18n="工具信任矩阵">工具信任矩阵</h3>
+        <span class="help-dot" id="trustMatrixHelp" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="只读对照：工具所需权限、T1–T4 每回合每工具免询问次数与超限确认。">?</span>
+        <span class="hint" id="trustMatrixPreset">—</span>
+      </div>
+      <div class="hint" id="trustMatrixSurface">—</div>
+      <div class="trust-matrix-filters">
+        <label><span data-i18n="来源">来源</span>
+          <select id="tmSource">
+            <option value="all" data-i18n="全部">全部</option>
+            <option value="builtin" data-i18n="TLH 内置">TLH 内置</option>
+            <option value="custom" data-i18n="自定义">自定义</option>
+            <option value="mcp" data-i18n="MCP">MCP</option>
+          </select>
+        </label>
+        <label><span data-i18n="用途包">用途包</span>
+          <select id="tmMode">
+            <option value="all" data-i18n="全部">全部</option>
+            <option value="standard" data-i18n="标准">标准</option>
+            <option value="office" data-i18n="办公">办公</option>
+            <option value="code" data-i18n="代码">代码</option>
+            <option value="custom" data-i18n="自定义（手工清单）">自定义（手工清单）</option>
+          </select>
+        </label>
+        <label><span data-i18n="搜索">搜索</span>
+          <input id="tmSearch" type="search" autocomplete="off" spellcheck="false" placeholder="搜索工具名称或说明" data-i18n-placeholder="搜索工具名称或说明" aria-label="搜索工具名称或说明" data-i18n-aria-label="搜索工具名称或说明">
+        </label>
+        <label class="tm-check"><input id="tmOnlyCard" type="checkbox"> <span data-i18n="只看当前卡有效面">只看当前卡有效面</span></label>
+      </div>
+      <div class="trust-matrix-risk" id="tmRisk" role="status" hidden></div>
+      <div class="trust-matrix-actions">
+        <button class="btn ghost" id="tmReset" type="button" data-i18n="重置为默认选择">重置为默认选择</button>
+        <button class="btn ghost" id="tmImport" type="button" data-i18n="导入当前预设到自定义">导入当前预设到自定义</button>
+        <span class="hint" data-i18n="只读展示；重置/导入只改草稿，不会保存。" title="矩阵来自 /api/state 的 tools 与 trustPresets；重置/导入只改信任草稿，保存仍走既有信任保存路径。">只读展示；重置/导入只改草稿，不会保存。</span>
+      </div>
+      <div class="trust-matrix-wrap">
+        <table class="trust-matrix">
+          <thead id="tmHead"></thead>
+          <tbody id="tmBody"></tbody>
+        </table>
+      </div>
+      <div class="hint" id="tmEmpty" hidden data-i18n="当前筛选下没有工具。">当前筛选下没有工具。</div>
+    </div>
     <div class="ts-section" id="permissionSection">
       <div class="ts-section-head"><h3 data-i18n="权限">权限</h3></div>
       <div class="trust-tools">
@@ -517,6 +562,27 @@
       </div>
     </div>
   </section>
+    <section class="card" id="migrationCard">
+      <div class="card-head">
+        <h2 data-i18n="配置迁移">配置迁移</h2>
+        <span class="hint" id="migrationStatus">—</span>
+      </div>
+      <div class="hint" id="migrationDetect">—</div>
+      <div class="trust-tools">
+        <button class="btn" id="migrationDryRun" type="button" data-i18n="只读预检">只读预检</button>
+        <button class="btn" id="migrationApply" type="button" data-i18n="应用迁移…">应用迁移…</button>
+        <span class="hint" data-i18n="只读预检不会写入；应用前会先备份配置文件，成功后刷新状态。不会自动迁移。">只读预检不会写入；应用前会先备份配置文件，成功后刷新状态。不会自动迁移。</span>
+      </div>
+      <div class="hint warn hidden" id="migrationError" role="alert"></div>
+      <div id="migrationPreview" hidden>
+        <div class="hint" id="migrationSummary">—</div>
+        <div id="migrationWarnings"></div>
+        <div id="migrationCards"></div>
+        <div id="migrationTools"></div>
+        <div class="hint" id="migrationBackup"></div>
+        <div class="hint" id="migrationVerify"></div>
+      </div>
+    </section>
     </details>
 
     <details class="group harness-group" id="harnessGroup">
@@ -630,6 +696,56 @@
     </div>
     <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="沙箱只隔离文件、网络与系统调用；不改变工具权限与审批。请求级别高于本机能力时会拦住，必须由你在这里明确确认才按实际级别运行。" data-i18n-title="沙箱只隔离文件、网络与系统调用；不改变工具权限与审批。请求级别高于本机能力时会拦住，必须由你在这里明确确认才按实际级别运行。">?</span>
   </section>
+    <details class="group resource-group" id="resourceStatusGroup">
+      <summary class="group-head harness-head">
+        <h3 data-i18n="资源与并发">资源与并发</h3>
+        <span class="harness-summary" id="resourceSummary">
+          <span id="resourceSumPools">池：—</span><span class="dot">·</span><span id="resourceSumLeases">租约：—</span><span class="dot">·</span><span id="resourceSumWaiting">等待：—</span>
+        </span>
+        <span class="group-caret" aria-hidden="true">▸</span>
+      </summary>
+      <section class="card">
+        <div class="card-head">
+          <h2 data-i18n="资源与并发">资源与并发</h2>
+          <span class="hint" id="resourceUpdated">—</span>
+          <button class="btn ghost" id="resourceRefresh" type="button" data-i18n="刷新">刷新</button>
+          <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="只读展示 ResourceGovernor 的池容量、租约与等待队列；不申请/释放租约，不改权限与审批。" data-i18n-title="只读展示 ResourceGovernor 的池容量、租约与等待队列；不申请/释放租约，不改权限与审批。">?</span>
+        </div>
+        <div class="hint" id="resourceStatusHint">—</div>
+        <div class="hint warn hidden" id="resourceError" role="status"></div>
+        <div id="resourcePolicy"></div>
+        <div class="resource-block">
+          <h3 data-i18n="资源池">资源池</h3>
+          <div class="resource-table-wrap">
+            <table class="resource-table">
+              <thead><tr><th data-i18n="资源池">资源池</th><th data-i18n="容量">容量</th><th data-i18n="占用">占用</th><th data-i18n="可用">可用</th><th data-i18n="等待">等待</th><th data-i18n="租约">租约</th></tr></thead>
+              <tbody id="resourcePools"></tbody>
+            </table>
+          </div>
+          <div class="hint resource-empty" id="resourcePoolsEmpty" hidden data-i18n="暂无资源池数据。">暂无资源池数据。</div>
+        </div>
+        <div class="resource-block">
+          <h3 data-i18n="当前租约">当前租约</h3>
+          <div class="resource-table-wrap">
+            <table class="resource-table">
+              <thead><tr><th data-i18n="资源池">资源池</th><th data-i18n="租约">租约</th><th data-i18n="请求 / 调用">请求 / 调用</th><th data-i18n="所属回合">所属回合</th><th data-i18n="所属代理">所属代理</th><th data-i18n="优先级">优先级</th><th data-i18n="单位">单位</th><th data-i18n="已持有">已持有</th><th data-i18n="排队等待">排队等待</th></tr></thead>
+              <tbody id="resourceLeases"></tbody>
+            </table>
+          </div>
+          <div class="hint resource-empty" id="resourceLeasesEmpty" hidden data-i18n="当前没有持有中的租约。">当前没有持有中的租约。</div>
+        </div>
+        <div class="resource-block">
+          <h3 data-i18n="等待队列">等待队列</h3>
+          <div class="resource-table-wrap">
+            <table class="resource-table">
+              <thead><tr><th data-i18n="位置">位置</th><th data-i18n="资源池">资源池</th><th data-i18n="请求 / 调用">请求 / 调用</th><th data-i18n="优先级">优先级</th><th data-i18n="原因">原因</th><th data-i18n="已等待">已等待</th><th data-i18n="超时">超时</th><th data-i18n="所属回合">所属回合</th><th data-i18n="所属代理">所属代理</th></tr></thead>
+              <tbody id="resourceWaiting"></tbody>
+            </table>
+          </div>
+          <div class="hint resource-empty" id="resourceWaitingEmpty" hidden data-i18n="当前没有等待中的调用。">当前没有等待中的调用。</div>
+        </div>
+      </section>
+    </details>
     </details>
   </div>
 
@@ -1028,6 +1144,7 @@
 <script src="/ui-assets/ui/render-form.js"></script>
 <script src="/ui-assets/ui/render-look.js"></script>
 <script src="/ui-assets/ui/render-status.js"></script>
+<script src="/ui-assets/ui/resource-status.js"></script>
 <script src="/ui-assets/ui/actions-apply.js"></script>
 <script src="/ui-assets/ui/actions-pool.js"></script>
 <script src="/ui-assets/ui/actions-audit.js"></script>
@@ -1039,6 +1156,10 @@
 <script src="/ui-assets/ui/tool-picker-core.js"></script>
 <script src="/ui-assets/ui/tool-picker.js"></script>
 <script src="/ui-assets/ui/trust.js"></script>
+<script src="/ui-assets/ui/trust-matrix-core.js"></script>
+<script src="/ui-assets/ui/trust-matrix.js"></script>
+<script src="/ui-assets/ui/migration-core.js"></script>
+<script src="/ui-assets/ui/migration.js"></script>
 <script src="/ui-assets/ui/orchestration.js"></script>
 <script src="/ui-assets/ui/sandbox.js"></script>
 <script src="/ui-assets/ui/my-tools-core.js"></script>

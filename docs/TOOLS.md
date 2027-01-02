@@ -66,7 +66,7 @@
 | `git_clone` | full | 是 | 公网 http(s) 仓库浅克隆到工作区：仅公网、无凭据、`dest`/`path` 为新目录、`depth` 默认 1（1..10），不递归 submodule |
 | `run_tests` | full | 是 | 自动识别 pytest/unittest/npm/cargo/go 或显式 `command`；同 run_command 的沙箱/白名单/审计；返回 JSON 结构化 exit_code/passed/failed/errors/skipped/failures/output_excerpt；cwd 限工作区内，超时 5–600 秒（默认 180） |
 | `diff_view` | read | 否 | 只读 unified diff 预览：`path+patch` 在内存预演 apply_patch（不写盘），`path+other` 比较两文件，`context` 0–10 |
-| `env_info` | read | 否 | 只读探测 python/node/npm/git/pwsh/powershell/pip/uv/docker/cargo/go/make 的版本与路径（固定白名单、不跑任意命令、缓存 60s） |
+| `env_info` | read | 否 | 只读环境报告：探测 python/node/npm/git/pwsh/powershell/pip/uv/docker/cargo/go/make，浏览器 Chrome/Edge/Firefox，可选命令 pandoc/libreoffice/soffice/pdftoppm/pdftotext，可选模块 docx/openpyxl/pptx/PIL，以及截图/剪贴板后端和各工具就绪状态（不启动浏览器、不安装、不联网、单项失败降级，缓存 60s） |
 | `watch` | read | 否 | 有界等待**调用期间**的文件变更（以调用时刻为基线，≤30 秒）：只报等待窗口内的新增/删除/修改，不回看调用前已发生的改动；`timeout_ms=0` 只取基线立即返回无变化；不常驻、不写文件 |
 | `template` | write | 是 | 本地内置项目模板：`action=list` 查看；`action=create` 在空/不存在 dest 生成（python-cli / python-lib / static-web）；非空目标/已有文件拒绝，不覆盖，不联网 |
 | `notify` | read | 否 | 给操作者发提醒：应用内 toast 队列 + best-effort 系统通知；message ≤500 字、限频；不写工作区/不联网 |
@@ -486,3 +486,59 @@ tools 定义为准。」。内部权限标签（只读/可写/可完全）不再
 - `python -m panel.cli` 没加 `--save` 时只读签名并给出本轮工具变化提醒，不写会话索引，也不清审批状态
   （保持 CLI 默认不碰会话文件的约定）。加了 `--save` 才按正常服务端规则更新
   `conv.toolsSig` / `conv.toolsNotice`。
+
+## 工具元数据（P1）
+
+`panel/core/tool_metadata.py` 为内置工具提供统一声明层；`panel/tools_catalog.py::catalog()`（以及
+`/api/tools`、`/api/state.tools` 使用的目录项）新增平铺字段：
+`timeout_ms`、`output_limit`、`dependencies`、`dependency_probes`、`vision_gate`、`snapshot`、`mutating`。
+自定义工具与 MCP 记录不来自这份内置声明。
+
+- `timeout_ms` / `output_limit` 是**声明**（建议单次超时与结果进入上下文前的字符上限），不新增运行时
+  强制中断，也不改写既有 `_clip`/输出裁剪逻辑；实际超时、截断与旧行为以各 handler/Executor 为准。
+- `dependencies` 是外部程序/库标识（如 `shell`、`python`、`git`、`PIL`、`Edge/Chromium`、`clipboard-command`）；
+  `dependency_probes` 表示该工具可用于探测的依赖（当前只有 `env_info` 非空，且这些是可选探测项，不是
+  `env_info` 的硬依赖）；`vision_gate` 仅 `view_image` 为真；`snapshot` 对应自动快照/undo 接入；
+  `mutating` 表示可能改变工作区/宿主/持久会话状态，只用于结果信封推断，不参与授权。
+- `CATALOG_VERSION` 的目录摘要已包含这些元数据字段；元数据变化会更新 `toolsSig`（用于前缀缓存失效并
+  清本会话「同类已问过」），但工具集合没变时不发送文字提醒（见「工具变更提醒与语言」）。
+
+### `env_info` 探测范围（P1）
+
+`panel/core/tool_deps.py` + `panel/tools_devread.py` 提供只读环境报告，追加输出：
+浏览器（Chrome / Edge / Firefox）、可选命令（pandoc / libreoffice / soffice / pdftoppm / pdftotext）、
+可选 Python 模块（docx / openpyxl / pptx / PIL）、截图与剪贴板后端、各工具就绪状态
+（`ready` / `partial` / `missing` / `unsupported`，附缺失项与建议）。探测只查 PATH/常见安装路径/
+`importlib.util.find_spec` 与固定环境信息，**不启动浏览器、不安装软件、不联网**；单项探测异常只降级为
+未知/缺失，按工作区缓存 60 秒。就绪状态只是提示，不替代运行期 handler 的错误；Office/PDF 内置实现
+本身只依赖标准库，docx/xlsx/pptx 库与 Office/PDF 命令属于可选辅助。
+
+## 工具结果信封（P1）
+
+`panel/core/tool_envelope.py` 由 `panel/tools.py`（执行后）与 `panel/agent/executor.py`（归档/裁剪后）统一
+补齐结果字段；旧的字符串结果与旧字段保持兼容（字符串结果仍转为 `{ok, tool, output, ...}` 再补信封，
+`output`/`ok`/`images` 等旧字段与文本不改写）。
+
+- 所有结果新增 `changed` / `effect_hash` / `meta`。只读调用 `changed=False`；写工具按执行前后的目标
+  指纹判断（文件 size/mtime/≤1MB 内容摘要，目录最多 500 项摘要），没有可靠证据时 `changed=None`
+  不猜测；失败结果 `changed=False`（`meta.status=error`），若前后状态确有差异另记
+  `meta.observed_change=True`，不把失败伪装成成功。
+- `meta` 含 `tool`、`kind`、`status`、`elapsed_ms`、`truncated`、`changed_source`；旧别名会有
+  `canonical_tool`；Executor 渲染后追加最终 `truncated` 与 `archive_ref`（归档时）。`changed_source`
+  用于说明来源（只读/自报/前后观察/文本派生/失败/未知等）；`effect_hash` 对写后目标状态或结果文本取稳定摘要。
+- `ToolOutcome` 同样携带 `changed` / `effect_hash` / `meta`，循环守卫优先使用它们作为进度信号；信封只是
+  记录/推断，不改变工具语义、权限或审批。
+
+## 并发策略（P1）
+
+`panel/core/tool_parallel.py` 与 `panel/agent/loop_parallel.py` 的自动并发由信任档位控制（不新增配置键；
+`view.trust_level` / `trust_base` 推导）：
+
+- **T1 / T2 关闭自动并发**（并发上限 0，走原串行路径）；**T3 上限 2**；**T4 上限 4**；`custom` 跟随
+  `trust_base`（缺失/非法基准按关闭处理）；旧夹具中的非 T 档值保留兼容，不自动获得并发。
+- 只有 **TLH 来源**、ResourceGovernor 分类为 `read`/`network` 且目录声明 `parallel-read` /
+  `parallel-safe` 的只读工具可进入并发；MCP、自定义、写工具、重型/执行工具一律串行（Executor 的
+  ResourceGovernor 池照常限流）。每个工具/每个来源在批次内另有信号量上限。
+- **只对连续自动只读段并发**：混合批次中，连续的自动只读工具段并发执行，其余（写/重型/待审批等）
+  按原顺序逐个处理；待审批调用逐个排队，等待审批期间不占工具租约。结果、历史与事件仍按原顺序结算，
+  取消/异常时未完成调用补终止回执。**不支持任意非连续混合并发**。

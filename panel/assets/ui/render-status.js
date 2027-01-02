@@ -30,6 +30,7 @@
     const d = state.data;
     if (!d) return;
     renderApplyNote();
+    if (typeof renderResourceStatus === "function") renderResourceStatus(d);
     const job = d.job || {};
     const busy = !!job.running;
     const poolInfo = d.pool || {};

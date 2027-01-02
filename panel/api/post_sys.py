@@ -1,7 +1,10 @@
 """系统/工程类接口：启动、会话、池外配置、工具、信任、保活、退出。"""
 from __future__ import annotations
 
+from pathlib import Path
+
 from core import asks, authguard, l1auth
+from .post_config_migrate import _migration_path, _migration_suggested
 from .post_session_authority import post_session_perm, post_workspaces
 from .post_sys_files import (
     _inside_any,
@@ -201,23 +204,110 @@ def post_17b_trust_preview(h, path, payload, A):
 
 
 def post_17c_config_migrate(h, path, payload, A):
-    """模型卡 schema 迁移：默认只返回计划，带 apply=true 才备份后写入。"""
-    from core import config_schema
+    """模型卡 schema 迁移：默认只返回预检计划，带 apply=true 才备份核验后写入。"""
+    from core import config_schema, config_migration
 
-    payload = payload if isinstance(payload, dict) else {}
+    data = payload if isinstance(payload, dict) else {}
+    apply = bool(data.get("apply"))
+    backup_info = {
+        "required": False, "performed": False,
+        "directory": _migration_path(A, "BACKUP_DIR"),
+        "path": "", "verified": None,
+        "rollback": "把备份文件复制回配置文件并重新加载/重启面板；迁移只改卡段字段，不改其它配置段。",
+    }
+    capture = {"path": "", "verified": None, "backup_ok": False}
     try:
         values = A.parse_conf()
-        roles = list(A.all_roles(values).keys())
-        plan = config_schema.plan_card_migrations(values, roles)
-        notes = config_schema.migration_notes(values, roles)
-        if not plan or not bool(payload.get("apply")):
-            return h._json({"ok": True, "changed": False, "sections": sorted(plan),
-                            "plan": plan, "notes": notes})
+        if not isinstance(values, dict):
+            values = {}
+        roles_raw = A.all_roles(values)
+        roles = list(roles_raw.keys()) if isinstance(roles_raw, dict) else list(roles_raw or [])
+        suggested = _migration_suggested(A, values, roles)
+        records, external_known, external_error = config_migration.default_records()
+        pre = config_migration.preflight(
+            values, roles, suggested_tiers=suggested, records=records,
+            external_known=external_known, external_error=external_error)
+        plan = pre["plan"]
+        backup_info["required"] = bool(plan)
+        base = {
+            "ok": True, "changed": False, "sections": sorted(plan), "plan": plan,
+            "notes": pre["notes"], "cards": pre["cards"], "tools": pre["tools"],
+            "warnings": pre["warnings"], "backup": backup_info,
+        }
+        if not plan or not apply:
+            if not plan:
+                backup_info["required"] = False
+                if apply:
+                    base["verification"] = {"performed": False, "ok": True, "errors": []}
+            return h._json(base)
+
+        snapshot = config_schema.snapshot_values(values)
+        original_bytes = None
+        conf_path = _migration_path(A, "CONF")
+        if conf_path:
+            try:
+                original_bytes = Path(conf_path).read_bytes()
+            except OSError:
+                original_bytes = None
+
+        def backup_fn():
+            try:
+                result = A.backup_conf()
+            except Exception as exc:  # noqa: BLE001 - 备份失败不得写回
+                raise config_migration.MigrationError(
+                    "备份失败：%s" % exc, "backup_failed") from exc
+            if result is not None:
+                capture["path"] = str(result)
+            capture["backup_ok"] = True
+            return result
+
+        def backup_check(result):
+            candidate = str(result or capture["path"] or "")
+            if not candidate:
+                # 注入的备份回调没返回路径：无法核验文件内容，只标记未核验
+                capture["verified"] = None
+                return
+            ok, error = config_migration.verify_backup_file(candidate, original_bytes)
+            capture["verified"] = bool(ok)
+            if not ok:
+                raise config_migration.MigrationError(
+                    "备份核验失败：" + error, "backup_failed")
+
+        def verify_fn(plan_after):
+            after = A.parse_conf()
+            return config_migration.verify_after(
+                snapshot, after, plan_after, roles, suggested_tiers=suggested)
+
         result = config_schema.migrate_cards(
-            values, roles, backup_fn=A.backup_conf, update_fn=A.update_conf)
-        return h._json({"ok": True, **result})
-    except (OSError, ValueError) as exc:
-        return h._error(f"配置迁移失败：{exc}", 400)
+            snapshot, roles, update_fn=A.update_conf, backup_fn=backup_fn,
+            backup_check_fn=backup_check, verify_fn=verify_fn,
+            suggested_tiers=suggested)
+        backup_info["performed"] = bool(capture["backup_ok"])
+        backup_info["required"] = bool(result.get("changed"))
+        backup_info["path"] = capture["path"]
+        backup_info["verified"] = capture["verified"]
+        verification = result.get("verification") or {
+            "performed": False, "ok": True, "errors": []}
+        return h._json({
+            **base, **result, "ok": True,
+            "sections": result.get("sections", sorted(plan)),
+            "plan": plan, "cards": pre["cards"], "tools": pre["tools"],
+            "warnings": pre["warnings"], "notes": result.get("notes", pre["notes"]),
+            "backup": backup_info, "verification": verification,
+        })
+    except Exception as exc:  # noqa: BLE001 - 迁移失败返回可读错误，不写半截配置
+        code = str(getattr(exc, "code", "") or "migration_failed")
+        backup_info["path"] = capture["path"]
+        backup_info["verified"] = capture["verified"]
+        backup_info["performed"] = bool(capture["backup_ok"])
+        backup_info["error"] = str(exc)
+        if code == "backup_failed":
+            backup_info["performed"] = False
+        return h._json({
+            "ok": False, "changed": False,
+            "error": "配置迁移失败：%s" % exc, "code": code,
+            "backup": backup_info,
+        }, 400)
 
 
 def _tune_busy(A) -> bool:

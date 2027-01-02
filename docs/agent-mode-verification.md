@@ -64,9 +64,38 @@ CDP 起不来时自动 skip，耗时与机器有关），第五条由 `tests/tes
 - **资源治理**：`tests/test_resource_governor.py`、`test_resource_runtime.py`、`test_resource_integration.py`、`test_resource_config.py`、`test_resource_bytes.py`、`test_resource_background_scheduler.py`；核对 `read/network/exec/heavy/background/storage` 池、`resource_*` 配置键、后台任务/定时命令的 `background` 租约、`download_file`/组件安装的 `storage` 字节准入、等待不计 `active_ms`、`resource.queued/granted`、`GET /api/state.resources.config`。模型加载/重载、Office 导出、大归档工具等尚未逐项接字节准入；无全局容量配置 UI。
 - **动态来源**：`tests/test_custom_tools_store.py`、`test_custom_tools_schema.py`、`test_custom_tools_exec.py`、`test_dynamic_sources.py`、`test_dynamic_ctl.py`、`test_dynamic_exec.py`、`test_mcp_registry.py`、`test_mcp_runtime.py`、`test_mcp_api.py`、`test_mcp_ui.py`、`test_mcp_sandbox.py`；核对自定义工具 `custom_` 命名/默认 0/full+沙箱、面板不 import/exec、标准/办公/代码跳过 `origin=user` 自定义工具（只有 `custom` 模式按 `tools_custom` 显式勾选）、自定义 manifest/MCP `tool_overrides` 关系元数据过滤并暴露 `relation_errors`、MCP 本地 `read`/`write` 需有效 `workspace_roots` 且由平台沙箱承载（Windows 真实验证，Linux 仅策略/过滤器单测）、平台/内核不支持时 fail-closed、SSE 拒绝、默认不发 sampling/roots/elicitation、工具需显式发现并勾选。
 - **组件**：`tests/test_components.py`、`test_components_operations.py`、`test_components_support.py`、`test_component_index_default.py`、`test_update_assistant.py`、`test_update_assistant_plan.py`；核对索引 b13893 三变体与 SHA-256、安装/回滚/pin/link-only、container/node-package/python-package 只解压不运行、无验签/断点续传/取消 UI；TLH 更新助手只生成计划/脚本、未接 API/UI、真实 TLH 退出未验收；TLH 自身与 MCP server 组件索引条目未补齐。
-- **配置/凭据**：`tests/test_config_schema.py`、`test_config_migrate_api.py`、`test_secrets_store.py`、`test_secrets_api.py`；核对 schema v2 迁移映射、`/api/config/migrate` 默认 dry-run/`apply=true` 备份写入、`/api/secrets/list` 只回名称、DPAPI/0600。没有自动迁移 UI。
+- **配置/凭据**：`tests/test_config_schema.py`、`test_config_migrate_api.py`、`test_secrets_store.py`、`test_secrets_api.py`；核对 schema v2 迁移映射、`/api/config/migrate` 默认 dry-run/`apply=true` 备份写入、`/api/secrets/list` 只回名称、DPAPI/0600。控制台已有迁移卡片（只读预检/显式应用），不会自动迁移。
 
 手工核对（不改变数据或只在临时配置目录执行）：`GET /api/state.orchestration` / `GET /api/state.resources` 的初始结构与 `resources.config`；`POST /api/config/migrate {}` 的 dry-run 计划；`POST /api/secrets/list {}` 不回显值；控制台「Agent 编排」策略区与只读摘要、聊天页执行动态。`apply=true` 的迁移、组件安装、MCP 沙箱 server 的发现/调用应在临时数据目录或明确备份后验证；MCP 本地 `read`/`write` 需要先在 server 配置中给出有效 `workspace_roots`。
+
+## P1 控制面验收（2027-01-02 第二批）
+
+以下为 P1 已实现能力的定向测试/手工入口（本轮未跑全量；不把单测当作真机/真实模型验收）：
+
+- **工具元数据/env_info**：`tests/test_tool_metadata.py`、`test_tool_deps_env.py`；核对目录新增
+  `timeout_ms`/`output_limit`/`dependencies`/`dependency_probes`/`vision_gate`/`snapshot`/`mutating`，
+  `timeout_ms`/`output_limit` 只是声明（没有新增运行时强制中断/裁剪）；`env_info` 覆盖浏览器/Office/PDF
+  命令/模块/截图/剪贴板/工具就绪，且不启动浏览器、不安装、不联网、单项降级、缓存 60s。
+- **结果信封**：`tests/test_tool_result_envelope.py`；核对 `changed`（只读 False、写目标前后观察、无证据
+  None、失败 False + `observed_change`）、`effect_hash`、`meta`（tool/kind/status/elapsed_ms/truncated/
+  changed_source、Executor `archive_ref`）与旧字符串结果兼容。
+- **信任矩阵**：`tests/test_trust_matrix_ui.py`、`tests/js/trust_matrix_core.test.cjs`、
+  `tests/js/trust_matrix_ui.test.cjs`；核对来源/用途包/搜索/只看当前卡有效面筛选、当前卡/草稿值、风险
+  阈值（30/200/5 工具）与只读草稿行为。
+- **配置迁移**：`tests/test_config_migration_p1.py`、`test_migration_ui.py`、
+  `tests/js/migration_core.test.cjs`、`tests/js/migration_ui.test.cjs`；核对只读预检字段/引用/工具面/
+  备份信息、显式 `apply=true` 备份核验与迁移后核验、旧 `grep`/`search_codebase`→`search_text`、
+  `custom_*`/`mcp__*` 稳定 ID、旧卡转五维固定 TLH `custom`、未知引用 `unresolved`、未来版本/坏类型
+  安全处理、页面只提示不自动迁移。
+- **并发策略**：`tests/test_parallel_tiers.py`；核对 T1/T2 cap 0、T3 cap 2、T4 cap 4、custom 跟随
+  `trust_base`、仅 TLH 只读声明工具可并发、连续自动只读段并发/其余串行、待审批不占租约、结果事件顺序
+  与取消回执；不支持任意非连续混合并发。
+- **信任校准**：`tests/test_trust_calibration.py`；核对 E0 与 12/24/50/100 初判兼容、MoE 活跃参数估计
+  与 fallback、家族/模板特征、离线岭回归/更新、`calibrated_e_score`/`calibration_*` 元数据、默认不
+  加载/不拟合、显式 `TLH_TRUST_CALIBRATION_FILE`/`LOG`/`LOG_MAX` 才启用。仓库无公开 benchmark 数据。
+- **图片裁剪**：`tests/test_agent_prompt.py`；核对 `_slim_old_images` 同时处理 `attachment_ids`/旧
+  `images`、按有效位置保留最近 2 张、省略时清展示引用防回退重发、不改落库历史、512 token/张不变。
+- **资源队列界面**：`tests/test_resource_status_ui.py` 与 `panel/assets/ui/resource-status.js`（`ui.html#resourceStatusGroup`）；核对控制台「资源与并发」只读面板从 `/api/state.resources` 展示 `pools`/`leases`/`waiting`/`summary`/`config` 与 `parallel` 策略，默认折叠、展开/刷新取最新状态，不写配置、不申请/释放租约、不改权限/审批。容量仍只能用 `[tools]` 的 `resource_*` 键配置，没有容量配置 UI。
 
 ## golden 基线
 

@@ -11,6 +11,9 @@ import json
 
 from config import cfg_get
 from core.recommend import quant_bpp
+from core.trust_calibration import analyze_model, quant_factor
+from core.trust_calibration_log import calibration_log_from_env
+from core.trust_calibration_model import calibrate_score, calibration_from_env
 from tools_catalog import suggest_tool_tier
 
 TRUST_PRESETS_KEYS = ("t1", "t2", "t3", "t4")
@@ -121,21 +124,35 @@ def normalize_rounds(raw, default: int = DEFAULT_ROUNDS) -> int:
 
 def quant_capability(quant: str) -> float:
     """GGUF 量化档 → Q(bpw) 初判系数（设计 §6.2；待公开评测拟合）。"""
-    text = str(quant or "").lower()
-    for prefix, factor in (
-            ("iq2", 0.55), ("q2", 0.55), ("iq3", 0.80), ("q3", 0.80),
-            ("iq4", 1.00), ("q4", 1.00), ("q5", 1.03), ("q6", 1.06),
-            ("q8", 1.10), ("f16", 1.10), ("bf16", 1.10), ("fp16", 1.10)):
-        if prefix in text:
-            return factor
-    return 1.00
+    return quant_factor(quant)
 
 
-def recommend_from_params(params_b: float, quant: str, has_tools: bool = True) -> dict:
-    """P_total × Q(bpw) → 推荐信任档与默认最大轮次（两者互相独立可覆盖）。"""
+def _level_and_rounds(score: float) -> tuple[str, int]:
+    """初始得分分档；校准后仍复用同一组阈值，保证档位与轮次互相独立。"""
+    if score < 9:
+        return "t1", 12
+    if score < 30:
+        return "t2", 24
+    if score <= 150:
+        return "t3", 50
+    return "t4", 100
+
+
+def recommend_from_params(
+        params_b: float, quant: str, has_tools: bool = True, *,
+        meta: dict | None = None, family: str = "", rel: str = "",
+        calibration=None, calibration_log=None) -> dict:
+    """P_total × Q(bpw) → 推荐信任档与默认最大轮次（两者互相独立可覆盖）。
+
+    活跃参数/家族/模板/校准字段都是附加元数据。没有有效本地校准模型时，
+    原有档位、轮次、E 分数和 reasons 保持初判结果；只有拟合模型有效才按
+    校准后的得分重新分档。
+    """
     params = max(0.0, float(params_b or 0.0))
     q = quant_capability(quant)
     score = params * q
+    analysis = analyze_model(params, meta or {}, family=family, rel=rel,
+                             has_tools=has_tools)
     reasons: list[str] = []
     if not has_tools:
         level, rounds = "t1", 12
@@ -146,23 +163,53 @@ def recommend_from_params(params_b: float, quant: str, has_tools: bool = True) -
     else:
         reasons.append("模板支持工具调用")
         reasons.append("约 %.1fB" % params)
-        if score < 9:
-            level, rounds = "t1", 12
-        elif score < 30:
-            level, rounds = "t2", 24
-        elif score <= 150:
-            level, rounds = "t3", 50
-        else:
-            level, rounds = "t4", 100
+        level, rounds = _level_and_rounds(score)
     if params > 0:
         reasons.append("量化 %s ×%.2f" % (str(quant or "未知"), q))
         reasons.append("E≈%.1f" % score)
-    return {
+    cal = calibrate_score(score, analysis, calibration)
+    if not (has_tools and params > 0):
+        cal = {
+            **cal, "applied": False, "score": score, "basis": "initial",
+            "fallback": True,
+            "fallback_reason": "无工具支持或参数量未知，不应用校准",
+            "log_adjust": 0.0, "multiplier": 1.0,
+        }
+    calibrated = bool(cal.get("applied"))
+    used_score = float(cal.get("score") or score) if calibrated else score
+    if calibrated:
+        level, rounds = _level_and_rounds(used_score)
+        reasons.append(
+            "本地观测校准 %s：样本 %s，E %.1f→%.1f（×%.2f）"
+            % (str(cal.get("version") or "-"), cal.get("sample_count", 0),
+               score, used_score, float(cal.get("multiplier") or 1.0)))
+    rec = {
         "level": level, "label": TRUST_LABELS[level], "max_rounds": rounds,
         "params_b": round(params, 1), "quant": str(quant or ""),
         "quant_q": round(q, 2), "e_score": round(score, 1),
         "has_tools": bool(has_tools), "reasons": reasons,
+        "calibrated_e_score": round(used_score, 1),
+        "calibration_applied": calibrated,
+        "calibration_status": str(cal.get("status") or "none"),
+        "calibration_version": str(cal.get("version") or ""),
+        "calibration_basis": str(cal.get("basis") or "initial"),
+        "calibration": cal,
+        "active_params_b": analysis["active_params_b"],
+        "effective_params_b": analysis["effective_params_b"],
+        "active_ratio": analysis["active_ratio"],
+        "parameter_estimate": analysis["parameter_estimate"],
+        "family": analysis["family"],
+        "base_family": analysis["base_family"],
+        "template": analysis["template"],
+        "experts": analysis["experts"],
+        "experts_used": analysis["experts_used"],
     }
+    if calibration_log is not None:
+        try:
+            calibration_log.record(analysis, rec, str(cal.get("version") or ""))
+        except Exception:  # noqa: BLE001 - 日志失败不能影响推荐
+            pass
+    return rec
 
 
 def _limit(raw, default: int) -> int:
@@ -335,13 +382,29 @@ def apply_trust_update(payload: dict, values: dict, role: str, update: dict) -> 
     return touched
 
 
-def trust_judge(meta: dict, size_bytes: int, quant: str, family: str, rel: str) -> dict:
-    """按模型能力给自动判定：模板支持工具 + P_total × Q(bpw)。"""
-    has_tools = bool(meta.get("has_tools")) if meta else True
+_AUTO = object()
+
+
+def trust_judge(meta: dict, size_bytes: int, quant: str, family: str, rel: str,
+                *, calibration=_AUTO, calibration_log=_AUTO) -> dict:
+    """按模型能力给自动判定：模板支持工具 + P_total × Q(bpw)。
+
+    未传入 ``calibration`` / ``calibration_log`` 时只读取显式环境变量
+    ``TLH_TRUST_CALIBRATION_FILE`` / ``TLH_TRUST_CALIBRATION_LOG``；两者默认
+    未设置，因此旧调用与无本地数据的环境保持原推荐，不读写默认数据目录。
+    """
+    info = meta if isinstance(meta, dict) else {}
+    has_tools = bool(info.get("has_tools")) if info else True
     params = (size_bytes / (quant_bpp(quant) * 1e9)) if size_bytes else 0.0
-    rec = recommend_from_params(params, quant, has_tools=has_tools)
+    if calibration is _AUTO:
+        calibration = calibration_from_env()
+    if calibration_log is _AUTO:
+        calibration_log = calibration_log_from_env()
+    rec = recommend_from_params(
+        params, quant, has_tools=has_tools, meta=info, family=family, rel=rel,
+        calibration=calibration, calibration_log=calibration_log)
     return {
         **rec,
-        "experts": int(meta.get("experts") or 0),
-        "tools_tier": suggest_tool_tier(params, int(meta.get("experts") or 0)),
+        "experts": int(info.get("experts") or 0),
+        "tools_tier": suggest_tool_tier(params, int(info.get("experts") or 0)),
     }

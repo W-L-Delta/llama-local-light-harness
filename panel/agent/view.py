@@ -60,7 +60,8 @@ class SessionView:
     max_tokens: int
     tool_names: tuple[str, ...]      # 该档位下**可用**的工具
     all_tools: tuple[str, ...] = ()  # 目录里的全部工具（区分"未知工具"与"权限不足"）
-    trust_level: str = "t2"          # 卡上的信任等级，只用于给模型的提醒文案
+    trust_level: str = "t2"          # 卡上的信任等级（t1–t4/custom），用于提醒与并发档位
+    trust_base: str = ""             # custom 的基准档位；缺失/非法时并发按关闭处理
     trust_ask: str = "quota"         # 新策略按免询问次数；旧字段只保留签名兼容
     workspace_folder: str = ""       # 工作区本级目录（build_system 判断"有没有工作区"用它）
     tool_levels: Mapping[str, str] = field(default_factory=dict)  # 工具名 → 它需要的档位
@@ -180,6 +181,7 @@ def resolve(
         tool_names=names,
         all_tools=all_names,
         trust_level=str(card.get("trust") or "t2"),
+        trust_base=str(card.get("trust_base") or ""),
         trust_ask="quota",
         tool_levels={str(t.get("name")): str(t.get("level") or "off") for t in catalog if isinstance(t, dict) and t.get("name")},
         workspace_folder=str(workspace_folder or ""),

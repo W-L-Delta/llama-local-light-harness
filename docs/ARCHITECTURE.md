@@ -939,7 +939,10 @@ panel/cli.py        无头入口：python -m panel.cli --prompt "..."
   再回退卡 `ctx` / 估算 / 默认；`runtime.ctx_limit` 已优先 `actual_ctx`，账本记录 `n_ctx_source`。
   摘要目标长度仍沿用现有字符目标公式（不直接换成账本的 `summary_target_tokens`）。
 - **图片**：`ContextLedger` 规划只保留最近 2 张历史图片（`DEFAULT_KEEP_IMAGES=2`）；`prompt.assemble`
-  已把更早的图片历史裁成文字占位，不再全部发送。
+  已把更早的图片历史裁成文字占位，不再全部发送。`prompt._slim_old_images` 统一处理 `attachment_ids`
+  与旧 `images`（data URL），按有效图片位置保留最近 `keep` 张（默认 2）；被省略的消息同时清空对应
+  `images` 展示引用，避免 `to_api_message` 回退读取旧 images 重新发送；不改落库历史，每张 512 token
+  的估算不变。
 - **边界**：自动摘要触发仍是 `ctxUsed` + `sum_threshold` / `sum_keep`；旧摘要/压缩与所有图片
   token 估算未全面替换；账本随回合在内存中，不是跨会话持久统计（`meta.context` 只记该回合摘要）。
   账本另有窗口预检/图片规划接口，但 loop 当前已接的是每轮 usage、工具结果可见预算与 `meta.context`，
@@ -1064,16 +1067,16 @@ panel/cli.py        无头入口：python -m panel.cli --prompt "..."
 ### ResourceGovernor（`core/resource_governor.py` + `resource_runtime.py` + `agent/resource_wire.py`）
 
 - 工具池 `read`/`network`/`exec`/`heavy`/`background`/`storage` 默认容量 4/4/2/1/2/2；探测不到 RAM/可用内存过低时用保守 2/2/1/1/1/1；模型池按实例默认 1，MCP 池按 server 默认 1。支持排队、取消、超时、释放，`Lease` 记录 `waited_ms`。
-- `agent/resource_wire.py` 在 executor 执行前后申请/释放租约，只把真正的资源等待转成 `resource.queued` / `resource.granted`（以及 `tool.state=waiting_resource`），等待时长写入 `_resource_wait_ms`，不计入 `active_ms`；`GET /api/state.resources` 给出现状与 `config`（有效容量/预留/错误）。
+- `agent/resource_wire.py` 在 executor 执行前后申请/释放租约，只把真正的资源等待转成 `resource.queued` / `resource.granted`（以及 `tool.state=waiting_resource`），等待时长写入 `_resource_wait_ms`，不计入 `active_ms`；`GET /api/state.resources` 给出现状、`config`（有效容量/预留/错误）与 `parallel`（信任档/每工具/每来源并发上限与分类，来自 `tool_parallel.parallel_policy_snapshot`）。控制台「资源与并发」折叠区（`panel/assets/ui/resource-status.js`、`ui.html#resourceStatusGroup`）只读渲染资源池、租约、等待队列与并发策略，展开或点「刷新」读取 `/api/state`；不写配置、不申请/释放租约、不改权限/审批。
 - `background_jobs` 的 `_run` 线程用 `resource_runtime.background_lease` 持有 `background` 池租约，完成/停止/超时/异常退出时释放；`scheduler_exec.run_scheduled_command` 执行定时命令期间同样持有该租约，执行失败或租约等待超时都释放。排队中的后台 job 可被 stop 取消，已运行的任务不会被自动杀掉腾资源。
 - `download_file` 通过 `storage` 池申请 disk/RAM 字节租约；组件安装的下载与解压阶段也分别申请（大小取索引声明值，无信息时按上限回退，解压阶段用 4 倍/64MiB 保守估算）。`resource_runtime.acquire_tool` 支持可选 `ram_bytes/vram_bytes/disk_bytes`；字节排队等待由 `resource_wire` 并入 `_resource_wait_ms`。
-- 可选配置键在 `[tools]`：`resource_read_pool` / `resource_network_pool` / `resource_exec_pool` / `resource_heavy_pool` / `resource_background_pool` / `resource_storage_pool` / `resource_model_pool` / `resource_mcp_pool` 与 `resource_ram_reserve_mb` / `resource_vram_reserve_mb` / `resource_disk_reserve_mb`；非法值回退默认并在状态里记录，0 容量表示该池 fail-closed。没有容量配置 UI。
+- 可选配置键在 `[tools]`：`resource_read_pool` / `resource_network_pool` / `resource_exec_pool` / `resource_heavy_pool` / `resource_background_pool` / `resource_storage_pool` / `resource_model_pool` / `resource_mcp_pool` 与 `resource_ram_reserve_mb` / `resource_vram_reserve_mb` / `resource_disk_reserve_mb`；非法值回退默认并在状态里记录，0 容量表示该池 fail-closed。没有容量配置 UI（「资源与并发」面板只是只读状态/队列与并发策略展示）。
 - **边界**：模型加载/重载、Office 导出、大归档工具等尚未逐项接字节准入；后台任务资源租约不覆盖命令结束后仅保留日志的阶段。
 
 ### 组件、配置 schema 与凭据
 
 - **组件**：`core/component*.py`（模型/索引/拉取/归档/状态/存储/锁/维护/链接）实现 `archive`（zip/tar）与 `link-only` 的下载校验、解压、active/previous 原子切换、回滚、清理、pin；`panel/components.index.json` 已收录 llama.cpp b13893 的 win-x64-cpu / win-x64-vulkan / linux-x64-cpu（真实 SHA-256/大小/官方 URL）；TLH 自身与 MCP server 的组件索引条目尚未补齐。API 在 `panel/api/post_p0_assets.py` 的 `/api/components/*`，UI 在设置「文件选取」的组件区（`web/assets/chat/components-download.js`）。`container` / `node-package` / `python-package` 不执行运行时安装/容器，仅解压预打包归档；无签名验证（仅 SHA-256）、无断点续传/后台进度/取消 UI。TLH 自更新另有 `core/update_assistant*.py`：暂存到组件版本目录，由外部助手 `scripts/apply-tlh-update.py`（另有 `.ps1`/`.sh`）在完全退出后按计划替换/备份/健康检查/回滚/重启；未接 API/UI，真实 TLH 退出场景未验收。
-- **配置 schema**：`core/config_schema.py::CARD_SCHEMA_VERSION=2`；卡段 `schema_version` 缺省/非法按 1；`POST /api/models/new` 新建卡时直接写入 `schema_version=2`；迁移旧 `conservative`/`standard`/`lenient` → `t1`/`t2`/`t3`，旧 `custom` 的 `limit_*` → `trust_overrides`，`trust_ask` 清空。模型卡状态带 `schema_version` / `needs_migration` / `compatible`；`POST /api/config/migrate` 默认 dry-run，`apply=true` 才备份后写入（`panel/api/post_sys.py`）。没有自动迁移 UI 或全量 UI 提示。
+- **配置 schema**：`core/config_schema.py::CARD_SCHEMA_VERSION=2`；卡段 `schema_version` 缺省/非法按 1；`POST /api/models/new` 新建卡时直接写入 `schema_version=2`；迁移旧 `conservative`/`standard`/`lenient` → `t1`/`t2`/`t3`，旧 `custom` 的 `limit_*` → `trust_overrides`，`trust_ask` 清空。模型卡状态带 `schema_version` / `needs_migration` / `compatible`；`POST /api/config/migrate` 默认只读预检，`apply=true` 才备份核验后写入（`panel/api/post_sys.py`）；控制台已有迁移卡片与旧 schema 页面提示，但不会自动迁移（P1 扩展见下节）。
 - **凭据**：`core/secrets_store.py` 写 `panel/data/secrets.json`：Windows DPAPI、POSIX `0600`；`/api/secrets/list|set|delete`（`panel/api/post_secrets.py`）只回名称/后端/时间，不回显值；`core/source_runtime.py` 把 SecretStore 查询函数注入 MCP runtime。
 
 ### 测试（定向，本轮未跑全量）
@@ -1083,3 +1086,85 @@ panel/cli.py        无头入口：python -m panel.cli --prompt "..."
 - 编排/资源：`test_agent_orchestration_wiring.py`、`test_orchestration_state.py`、`test_console_orchestration_ui.py`、`test_resource_governor.py`、`test_resource_runtime.py`、`test_resource_integration.py`、`test_resource_config.py`、`test_resource_bytes.py`、`test_resource_background_scheduler.py`。
 - 动态来源：`test_custom_tools_store.py`、`test_custom_tools_schema.py`、`test_custom_tools_exec.py`、`test_dynamic_sources.py`、`test_dynamic_ctl.py`、`test_dynamic_exec.py`、`test_mcp_*.py`、`test_tool_relations.py`。
 - 组件/配置/凭据：`test_components*.py`、`test_component_index_default.py`、`test_update_assistant.py`、`test_update_assistant_plan.py`、`test_config_schema.py`、`test_config_migrate_api.py`、`test_secrets_store.py`、`test_secrets_api.py`。
+
+## 2027-01-02：P1 第二批（工具元数据 / 结果信封 / 信任矩阵 / 配置迁移 / 并发 / 校准 / 图片）
+
+### 工具元数据与结果信封
+
+- `panel/core/tool_metadata.py` 为内置工具提供声明层；`tools_catalog.catalog()` 每工具新增平铺字段
+  `timeout_ms`、`output_limit`、`dependencies`、`dependency_probes`、`vision_gate`、`snapshot`、
+  `mutating`。`timeout_ms`/`output_limit` 只是声明，**不新增运行时强制中断或改写既有裁剪**；
+  `mutating` 只用于结果信封的 `changed` 推断，不参与授权。`CATALOG_VERSION` 已包含这些元数据字段，
+  因此元数据变化也会改变 `toolsSig`（不进文字工具差异提醒）。
+- `panel/core/tool_deps.py` + `panel/tools_devread.py`：`env_info` 探测浏览器（Chrome/Edge/Firefox）、
+  可选命令（pandoc/libreoffice/soffice/pdftoppm/pdftotext）、可选模块（docx/openpyxl/pptx/PIL）、
+  截图/剪贴板后端与各工具就绪状态（`ready/partial/missing/unsupported`）；只查 PATH/固定路径/
+  `find_spec`/固定环境，不启动浏览器、不安装、不联网，单项降级，按工作区缓存 60s。就绪状态不替代
+  运行期错误。
+- `panel/core/tool_envelope.py` 由 `panel/tools.py`（handler 后）与 `panel/agent/executor.py`
+  （归档/裁剪后）统一补 `changed`/`effect_hash`/`meta`；旧字符串结果与旧字段兼容。只读
+  `changed=False`；写工具用执行前后目标指纹（文件 size/mtime/≤1MB 内容摘要、目录最多 500 项摘要），
+  无可靠证据 `changed=None`；失败 `changed=False`、`meta.status=error`，若观察到前后差异另记
+  `meta.observed_change=True`。`meta` 含 `tool/kind/status/elapsed_ms/truncated/changed_source`，
+  旧别名带 `canonical_tool`，Executor 追加 `archive_ref`；`ToolOutcome` 携带同一组字段供循环守卫。
+
+### 信任矩阵与配置迁移
+
+- **信任矩阵**：`panel/assets/ui/trust-matrix-core.js` / `trust-matrix.js`，`ui.html#trustMatrixSection`
+  （模型卡 harness 功能内）；从 `/api/state` 的 `tools`、`trustPresets` 与当前卡字段构建，按来源/用途包/
+  搜索/当前卡有效面筛选，逐工具显示权限、审批、T1–T4 限额与当前卡值（含草稿/自定义覆盖）。风险提示
+  常量为 `TMC_WIDE_LIMIT=30`、`TMC_OPEN_LIMIT=200`、`TMC_WIDE_MIN=5`：高风险工具任一档 ≥30 标
+  「明显放宽」；单工具 ≥200/负数或全部高风险工具 ≥30 标「全放开」；未全放开但至少 5 个高风险工具
+  ≥30 标「大范围放宽」。矩阵只读；重置/导入只改 `trustDraft`，保存仍走原信任保存路径。
+- **配置迁移**：`panel/core/config_migration.py` / `config_migration_plan.py`（纯函数预检/迁移）、
+  `panel/api/post_config_migrate.py`（辅助）与 `post_sys.py::/api/config/migrate`、控制台
+  `panel/assets/ui/migration-core.js` / `migration.js`（`ui.html#migrationCard`）。默认只读预检，返回
+  `plan/sections/cards/tools/warnings/backup` 等，逐字段 diff、工具引用别名/稳定 ID、工具面变化、
+  schema 版本与备份信息；页面加载仅从 `/api/state` 检测旧 schema 并提示，不自动 POST/迁移。
+- 迁移规则：旧 `grep`/`search_codebase` → `search_text`；`custom_*`/`mcp__*` 稳定 ID 保留；旧卡显式转
+  五维固定走 TLH `custom` 面，不把外部工具静默注入标准/办公/代码面；未知/缺失引用保留为
+  `unresolved` warning；未来版本/坏类型/非法值不自动改写并给 warning。`apply=true` 时由路由注入备份：
+  `backup_fn` 备份配置，`backup_check_fn` 用原始字节核验备份，成功后写入，`verify_fn` 调用
+  `config_migration.verify_after` 检查字段落盘、schema 达标、幂等、未计划字段与密钥引用不变；失败返回
+  错误且不写半截配置。不会自动迁移或自动重启。
+
+### 并发策略
+
+- `panel/core/tool_parallel.py` 新增信任档并发：T1/T2 上限 0（走原串行路径）、T3 上限 2、T4 上限 4、
+  `custom` 跟随 `trust_base`（缺失/非法按 0）；旧夹具中的非 T 档值保留兼容。只允许 TLH 来源、
+  ResourceGovernor 分类 `read`/`network` 且声明 `parallel-read`/`parallel-safe` 的只读工具进入并发；
+  MCP/自定义/写/重型/执行串行（Executor 资源池照常限流）。批次内另有每工具（read 2、write/heavy 1）与
+  每来源（TLH 上限、MCP/custom 1）信号量。
+- `panel/agent/loop_parallel.py` 只对**连续自动只读段**并发：混合批次中连续只读段并发，其余（写/重型/
+  待审批等）按原顺序逐个处理；待审批调用逐个排队，等待审批期间不占工具租约；结果/历史/事件按原顺序
+  结算，取消/异常补终止回执。**不支持任意非连续混合并发**。Executor 的 ResourceGovernor 只做资源限流，
+  不改变此批次边界。
+
+### 信任校准
+
+- `panel/core/trust_calibration.py`（分析/特征/回退）、`trust_calibration_model.py`（离线岭回归拟合、
+  更新、校验、应用）、`trust_calibration_log.py`（可选脱敏本地日志）接入 `trust.py`。初判
+  `E0 = P_total × Q(bpw)` 与 T1–T4 对应 12/24/50/100 轮次、既有 `level/max_rounds/reasons/e_score`
+  保持兼容；MoE 用专家/激活专家元数据估算活跃参数量，缺失时保守回退总参数并标 `fallback`；结果含
+  家族/模板能力信号与 `calibrated_e_score`/`calibration_applied`/`calibration_status`/
+  `calibration_version`/`calibration_basis`/`calibration` 等元数据。无模型/样本不足/坏数据时保持初判。
+- 仅在显式环境变量下加载模型/写日志：`TLH_TRUST_CALIBRATION_FILE`、
+  `TLH_TRUST_CALIBRATION_LOG`、`TLH_TRUST_CALIBRATION_LOG_MAX`（默认 200，1..1000）。仓库不附带公开
+  benchmark 数据，默认不拟合、没有已存在的实测拟合模型；离线拟合需要调用方提供本地观测，默认日志
+  不开启。
+
+### 图片上下文小修
+
+`panel/agent/prompt.py::_slim_old_images` 统一处理 `attachment_ids` 与旧 `images`（data URL），按有效
+图片位置保留最近 `keep` 张（默认 2，`KEEP_RECENT_IMAGES`）；被省略的消息同时清空其 `images` 展示引用
+（新格式消息保留 `attachment_ids` 中未省略项、`images=[]`），防止 `to_api_message` 在 `attachment_ids`
+被清空后回退读取旧 `images` 把已省略图片重新发送。只影响本次请求的克隆副本，不改落库历史；每张 512
+token 的估算不变。
+
+### 测试（P1 定向）
+
+- 元数据/信封：`tests/test_tool_metadata.py`、`test_tool_deps_env.py`、`test_tool_result_envelope.py`。
+- 信任矩阵/迁移：`tests/test_trust_matrix_ui.py`、`test_config_migration_p1.py`、`test_migration_ui.py`、
+  `tests/js/trust_matrix_core.test.cjs`、`tests/js/trust_matrix_ui.test.cjs`、`tests/js/migration_core.test.cjs`、
+  `tests/js/migration_ui.test.cjs`。
+- 并发/校准/图片：`tests/test_parallel_tiers.py`、`test_trust_calibration.py`、`test_agent_prompt.py`。

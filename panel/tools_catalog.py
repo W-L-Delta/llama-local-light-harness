@@ -18,6 +18,7 @@ from core.platform import IS_WIN
 from core.tool_parallel import catalog_parallel_attr
 from core.tool_relations import exclusive_group_of, overlaps_for
 from core.tool_surface import SOURCE_TLH
+from core import tool_metadata
 from tools_catalog_extra import EXTRA_DESC_EN, EXTRA_TOOL_KINDS, EXTRA_TOOLS
 from tools_catalog_new import (NEW_DESC_EN, NEW_TOOL_KINDS, NEW_TOOLS,
                                TOOL_TAGS)
@@ -575,6 +576,7 @@ def catalog(level: str) -> list[dict]:
         "parameters": t["params"],
         "meta": bool(t.get("meta")),
         "enabled": _tool_available(t) and level_of(t["level"]) <= cur,
+        **tool_metadata.catalog_fields(t["name"]),
     } for t in TOOLS]
 
 
@@ -588,6 +590,7 @@ def _catalog_version() -> str:
             "parallel": catalog_parallel_attr(t["name"]),
             "exclusive_group": exclusive_group_of(t["name"]),
             "overlaps": overlaps_for(t["name"]),
+            "metadata": tool_metadata.catalog_fields(t["name"]),
         })
     raw = json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]

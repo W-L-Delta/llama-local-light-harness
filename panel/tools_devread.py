@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
 """只读开发辅助工具：环境探测 / diff 预览 / 代码库词法搜索。
 
-- env_info：固定白名单工具链探测（shutil.which + ``<tool> --version``），60 秒内存缓存；
-  单个工具缺失/超时/失败只影响自己那一行，不让整次调用失败。
+- env_info：固定白名单工具链探测（shutil.which + ``<tool> --version``），并追加浏览器、
+  Office/PDF 可选依赖、截图/剪贴板后端与各工具就绪状态（见 core.tool_deps）；60 秒内存
+  缓存；单个工具缺失/超时/失败只影响自己那一行，不让整次调用失败。
 - diff_view：path+patch 时用 core.patch.apply_unified 在内存应用（不写盘），再输出
   unified diff；path+other（或 a/b）直接比较两个文件；文件缺失且是纯新增补丁时可按
   空旧文本预览新建结果。
@@ -29,6 +30,7 @@ from pathlib import Path
 from core.patch import PatchError, apply_unified, is_create_patch
 from core.paths import inside
 from core.sandbox.contract import SANDBOX_TMP_PREFIX
+from core import tool_deps
 from tools_catalog import CREATE_NO_WINDOW, MAX_READ_BYTES
 from tools_common import _err
 from tools_fs import _resolve
@@ -162,6 +164,7 @@ def _collect_env_info(workspace: str) -> str:
     if missing:
         lines.append("未找到: " + ", ".join(missing))
     lines.append(f"（探测结果缓存 {int(ENV_INFO_TTL)} 秒）")
+    lines.append(tool_deps.render_sections(tool_deps.collect_report()))
     return "\n".join(lines)
 
 
