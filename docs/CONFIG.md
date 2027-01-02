@@ -695,6 +695,12 @@ python panel\app.py --port 8091
   `tlh` v0.3.1 的 `win-x64`、`linux-x64`（真实 GitHub 资产大小/SHA-256，`restart` 元数据说明
   `restart` 元数据标记 `entry` 仅作安装/布局校验（Windows 包为 `setup.ps1`）、不是隐式启动器；实际启动器优先已有 `chat-app/tlh.exe`（Windows）或 `scripts/open-tlh.sh`（Linux））。组件安装根目录默认 `<TLH 安装根>/components`（`TLH_COMPONENTS_DIR` 可覆盖）。
   容器安装与真实 python MCP 条目仍未加入。
+- **镜像与回退**：默认索引为 GitHub 资产（llama.cpp 三变体、`tlh` win/linux）配置
+  `https://gh-proxy.com/`、`https://gh-proxy.org/` 两个加速镜像，为 `mcp.filesystem` 主包与
+  12 个依赖配置 `https://registry.npmmirror.com/`；`url` 仍保留官方源，`mirrors` 存同文件镜像 URL，
+  复用同一 size/SHA-256/SRI。下载按 `url → mirrors` 顺序尝试：连接/下载失败或大小/SHA-256 不匹配都会
+  继续尝试下一个源，每个候选都必须通过校验才写入内容寻址缓存并记录实际来源 URL；全部失败时列出各来源
+  原因。镜像仍是第三方服务，完整性由固定哈希兜底。
 - **安装/状态**：`archive`（zip/tar，含 `tar.gz`）、`link-only`、`node-package`、`python-package`。
   `node-package` / `python-package` 做**隔离安装**：主包/依赖下载到内容寻址 blob 并校验 SHA-256 与可选
   SRI，安全解压到该组件版本目录自己的 `node_modules`/`site-packages`，校验包 name/version；不执行

@@ -329,6 +329,23 @@ class OperationTests(ComponentCase):
         self.assertTrue((self.root / "cache" / "blobs" / sha256_bytes(
             archive.read_bytes())).is_file())
 
+    def test_mirror_fallback_after_checksum_mismatch(self):
+        archive = self.zip_archive("v1.zip", b"MZ v1")
+        bad = self.zip_archive("bad.zip", b"MZ bad")
+        index, fetch_map = self.build({"1.0.0": archive})
+        spec = index["components"][0]["versions"][0]["variants"][WIN]
+        primary = spec["url"]
+        mirror = "https://mirror.invalid/v1.zip"
+        spec["mirrors"] = [mirror]
+        fetch_map[primary] = bad
+        fetch_map[mirror] = archive
+        mgr, fetch = self.manager(index, fetch_map)
+        result = mgr.install(ID, "1.0.0", WIN)
+        self.assertTrue(result.installed)
+        self.assertEqual(result.source["url"], mirror)
+        self.assertEqual(fetch.calls, [primary, mirror])
+        self.assertCleanTemps()
+
     def test_variant_mismatch_and_requires(self):
         archive = self.zip_archive("v1.zip", b"MZ v1")
         linux_index, linux_map = self.build({"1.0.0": archive}, variant_name=LINUX)

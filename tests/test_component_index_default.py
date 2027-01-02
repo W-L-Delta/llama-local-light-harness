@@ -28,6 +28,22 @@ class DefaultComponentIndexCase(unittest.TestCase):
         self.assertEqual(linux.strip_components, 1)
         self.assertEqual(linux.entry, "llama-server")
 
+    def test_default_index_has_china_mirrors(self):
+        idx = ComponentIndex.from_file(INDEX)
+        for cid in ("llama.cpp", "tlh"):
+            for version in idx.component(cid).versions.values():
+                for variant in version.variants.values():
+                    self.assertEqual(len(variant.mirrors), 2)
+                    self.assertEqual(variant.mirrors[0], "https://gh-proxy.com/" + variant.url)
+                    self.assertEqual(variant.mirrors[1], "https://gh-proxy.org/" + variant.url)
+        mcp = idx.variant("mcp.filesystem", "3.0.0", "any-any-node24")
+        self.assertEqual(mcp.mirrors,
+                         ("https://registry.npmmirror.com/" + mcp.url[len("https://registry.npmjs.org/"):],))
+        for dep in mcp.dependencies:
+            self.assertEqual(len(dep.mirrors), 1)
+            self.assertEqual(dep.mirrors[0], "https://registry.npmmirror.com/" +
+                             dep.url[len("https://registry.npmjs.org/"):])
+
 
 if __name__ == "__main__":
     unittest.main()
