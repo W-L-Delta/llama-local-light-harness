@@ -6,12 +6,31 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from pathlib import Path
 
 from core.office_pdf import PdfStream, _Parser, open_pdf
 from core.office_util import fail, parse_range
 
 _DIGITS = b"+-.0123456789"
+_CJK_COMPAT_RANGES = (
+    (0x2E80, 0x2EFF),    # CJK Radicals Supplement
+    (0x2F00, 0x2FDF),    # Kangxi Radicals
+    (0xF900, 0xFAFF),    # CJK Compatibility Ideographs
+    (0x2F800, 0x2FA1F),  # CJK Compatibility Ideographs Supplement
+)
+
+
+def _normalize_cjk_compat(text: str) -> str:
+    """把字体 ToUnicode 中的部首/兼容汉字规范化成统一汉字（如 ⽂ → 文）。"""
+    chars = []
+    for ch in text:
+        code = ord(ch)
+        if any(start <= code <= end for start, end in _CJK_COMPAT_RANGES):
+            chars.append(unicodedata.normalize("NFKC", ch))
+        else:
+            chars.append(ch)
+    return "".join(chars)
 
 
 class FontDecoder:
@@ -283,7 +302,7 @@ def _page_text(doc, page: dict, font_cache: dict) -> str:
         resources = {}
     out: list[str] = []
     _extract_stream(doc, b"\n".join(chunks), resources, font_cache, out)
-    text = "".join(out).replace("\r\n", "\n").replace("\r", "\n")
+    text = _normalize_cjk_compat("".join(out)).replace("\r\n", "\n").replace("\r", "\n")
     text = re.sub(r"[ \t]+\n", "\n", text)
     text = re.sub(r"[ \t]{2,}", " ", text)
     text = re.sub(r"\n{3,}", "\n\n", text)

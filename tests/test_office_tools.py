@@ -305,6 +305,11 @@ class ExportPdfTest(OfficeCase):
         self.bad(self.call(tp._tool_export_pdf, {"source": "a.md", "path": "a.md"}), ".pdf")
         self.bad(self.call(tp._tool_export_pdf, {"source": "a.md", "path": "missing/a.txt"}), ".pdf")
 
+    def test_pdf_cjk_compatibility_ideographs_normalized(self):
+        from core import office_pdf_read
+        self.assertEqual(office_pdf_read._normalize_cjk_compat("正⽂ hello 中⽂"),
+                         "正文 hello 中文")
+
     @unittest.skipUnless(tp._find_edge(), "当前环境没有 Edge/Chromium")
     def test_edge_markdown_and_docx_export(self):
         source = self.seed("doc.md", "# 标题\n\n正文 hello 中文\n".encode("utf-8"))
