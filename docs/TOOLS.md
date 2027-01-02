@@ -357,9 +357,10 @@ T1–T4 免询问次数均为 0，且都不计入 54 个能力工具的档位计
   需要审批的调用凭一次性票据放行，Executor 的 `quota_automatic` 路径处理免询问计数。
   MCP 工具 T1–T4 免询问默认 0、`meta=false`（不会自动成为 meta 工具）；每个 server 并发上限默认 1。
 - **能力与边界**：默认不发 `sampling` / `roots` / `elicitation`（server→client 请求默认拒绝）；
-  空闲退出只清 TLH 启动的本地 stdio 进程树/管道/temp（活跃调用不被杀，下次按需重启）；仍不支持
-  Streamable HTTP 的独立 GET 服务端监听、断线自动重连/`Last-Event-ID`、服务端回调与显式 DELETE
-  终止会话（旧版 HTTP+SSE 的 GET endpoint 流程已支持）。凭据由 `SecretStore` 查询函数临时注入
+  空闲退出只清 TLH 启动的本地 stdio 进程树/管道/temp（活跃调用不被杀，下次按需重启）；`http` 带会话 ID
+  时在 `close()` 尽力发送 HTTP DELETE 显式终止会话（405/非 2xx/网络失败忽略，不阻断本地清理）。
+  仍不支持 Streamable HTTP 的独立 GET 服务端监听、断线自动重连/`Last-Event-ID` 与服务端回调
+  （旧版 HTTP+SSE 的 GET endpoint 流程已支持）。凭据由 `SecretStore` 查询函数临时注入
   （见 `docs/CONFIG.md`）。MCP `tool_overrides` 另支持 `exclusive_group`/`overlaps`；冲突/无效引用会被
   过滤并在目录记录 `relation_errors` 暴露，不做运行时互斥调用拦截（见「工具关系」）。
 - **管理 API**：`/api/mcp/list|get|add|update|set-enabled|remove|discover|rediscover|profile-status|profile-support`；
