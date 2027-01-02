@@ -39,6 +39,7 @@ from core.mcp_protocol import (CLIENT_INFO, MAX_LIST_PAGES, MAX_RESPONSE_BYTES,
 from core.mcp_refs import redact_text
 from core.mcp_sse import SseParser, StreamPump
 from core.mcp_sse_client import LegacySseMixin
+from core.mcp_http_events import StreamableEventMixin
 
 
 def _resolve_addrs(host: str, port: int) -> list[str]:
@@ -56,7 +57,7 @@ def _resolve_addrs(host: str, port: int) -> list[str]:
     return addrs
 
 
-class HttpMcpClient(LegacySseMixin):
+class HttpMcpClient(StreamableEventMixin, LegacySseMixin):
     """MCP 远端 HTTP JSON-RPC 与 SSE 传输客户端。"""
 
     TERMINATE_TIMEOUT = 2.0
@@ -64,7 +65,9 @@ class HttpMcpClient(LegacySseMixin):
     def __init__(self, config: Mapping[str, Any], *,
                  environ: Mapping[str, str] | None = None,
                  secret_lookup: Callable[[str], str | None] | None = None,
-                 max_response_bytes: int = MAX_RESPONSE_BYTES):
+                 max_response_bytes: int = MAX_RESPONSE_BYTES,
+                 server_request_handler: Callable[[str, Mapping[str, Any]], Any] | None = None,
+                 client_capabilities: Mapping[str, Any] | None = None):
         self._config = dict(config)
         self._server = str(config.get("id") or "mcp")
         self._transport = str(config.get("transport") or "http").strip().lower()
@@ -97,6 +100,7 @@ class HttpMcpClient(LegacySseMixin):
         self._legacy_stop: threading.Event | None = None
         self._legacy_error: Exception | None = None
         self.ignored_server_messages = 0
+        self._init_event_state(server_request_handler, client_capabilities)
 
     @property
     def mode(self) -> str:
@@ -135,7 +139,8 @@ class HttpMcpClient(LegacySseMixin):
                     self._open_legacy_locked(timeout=timeout, cancel=cancel)
                 result = self._rpc_locked(
                     "initialize",
-                    {"protocolVersion": PROTOCOL_VERSION, "capabilities": {},
+                    {"protocolVersion": PROTOCOL_VERSION,
+                     "capabilities": dict(self._client_capabilities),
                      "clientInfo": dict(CLIENT_INFO)},
                     timeout=timeout, cancel=cancel)
                 if not isinstance(result, Mapping):
@@ -147,6 +152,8 @@ class HttpMcpClient(LegacySseMixin):
                     "notifications/initialized", timeout=timeout, cancel=cancel)
                 self._initialized = True
                 self._init_result = dict(result)
+                if self._transport == "http":
+                    self._start_event_stream_locked()
                 return copy.deepcopy(self._init_result)
             except Exception:
                 if self._transport == "sse":
@@ -194,6 +201,7 @@ class HttpMcpClient(LegacySseMixin):
                 timeout=timeout, cancel=cancel)
 
     def close(self) -> None:
+        self._stop_event_stream()
         with self._op_lock:
             if self._transport == "sse":
                 self._close_legacy_locked()
@@ -203,6 +211,7 @@ class HttpMcpClient(LegacySseMixin):
             self._init_result = None
             self._session_id = ""
             self._protocol_version = ""
+            self._event_stream = None
 
     def _delete_session_locked(self) -> None:
         """Streamable HTTP 终止会话：尽力发送一次 DELETE，任何失败都不抛出。"""
