@@ -31,6 +31,7 @@ from core.bench import load_bench, save_bench  # noqa: F401  re-export：app/ops
 from core.drafthead import normalize_draft_type
 from core.engram import budget as engram_budget
 from core.extra_args import apply_guard
+from core import lora_budget
 from core.gguf import gguf_meta
 from core.helpers import as_bool
 from core.panelhwinfo import (gpu_info, gpu_process_mem, memory_channels, memory_info,
@@ -218,6 +219,8 @@ def tuning_reference(role: str = "") -> dict:
     info = build_models(values).get(role) or {}
     meta = gguf_meta(info.get("path") or "")
     cur = card_settings(values, role)
+    lora = lora_budget.role_budget(values, role)
+    lora_mb = float(lora["total_mb"])
     hw = hardware_snapshot(exclude_role=role)
     layers = layer_count(meta)
     experts = int(meta.get("experts") or 0)
@@ -246,7 +249,7 @@ def tuning_reference(role: str = "") -> dict:
     draft_mb = mtp_mb(info, meta, as_int(info.get("ctx"), 0))
     moe_cache_mib = max(0, as_int(info.get("moe_cache_mib"), 0))
     peak_mb = (weights_budget_mb * share + kv_mb * share + buffer_mb + mmproj_mb
-               + split["gpu_mb"] + draft_mb + moe_cache_mib)
+               + split["gpu_mb"] + draft_mb + moe_cache_mib + lora_mb)
     total = int(hw.get("vram_total_mb") or 0)
     used = int(hw.get("vram_used_mb") or 0)
     used_pct = (used / total * 100.0) if total > 0 else 0.0
@@ -275,7 +278,7 @@ def tuning_reference(role: str = "") -> dict:
         ctk=ctk, ctv=ctv, cur=cur, experts=experts,
         has_cpu_moe=has_cpu_moe, parallel=parallel, bench=bench, split=split,
     )
-    return {
+    result = {
         "role": role,
         "label": info.get("label") or role,
         "facts": {
@@ -317,6 +320,7 @@ def tuning_reference(role: str = "") -> dict:
         },
         "items": items,
     }
+    return lora_budget.attach_reference(result, lora)
 
 
 def _rec_context(payload: dict, values: dict) -> tuple:
@@ -412,15 +416,17 @@ def recommend_card(payload: dict) -> dict:
     """根据硬件 + 问卷，给这张卡一套建议值（只算不写）。"""
     values = parse_conf()
     role, info, meta, cur, quant = _rec_context(payload, values)
+    lora = lora_budget.role_budget(values, role)
+    lora_mb = float(lora["total_mb"])
     (purposes, purpose, profile, quality, ctx_per, sessions, offload_ok,
      want_vision, want_web, notes, ctx, ctk, ctv) = _rec_answers(
         payload.get("answers") or {}, meta)
     ram_reserve_gb = _rec_ram_reserve(payload.get("answers") or {})
     hw = hardware_snapshot(exclude_role=role)
     if hw["vram_total_mb"] <= 0:
-        return _rec_no_gpu_result(role, info, cur, purposes, quality, ctx_per,
-                                  sessions, offload_ok, want_vision, want_web, hw, meta,
-                                  ram_reserve_gb)
+        return lora_budget.attach_recommend(_rec_no_gpu_result(
+            role, info, cur, purposes, quality, ctx_per, sessions, offload_ok,
+            want_vision, want_web, hw, meta, ram_reserve_gb), lora)
     avail = hw["vram_free_mb"]
     layers = layer_count(meta)
     experts = int(meta.get("experts") or 0)
@@ -457,14 +463,14 @@ def recommend_card(payload: dict) -> dict:
             return gpu_need_mb(weights_mb, kv_mb, layers, layers,
                                buffer_mb=compute_buffer_mb(ctx, meta), mmproj_mb=mmproj_mb,
                                extra_gpu_mb=engram_gpu_mb, draft_mb=draft_mb,
-                               moe_cache_mib=moe_cache_mib) <= avail
+                               moe_cache_mib=moe_cache_mib, lora_mb=lora_mb) <= avail
         if not _fits_full_gpu("q8_0", "q8_0") and _fits_full_gpu("q4_0", "q4_0"):
             ctk, ctv = "q4_0", "q4_0"
             notes.append("q8_0/q8_0 全上卡装不下请求的上下文，自动改用 q4_0/q4_0（更省显存）")
     ctx, ctx_per, kv_total, ngl, nmoe, peak = _rec_offload(
         meta, weights_mb, layers, experts, avail, ctx, ctx_per, sessions,
         offload_ok, mmproj_mb, engram_gpu_mb, draft_mb, notes, ctk, ctv,
-        moe_cache_mib=moe_cache_mib)
+        moe_cache_mib=moe_cache_mib, lora_mb=lora_mb)
     if ctx_train_native and ctx_per > ctx_train_native:
         notes.append(
             f"每会话上下文 {ctx_per} 超过模型原生上下文 {ctx_train_native}，"
@@ -502,7 +508,7 @@ def recommend_card(payload: dict) -> dict:
     if experts > 1 and hw.get("ram_total_gb"):
         moe_ram = moe_ram_budget(weights_mb, share, hw.get("ram_total_gb"),
                                  ram_used_gb=hw.get("ram_used_gb"),
-                                 system_room_gb=ram_reserve_gb)
+                                 system_room_gb=ram_reserve_gb, lora_mb=lora_mb)
         if moe_ram["ram_total_mb"] and moe_ram["ram_spill_mb"] > 0:
             notes.append(
                 "CPU 侧专家约 %.1f GB，超出内存余量（总内存 − 当前占用 − %g GB 操作者预留）约 %.1f GB："
@@ -557,9 +563,10 @@ def recommend_card(payload: dict) -> dict:
                          moe_cache_mib=moe_cache_mib,
                          buffer_mb=base_buffer_mb * (int(proposed_ubatch) / 512.0
                                                      if proposed_ubatch else 1.0),
-                         kv_share=min(1.0, ngl / layers) if layers else 1.0)
+                         kv_share=min(1.0, ngl / layers) if layers else 1.0,
+                         lora_mb=lora_mb)
     budget.update(moe_ram)
-    return {
+    return lora_budget.attach_recommend({
         "role": role,
         "label": info.get("label") or role,
         "answers": {"purposes": purposes, "quality": quality, "ctx_per": ctx_per,
@@ -577,7 +584,7 @@ def recommend_card(payload: dict) -> dict:
         "parts": {k: round(v) for k, v in parts.items()},
         "reasons": reasons,
         "notes": notes,
-    }
+    }, lora)
 
 
 from core.tuning_apply import apply_recommend  # noqa: F401  re-export 保持旧导入点

@@ -151,14 +151,14 @@ def gpu_share(ngl: int, layers: int, *, nmoe: int = 0, experts: int = 0) -> floa
 
 def moe_ram_budget(weights_mb: float, share: float, ram_total_gb: float | None,
                    *, ram_used_gb: float | None = None,
-                   system_room_gb: float = 3.0) -> dict:
+                   system_room_gb: float = 3.0, lora_mb: float = 0.0) -> dict:
     """内存侧估算：CPU 专家填 RAM，超过可用量就是 SSD 页缓存。
 
     可用量 = 总内存 − 当前已占用 − 预留量；预留量不复刻 Strata 的 10 GiB，
     由推荐询问页的操作者填写（默认 3 GiB）。这里只做预算展示/告警，不改变
     llama.cpp 的加载方式。
     """
-    cpu = max(0.0, float(weights_mb or 0) * (1.0 - float(share or 0)))
+    cpu = max(0.0, float(weights_mb or 0) * (1.0 - float(share or 0))) + max(0.0, float(lora_mb or 0))
     total_mb = max(0, int(float(ram_total_gb or 0) * 1024.0))
     used_mb = max(0, min(total_mb, int(float(ram_used_gb or 0) * 1024.0)))
     reserve_mb = int(float(system_room_gb or 0) * 1024.0)
@@ -178,7 +178,8 @@ def moe_ram_budget(weights_mb: float, share: float, ram_total_gb: float | None,
 def need_mb(weights_mb: float, kv_total_mb: float, ngl: int, layers: int, *,
             nmoe: int = 0, experts: int = 0, buffer_mb: float = 0.0,
             mmproj_mb: float = 0.0, extra_gpu_mb: float = 0.0,
-            draft_mb: float = 0.0, moe_cache_mib: float = 0.0) -> float:
+            draft_mb: float = 0.0, moe_cache_mib: float = 0.0,
+            lora_mb: float = 0.0) -> float:
     """GPU 侧占用：权重（按上卡比例）+ 留在 GPU 的 KV + 计算缓冲 + 投影 + 额外常驻显存。
 
     KV **不能**跟着权重的 share 一起折（审计 P1-2）：`--n-cpu-moe` 只把专家权重
@@ -196,7 +197,8 @@ def need_mb(weights_mb: float, kv_total_mb: float, ngl: int, layers: int, *,
     share = gpu_share(ngl, layers, nmoe=nmoe, experts=experts)
     kv_share = min(1.0, ngl / layers) if layers else 1.0
     return (weights_mb * share + kv_total_mb * kv_share + buffer_mb + mmproj_mb
-            + extra_gpu_mb + draft_mb + max(0.0, float(moe_cache_mib or 0.0)))
+            + extra_gpu_mb + draft_mb + max(0.0, float(moe_cache_mib or 0.0))
+            + max(0.0, float(lora_mb or 0.0)))
 
 
 def mtp_mb(info: dict, meta: dict | None = None, ctx: int | None = None) -> float:
@@ -232,7 +234,8 @@ def mtp_mb(info: dict, meta: dict | None = None, ctx: int | None = None) -> floa
 def pick_offload(weights_mb: float, kv_total_mb: float, layers: int, experts: int,
                  avail_mb: float, buffer_mb: float, mmproj_mb: float,
                  allow_offload: bool, extra_gpu_mb: float = 0.0,
-                 draft_mb: float = 0.0, moe_cache_mib: float = 0.0) -> dict | None:
+                 draft_mb: float = 0.0, moe_cache_mib: float = 0.0,
+                 lora_mb: float = 0.0) -> dict | None:
     """在给定预算下挑卸载方案，MoE 按 Strata 的思路先填满显存再放内存。
 
     顺序：
@@ -251,7 +254,7 @@ def pick_offload(weights_mb: float, kv_total_mb: float, layers: int, experts: in
         return need_mb(weights_mb, kv_total_mb, ngl, layers, nmoe=nmoe,
                        experts=experts, buffer_mb=buffer_mb, mmproj_mb=mmproj_mb,
                        extra_gpu_mb=extra_gpu_mb, draft_mb=draft_mb,
-                       moe_cache_mib=moe_cache_mib) <= avail_mb
+                       moe_cache_mib=moe_cache_mib, lora_mb=lora_mb) <= avail_mb
 
     # 1. 整模型装得下：全上卡，专家留在 GPU
     if fits(layers, 0):

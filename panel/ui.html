@@ -733,6 +733,32 @@
     </div>
     <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="沙箱只隔离文件、网络与系统调用；不改变工具权限与审批。请求级别高于本机能力时会拦住，必须由你在这里明确确认才按实际级别运行。" data-i18n-title="沙箱只隔离文件、网络与系统调用；不改变工具权限与审批。请求级别高于本机能力时会拦住，必须由你在这里明确确认才按实际级别运行。">?</span>
   </section>
+    <section class="card" id="loraGlobalCard">
+      <div class="card-head">
+        <h2 data-i18n="LoRA 适配器">LoRA 适配器</h2>
+        <span class="hint" id="loraGlobalCount" role="status">—</span>
+        <button class="btn ghost" id="loraUpload" type="button" data-i18n="上传 LoRA…">上传 LoRA…</button>
+        <button class="btn ghost" id="loraRefresh" type="button" data-i18n="刷新">刷新</button>
+        <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="上传只进入全局 LoRA 清单，不会自动在任何模型卡启用；删除时先列出受影响的模型卡并确认，TLH 只删除自己管理的副本，不动原始文件；文件缺失会直接显示。" data-i18n-title="上传只进入全局 LoRA 清单，不会自动在任何模型卡启用；删除时先列出受影响的模型卡并确认，TLH 只删除自己管理的副本，不动原始文件；文件缺失会直接显示。">?</span>
+      </div>
+      <div class="hint warn hidden" id="loraGlobalError" role="alert"></div>
+      <div class="hint hidden" id="loraUploadStatus" role="status" aria-live="polite"></div>
+      <div class="asset-items hidden" id="loraUploadList"></div>
+      <div class="asset-items" id="loraGlobalList"></div>
+    </section>
+    <section class="card" id="skillGlobalCard">
+      <div class="card-head">
+        <h2 data-i18n="Skill 技能">Skill 技能</h2>
+        <span class="hint" id="skillGlobalCount" role="status">—</span>
+        <button class="btn ghost" id="skillUpload" type="button" data-i18n="上传技能…">上传技能…</button>
+        <button class="btn ghost" id="skillRefresh" type="button" data-i18n="刷新">刷新</button>
+        <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="上传只进入全局技能清单，不会自动在任何模型卡启用；删除自上传技能时先列出受影响的模型卡并确认，不动原始 .md 文件；内置技能只读；解析告警与文件缺失会直接显示。" data-i18n-title="上传只进入全局技能清单，不会自动在任何模型卡启用；删除自上传技能时先列出受影响的模型卡并确认，不动原始 .md 文件；内置技能只读；解析告警与文件缺失会直接显示。">?</span>
+      </div>
+      <div class="hint warn hidden" id="skillGlobalError" role="alert"></div>
+      <div class="hint hidden" id="skillUploadStatus" role="status" aria-live="polite"></div>
+      <div class="asset-items hidden" id="skillUploadList"></div>
+      <div class="asset-items" id="skillGlobalList"></div>
+    </section>
     <details class="group resource-group" id="resourceStatusGroup">
       <summary class="group-head harness-head">
         <h3 data-i18n="资源与并发">资源与并发</h3>
@@ -1076,6 +1102,26 @@
         <div class="hint" id="engramStatus"></div>
         <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="外置表留空 = 用模型 split 里的内置表；填了外置表就替代内置表，改完点「应用并重启」生效" data-i18n-title="外置表留空 = 用模型 split 里的内置表；填了外置表就替代内置表，改完点「应用并重启」生效">?</span>
       </div>
+
+      <div class="file-item" id="loraCardItem">
+        <div class="file-head">
+          <div class="file-title"><b data-i18n="LoRA 适配器">LoRA 适配器</b><span class="k">lora_enabled / lora_scales</span></div>
+          <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="勾选启用的 LoRA 集合随「保存设置」/「应用并重启」提交，需要应用并重启才加载或卸载；缩放自动保存，下一条消息前生效（已加载时），取消勾选不会丢失缩放；scale=0 仍占用显存；上传与删除只在 harness 功能（全局）。" data-i18n-title="勾选启用的 LoRA 集合随「保存设置」/「应用并重启」提交，需要应用并重启才加载或卸载；缩放自动保存，下一条消息前生效（已加载时），取消勾选不会丢失缩放；scale=0 仍占用显存；上传与删除只在 harness 功能（全局）。">?</span>
+        </div>
+        <div class="hint" id="loraCardHint" data-i18n="勾选随模型卡保存提交，需「应用并重启」才加载/卸载；缩放自动保存，下一条消息前生效（已加载时）">勾选随模型卡保存提交，需「应用并重启」才加载/卸载；缩放自动保存，下一条消息前生效（已加载时）</div>
+        <div class="asset-items" id="loraCardList"></div>
+        <div class="hint" id="loraCardSummary" role="status"></div>
+      </div>
+
+      <div class="file-item" id="skillCardItem">
+        <div class="file-head">
+          <div class="file-title"><b data-i18n="Skill 技能">Skill 技能</b><span class="k">skills_enabled</span></div>
+          <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="技能勾选随模型卡保存提交，保存后下一条消息生效，不需要重启；未保存不生效；上传与删除只在 harness 功能（全局）。" data-i18n-title="技能勾选随模型卡保存提交，保存后下一条消息生效，不需要重启；未保存不生效；上传与删除只在 harness 功能（全局）。">?</span>
+        </div>
+        <div class="hint" id="skillCardHint" data-i18n="勾选随模型卡保存提交，保存后下一条消息生效；未保存不生效">勾选随模型卡保存提交，保存后下一条消息生效；未保存不生效</div>
+        <div class="asset-items" id="skillCardList"></div>
+        <div class="hint" id="skillCardSummary" role="status"></div>
+      </div>
     </div>
   </section>
 
@@ -1128,6 +1174,18 @@
 
 <div id="toast" role="status" aria-live="polite"></div>
 
+<div id="skillPreviewMask" class="asset-mask" hidden aria-hidden="true">
+  <div class="asset-dialog" role="dialog" aria-modal="true" aria-labelledby="skillPreviewTitle">
+    <div class="asset-dialog-head">
+      <h3 id="skillPreviewTitle">—</h3>
+      <button class="btn ghost asset-dialog-close" id="skillPreviewClose" type="button" aria-label="关闭" data-i18n-aria-label="关闭">×</button>
+    </div>
+    <div class="hint" id="skillPreviewMeta"></div>
+    <div class="hint warn hidden" id="skillPreviewWarn" role="alert"></div>
+    <pre id="skillPreviewBody" class="asset-preview" tabindex="0"></pre>
+  </div>
+</div>
+
 <div id="tsToolPickerMask" class="ts-picker-mask" hidden aria-hidden="true">
   <div id="tsToolPicker" class="ts-picker" role="dialog" aria-modal="true" aria-label="选择工具" data-i18n-aria-label="选择工具">
     <div class="ts-picker-head">
@@ -1178,12 +1236,15 @@
 <script src="/ui-assets/ui/theme.js"></script>
 <script src="/ui-assets/ui/i18n-en.js"></script>
 <script src="/ui-assets/ui/i18n-en-console.js"></script>
+<script src="/ui-assets/ui/i18n-en-assets.js"></script>
 <script src="/ui-assets/ui/i18n-advice.js"></script>
 <script src="/ui-assets/ui/i18n-en-update.js"></script>
 <script src="/ui-assets/ui/i18n.js"></script>
 <script src="/ui-assets/ui/core.js"></script>
 <script src="/ui-assets/ui/pick-file.js"></script>
 <script src="/ui-assets/ui/tooltip.js"></script>
+<script src="/ui-assets/ui/model-assets-core.js"></script>
+<script src="/ui-assets/ui/model-assets-card.js"></script>
 <script src="/ui-assets/ui/render.js"></script>
 <script src="/ui-assets/ui/render-card-trust.js"></script>
 <script src="/ui-assets/ui/render-card.js"></script>

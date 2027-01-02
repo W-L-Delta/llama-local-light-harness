@@ -13,6 +13,7 @@ from core.drafthead import (DRAFT_TYPES, default_draft_n_max,
                             normalize_draft_type)
 from core.engram import validate_external
 from core.extra_args import apply_guard
+from core.card_loraconf import card_payload_updates
 from core.helpers import as_bool, max_tokens_cap
 from core.jobrunner import JOB
 from core.panelpaths import log
@@ -187,6 +188,11 @@ class OpsMixin:
             # 投影缺失或与模型名不匹配时不能开视觉，否则 llama-server 起不来
             updates[section]["vision"] = "false"
             log(f"vision disabled for {role}: {_info.get('vision_reason') or '不可用'}")
+        # 模型卡资源键（lora_enabled / lora_scales / skills_enabled）：只在 payload 带键时写
+        card_err, card_upd = card_payload_updates(payload, section, values)
+        if card_err:
+            return self._error(card_err)
+        updates[section].update(card_upd)
 
         sampling = {}
         for key in SAMPLING_KEYS:
@@ -353,6 +359,10 @@ class OpsMixin:
         # 否则改 ngl/ctx 会绕过 extra_args 里手写的同名参数
         guard_extra = (extra_args if "extra_args" in payload
                        else str(_info.get("extra_args") or ""))
+        from core.lora_budget import apply_save_guard
+        lora_save = apply_save_guard(values, role, payload, section, updates, guard_extra)
+        if lora_save.get("blocked"):
+            return self._error(lora_save["message"], 409)
         guard = apply_guard(effective, guard_extra, as_bool(payload.get("force")))
         if guard:
             return self._json(guard, 409)

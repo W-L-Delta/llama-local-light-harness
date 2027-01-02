@@ -9,7 +9,7 @@
 
 Everything runs locally. No account, no cloud service.
 
-**Current version: v0.3.1** (toolset v0.5, 54 capability tools + `recall_context`)
+**Current version: v0.3.1** (toolset v0.6, 54 capability tools + `recall_context`)
 
 ## Screenshots
 

@@ -19,7 +19,7 @@ from core.resource_governor import (
     PRIORITY_BACKGROUND, PRIORITY_CONTINUATION, PRIORITY_NEW_TURN, PRIORITY_WORKER,
     ResourceGovernor, classify_tool_pool,
 )
-from core import resource_estimates
+from core import lora_budget, resource_estimates
 from core import resource_shared
 
 _LOCK = threading.Lock()
@@ -380,7 +380,7 @@ def model_load_plan(role: str, *, values: Any = None, info: Any = None) -> dict[
             meta = gguf_meta(path) or {}
         except Exception:  # noqa: BLE001 - 元数据读不到走 recommend 的保守回退
             meta = {}
-    plan = resource_estimates.estimate_model_load(info, meta)
+    plan = resource_estimates.estimate_model_load(lora_budget.attach_to_plan(values, key, info), meta)
     plan["role"] = key
     return plan
 

@@ -16,6 +16,7 @@ window.UI_I18N_EN = {
   "文件选择框没有返回路径，请手填路径": "The file dialog returned no path; enter the path manually",
   "无法调用文件选择框": "Could not open the file dialog",
   "只能选择 .gguf 文件": "Only .gguf files can be selected",
+  "只能选择 .md 文件": "Only .md files can be selected",
   "无法连接面板": "Cannot reach the panel",
   "更换后点「应用并重启」生效；保存只写配置": "Press Apply & restart to take effect after changing; saving only writes the config",
   "改完保存投影，再点「应用并重启」生效": "Save the projector, then press Apply & restart to take effect",

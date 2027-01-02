@@ -59,10 +59,8 @@ from core.loop_guard import LoopGuard
 from agent.loop_finalize import (
     _aborted,
     _abort_message,
-    _final_message,
-    _default_error_id,
-    _error_code,
-    _error_text,
+    _final_message, _default_error_id,
+    _error_code, _error_text,
     _finish_reason,
     _int_or,
     _persist,
@@ -107,7 +105,7 @@ class _Turn:
     def __init__(self, *, view, user_message, transport, executor, prompt_input,
                  summary, perm_note, history, summary_up_to, tools,
                  chat_template_kwargs, session, limits, signal, turn_id,
-                 error_id_factory, image_resolver) -> None:
+                 error_id_factory, image_resolver, skill_block="") -> None:
         self.builder = Builder()
         self.view = view
         self.transport = transport
@@ -146,6 +144,7 @@ class _Turn:
         # 已发出 tool.call、还没发 tool.result 的 call_id：异常收尾时要补回执
         self.open_calls: list[str] = []
         self.system = build_system(prompt_input) if prompt_input is not None else ""
+        self.skill_block = str(skill_block or "")
         # 每轮在 run_turn 里新建一份（多轮不能互相摊时间）；这里先占位。
         self.timing: _Timing | None = None
 
@@ -155,7 +154,8 @@ class _Turn:
         if extra:
             perm_note = (perm_note + SEP + extra) if perm_note else extra
         return assemble(
-            system=self.system, summary=self.summary, perm_note=perm_note,
+            system=self.system, skill_block=self.skill_block, summary=self.summary,
+            perm_note=perm_note,
             history=self.msgs_history if history is None else history,
             summary_up_to=self.summary_up_to,
             image_resolver=self.image_resolver, lang=self.lang,
@@ -181,6 +181,7 @@ def run_turn(
     transport: Any,
     executor: Any,
     prompt_input: PromptInput | None = None,
+    skill_block: str = "",
     summary: str = "",
     perm_note: str = "",
     history: Sequence[Mapping[str, Any]] = (),
@@ -204,6 +205,7 @@ def run_turn(
         summary_up_to=summary_up_to, tools=tools, chat_template_kwargs=chat_template_kwargs,
         session=session, limits=limits, signal=signal, turn_id=turn_id,
         error_id_factory=error_id_factory, image_resolver=image_resolver,
+        skill_block=skill_block,
     )
     yield t.builder.started(t.turn, view.conv, view.alias,
                             **turn_started_kwargs(view, limits, t.budget))

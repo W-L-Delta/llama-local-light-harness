@@ -1279,3 +1279,66 @@ token 的估算不变。
   `test_orchestration_api.py`、`test_console_orchestration_detail_ui.py`、
   `test_chat_orchestration_approval_events.py`、`test_context_auto_degrade.py`、
   `test_agent_runs_cursor.py`、`tests/js/orchestration_detail.test.cjs`。
+
+## 2027-01-02：模型卡 LoRA 适配器与技能（v0.3.2）
+
+### LoRA 适配器
+
+- **存储/配置**：`panel/core/lora_store.py` 管理 `<数据根>/loras/`（manifest + `files/<id>.gguf`）：
+  流式 sha256/拷贝、内容去重、同名不同内容冲突、跨进程锁与原子写、删除确认时列出受影响模型卡
+  （role/label）并在确认后清理所有卡引用；只删 TLH 副本，不删操作者原文件；缺失文件在清单可见。
+  `panel/core/card_loraconf.py` 统一读写卡段 `lora_enabled` / `lora_scales`（base 即 `[gpu]`）并校验
+  ID/scale；`panel/modelcards_build.py` 暴露 `lora_enabled/lora_scales/lora_scale_issues/lora_scale_warnings`。
+- **API/保存**：`panel/api/post_loras.py` 提供 `/api/loras/list|import|delete` 与 `/api/model/lora-scale`
+  （只写该卡该 ID 的缩放）；`panel/ops.py::_apply` 经 `card_loraconf.card_payload_updates` 只写本次 payload
+  携带的键，并在写入前经 `core.lora_budget.apply_save_guard`（→ `save_guard` → `lora_args.conflict_check`）
+  拒绝“结构化 LoRA + 全局/卡段 `--lora*` 文本”并存（409，不自动改写 extra_args）。
+- **启动**：`panel/core/lora_args.py` 按 llama-server `--help` 探测能力生成参数（优先 `--lora-scaled`，
+  仅 `--lora` 且 scale 全为 1.0 时回退；有缩放却只有 `--lora` 或两者都缺 → 明确失败不启动）；
+  `panel/lora_cli.py` 供启动脚本调用。Windows（`scripts/start-llama.ps1` / `start-llama-common.ps1`）与
+  Linux（`scripts/start-llama-common.sh`，通过 RETURN trap 注入，不改 Linux-only `start-llama.sh`）的
+  正常启动、保活、常驻与精调候选统一带同一 LoRA；scale=0 仍加载占资源。
+- **运行时缩放**：`panel/core/lora_runtime.py` 只在下一回合开始前、任何模型请求（含自动摘要）之前，
+  由 `agent/runtime.py::sync_lora_for_turn`（API `_prepare` 与 CLI 共用）调用：GET `/props` +
+  `/lora-adapters` 读取该运行实例的构建与适配器（按实例返回的路径/顺序/id 映射，不跨实例复用索引），
+  只 POST 已加载的启用项 `[{id,scale}]` 并回读校验。实例 build 必须 ≥ b12410（llama.cpp PR #30367 修复
+  改 scale 后复用旧权重 KV/前缀缓存的问题）；旧版/未知构建明确拒绝。无运行实例 no-op（只保存）；已启用但
+  实例未加载的项写 `unloaded/needs_restart`、面板日志提示“需应用并重启”，不假装生效、不阻塞回合；接口/
+  回读失败抛 `LoraSyncError` → API 400 / CLI 非零退出且不请求上游，下一条消息重试（不缓存失败）。
+- **预算/推荐/精调**：`panel/core/lora_budget.py` 把结构化与旧式 `extra_args` LoRA 的文件大小按保守上界
+  计入显存、峰值、溢出、ngl/ctx 与 MoE 放置估算，并接入 `resource_estimates` / `resource_runtime` /
+  `recommend` / `tuning*` / `tuner*`；结果关联启用集合标识（集合或文件变化视为过期，仅 scale 变化不使
+  显存结果过期）。无法识别的旧式 LoRA 文本（预算不可信）拒绝保存/精调并提示迁移。
+- **前端**：控制台 `panel/assets/ui/model-assets-core.js` / `model-assets-card.js` 实现全局区上传/列表/
+  预览/删除确认与模型卡内启用/缩放（缩放防抖 + 失焦自动保存、失败重试；勾选纳入 dirty，scale 不纳入），
+  模型卡不提供上传/删除入口；`panel/ui.html` 的全局区与卡内「文件」区挂载。多选由 `window.pickFiles`
+  （`panel/assets/ui/pick-file.js`、`panel/core/pickfile.py`、`panel/api/post_sys_files.py`、
+  `chat-app/src/PickFile.cs`）提供：Windows PowerShell OpenFileDialog 多选、Linux zenity
+  `--multiple --separator '\n'` / kdialog `--multiple --separate-output`（kdialog 无 `--separator`）；
+  仅 kind `lora`/`skill` 开启多选，单文件 `pickFile` 与既有 kind 行为不变。
+
+### 技能
+
+- **存储/解析**：`panel/core/skill_store.py` + `skill_doc.py` 管理 `<数据根>/skills/` 的自上传 `.md` 与
+  `panel/skills/*.md` 内置只读技能（`builtin_concise-answers` / `builtin_code-review` /
+  `builtin_explain-clearly`，默认未启用）；上传项 ID 为正文 sha256 全 64 位；只接受 `.md`（上限 2 MiB）、
+  空文件/同名不同内容/缺失文件报错可见，内容去重；frontmatter 只接受 `name`/`description` 字符串并仅用于
+  展示，正文才注入；解析失败返回 `parse_error` 并把整份文本作为普通 Markdown 回退；内置不可删。
+- **API**：`panel/api/post_skills.py` 提供 `/api/skills/list|get|import|delete`（删除确认语义同 LoRA）。
+- **注入**：`panel/agent/prompt.py::assemble` 新增可选 `skill_block`；唯一 system 内部顺序固定为
+  模型卡提示词 → 技能块 → 摘要 → 权限/工具提醒；`sysOverride` 只替换模型卡提示词、不影响技能；
+  未启用时不产生该段；`skill_store.build_skill_block` 按固定顺序（内置按文件名 casefold、上传项按显示名+ID）
+  生成 `【已启用技能】` 头与 `=== 技能：{name} ===` 条目，frontmatter/description 不进入上下文。
+  `agent/runtime.py::skill_block_for` 在回合准备阶段组装；`api/agent.py::_prepare` 与 `panel/cli.py`
+  都传入 `run_turn`；缺失/不可读在调用上游前明确失败（API 400 / CLI 退出非零），不静默忽略。
+  技能不改变工具面、权限、信任、审批或沙箱（见 `docs/TOOLS.md`）。
+
+### 测试与守卫
+
+- 新增：`tests/test_lora_store.py`、`test_lora_modelcard.py`、`test_lora_api.py`、`test_lora_args.py`、
+  `test_lora_budget.py`、`test_lora_cli.py`、`test_lora_launcher.py`、`test_lora_runtime.py`、
+  `test_lora_recommend.py`、`test_lora_tuning.py`、`test_lora_integration.py`（API/CLI 同步与 `/api/apply`
+  冲突门）、`test_skill_store.py`、`test_skills_api.py`、`test_skill_injection.py`、`test_model_assets_ui.py`、
+  `test_pick_files.py`、`tests/js/model_assets_card.test.cjs`、`model_assets_global.test.cjs`、
+  `pick_files.test.cjs`。
+- `test_lora_launcher.py` 需要 Linux-only 的 `start-llama.sh`：在 main 基线本地跳过，Linux CI 分支实际运行。

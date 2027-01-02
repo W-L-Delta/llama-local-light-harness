@@ -218,6 +218,24 @@ def _log_quiet(message: str) -> None:
         pass
 
 
+def sync_lora_for_turn(view) -> list[str]:
+    """回合开始前同步运行中实例的 LoRA 缩放（HTTP API / CLI 共用）。
+
+    失败抛 ``RuntimeError_``（可见地拒绝本回合）；已启用但实例尚未加载的适配器
+    不阻塞本回合，其提示写入面板日志，需应用并重启后才会生效。
+    """
+    from core import lora_runtime
+
+    try:
+        result = lora_runtime.sync_for_turn(view)
+    except lora_runtime.LoraSyncError as exc:
+        raise RuntimeError_(str(exc)) from exc
+    messages = [str(msg) for msg in (result.get("messages") or []) if str(msg).strip()]
+    for message in messages:
+        _log_quiet("LoRA 缩放同步：" + message)
+    return messages
+
+
 def schema_tool_names(schema: Sequence[Mapping[str, Any]] | None) -> tuple[str, ...]:
     """从 tools schema 提取工具名（与真正发给模型的列表同一来源）。"""
     names: list[str] = []
@@ -342,6 +360,27 @@ def prompt_input_for(view: SessionView, lang: str = "zh") -> PromptInput:
         sys_override=bool(settings.get("sysOverride")),
         sys_override_text=str(settings.get("sysOverrideText") or ""),
     )
+
+
+def skill_block_for(view: SessionView, values: Mapping[str, Any] | None = None) -> str:
+    """按模型卡保存的 skills_enabled 组装本轮技能段（独立于 build_system）。
+
+    无启用技能返回空串；技能缺失/不可读/清单损坏抛 `RuntimeError_`，让回合在
+    准备阶段可见地失败，而不是静默当作没启用。技能不改变工具/权限/信任。
+    """
+    from config import parse_conf
+    from core import skill_store
+
+    try:
+        conf = values if values is not None else parse_conf()
+        ids = skill_store.card_selection(conf, getattr(view, "role", "") or "base")["ids"]
+        if not ids:
+            return ""
+        return skill_store.build_skill_block(ids)
+    except skill_store.SkillError as exc:
+        raise RuntimeError_("技能加载失败：" + str(exc)) from exc
+    except OSError as exc:
+        raise RuntimeError_("技能读取失败：" + str(exc)) from exc
 
 
 def _settings_and_prompt(view: SessionView) -> tuple[Mapping[str, Any], str]:

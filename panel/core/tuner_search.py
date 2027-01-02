@@ -137,7 +137,8 @@ def run_search(base_params: dict, *, layers: int, moe: bool,
     base_score = 0.0
     base_check = evaluate(base)
     if not base_check.get("ok"):
-        return {"ok": False, "error": "基线测量失败：" + str(base_check.get("error") or ""),
+        prefix = "LoRA 加载失败，已中止精调：" if base_check.get("fatal") else "基线测量失败："
+        return {"ok": False, "error": prefix + str(base_check.get("error") or ""),
                 "baseline": base, "baseline_score": 0.0}
     base_score = score_metrics(base_check.get("metrics") or {})
     if base_score <= 0:
@@ -152,6 +153,7 @@ def run_search(base_params: dict, *, layers: int, moe: bool,
     seen_invalid: set = set()
     records: list[dict] = []
     stop_reason = ""
+    fatal_result = None
 
     def _stop_now() -> str:
         nonlocal stop_reason
@@ -167,7 +169,7 @@ def run_search(base_params: dict, *, layers: int, moe: bool,
         return ""
 
     def run_phase(label: str, cands: list[dict], phase_key: str) -> None:
-        nonlocal current, current_score, used
+        nonlocal current, current_score, used, fatal_result
         progress(phase_key, used)
         best, best_score = current, current_score
         for cand in cands:
@@ -191,6 +193,13 @@ def run_search(base_params: dict, *, layers: int, moe: bool,
             res = evaluate(p)
             evaluated.add(k)
             if not res.get("ok"):
+                if res.get("fatal"):
+                    # LoRA 加载失败是环境/配置问题，不是该参数组合不行：立即中止并暴露真实错误
+                    fatal_result = {"ok": False, "fatal": True,
+                                    "error": "LoRA 加载失败，已中止精调："
+                                             + str(res.get("error") or ""),
+                                    "baseline": base}
+                    return
                 records.append({"phase": label, "params": p, "ok": False,
                                 "error": str(res.get("error") or "测量失败")})
                 log(f"  失败：{res.get('error')}")
@@ -210,6 +219,8 @@ def run_search(base_params: dict, *, layers: int, moe: bool,
         cands = [make_candidate({**_with_layers(current, layers), "moe_cache_mib": c})
                  for c in cache_candidates(current["moe_cache_mib"], headroom_mb)]
         run_phase("moe-cache", cands, "moe-cache")
+        if fatal_result:
+            return fatal_result
 
     # 2) n-cpu-moe：粗扫 0 / 1/3 / 2/3 / layers，再爬山 ±1/±2
     if moe:
@@ -217,10 +228,14 @@ def run_search(base_params: dict, *, layers: int, moe: bool,
         cands = [make_candidate({**_with_layers(current, layers), "n_cpu_moe": n})
                  for n in nmoe_candidates(nmoe_now, layers)]
         run_phase("n-cpu-moe", cands, "n-cpu-moe")
+        if fatal_result:
+            return fatal_result
         nmoe_best = layers if current["cpu_moe"] else current["n_cpu_moe"]
         cands = [make_candidate({**_with_layers(current, layers), "n_cpu_moe": n})
                  for n in nmoe_neighbors(nmoe_best, layers)]
         run_phase("爬坡", cands, "hill-climb")
+        if fatal_result:
+            return fatal_result
 
     # 3) ubatch：256/512/1024/2048，且不超过批大小与公式计算缓冲（fits 闸门）。
     # 只给 MoE 搜：实测 dense 全 GPU 在 ub>=512 后 prefill 已平台、加大 ub 只费显存；
@@ -235,12 +250,16 @@ def run_search(base_params: dict, *, layers: int, moe: bool,
             if 1 <= iv <= max(1, int(ubatch_max)):
                 ub_cands.append(make_candidate(current, ubatch=v))
         run_phase("ubatch", ub_cands, "ubatch")
+        if fatal_result:
+            return fatal_result
 
     # 4) 条件项：只在 MoE 且后端支持且启用了 cache 时搜
     if moe and share_supported and current["moe_cache_mib"] > 0:
         cands = [make_candidate(current, share=s) for s in
                  share_candidates(current["moe_cache_cpu_share"])]
         run_phase("cpu-share", cands, "moe-cache-cpu-share")
+        if fatal_result:
+            return fatal_result
 
     winner = current
     winner_score = current_score
@@ -272,6 +291,11 @@ def run_search(base_params: dict, *, layers: int, moe: bool,
     except Exception as exc:  # noqa: BLE001
         dv = {"ok": False, "error": str(exc)}
     if not dv.get("ok"):
+        if dv.get("fatal"):
+            result.update({"ok": False, "fatal": True,
+                           "error": "LoRA 加载失败，已中止精调："
+                                    + str(dv.get("error") or "")})
+            return result
         result["reason"] = "最终复测失败：" + str(dv.get("error") or "未知错误")
         log(result["reason"])
         return result

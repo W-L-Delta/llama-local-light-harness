@@ -455,8 +455,27 @@ def estimate_model_load(info: Any, meta: Any = None) -> dict[str, Any]:
     mmproj_cpu_mb = 0.0 if ngl > 0 else mmproj_mb
     draft_cpu_mb = max(0.0, draft_file_mb - draft_gpu_mb)
 
-    weights_gpu_mb = main_mb * share + mmproj_gpu_mb + draft_gpu_mb
-    weights_cpu_mb = main_mb * (1.0 - share) + mmproj_cpu_mb + draft_cpu_mb
+    # LoRA：已启用项（含 scale=0、旧式 extra_args 里的 --lora*）按文件大小全额保守计入
+    # 显存上界；RAM 上界也按全额另计（两者是独立预算，宁可高估不低估显存）。
+    lora = data.get("lora_budget") if isinstance(data.get("lora_budget"), Mapping) else None
+    if lora is None and (data.get("lora_enabled") or data.get("extra_args")):
+        from core import lora_budget
+
+        try:
+            role = str(data.get("role") or "").strip().lower() or "base"
+            section = "gpu" if role == "base" else role
+            fake = {section: {
+                "lora_enabled": ",".join(str(x) for x in (data.get("lora_enabled") or [])),
+                "lora_scales": json.dumps(data.get("lora_scales") or {}, ensure_ascii=False),
+                "extra_args": str(data.get("extra_args") or ""),
+            }}
+            lora = lora_budget.role_budget(fake, role)
+        except lora_budget.LoraBudgetError:
+            raise
+    lora_bytes = int((lora or {}).get("total_bytes") or 0)
+    lora_mb = lora_bytes / MIB
+    weights_gpu_mb = main_mb * share + mmproj_gpu_mb + draft_gpu_mb + lora_mb
+    weights_cpu_mb = main_mb * (1.0 - share) + mmproj_cpu_mb + draft_cpu_mb + lora_mb
     kv_gpu_mb = kv_total_mb * kv_share
     kv_cpu_mb = kv_total_mb - kv_gpu_mb
     gpu_core_mb = weights_gpu_mb + kv_gpu_mb + buffer_mb + moe_cache_mb
@@ -467,7 +486,7 @@ def estimate_model_load(info: Any, meta: Any = None) -> dict[str, Any]:
     vram_mb = gpu_core_mb + gpu_margin_mb
     ram_mb = ram_core_mb + ram_margin_mb
 
-    physical_weights = main_bytes + engram_bytes + mmproj_bytes + draft_file_bytes
+    physical_weights = main_bytes + engram_bytes + mmproj_bytes + draft_file_bytes + lora_bytes
     return {
         "known": known,
         "role": str(data.get("role") or ""),
@@ -493,6 +512,9 @@ def estimate_model_load(info: Any, meta: Any = None) -> dict[str, Any]:
         "runtime_gpu_mb": round(buffer_mb + gpu_margin_mb, 1),
         "runtime_ram_mb": round(ram_base_mb + ram_margin_mb, 1),
         "moe_cache_mb": round(moe_cache_mb, 1),
+        "lora_bytes": lora_bytes,
+        "lora_mb": round(lora_mb, 1),
+        "lora_digest": str((lora or {}).get("fingerprint") or ""),
         "ram_mb": round(ram_mb, 1),
         "vram_mb": round(vram_mb, 1),
         "fallback_kv": not bool(
