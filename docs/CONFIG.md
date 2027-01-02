@@ -674,8 +674,9 @@ python panel\app.py --port 8091
 - **管理 API**：`/api/mcp/list|get|add|update|set-enabled|remove|discover|rediscover|profile-status|profile-support`。
 - **边界**：默认不发送 `sampling` / `roots` / `elicitation`（server→client 回调默认拒绝）；每个
   server 并发上限默认 1（由 ResourceGovernor 排队）；`idle_timeout_s` 只清 TLH 启动的本地 stdio
-  进程树/管道/temp，活跃调用不被杀，下次按需重启；仍不支持 Streamable HTTP 独立 GET 服务端监听、
-  自动重连/`Last-Event-ID` 与显式 DELETE 终止会话（旧版 HTTP+SSE 的 GET endpoint 流程已支持）；
+  进程树/管道/temp，活跃调用不被杀，下次按需重启；`http` 带会话 ID 时在 `close()` 尽力发送 HTTP
+  DELETE 显式终止会话（可选 `MCP-Protocol-Version`；405/非 2xx/网络失败忽略，不阻断本地清理）；
+  仍不支持 Streamable HTTP 独立 GET 服务端监听、自动重连/`Last-Event-ID`（旧版 HTTP+SSE 的 GET endpoint 流程已支持）；
   MCP 工具 T1–T4 免询问默认 0、`meta=false`。
 
 ### 凭据存储（SecretStore）

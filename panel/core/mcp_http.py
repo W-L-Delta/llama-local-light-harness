@@ -5,6 +5,8 @@
 
 - ``transport=http``：Streamable HTTP 的 POST JSON-RPC；响应既可以是
   ``application/json``，也可以是 ``text/event-stream``（按请求 id 取结果）。
+  会话 ID 存在时，``close()`` 会尽力发送一次 HTTP ``DELETE`` 显式终止会话
+  （服务端 405、其他非 2xx 或网络失败忽略，本地状态照常清理）。
 - ``transport=sse``：旧版 HTTP+SSE：先 GET 事件流，等待 ``endpoint`` 事件，
   再把 JSON-RPC POST 到同源 endpoint，响应从事件流读取。
 - 两条路径都沿用 net 的已校验 IP 直连、不跟随重定向、总时限与
@@ -56,6 +58,8 @@ def _resolve_addrs(host: str, port: int) -> list[str]:
 
 class HttpMcpClient(LegacySseMixin):
     """MCP 远端 HTTP JSON-RPC 与 SSE 传输客户端。"""
+
+    TERMINATE_TIMEOUT = 2.0
 
     def __init__(self, config: Mapping[str, Any], *,
                  environ: Mapping[str, str] | None = None,
@@ -193,10 +197,46 @@ class HttpMcpClient(LegacySseMixin):
         with self._op_lock:
             if self._transport == "sse":
                 self._close_legacy_locked()
+            elif self._session_id:
+                self._delete_session_locked()
             self._initialized = False
             self._init_result = None
             self._session_id = ""
             self._protocol_version = ""
+
+    def _delete_session_locked(self) -> None:
+        """Streamable HTTP 终止会话：尽力发送一次 DELETE，任何失败都不抛出。"""
+        session = self._session_id
+        if not session:
+            return
+        headers = {
+            "Connection": "close",
+            "Mcp-Session-Id": session,
+        }
+        if self._protocol_version:
+            headers["MCP-Protocol-Version"] = self._protocol_version
+        headers.update(self._extra_headers)
+        limit = min(max(0.001, self._timeout), self.TERMINATE_TIMEOUT)
+        conn = resp = timer = None
+        try:
+            conn, resp, timer = self._open_http(
+                "DELETE", self._url, None, headers, limit, None,
+                method_label="DELETE")
+        except Exception:  # noqa: BLE001 - 终止会话是尽力而为，不阻断本地清理
+            return
+        finally:
+            if timer is not None:
+                timer.cancel()
+            if resp is not None:
+                try:
+                    resp.close()
+                except Exception:  # noqa: BLE001
+                    pass
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:  # noqa: BLE001
+                    pass
 
     def _send_notification_locked(self, method: str, *,
                                   timeout: float | None = None,
