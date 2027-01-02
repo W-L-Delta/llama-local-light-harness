@@ -158,7 +158,7 @@ class ToolRouteCase(unittest.TestCase):
         self.assertEqual(body["name"], "custom_hello")
         self.assertEqual(body["slug"], "hello")
         opener.assert_called_once()
-        self.assertEqual(Path(opener.call_args.args[0]), self.store_root / "hello")
+        self.assertEqual(Path(opener.call_args.args[0]), (self.store_root / "hello").resolve())
 
     def test_open_folder_rejects_unknown_broken_and_bad_names(self):
         with mock.patch.object(assets, "_open_tool_folder") as opener:
@@ -400,6 +400,7 @@ class ComponentRouteCase(unittest.TestCase):
         self.external = self.tmp / "external"
         self.external.mkdir()
         (self.external / "tool.exe").write_bytes(b"MZ external")
+        (self.external / "tool.exe").chmod(0o755)
         self.A = SimpleNamespace(DATA_DIR=self.tmp, load_sessions=lambda: None)
 
     def call(self, fn, payload=None):

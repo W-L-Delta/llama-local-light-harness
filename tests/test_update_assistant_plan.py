@@ -86,7 +86,8 @@ class PlanAndHelperTests(TlhUpdateCase):
             self.assertEqual(item["size"], Path(item["source"]).stat().st_size)
         self.assertEqual(plan["healthCheck"]["command"][:2], [sys.executable, "-c"])
         self.assertEqual(Path(plan["healthCheck"]["cwd"]).resolve(), self.install_root.resolve())
-        self.assertEqual(plan["restart"]["command"], [str(self.install_root / "bin" / "tlh.exe")])
+        self.assertEqual(plan["restart"]["command"],
+                         [str((self.install_root / "bin" / "tlh.exe").resolve())])
         self.assertEqual(Path(plan["restart"]["cwd"]).resolve(), self.install_root.resolve())
         self.assertEqual(plan["state"]["previous"], {"version": "1.0.0", "variant": VARIANT})
         self.assertTrue(plan["state"]["rollbackComponent"])

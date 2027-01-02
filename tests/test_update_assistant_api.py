@@ -354,6 +354,7 @@ class StageAndPlanTests(UpdateApiCase):
         custom = self.install_root / "custom" / "launch.exe"
         custom.parent.mkdir(parents=True)
         custom.write_bytes(b"launcher-placeholder")
+        custom.chmod(0o755)
         spec = variant_spec(self.new_archive)
         spec["restart"] = {"mode": "external", "entryIsLauncher": False,
                            "launchers": ["custom/launch.exe"]}

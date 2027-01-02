@@ -7,6 +7,7 @@ export_pdf 优先用 Edge/Chromium headless print-to-pdf；Markdown/HTML 在浏�
 """
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import tempfile
@@ -68,8 +69,8 @@ def _edge_print(html_text: str, target: Path, timeout: int) -> tuple[bool, str]:
         out_path = tmpdir / "out.pdf"
         profile = tmpdir / "profile"
         profile.mkdir()
-        args = [
-            edge, "--headless=new", "--disable-gpu", "--no-first-run",
+        base_args = [
+            "--disable-gpu", "--no-first-run",
             "--disable-javascript", "--disable-extensions", "--disable-sync",
             "--disable-background-networking", "--disable-quic", "--disable-component-update",
             "--host-resolver-rules=MAP * ~NOTFOUND",
@@ -77,21 +78,36 @@ def _edge_print(html_text: str, target: Path, timeout: int) -> tuple[bool, str]:
             "".join(("--us", "er-data-dir=")) + str(profile), "--no-pdf-header-footer",
             f"--print-to-pdf={out_path}", html_path.resolve().as_uri(),
         ]
-        try:
-            proc = subprocess.run(args, capture_output=True, timeout=timeout,
-                                  creationflags=CREATE_NO_WINDOW)
-        except subprocess.TimeoutExpired:
-            return False, f"Edge 打印超时（{timeout} 秒）"
-        except OSError as exc:
-            return False, f"Edge 启动失败：{type(exc).__name__}: {exc}"
-        stderr = (proc.stderr or b"").decode("utf-8", "replace").strip()
-        if not out_path.is_file() or out_path.stat().st_size == 0:
-            return False, f"Edge 未生成 PDF（exit={proc.returncode}）：{stderr[-300:] or '无错误输出'}"
-        data = out_path.read_bytes()
-        if len(data) < 100 or not data.startswith(b"%PDF-"):
-            return False, "Edge 输出不是有效 PDF（可能被策略拦截）"
-        atomic_write_bytes(target, data)
-        return True, ""
+
+        def attempt(extra=()):
+            try:
+                out_path.unlink()
+            except OSError:
+                pass
+            args = [edge, "--headless=new", *extra, *base_args]
+            try:
+                proc = subprocess.run(args, capture_output=True, timeout=timeout,
+                                      creationflags=CREATE_NO_WINDOW)
+            except subprocess.TimeoutExpired:
+                return False, f"Edge 打印超时（{timeout} 秒）"
+            except OSError as exc:
+                return False, f"Edge 启动失败：{type(exc).__name__}: {exc}"
+            stderr = (proc.stderr or b"").decode("utf-8", "replace").strip()
+            if not out_path.is_file() or out_path.stat().st_size == 0:
+                return False, (f"Edge 未生成 PDF（exit={proc.returncode}）："
+                               f"{stderr[-300:] or '无错误输出'}")
+            data = out_path.read_bytes()
+            if len(data) < 100 or not data.startswith(b"%PDF-"):
+                return False, "Edge 输出不是有效 PDF（可能被策略拦截）"
+            atomic_write_bytes(target, data)
+            return True, ""
+
+        ok, reason = attempt()
+        if not ok and os.name != "nt" and reason.startswith("Edge 未生成 PDF"):
+            # 容器/CI 中 Chromium 的沙箱可能不可用；仅对本地导出内容重试一次。
+            # 保留默认的沙箱优先路径，不改变 web_fetch 的渲染参数。
+            ok, reason = attempt(("--no-sandbox", "--disable-dev-shm-usage"))
+        return ok, reason
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)
 

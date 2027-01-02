@@ -321,7 +321,7 @@ class NodePackageInstallCase(PackageInstallCase):
             result = mgr.install(ID, "1.0.0", VARIANT)
         self.assertTrue(result.installed)
         self.assertTrue(result.verified)
-        version_dir = self.root / ID / "versions" / "1.0.0" / VARIANT
+        version_dir = (self.root / ID / "versions" / "1.0.0" / VARIANT).resolve()
         self.assertEqual(Path(result.path), version_dir)
         self.assertTrue((version_dir / "node_modules" / "@demo" / "mcp" / "package.json").is_file())
         self.assertTrue((version_dir / "node_modules" / "@demo" / "dep" / "package.json").is_file())

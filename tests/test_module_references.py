@@ -83,6 +83,10 @@ class ImportResolutionTest(unittest.TestCase):
                     # 单独跑本守卫时父包属性还没挂上，先尝试导入 target.name 再判缺失。
                     sub = f"{target}.{alias.name}"
                     if import_quiet(sub) is None:
+                        # 平台专属模块（例如 Windows 的 win_api）会在其它平台导入失败，
+                        # 该文件自身的 import 由对应平台 CI 检查，不能误报为名字缺失。
+                        if import_quiet(mod) is None:
+                            continue
                         missing.append(f"{path.relative_to(PANEL)}:{node.lineno} "
                                        f"{target}.{alias.name}")
         self.assertGreater(checked, 100, "应该检查到上百条本地 import，脚本逻辑可能失效了")

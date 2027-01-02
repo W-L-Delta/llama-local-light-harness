@@ -114,7 +114,7 @@ class OfficeApprovalTest(unittest.TestCase):
 
     def test_outside_scan_covers_paths_and_pdf_inputs(self):
         ws = str(Path(tempfile.gettempdir()) / "tlh-office-ws")
-        outside = str(Path(tempfile.gettempdir()).parent / "tlh-office-outside.pdf")
+        outside = str((Path(tempfile.gettempdir()).parent / "tlh-office-outside.pdf").resolve())
         cases = [
             ("create_docx", {"path": outside}),
             ("create_xlsx", {"path": outside}),
