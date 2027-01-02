@@ -8,7 +8,7 @@ import threading
 import time
 
 from config import parse_conf
-from core import resource_runtime, tuner_cache
+from core import lora_budget, resource_runtime, tuner_cache
 from core.llama_bin import server_info
 from core.panelhwinfo import decode_bytes
 from core.panelpaths import CREATE_NO_WINDOW, IS_WIN, ROOT, log as panel_log
@@ -112,6 +112,10 @@ class Tuner:
                 raise TuneError("额外启动参数里手写了 %s；它们会覆盖模型卡字段，请先从 "
                                 "extra_args（或 [extra] args）删掉再精调" % " / ".join(flags))
             try:
+                lora_budget.role_budget(values, role)
+            except lora_budget.LoraBudgetError as exc:
+                raise TuneError("LoRA 配置无法计入精调预算，已拒绝精调：" + str(exc)) from exc
+            try:
                 minutes = max(0.5, min(120.0, float(options.get("minutes", DEFAULT_MINUTES))))
             except (TypeError, ValueError):
                 minutes = DEFAULT_MINUTES
@@ -179,9 +183,12 @@ class Tuner:
         keepalive = None
         stopped: list[tuple[str, str]] = []
         tuning_lease = None
+        lora = None
         try:
             meta = gguf_meta(str(info.get("path") or ""))
             hw = hardware_snapshot(exclude_role=role)
+            lora = lora_budget.role_budget(values, role)
+            self._log(lora_budget.lora_note(lora) or "未启用 LoRA")
             layers = layer_count(meta)
             experts = int(meta.get("experts") or 0)
             is_moe = experts > 1
@@ -192,7 +199,8 @@ class Tuner:
             share_supported = "--moe-cache-cpu-share" in flags
             if is_moe and not cache_supported:
                 self._log("当前 llama-server 构建不支持 --moe-cache-mib，跳过 MoE 缓存搜索")
-            gate = _gate_context(values, role, info, meta, hw, opts["ram_reserve_gb"])
+            gate = _gate_context(values, role, info, meta, hw, opts["ram_reserve_gb"],
+                                 lora=lora)
             self._log(f"可用显存 {gate['avail']} MiB；MoE={is_moe}；"
                       f"cache 搜索={is_moe and cache_supported}；"
                       f"CPU 份额搜索={is_moe and cache_supported and share_supported}")
@@ -231,7 +239,7 @@ class Tuner:
             deadline = time.time() + opts["minutes"] * 60.0
             session = _ProbeSession(role, values, info, meta, hw, specs,
                                     cancel_event=self._cancel, deadline=deadline,
-                                    log_fn=self._log)
+                                    log_fn=self._log, lora=lora)
             self._session = session
 
             def evaluate(params: dict) -> dict:
@@ -252,11 +260,13 @@ class Tuner:
                     self._log(f"复测第 {r + 1}/{rounds} 轮：基线")
                     rb = evaluate(base_p)
                     if not rb.get("ok"):
-                        return {"ok": False, "error": "基线测量失败：" + str(rb.get("error"))}
+                        return {"ok": False, "fatal": bool(rb.get("fatal")),
+                                "error": "基线测量失败：" + str(rb.get("error"))}
                     self._log(f"复测第 {r + 1}/{rounds} 轮：候选")
                     rc = evaluate(cand_p)
                     if not rc.get("ok"):
-                        return {"ok": False, "error": "候选测量失败：" + str(rc.get("error"))}
+                        return {"ok": False, "fatal": bool(rc.get("fatal")),
+                                "error": "候选测量失败：" + str(rc.get("error"))}
                     base_rounds.append(rb.get("probes") or {})
                     cand_rounds.append(rc.get("probes") or {})
                 return {"ok": True, "base_rounds": base_rounds,
@@ -286,7 +296,8 @@ class Tuner:
             winner_actual = _actual_params(winner, base_actual)
             build = session.build or ""
             if accepted:
-                fp = tuner_cache.make_fingerprint(info, hw, build, PROBES_VERSION)
+                fp = tuner_cache.make_fingerprint(info, hw, build, PROBES_VERSION,
+                                                  lora_fp=lora["fingerprint"])
                 now = int(time.time())
                 payload = _card_apply_payload(values, role, info, winner_actual, {
                     "tuned_build": fp["build"], "tuned_at": str(now),
@@ -307,11 +318,13 @@ class Tuner:
                 rec_entry["tune"]["reason"] = result.get("reason") or ""
                 rec_entry["tune"]["threshold_pct"] = opts["threshold_pct"]
                 rec_entry["tune"]["probes_version"] = PROBES_VERSION
+                rec_entry["tune"]["lora"] = lora_budget.public_summary(lora)
                 tuner_cache.merge_entry(role, rec_entry)
                 result["written"] = winner_actual
                 result["tuned_build"] = fp["build"]
             else:
-                fp = tuner_cache.make_fingerprint(info, hw, build, PROBES_VERSION)
+                fp = tuner_cache.make_fingerprint(info, hw, build, PROBES_VERSION,
+                                                  lora_fp=lora["fingerprint"])
                 rec = {
                     "schema_version": tuner_cache.SCHEMA_VERSION,
                     "model_fp": fp["model_fp"], "hw_fp": fp["hw_fp"],
@@ -324,10 +337,13 @@ class Tuner:
                     "probe_results": result.get("probes") or {},
                     "threshold_pct": opts["threshold_pct"],
                     "probes_version": PROBES_VERSION,
+                    "lora_fp": lora["fingerprint"],
+                    "lora": lora_budget.public_summary(lora),
                 }
                 tuner_cache.merge_entry(role, {"last_tune": rec})
             result["baseline"] = baseline
             result["winner"] = winner
+            result["lora"] = lora_budget.public_summary(lora)
             self._set(result=result, phase="完成", phase_finished=True)
             self._log("精调完成：" + str(result.get("reason") or ""))
         except Exception as exc:  # noqa: BLE001

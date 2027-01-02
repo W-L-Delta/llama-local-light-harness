@@ -380,7 +380,8 @@ class BrowserSseSmokeCase(BrowserSmokeBase):
         self.assertNotEqual(snap["harnessSandbox"], "沙箱：—", "沙箱摘要应由 sandbox.js 更新")
         self.assertIn("沙箱：", snap["harnessSandbox"])
         by_id = {x["id"]: x for x in snap["order"]}
-        self.assertEqual(snap["fileRows"], ["modelFileItem", "mmprojItem", "mtpItem", "engramItem"])
+        self.assertEqual(snap["fileRows"], ["modelFileItem", "mmprojItem", "mtpItem", "engramItem", "loraCardItem", "skillCardItem"])
+        self.assertTrue({"loraGlobalCard", "skillGlobalCard"} <= set(snap["harnessCards"]), "全局卡片应位于 harness 功能（全局）内")
         self.assertEqual(snap["visibleSamplerMain"], 6, "采样参数应直接露出六项")
         self.assertGreaterEqual(snap["visibleSwitches"], 6)
         self.assertEqual(snap["primary"], "应用并重启")

@@ -505,6 +505,9 @@ try {
             if ($token) { $argList.Add($token) }
         }
     }
+    # LoRA（结构化启用集合；含 scale=0）排在最后，与 Linux 启动器同一助手/同一 argv
+    $loraArgs = @(Get-LoraArgs -Role $role -ExePath $exePath -Enabled (Get-Val $conf $section 'lora_enabled' '') -Conf $ConfPath)
+    foreach ($loraArg in $loraArgs) { $argList.Add($loraArg) }
 
     # 只输出参数、不产生任何副作用：给两端一致性测试用
     if ($PrintArgs) {

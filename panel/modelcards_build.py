@@ -29,6 +29,7 @@ from modelcards_thinking import (_THINKING_LEVELS, _card_matches_props,
                                  thinking_fields)
 from modelnames import base_family_of
 from modelsidecar import load_avatars, load_names, load_prompts, load_vision
+from core.card_loraconf import read_card_lora
 
 
 def build_models(values: dict) -> dict:
@@ -56,6 +57,8 @@ def build_models(values: dict) -> dict:
         bundle_size = (weights_size + int(engram.get("engram_size") or 0)
                        + int(mtp.get("mtp_size") or 0)
                        + int(vision.get("mmproj_size") or 0))
+        # 模型卡资源字段（LoRA / Skill）：读侧对损坏/未知项安全回退，不抛异常
+        card_lora = read_card_lora(values, section)
         models[role] = {
             "role": role,
             "builtin": bool(info.get("builtin", True)),
@@ -88,6 +91,7 @@ def build_models(values: dict) -> dict:
             **mtp,
             **engram,
             **policy,
+            **card_lora,
         }
     _fill_thinking_from_props(values, models)
     return models
@@ -119,6 +123,11 @@ def card_settings(values: dict, role: str) -> dict:
         "parallel": int(info.get("parallel") or 1),
         "flash_attn": bool(info.get("flash_attn")),
         "extra_args": info.get("extra_args") or "",
+        "lora_enabled": list(info.get("lora_enabled") or []),
+        "lora_scales": dict(info.get("lora_scales") or {}),
+        "skills_enabled": list(info.get("skills_enabled") or []),
+        "lora_scale_issues": dict(info.get("lora_scale_issues") or {}),
+        "lora_scale_warnings": list(info.get("lora_scale_warnings") or []),
     }
     if isinstance(info.get("tool_dims"), dict):
         settings["tool_dims"] = dict(info["tool_dims"])

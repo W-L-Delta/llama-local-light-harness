@@ -82,6 +82,14 @@
       draft_n_max: $("#draftNMax").value.trim(),
       draft_n_min: $("#draftNMin").value.trim(),
     };
+    // LoRA / Skill 启用集合由模型卡控件决定；缩放不在此提交（走 /api/model/lora-scale 自动保存）。
+    // 模块/控件缺失时省略字段，避免老页面把已保存的选择误清空。
+    const assetFields = (window.ModelAssets && typeof window.ModelAssets.applyFields === "function")
+      ? window.ModelAssets.applyFields(state.selected) : null;
+    if (assetFields) {
+      if (Array.isArray(assetFields.lora_enabled)) payload.lora_enabled = assetFields.lora_enabled;
+      if (Array.isArray(assetFields.skills_enabled)) payload.skills_enabled = assetFields.skills_enabled;
+    }
     const d = state.data || {};
     const card = ((d.models || {})[state.selected]) || {};
     const nativeCtx = Number(card.ctx_train) || 0;

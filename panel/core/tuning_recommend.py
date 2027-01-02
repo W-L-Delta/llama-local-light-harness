@@ -251,7 +251,7 @@ def _rec_budget(hw: dict, avail: int, weights_mb: float, split: dict, share: flo
                 kv_total: float, ctx: int, mmproj_mb: float, draft_mb: float,
                 peak: float, fits: bool, vram_fits: bool,
                 moe_cache_mib: float = 0.0, buffer_mb: float | None = None,
-                kv_share: float | None = None) -> dict:
+                kv_share: float | None = None, lora_mb: float = 0.0) -> dict:
     """显存预算明细（界面「预算」一栏）。
 
     `share` 是**权重**在 GPU 上的比例（MoE 专家下 CPU 时会变小）；KV 另按
@@ -281,6 +281,7 @@ def _rec_budget(hw: dict, avail: int, weights_mb: float, split: dict, share: flo
         "mmproj_mb": round(mmproj_mb),
         "mtp_mb": round(draft_mb),
         "moe_cache_mib": round(float(moe_cache_mib or 0)),
+        "lora_mb": round(float(lora_mb or 0)),
         "peak_mb": round(peak),
         "gpu_share": round(share, 3),
         "fits": fits,

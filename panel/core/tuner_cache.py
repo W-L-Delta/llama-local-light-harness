@@ -130,13 +130,15 @@ def probes_fingerprint(probes) -> str:
     return _digest({"probes": probes or []})
 
 
-def make_fingerprint(info, hw: dict, build, probes) -> dict:
+def make_fingerprint(info, hw: dict, build, probes, lora_fp: str = "") -> dict:
     return {
         "schema_version": SCHEMA_VERSION,
         "model_fp": model_fingerprint(info),
         "hw_fp": hw_fingerprint(hw),
         "build": build_key(build),
         "probes": probes_fingerprint(probes),
+        # LoRA 启用集合标识（集合+文件身份，不含 scale）：只改 scale 不让显存结果过期。
+        "lora_fp": str(lora_fp or ""),
     }
 
 
@@ -144,7 +146,7 @@ def cache_key(fp: dict) -> str:
     """模型 × 硬件 × 构建 × 探针 的完整缓存键（前端/测试/排障用）。"""
     fp = fp or {}
     return "|".join(str(fp.get(k) or "") for k in
-                    ("model_fp", "hw_fp", "build", "probes", "schema_version"))
+                    ("model_fp", "hw_fp", "build", "probes", "lora_fp", "schema_version"))
 
 
 def read_all() -> dict:
@@ -223,7 +225,7 @@ def stale_reasons(entry: dict, fp: dict) -> list[str]:
     if old_build and new_build and old_build != new_build:
         reasons.append(f"llama.cpp 构建已变化（记录 {old_build} → 当前 {new_build}）")
     for key, label in (("model_fp", "模型文件"), ("hw_fp", "硬件/内存配置"),
-                       ("probes", "测速探针版本")):
+                       ("probes", "测速探针版本"), ("lora_fp", "LoRA 启用集合/文件")):
         old_v = str(rec.get(key) or "")
         new_v = str(fp.get(key) or "")
         if old_v and new_v and old_v != new_v:
@@ -241,6 +243,7 @@ def tune_entry(entry: dict, fingerprint: dict, baseline: dict, winner: dict,
         "hw_fp": fingerprint.get("hw_fp", ""),
         "build": fingerprint.get("build", ""),
         "probes": fingerprint.get("probes", ""),
+        "lora_fp": fingerprint.get("lora_fp", ""),
         "at": now,
         "accepted": bool(accepted),
         "delta_pct": round(float(delta_pct), 2),
@@ -254,6 +257,7 @@ def tune_entry(entry: dict, fingerprint: dict, baseline: dict, winner: dict,
         "hw_fp": record["hw_fp"],
         "build": record["build"],
         "probes": record["probes"],
+        "lora_fp": record["lora_fp"],
         "tuned_build": record["build"],
         "tuned_at": now,
         "tuned_fp": cache_key(fingerprint),

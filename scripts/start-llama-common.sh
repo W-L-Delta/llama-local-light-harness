@@ -135,6 +135,55 @@ extra_has() {  # extra_has <combined-extra> <extended-regex>
   printf '%s' "$1" | grep -Eq "$2"
 }
 
+# ------------------------------------------------------------ LoRA 启动参数
+# 已启用 LoRA（卡段 lora_enabled 非空）时，调用 panel/lora_cli.py 生成 --lora-scaled；
+# 与 Windows 启动器（start-llama-common.ps1 的 Get-LoraArgs）同一助手、同一 argv。
+# 无启用项直接返回（不要求 Python/helper/可执行文件，保持旧行为）；任何失败都 die，
+# 绝不静默省略已启用 LoRA。Python/helper/文件/构建不支持的明确错误由助手输出。
+_TLH_LORA_APPLIED=0
+append_lora_args() {
+  [ "${_TLH_LORA_APPLIED:-0}" = "1" ] && return 0
+  local role="${ROLE_NAME:-${INSTANCE_ROLE:-$(gv models active base)}}"
+  local section
+  if [ "$role" = "base" ]; then section="gpu"; else section="$role"; fi
+  local enabled
+  enabled="$(gv "$section" lora_enabled '')"
+  if [ -z "$enabled" ]; then
+    _TLH_LORA_APPLIED=1
+    return 0
+  fi
+  local helper="${TLH_LORA_HELPER:-$ROOT/panel/lora_cli.py}"
+  [ -f "$helper" ] || die "已启用 LoRA，但找不到 LoRA 参数助手：$helper（已拒绝启动）"
+  local py
+  py="$(model_lease_python)" || die "已启用 LoRA，但找不到 Python，无法生成/校验 LoRA 启动参数（已拒绝启动）"
+  local server
+  server="$(find_server)" || die "已启用 LoRA，但找不到 llama-server，无法探测 LoRA 支持（已拒绝启动）"
+  local out rc
+  out="$("$py" "$helper" args --conf "$CONF" --role "$role" --exe "$server" --format lines)" || {
+    rc=$?
+    die "已启用 LoRA，但 LoRA 参数校验/生成失败（exit ${rc:-1}）（已拒绝启动）"
+  }
+  local line
+  while IFS= read -r line; do
+    [ -n "$line" ] && ARGS+=("$line")
+  done <<< "$out"
+  _TLH_LORA_APPLIED=1
+  return 0
+}
+
+# build_args 定义在 Linux-only 的 start-llama.sh（共享文件不改它）：用 RETURN trap 在其返回后
+# 追加 LoRA 参数，让 --print-args / do_start / do_foreground（含保活、常驻实例、systemd 前台）
+# 全部走同一套参数。set -T 让 RETURN trap 被函数继承；trap 只在 build_args 返回时动作。
+if [ -n "${BASH_VERSION:-}" ]; then
+  set -T
+  _tlh_lora_after_build() {
+    if [ "${FUNCNAME[1]:-}" = "build_args" ]; then
+      append_lora_args || die "LoRA 启动参数注入失败（已拒绝启动）"
+    fi
+  }
+  trap '_tlh_lora_after_build' RETURN
+fi
+
 # ------------------------------------------------------------ 运行态判断
 health_ok() {
   local port; port="${INSTANCE_PORT:-$(gv server port 8080)}"
@@ -308,6 +357,7 @@ do_start() {
   fi
 
   local server; server="$(find_server)" || die "找不到可用的 llama-server（默认探测失败请运行 scripts/setup-linux.sh；配置了 [llama] server_exe 请检查路径与可执行权限）"
+  _TLH_LORA_APPLIED=0
   build_args
   say "启动：$ROLE_NAME → $(basename "$MODEL_PATH")  (ctx=$CTX_SIZE, 端口 $PORT)"
   local model_lease_id
@@ -360,6 +410,7 @@ do_start() {
 
 do_foreground() {
   local server; server="$(find_server)" || die "找不到可用的 llama-server（默认探测失败请运行 scripts/setup-linux.sh；配置了 [llama] server_exe 请检查路径与可执行权限）"
+  _TLH_LORA_APPLIED=0
   build_args
   say "前台运行：$ROLE_NAME → $(basename "$MODEL_PATH")  (端口 $PORT)"
   local model_lease_id

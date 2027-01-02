@@ -1,6 +1,5 @@
 // render-form.js —— 控制台模块
 // 说明：与同目录模块共享全局作用域（classic script），加载顺序见 HTML。
-
   // 表单渲染拆两半：
   //   fillFormValues  把服务端状态写进 input/select（会覆盖未保存的编辑，只该在
   //                   首次加载 / 切模型卡 / 显式刷新时调用）
@@ -14,7 +13,6 @@
     if (!m) return null;
     return { d: d, m: m };
   }
-
 function fillForm() {
     const ctx = formModel();
     if (!ctx) return;
@@ -22,7 +20,6 @@ function fillForm() {
     renderFormTexts(ctx.d, ctx.m);
     captureFormBaseline();
   }
-
   // ---- 当前模型能力决定参数位置：MoE 字段直接展示，非 MoE 收进「高级启动参数」----
   function arrangeModelSpecificFields(m) {
     const swGrid = $("#switchFields");
@@ -41,7 +38,6 @@ function fillForm() {
     const advancedCount = advBody.children ? advBody.children.length : 1;
     if (adv.classList && typeof adv.classList.toggle === "function") adv.classList.toggle("hidden", !advancedCount);
   }
-
   // ---- 启动参数未保存改动保护：只比较需要「应用并重启」的当前模型控件 ----
   // think_max_tok 是自动保存项，不纳入；模型提示词/显示名同样自动保存。
   let formDirtyBaseline = {};
@@ -50,6 +46,7 @@ function fillForm() {
     if (typeof document.querySelectorAll !== "function") return snap;
     document.querySelectorAll("#paramsCard input[id], #paramsCard select[id], #filesCard input[id], #filesCard select[id]").forEach((el) => {
       if (el.id === "sThinkMax") return;
+      if (String(el.id || "").indexOf("msLoraScale__") === 0) return;
       snap[el.id] = el.type === "checkbox" ? (el.checked ? "1" : "0") : el.value;
     });
     return snap;
@@ -227,6 +224,7 @@ function fillForm() {
     $("#sModelName").value = m.display_name || "";
     const av = $("#sModelAvatar"); if (av) av.src = currentAvatarUrl(m);
     arrangeModelSpecificFields(m);
+    if (window.ModelAssets && typeof window.ModelAssets.fillCard === "function") window.ModelAssets.fillCard(d, m);
   }
 
   // 只写文案/提示/动态选项，不改任何可编辑的值。
@@ -361,6 +359,7 @@ function fillForm() {
       tmh.style.color = "";
       tmh.textContent = T("0 = 不限；自动保存，应用并重启模型后生效");
     }
+    if (window.ModelAssets && typeof window.ModelAssets.refreshTexts === "function") window.ModelAssets.refreshTexts(d, m);
     refreshHarnessSummary();
   }
 
