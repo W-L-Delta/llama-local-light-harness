@@ -1,31 +1,42 @@
 # -*- coding: utf-8 -*-
-"""HTTP JSON-RPC 版 MCP 客户端（远端固定 full，数据会离开本机）。
+"""HTTP / SSE 版 MCP 客户端（远端固定 full，数据会离开本机）。
 
-只实现可用的 HTTP POST JSON-RPC 基础：
+支持的真实子集：
 
-- 不跟随重定向、不自动重试；连接使用 net 的已校验 IP 直连与总时限；
-- 记录 ``Mcp-Session-Id`` 并在后续请求携带；``notifications/initialized`` 按通知发送；
-- 服务器返回 ``text/event-stream`` 时明确 fail-closed（SSE 传输尚未启用），
-  不把 SSE 文本当 JSON 结果，也不假装成功；
-- 配置里的 headers 只能是引用（env:/${}/secret:），解析后的值只留在内存并参与脱敏。
+- ``transport=http``：Streamable HTTP 的 POST JSON-RPC；响应既可以是
+  ``application/json``，也可以是 ``text/event-stream``（按请求 id 取结果）。
+- ``transport=sse``：旧版 HTTP+SSE：先 GET 事件流，等待 ``endpoint`` 事件，
+  再把 JSON-RPC POST 到同源 endpoint，响应从事件流读取。
+- 两条路径都沿用 net 的已校验 IP 直连、不跟随重定向、总时限与
+  ``Mcp-Session-Id``；配置 headers 只认引用，解析值只在内存并参与脱敏。
+
+明确不支持：Streamable HTTP 的独立 GET 事件监听、断线自动重连/
+``Last-Event-ID`` 续传、服务端发起的 sampling/roots/elicitation 回调。
+服务端发来的 ``method`` 一律不执行；请求只按本地白名单调用。
 """
 from __future__ import annotations
 
 import copy
+import http.client
 import json
+import queue
 import socket
+import ssl
 import threading
+import time
+import urllib.parse
 from typing import Any, Callable, Mapping
 
 from core import net
 from core.mcp_errors import (McpCancelled, McpConfigError, McpError, McpNetworkError,
-                             McpProtocolError, McpRequestError, McpTimeoutError,
-                             McpTransportUnavailable)
+                             McpProtocolError, McpRequestError, McpTimeoutError)
 from core.mcp_profile import build_http_headers, require_profile
 from core.mcp_protocol import (CLIENT_INFO, MAX_LIST_PAGES, MAX_RESPONSE_BYTES,
                                MAX_TOOLS, PROTOCOL_VERSION, check_pinned_version,
                                jsonrpc_notification, jsonrpc_request)
 from core.mcp_refs import redact_text
+from core.mcp_sse import SseParser, StreamPump
+from core.mcp_sse_client import LegacySseMixin
 
 
 def _resolve_addrs(host: str, port: int) -> list[str]:
@@ -43,8 +54,8 @@ def _resolve_addrs(host: str, port: int) -> list[str]:
     return addrs
 
 
-class HttpMcpClient:
-    """MCP Streamable HTTP 的 JSON 响应子集；不启用 SSE。"""
+class HttpMcpClient(LegacySseMixin):
+    """MCP 远端 HTTP JSON-RPC 与 SSE 传输客户端。"""
 
     def __init__(self, config: Mapping[str, Any], *,
                  environ: Mapping[str, str] | None = None,
@@ -52,16 +63,13 @@ class HttpMcpClient:
                  max_response_bytes: int = MAX_RESPONSE_BYTES):
         self._config = dict(config)
         self._server = str(config.get("id") or "mcp")
-        transport = str(config.get("transport") or "http").strip().lower()
-        if transport == "sse":
-            raise McpTransportUnavailable(
-                "MCP SSE 传输尚未启用（fail-closed）；请改用 http JSON-RPC 或显式停用该 server")
-        if transport != "http":
-            raise McpConfigError("HttpMcpClient 只接受 http transport")
-        require_profile(transport, str(config.get("profile") or "full"))
+        self._transport = str(config.get("transport") or "http").strip().lower()
+        if self._transport not in ("http", "sse"):
+            raise McpConfigError("HttpMcpClient 只接受 http/sse transport")
+        require_profile(self._transport, str(config.get("profile") or "full"))
         self._url = str(config.get("url") or "")
         if not self._url:
-            raise McpConfigError("HTTP MCP server 缺少 url")
+            raise McpConfigError("HTTP/SSE MCP server 缺少 url")
         self._timeout = float(config.get("timeout") or 30.0)
         headers, secrets = build_http_headers(
             config, environ=environ, secret_lookup=secret_lookup)
@@ -74,6 +82,17 @@ class HttpMcpClient:
         self._init_result: dict | None = None
         self._session_id = ""
         self._protocol_version = ""
+        # 旧版 SSE 的 pending 与连接状态；HTTP JSON 路径不使用。
+        self._pending_lock = threading.Lock()
+        self._legacy_cond = threading.Condition(self._pending_lock)
+        self._pending: dict[Any, queue.Queue] = {}
+        self._legacy_endpoint = ""
+        self._legacy_conn: Any = None
+        self._legacy_resp: Any = None
+        self._legacy_thread: threading.Thread | None = None
+        self._legacy_stop: threading.Event | None = None
+        self._legacy_error: Exception | None = None
+        self.ignored_server_messages = 0
 
     @property
     def mode(self) -> str:
@@ -89,31 +108,53 @@ class HttpMcpClient:
     def __exit__(self, *_exc: Any) -> None:
         self.close()
 
+    def _healthy_locked(self) -> bool:
+        if not self._initialized or self._init_result is None:
+            return False
+        if self._transport == "sse":
+            with self._pending_lock:
+                return bool(self._legacy_endpoint and self._legacy_resp is not None
+                            and self._legacy_error is None)
+        return True
+
     def initialize(self, *, timeout: float | None = None,
                    cancel: threading.Event | None = None) -> dict:
         with self._op_lock:
-            if self._initialized and self._init_result is not None:
+            if self._healthy_locked():
+                return copy.deepcopy(self._init_result or {})
+            if self._transport == "sse":
+                self._close_legacy_locked()
+            self._initialized = False
+            self._init_result = None
+            try:
+                if self._transport == "sse":
+                    self._open_legacy_locked(timeout=timeout, cancel=cancel)
+                result = self._rpc_locked(
+                    "initialize",
+                    {"protocolVersion": PROTOCOL_VERSION, "capabilities": {},
+                     "clientInfo": dict(CLIENT_INFO)},
+                    timeout=timeout, cancel=cancel)
+                if not isinstance(result, Mapping):
+                    raise McpProtocolError("initialize 的 result 不是对象")
+                check_pinned_version(self._config, result)
+                version = result.get("protocolVersion")
+                self._protocol_version = str(version) if isinstance(version, str) else ""
+                self._send_notification_locked(
+                    "notifications/initialized", timeout=timeout, cancel=cancel)
+                self._initialized = True
+                self._init_result = dict(result)
                 return copy.deepcopy(self._init_result)
-            result = self._rpc_locked(
-                "initialize",
-                {"protocolVersion": PROTOCOL_VERSION, "capabilities": {},
-                 "clientInfo": dict(CLIENT_INFO)},
-                timeout=timeout, cancel=cancel)
-            if not isinstance(result, Mapping):
-                raise McpProtocolError("initialize 的 result 不是对象")
-            check_pinned_version(self._config, result)
-            version = result.get("protocolVersion")
-            self._protocol_version = str(version) if isinstance(version, str) else ""
-            self._send_notification_locked(
-                "notifications/initialized", timeout=timeout, cancel=cancel)
-            self._initialized = True
-            self._init_result = dict(result)
-            return copy.deepcopy(self._init_result)
+            except Exception:
+                if self._transport == "sse":
+                    self._close_legacy_locked()
+                self._initialized = False
+                self._init_result = None
+                raise
 
     def list_tools(self, *, timeout: float | None = None,
                    cancel: threading.Event | None = None) -> list:
         with self._op_lock:
-            if not self._initialized:
+            if not self._healthy_locked():
                 self.initialize(timeout=timeout, cancel=cancel)
             tools: list = []
             cursor: str | None = None
@@ -142,7 +183,7 @@ class HttpMcpClient:
         if arguments is not None and not isinstance(arguments, Mapping):
             raise McpProtocolError("工具参数必须是对象")
         with self._op_lock:
-            if not self._initialized:
+            if not self._healthy_locked():
                 self.initialize(timeout=timeout, cancel=cancel)
             return self._rpc_locked(
                 "tools/call", {"name": name, "arguments": dict(arguments or {})},
@@ -150,6 +191,8 @@ class HttpMcpClient:
 
     def close(self) -> None:
         with self._op_lock:
+            if self._transport == "sse":
+                self._close_legacy_locked()
             self._initialized = False
             self._init_result = None
             self._session_id = ""
@@ -158,20 +201,29 @@ class HttpMcpClient:
     def _send_notification_locked(self, method: str, *,
                                   timeout: float | None = None,
                                   cancel: threading.Event | None = None) -> None:
+        target = self._legacy_endpoint if self._transport == "sse" else self._url
         self._post(jsonrpc_notification(method), timeout=timeout, cancel=cancel,
-                   expect_response=False)
+                   expect_response=False, url=target, notification=True)
 
     def _rpc_locked(self, method: str, params: Mapping[str, Any], *,
                     timeout: float | None = None,
                     cancel: threading.Event | None = None) -> Any:
         if cancel is not None and cancel.is_set():
             raise McpCancelled(f"MCP HTTP 请求已取消（{method}）；未发送")
-        self._next_id += 1
-        request_id = self._next_id
+        with self._pending_lock:
+            self._next_id += 1
+            request_id = self._next_id
+        if self._transport == "sse":
+            return self._legacy_rpc_locked(request_id, method, params,
+                                           timeout=timeout, cancel=cancel)
         data = self._post(jsonrpc_request(request_id, method, params),
-                          timeout=timeout, cancel=cancel, expect_response=True)
+                          timeout=timeout, cancel=cancel, expect_response=True,
+                          request_id=request_id)
         if cancel is not None and cancel.is_set():
             raise McpCancelled(f"MCP HTTP 请求已取消（{method}）；未自动重试")
+        return self._result_from_message(data, method, request_id)
+
+    def _result_from_message(self, data: Any, method: str, request_id: Any) -> Any:
         if not isinstance(data, Mapping):
             raise McpProtocolError("MCP HTTP 响应不是 JSON 对象")
         if data.get("id") not in (None, request_id):
@@ -187,8 +239,75 @@ class HttpMcpClient:
             return data["result"]
         raise McpProtocolError("MCP HTTP 响应缺少 result/error")
 
+    # ---- HTTP 请求/流读取 ----------------------------------------------
+    def _open_http(self, method: str, url: str, body: bytes | None,
+                   headers: dict[str, str], limit: float,
+                   cancel: threading.Event | None, *, method_label: str):
+        if cancel is not None and cancel.is_set():
+            raise McpCancelled(f"MCP HTTP 请求已取消（{method_label}）；未发送")
+        try:
+            clean, host, port, _addrs = net._split_checked_url(
+                url, trusted_local=True)
+            addrs = _resolve_addrs(host, port)
+        except ValueError as exc:
+            raise McpConfigError("MCP HTTP/SSE url 非法") from exc
+        except McpError:
+            raise
+        parsed = urllib.parse.urlsplit(clean)
+        target = parsed.path or "/"
+        if parsed.query:
+            target += "?" + parsed.query
+        connect_host = net._host_ascii(host)
+        deadline = time.monotonic() + max(0.001, float(limit))
+        last_exc: Exception | None = None
+        for ip in addrs:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise McpTimeoutError(
+                    f"MCP HTTP/SSE 请求超时（{limit:g} 秒）；未自动重试")
+            if cancel is not None and cancel.is_set():
+                raise McpCancelled(f"MCP HTTP 请求已取消（{method_label}）；未发送")
+            conn = None
+            timer = None
+            try:
+                sock_timeout = max(0.01, min(float(limit), remaining))
+                if parsed.scheme == "https":
+                    conn = net._PinnedHTTPSConnection(
+                        connect_host, port, ip, timeout=sock_timeout,
+                        context=ssl.create_default_context())
+                else:
+                    conn = net._PinnedHTTPConnection(
+                        connect_host, port, ip, timeout=sock_timeout)
+                conn.request(method, target, body=body, headers=headers)
+                timer = net._arm_deadline(conn, deadline)
+                resp = conn.getresponse()
+                return conn, resp, timer
+            except (OSError, http.client.HTTPException, ssl.SSLError) as exc:
+                last_exc = exc
+                if timer is not None:
+                    timer.cancel()
+                if conn is not None:
+                    try:
+                        conn.close()
+                    except Exception:  # noqa: BLE001
+                        pass
+                if cancel is not None and cancel.is_set():
+                    raise McpCancelled(
+                        f"MCP HTTP 请求已取消（{method_label}）；未自动重试") from exc
+                if time.monotonic() >= deadline:
+                    raise McpTimeoutError(
+                        f"MCP HTTP/SSE 请求超时（{limit:g} 秒）；未自动重试") from exc
+        if isinstance(last_exc, TimeoutError):
+            raise McpTimeoutError(
+                f"MCP HTTP/SSE 请求超时（{limit:g} 秒）；未自动重试") from last_exc
+        raise McpNetworkError(
+            f"MCP HTTP 请求失败：{host}（{type(last_exc).__name__ if last_exc else 'Error'}）"
+        ) from last_exc
+
     def _post(self, payload: Mapping[str, Any], *, timeout: float | None,
-              cancel: threading.Event | None, expect_response: bool) -> Any:
+              cancel: threading.Event | None, expect_response: bool,
+              request_id: Any = None, url: str | None = None,
+              notification: bool = False) -> Any:
         if cancel is not None and cancel.is_set():
             raise McpCancelled("MCP HTTP 请求已取消；未发送")
         try:
@@ -206,61 +325,176 @@ class HttpMcpClient:
             headers["Mcp-Session-Id"] = self._session_id
         if self._protocol_version:
             headers["MCP-Protocol-Version"] = self._protocol_version
+        target = url or self._url
         limit = self._timeout if timeout is None else max(0.001, float(timeout))
+        deadline = time.monotonic() + limit
+        conn = resp = pump = timer = None
         try:
-            clean, host, port, _addrs = net._split_checked_url(
-                self._url, trusted_local=True)
-        except ValueError as exc:
-            raise McpConfigError("MCP HTTP url 非法") from exc
-        addrs = _resolve_addrs(host, port)
-        try:
-            status, _reason, resp_headers, raw = net._pinned_exchange(
-                "POST", clean, host, port, addrs, limit, headers, body,
-                limit=self._max_response_bytes + 1, total_limit=limit)
-        except net.HTTPTimeout as exc:
-            raise McpTimeoutError(
-                f"MCP HTTP 请求超时（{limit:g} 秒）；未自动重试") from exc
-        except McpError:
-            raise
-        except Exception as exc:  # noqa: BLE001 - 连接/TLS/协议层失败统一成网络错误
-            raise McpNetworkError(
-                f"MCP HTTP 请求失败：{host}（{type(exc).__name__}）") from exc
-        session = resp_headers.get("Mcp-Session-Id") if resp_headers is not None else None
-        if isinstance(session, str) and session and len(session) <= 512:
-            self._session_id = session
-        if len(raw) > self._max_response_bytes:
-            raise McpProtocolError(
-                f"MCP HTTP 响应超过上限 {self._max_response_bytes} 字节")
-        if status == 202 and not raw:
-            if expect_response:
+            conn, resp, timer = self._open_http(
+                "POST", target, body, headers, limit, cancel,
+                method_label=str(payload.get("method") or "request"))
+            status = int(getattr(resp, "status", 0) or 0)
+            session = resp.getheader("Mcp-Session-Id")
+            if isinstance(session, str) and session and len(session) <= 512:
+                self._session_id = session
+            ctype = str(resp.getheader("Content-Type") or "")
+            is_sse = "text/event-stream" in ctype.lower()
+            if status < 200 or status >= 300:
+                detail = ""
+                if not is_sse:
+                    try:
+                        pump = StreamPump(conn, resp).start()
+                        raw = self._read_all(pump, limit=min(4096, self._max_response_bytes),
+                                             deadline=deadline, cancel=cancel,
+                                             method=str(payload.get("method") or "request"))
+                        detail = redact_text(
+                            raw.decode("utf-8", errors="replace").strip()[:300],
+                            self.secret_values)
+                    except Exception:  # noqa: BLE001 - 状态错误优先
+                        detail = ""
+                raise McpProtocolError(
+                    f"MCP HTTP 状态 {status}：{detail or '空响应'}")
+            if not expect_response:
+                if status in (202, 204):
+                    return None
+                if is_sse:
+                    return None
+                pump = StreamPump(conn, resp).start()
+                raw = self._read_all(
+                    pump, limit=self._max_response_bytes, deadline=deadline,
+                    cancel=cancel, method=str(payload.get("method") or "notify"))
+                text = raw.decode("utf-8", errors="replace").strip()
+                if not text:
+                    return None
+                try:
+                    parsed = json.loads(text)
+                except ValueError as exc:
+                    raise McpProtocolError(
+                        "MCP HTTP 响应不是合法 JSON；未按成功处理") from exc
+                if notification and isinstance(parsed, Mapping) \
+                        and isinstance(parsed.get("error"), Mapping):
+                    error = parsed["error"]
+                    raise McpRequestError(
+                        "MCP 通知被拒绝",
+                        rpc_code=error.get("code"),
+                        rpc_message=redact_text(
+                            str(error.get("message") or "")[:500],
+                            self.secret_values))
+                return parsed
+            if status == 202:
                 raise McpProtocolError("MCP HTTP 请求返回 202 但没有 JSON-RPC 结果")
-            return None
-        ctype = ""
-        if resp_headers is not None:
-            ctype = str(resp_headers.get("Content-Type") or "")
-        if "text/event-stream" in ctype.lower():
-            raise McpTransportUnavailable(
-                "MCP server 返回 SSE 流；SSE 传输尚未启用（fail-closed），"
-                "未把流内容当结果")
-        text = raw.decode("utf-8", errors="replace").strip()
-        if status < 200 or status >= 300:
-            detail = redact_text(text[:300], self.secret_values)
-            raise McpProtocolError(f"MCP HTTP 状态 {status}：{detail or '空响应'}")
-        if not text:
-            if expect_response:
+            if is_sse:
+                pump = StreamPump(conn, resp).start()
+                return self._read_sse_message(
+                    pump, request_id, str(payload.get("method") or "request"),
+                    deadline=deadline, cancel=cancel)
+            pump = StreamPump(conn, resp).start()
+            raw = self._read_all(
+                pump, limit=self._max_response_bytes, deadline=deadline,
+                cancel=cancel, method=str(payload.get("method") or "request"))
+            text = raw.decode("utf-8", errors="replace").strip()
+            if not text:
                 raise McpProtocolError("MCP HTTP 响应为空")
-            return None
-        try:
-            parsed = json.loads(text)
-        except ValueError as exc:
-            raise McpProtocolError("MCP HTTP 响应不是合法 JSON；未按成功处理") from exc
-        if not expect_response:
-            if isinstance(parsed, Mapping) and isinstance(parsed.get("error"), Mapping):
-                error = parsed["error"]
-                raise McpRequestError(
-                    "MCP 通知被拒绝",
-                    rpc_code=error.get("code"),
-                    rpc_message=redact_text(str(error.get("message") or "")[:500],
-                                            self.secret_values))
-            return None
-        return parsed
+            try:
+                parsed = json.loads(text)
+            except ValueError as exc:
+                raise McpProtocolError(
+                    "MCP HTTP 响应不是合法 JSON；未按成功处理") from exc
+            return parsed
+        finally:
+            if timer is not None:
+                timer.cancel()
+            if pump is not None:
+                pump.close()
+            else:
+                if resp is not None:
+                    try:
+                        resp.close()
+                    except Exception:  # noqa: BLE001
+                        pass
+                if conn is not None:
+                    try:
+                        conn.close()
+                    except Exception:  # noqa: BLE001
+                        pass
+
+    def _next_chunk(self, pump: StreamPump, deadline: float,
+                    cancel: threading.Event | None, method: str) -> Any:
+        while True:
+            if cancel is not None and cancel.is_set():
+                raise McpCancelled(
+                    f"MCP HTTP 流式请求已取消（{method}）；未自动重试")
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise McpTimeoutError(
+                    f"MCP 流式请求超时（{method}）；连接已关闭，未自动重试")
+            try:
+                item = pump.get(timeout=min(remaining, 0.05))
+            except queue.Empty:
+                continue
+            if isinstance(item, BaseException):
+                if cancel is not None and cancel.is_set():
+                    raise McpCancelled(
+                        f"MCP HTTP 流式请求已取消（{method}）；未自动重试") from item
+                if isinstance(item, TimeoutError):
+                    raise McpTimeoutError(
+                        f"MCP 流式请求超时（{method}）；未自动重试") from item
+                raise McpNetworkError(
+                    f"MCP HTTP 流式读取失败：{type(item).__name__}") from item
+            return item
+
+    def _read_all(self, pump: StreamPump, *, limit: int, deadline: float,
+                  cancel: threading.Event | None, method: str) -> bytes:
+        cap = max(1024, min(self._max_response_bytes, int(limit)))
+        chunks: list[bytes] = []
+        size = 0
+        while True:
+            item = self._next_chunk(pump, deadline, cancel, method)
+            if item is None:
+                break
+            chunks.append(item)
+            size += len(item)
+            if size > cap:
+                raise McpProtocolError(
+                    f"MCP HTTP 响应超过上限 {cap} 字节")
+        raw = b"".join(chunks)
+        if len(raw) > cap:
+            raise McpProtocolError(
+                f"MCP HTTP 响应超过上限 {cap} 字节")
+        return raw
+
+    def _read_sse_message(self, pump: StreamPump, request_id: Any, method: str,
+                          *, deadline: float,
+                          cancel: threading.Event | None) -> Any:
+        parser = SseParser(max_event_bytes=self._max_response_bytes)
+        total = 0
+        while True:
+            item = self._next_chunk(pump, deadline, cancel, method)
+            if item is None:
+                raise McpProtocolError(
+                    "MCP SSE 流在收到 JSON-RPC 响应前结束；未自动重试")
+            total += len(item)
+            if total > self._max_response_bytes:
+                raise McpProtocolError(
+                    f"MCP SSE 响应超过上限 {self._max_response_bytes} 字节")
+            for event in parser.feed(item):
+                if str(event.get("event") or "message") != "message":
+                    continue
+                data = str(event.get("data") or "")
+                if not data.strip():
+                    continue
+                try:
+                    message = json.loads(data)
+                except ValueError as exc:
+                    raise McpProtocolError("MCP SSE 消息不是合法 JSON") from exc
+                if not isinstance(message, Mapping):
+                    raise McpProtocolError("MCP SSE 消息不是 JSON 对象")
+                if "method" in message:
+                    # 服务端发来的请求/通知绝不执行；仅计数并忽略。
+                    self.ignored_server_messages += 1
+                    continue
+                if message.get("id") not in (None, request_id):
+                    continue
+                if "result" in message or isinstance(message.get("error"), Mapping):
+                    return message
+                raise McpProtocolError("MCP SSE 消息缺少 result/error")

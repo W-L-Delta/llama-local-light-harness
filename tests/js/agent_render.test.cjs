@@ -73,6 +73,20 @@ eq(R.planAgentEvent({ type: "tool.approval", data: {
 eq(R.planAgentEvent({ type: "tool.approval", data: { call_id: "c2", name: "shell" } }, st),
   [{ kind: "approval", callId: "c2", name: "shell", arguments: {}, ticket: "",
      reason: "", risks: [], expiresIn: 0 }], "approval 缺字段也不崩");
+// ---- worker 审批归属：只有信封 agent_id 非 root 时才带 agentId，root/缺省形状不变 ----
+eq(R.planAgentEvent({ type: "tool.approval", data: {
+  call_id: "worker_1:r1:w1", name: "read_file", arguments: { path: "a.md" },
+  ticket: "tk-w", reason: "越出工作区", risks: ["高风险"], expires_in: 120,
+  agent_id: "worker_1",
+} }, st),
+  [{ kind: "approval", callId: "worker_1:r1:w1", name: "read_file",
+     arguments: { path: "a.md" }, ticket: "tk-w", reason: "越出工作区",
+     risks: ["高风险"], expiresIn: 120, agentId: "worker_1" }], "worker 审批归属");
+eq(R.planAgentEvent({ type: "tool.approval", data: {
+  call_id: "c3", name: "write", agent_id: "root",
+} }, st),
+  [{ kind: "approval", callId: "c3", name: "write", arguments: {}, ticket: "",
+     reason: "", risks: [], expiresIn: 0 }], "root 审批不带 agentId");
 
 // ---- usage / error / finished ----
 eq(R.planAgentEvent({ type: "usage",

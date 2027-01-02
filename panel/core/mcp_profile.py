@@ -11,8 +11,8 @@
   支持对应档案的适配器才放行。
 - 本地 stdio 的 ``full`` 是操作者显式选择的宿主侧运行；TLH 无法限制
   server 内部行为，状态里明确标注 ``host_side=True``。
-- 远端 http/sse 固定 ``full`` 且 ``data_leaves_host=True``；sse 传输尚未
-  启用，由客户端明确拒绝。
+- 远端 http/sse 固定 ``full`` 且 ``data_leaves_host=True``；sse 使用旧版
+  HTTP+SSE 的 endpoint/event 流程，http 同时接受 JSON 与可流式 SSE 响应。
 
 策略判断集中在 ``profile_support``，不在客户端里各自实现。适配器还可实现
 可选的长生命周期 ``spawn(plan)``，由客户端用它启动真正受限的 MCP server。

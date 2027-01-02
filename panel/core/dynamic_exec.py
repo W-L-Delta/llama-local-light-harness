@@ -27,18 +27,27 @@ def confirm_verdict(name: str, verdict: Mapping[str, Any], *, ticket: str,
 def _custom_result(name: str, result: Mapping[str, Any]) -> dict[str, Any]:
     out = str(result.get("stdout") or "")
     err = str(result.get("stderr") or "")
+    artifacts = [str(item) for item in (result.get("artifacts") or []) if str(item)]
     meta = {
         "source": "custom", "origin": "user", "tool": str(result.get("tool") or name),
         "permission": "full", "exit_code": result.get("exit_code"),
         "elapsed_ms": result.get("elapsed_ms"), "truncated": bool(result.get("truncated")),
-        "audit": result.get("audit"),
+        "audit": result.get("audit"), "artifacts": artifacts, "mutating": True,
     }
+    if isinstance(result.get("snapshot"), Mapping):
+        meta["snapshot"] = dict(result["snapshot"])
     if result.get("ok"):
         text = out
         if err:
             text = (text + "\n" if text else "") + "[stderr]\n" + err
-        return {"ok": True, "tool": str(result.get("tool") or name),
-                "output": text, "truncated": bool(result.get("truncated")), "meta": meta}
+        if artifacts:
+            text = (text + "\n" if text else "") + "\n".join(
+                f"[产物] {item}" for item in artifacts)
+        payload = {"ok": True, "tool": str(result.get("tool") or name),
+                   "output": text, "truncated": bool(result.get("truncated")), "meta": meta}
+        if isinstance(result.get("changed"), bool):
+            payload["changed"] = result["changed"]
+        return payload
     error = str(result.get("error") or "自定义工具执行失败")
     if err and err not in error:
         error = error + "；stderr：" + err[:800]
@@ -61,7 +70,7 @@ def run(name: str, args: Mapping[str, Any], workspace: str, level: str, *,
         try:
             store = source_runtime.custom_store()
             result = run_custom_tool(text, dict(args or {}), workspace,
-                                     store=store, should_stop=should_stop)
+                                     store=store, should_stop=should_stop, conv=conv)
         except Exception as exc:  # noqa: BLE001 - 执行门面保持结构化结果
             return {"ok": False, "tool": text,
                     "error": f"自定义工具执行失败：{type(exc).__name__}: {exc}",

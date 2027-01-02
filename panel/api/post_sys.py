@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from core import asks, authguard, l1auth
+from core import asks, authguard, l1auth, resource_runtime
 from .post_config_migrate import _migration_path, _migration_suggested
 from .post_session_authority import post_session_perm, post_workspaces
 from .post_sys_files import (
@@ -132,7 +132,20 @@ def post_11_debug_log(h, path, payload, A):
 
 def post_14_tools_config(h, path, payload, A):
     try:
-        out = A.apply_tool_config(payload)
+        if not isinstance(payload, dict):
+            raise ValueError("请求体必须是 JSON 对象")
+        if not payload:
+            out = A.apply_tool_config(payload)
+        else:
+            resource_updates, rest = resource_runtime.split_resource_config_payload(payload)
+            out = A.apply_tool_config(rest) if rest else {"ok": True}
+            if resource_updates:
+                if callable(getattr(A, "backup_conf", None)):
+                    A.backup_conf()
+                A.update_conf({"tools": resource_updates})
+                resource_runtime.reload_config_meta()
+                if isinstance(out, dict):
+                    out["resource_config"] = {"saved": sorted(resource_updates)}
         if isinstance(out, dict):
             try:
                 out["sandbox"] = A.sandbox.status()
@@ -419,9 +432,11 @@ def post_21_stop(h, path, payload, A):
         for role in pool["models"]:
             port = ports.get(role)
             if not port or not A.health(port):
+                resource_runtime.release_model_load(role)
                 continue
             if A.stop_pool_instance(port):
                 stopped.append(f"{role}:{port}")
+                resource_runtime.release_model_load(role)
             else:
                 failed.append(f"{role}:{port}")
         text = ("已停止 " + str(len(stopped)) + " 个实例：" + "、".join(stopped)) \
@@ -436,6 +451,8 @@ def post_21_stop(h, path, payload, A):
         done = A.subprocess.run(command, capture_output=True, timeout=90,
                               creationflags=A.CREATE_NO_WINDOW)
         text = (A.decode_bytes(done.stdout) + A.decode_bytes(done.stderr)).strip()
+        if done.returncode == 0:
+            resource_runtime.release_model_load()
         return h._json({"ok": done.returncode == 0, "output": text,
                            "code": done.returncode})
     except Exception as exc:  # noqa: BLE001
@@ -460,15 +477,19 @@ def _stop_all_servers(A) -> dict:
         for role in pool["models"]:
             port = ports.get(role)
             if not port or not A.health(port):
+                resource_runtime.release_model_load(role)
                 continue
             if A.stop_pool_instance(port):
                 stopped.append(f"{role}:{port}")
+                resource_runtime.release_model_load(role)
             else:
                 failed.append(f"{role}:{port}")
         return {"stopped": stopped, "failed": failed}
     try:
         done = A.subprocess.run(A.control_cmd("stop"), capture_output=True, timeout=90,
                                 creationflags=A.CREATE_NO_WINDOW)
+        if done.returncode == 0:
+            resource_runtime.release_model_load()
         return {"stopped": [], "failed": [] if done.returncode == 0 else ["single"]}
     except Exception:  # noqa: BLE001
         return {"stopped": [], "failed": ["single"]}

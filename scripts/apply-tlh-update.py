@@ -31,6 +31,10 @@ if str(PANEL_DIR) not in sys.path:
     sys.path.insert(0, str(PANEL_DIR))
 
 from core.component_model import safe_relative_path  # noqa: E402
+from core.component_errors import ComponentError  # noqa: E402
+from core.update_assistant_apply import (  # noqa: E402
+    publish_result, update_lock, wait_for_exit,
+)
 from core.update_assistant_plan import (  # noqa: E402
     UpdateAssistantError, protected_relative_reason, sha256_file, validate_plan,
 )
@@ -50,6 +54,12 @@ STATE_ROLLBACK_CODE = (
 
 class ApplyError(RuntimeError):
     """应用/回滚过程中的受控错误。"""
+
+
+def _bound_error(message: str) -> UpdateAssistantError:
+    exc = UpdateAssistantError(message)
+    exc.code = "install_root_mismatch"
+    return exc
 
 
 def _now() -> str:
@@ -232,6 +242,37 @@ def _start_restart(info: dict) -> int:
     return int(proc.pid)
 
 
+def _restart_outcome(info: dict, *, enabled: bool) -> dict:
+    """重启单独报告：文件/健康已成功时不因启动器失败回滚，也不伪报已重启。"""
+    configured = info.get("restart") is not None
+    if not configured:
+        return {
+            "configured": False, "attempted": False, "started": False,
+            "status": "manual_required", "manualRequired": True, "pid": None,
+            "error": "", "message": "未配置重启命令；面板已更新，请手动启动 TLH",
+        }
+    if not enabled:
+        return {
+            "configured": True, "attempted": False, "started": False,
+            "status": "skipped", "manualRequired": True, "pid": None,
+            "error": "", "message": "本次跳过重启；面板已更新，请手动启动 TLH",
+        }
+    try:
+        pid = _start_restart(info)
+    except Exception as exc:  # noqa: BLE001 - 启动器失败只报告，不回滚已通过健康检查的更新
+        return {
+            "configured": True, "attempted": True, "started": False,
+            "status": "failed", "manualRequired": True, "pid": None,
+            "error": f"{type(exc).__name__}: {exc}",
+            "message": "自动重启失败；面板已更新，请手动启动 TLH",
+        }
+    return {
+        "configured": True, "attempted": True, "started": True,
+        "status": "started", "manualRequired": False, "pid": pid,
+        "error": "", "message": "",
+    }
+
+
 def _failure_result(info: dict, reason: str, journal_path: Path,
                     files_applied: int, started_journal: bool,
                     health: dict | None = None) -> dict:
@@ -261,10 +302,16 @@ def _failure_result(info: dict, reason: str, journal_path: Path,
         "health": dict(health) if isinstance(health, dict)
         else {"checked": False, "healthy": None},
         "error": reason, "rollback": rollback, "restarted": False, "pid": None,
+        "applied": False, "needsManualStart": False,
+        "restart": {
+            "configured": info.get("restart") is not None, "attempted": False,
+            "started": False, "status": "not_attempted", "manualRequired": False,
+            "pid": None, "error": "", "message": "",
+        },
     }
 
 
-def apply_plan(info: dict, *, restart: bool = True) -> dict:
+def _apply_plan_locked(info: dict, *, restart: bool = True) -> dict:
     result = {
         "ok": False, "component": info["component"], "toVersion": info["toVersion"],
         "variant": info["variant"], "filesApplied": 0,
@@ -339,11 +386,14 @@ def apply_plan(info: dict, *, restart: bool = True) -> dict:
             result["health"] = health
             if not health.get("healthy"):
                 raise ApplyError(str(health.get("error") or "健康检查未通过"))
-        if info["restart"] is not None and restart:
-            result["pid"] = _start_restart(info)
-            result["restarted"] = True
         result["ok"] = True
+        result["applied"] = True
         result["journal"] = str(journal_path) if info["files"] else None
+        outcome = _restart_outcome(info, enabled=restart)
+        result["restart"] = outcome
+        result["restarted"] = bool(outcome.get("started"))
+        result["pid"] = outcome.get("pid")
+        result["needsManualStart"] = bool(outcome.get("manualRequired"))
         return result
     except Exception as exc:  # noqa: BLE001
         reason = str(exc) if isinstance(exc, ApplyError) else f"{type(exc).__name__}: {exc}"
@@ -351,7 +401,34 @@ def apply_plan(info: dict, *, restart: bool = True) -> dict:
                                started_journal, result["health"])
 
 
-def rollback_saved(info: dict) -> dict:
+def _preflight_failure(info: dict, exc: ComponentError) -> dict:
+    """校验/锁失败：未修改任何文件，不触发回滚。"""
+    return {
+        "ok": False, "component": info.get("component"),
+        "toVersion": info.get("toVersion"), "variant": info.get("variant"),
+        "filesApplied": 0, "health": {"checked": False, "healthy": None},
+        "restarted": False, "pid": None,
+        "applied": False, "needsManualStart": False,
+        "restart": {
+            "configured": info.get("restart") is not None, "attempted": False,
+            "started": False, "status": "not_attempted", "manualRequired": False,
+            "pid": None, "error": "", "message": "",
+        },
+        "code": str(getattr(exc, "code", "") or "update_error"), "error": str(exc),
+    }
+
+
+def apply_plan(info: dict, *, restart: bool = True) -> dict:
+    """持更新锁并重新校验后应用；锁超时/计划过期都不改动任何文件。"""
+    try:
+        with update_lock(info):
+            fresh = validate_plan(info.get("plan") or info)
+            return _apply_plan_locked(fresh, restart=restart)
+    except ComponentError as exc:
+        return _preflight_failure(info, exc)
+
+
+def _rollback_saved_locked(info: dict) -> dict:
     journal_path = info["backupDir"] / "journal.json"
     if not journal_path.is_file():
         return {"ok": False, "error": f"没有找到执行记录：{journal_path}"}
@@ -371,6 +448,18 @@ def rollback_saved(info: dict) -> dict:
         }
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+
+
+def rollback_saved(info: dict) -> dict:
+    """持更新锁并按 journal 恢复文件、回滚组件状态。"""
+    try:
+        with update_lock(info):
+            fresh = validate_plan(info.get("plan") or info, check_sources=False,
+                                  check_active=False)
+            return _rollback_saved_locked(fresh)
+    except ComponentError as exc:
+        return {"ok": False, "code": str(getattr(exc, "code", "") or "update_error"),
+                "error": str(exc)}
 
 
 def _load_plan(plan_path_text: str) -> dict:
@@ -411,7 +500,12 @@ def _print_result(result: dict, as_json: bool) -> None:
                 print("健康检查: 通过" if health.get("healthy") else "健康检查: 未通过")
             else:
                 print("健康检查: 未运行（不宣称健康）")
-            if result.get("restarted"):
+            restart_info = result.get("restart") or {}
+            if restart_info.get("started"):
+                print(f"重启命令已启动，PID={restart_info.get('pid')}")
+            elif restart_info.get("status") in ("manual_required", "skipped", "failed"):
+                print("重启: " + str(restart_info.get("message") or "需手动启动 TLH"))
+            elif result.get("restarted"):
                 print(f"重启命令已启动，PID={result.get('pid')}")
             elif result.get("error"):
                 print("错误: " + str(result.get("error")))
@@ -433,14 +527,39 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-restart", action="store_true", help="成功后不启动重启命令")
     parser.add_argument("--json", action="store_true", help="以 JSON 输出结果")
     args = parser.parse_args(argv)
+    self_root = Path(__file__).resolve().parents[1]
+    info = None
+    action = "dry-run"
     try:
         plan = _load_plan(args.plan)
         if args.rollback:
+            action = "rollback"
             info = validate_plan(plan, check_sources=False, check_active=False)
+            if Path(info["installRoot"]).resolve(strict=False) != self_root:
+                raise _bound_error(
+                    f"计划安装根与助手所在安装根不一致，拒绝执行：{info['installRoot']}")
             result = rollback_saved(info)
         elif args.apply:
+            action = "apply"
             info = validate_plan(plan)
-            result = apply_plan(info, restart=not args.no_restart)
+            if Path(info["installRoot"]).resolve(strict=False) != self_root:
+                raise _bound_error(
+                    f"计划安装根与助手所在安装根不一致，拒绝执行：{info['installRoot']}")
+            wait = wait_for_exit(info.get("waitForExit"))
+            if wait.get("waited") and not wait.get("exited"):
+                result = {
+                    "ok": False, "component": info["component"],
+                    "toVersion": info["toVersion"], "variant": info["variant"],
+                    "filesApplied": 0,
+                    "health": {"checked": False, "healthy": None},
+                    "restarted": False, "pid": None,
+                    "code": "wait_timeout" if wait.get("timeout") else "wait_failed",
+                    "error": wait.get("error") or "等待进程退出失败；未修改任何文件",
+                    "wait": wait,
+                }
+            else:
+                result = apply_plan(info, restart=not args.no_restart)
+                result["wait"] = wait
         else:
             info = validate_plan(plan)
             result = {
@@ -452,11 +571,14 @@ def main(argv: list[str] | None = None) -> int:
                 "fileCount": len(info["files"]),
                 "healthCheck": info["healthCheck"] is not None,
                 "restart": info["restart"] is not None,
+                "waitForExit": info["waitForExit"],
             }
     except UpdateAssistantError as exc:
         result = {"ok": False, "error": str(exc), "code": getattr(exc, "code", "update_error")}
     except Exception as exc:  # noqa: BLE001
         result = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+    if action in ("apply", "rollback") and info is not None:
+        result = publish_result(info, result, action)
     _print_result(result, args.json)
     return 0 if result.get("ok") else 1
 

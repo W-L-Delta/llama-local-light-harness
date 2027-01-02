@@ -2,6 +2,8 @@
 """组件索引：官方清单的解析、校验、变体匹配与 requires 检查。
 
 索引是调用方提供的本地 JSON（文件或 dict），本模块不下载索引、不联网。
+可选字段 package / dependencies / installTo / homepage / restart 的校验见
+component_package_schema 与 component_restart_schema。
 索引形状（schemaVersion=1）::
 
     {"schemaVersion": 1, "components": [
@@ -32,10 +34,14 @@ from .component_errors import (
     VariantAmbiguous, VariantMismatch,
 )
 from .component_model import (
-    DOWNLOAD_TYPES, INSTALL_TYPES_SET, infer_variant, normalize_arch, normalize_platform,
-    normalize_sha256, safe_relative_path, satisfies, validate_component_id,
-    validate_specifier, validate_variant, validate_version,
+    DOWNLOAD_TYPES, INSTALL_TYPES_SET, PACKAGE_TYPES, infer_variant, normalize_arch,
+    normalize_platform, normalize_sha256, safe_relative_path, satisfies,
+    validate_component_id, validate_specifier, validate_variant, validate_version,
 )
+from .component_package_schema import (
+    PackageDependency, http_url, parse_dependencies, parse_package,
+)
+from .component_restart_schema import parse_restart
 
 
 @dataclass(frozen=True)
@@ -55,6 +61,11 @@ class VariantSpec:
     entry: str = ""
     command: tuple = ("{entry}",)
     strip_components: int = 0
+    homepage: str = ""
+    install_to: str = ""
+    package: dict = field(default_factory=dict)
+    dependencies: tuple = ()
+    restart: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -73,6 +84,7 @@ class ComponentSpec:
     versions: dict = field(default_factory=dict)     # version -> VersionSpec
     recommended_version: str = ""
     recommended_variant: str = ""
+    homepage: str = ""
 
 
 def _parse_requires(raw: Any, where: str) -> dict:
@@ -186,6 +198,24 @@ def _parse_variant(name: str, raw: Any, where: str) -> VariantSpec:
     if install_type not in INSTALL_TYPES_SET:
         raise ComponentSpecError(
             f"{where}.installType 不支持：{install_type!r}（允许：{sorted(INSTALL_TYPES_SET)}）")
+    package = parse_package(raw.get("package"), f"{where}.package", install_type)
+    dependencies = parse_dependencies(raw.get("dependencies"), where, package, install_type)
+    homepage = http_url(raw.get("homepage"), f"{where}.homepage")
+    restart = parse_restart(raw.get("restart"), f"{where}.restart")
+    raw_install_to = raw.get("installTo")
+    if raw_install_to in (None, ""):
+        if package and install_type == "node-package":
+            install_to = "node_modules/" + package["name"]
+        elif package and install_type == "python-package":
+            install_to = "site-packages"
+        else:
+            install_to = ""
+    else:
+        install_to = safe_relative_path(raw_install_to) or ""
+        if not install_to:
+            raise ComponentSpecError(f"{where}.installTo 路径不安全：{raw_install_to!r}")
+    if install_to and install_type not in PACKAGE_TYPES:
+        raise ComponentSpecError(f"{where}.installTo 只允许 node-package / python-package")
     url = raw.get("url") or ""
     if not isinstance(url, str):
         raise ComponentSpecError(f"{where}.url 必须是字符串")
@@ -223,6 +253,8 @@ def _parse_variant(name: str, raw: Any, where: str) -> VariantSpec:
         post_install=_parse_post_install(raw.get("postInstall"), where),
         files=_parse_files(raw.get("files"), where), entry=entry,
         command=_parse_command(raw.get("command"), where), strip_components=strip_raw,
+        homepage=homepage, install_to=install_to, package=package,
+        dependencies=dependencies, restart=restart,
     )
 
 
@@ -293,6 +325,7 @@ def _parse_component(raw: Any) -> ComponentSpec:
         id=component_id, name=str(raw.get("name") or component_id),
         category=str(raw.get("category") or ""), versions=versions,
         recommended_version=rec_version, recommended_variant=rec_variant,
+        homepage=http_url(raw.get("homepage"), f"组件 {component_id}.homepage"),
     )
 
 
@@ -388,7 +421,7 @@ class ComponentIndex:
         spec = self.component(component_id)
         version_spec = self.version(component_id, version)
         plat, arc = normalize_platform(platform), normalize_arch(arch)
-        matched = [v for v in version_spec.variants.values() if v.platform == plat and v.arch == arc]
+        matched = [v for v in version_spec.variants.values() if variant_matches(v, plat, arc)]
         recommended = spec.recommended_variant
         if recommended and any(v.name == recommended for v in matched):
             return recommended
@@ -529,10 +562,11 @@ def check_requires(requires: Any, *, tlh_version: str | None, hardware: Any,
 
 
 def variant_matches(spec: VariantSpec, platform: str, arch: str) -> bool:
-    return spec.platform == normalize_platform(platform) and spec.arch == normalize_arch(arch)
+    plat, arc = normalize_platform(platform), normalize_arch(arch)
+    return spec.platform in ("any", plat) and spec.arch in ("any", arc)
 
 
 __all__ = [
-    "ComponentIndex", "ComponentSpec", "VariantSpec", "VersionSpec", "check_requires",
-    "evaluate_requires", "normalize_hardware", "variant_matches",
+    "ComponentIndex", "ComponentSpec", "PackageDependency", "VariantSpec", "VersionSpec",
+    "check_requires", "evaluate_requires", "normalize_hardware", "variant_matches",
 ]

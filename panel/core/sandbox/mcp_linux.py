@@ -5,9 +5,11 @@
 seccomp 拒绝外网系统调用，之后 ``os.execvpe`` 让目标进程直接继承 stdin/stdout
 和全部限制。因此 server 及其子进程都无法在宿主侧落盘或联网。
 
-MCP 的 seccomp 仍拒绝网络，但放行 ``AF_UNIX`` 的 ``socketpair``（只允许本地
-自管道，``connect``/``bind``/``sendto`` 等仍被拒绝），以便 asyncio 等运行时
-建立自唤醒管道。这是 MCP 专用策略，不改变 HOST_TOOLS 的 L2 过滤器。
+MCP 的 seccomp 仍拒绝网络，但放行 ``AF_UNIX`` 的 ``socketpair`` 以及连接/
+已配对 socket 上的空地址 ``sendto``/``recvfrom``（只允许本地自管道，
+``connect``/``bind``/带地址发送与 ``sendmsg``/``recvmsg`` 仍被拒绝），以便
+asyncio 等运行时建立并读写自唤醒管道。这是 MCP 专用策略，不改变
+HOST_TOOLS 的 L2 过滤器。
 """
 from __future__ import annotations
 
@@ -123,7 +125,7 @@ def _apply_landlock(profile: str, roots: list[str], tmp: str,
 
 
 def _mcp_seccomp_program(table: Mapping[str, int], blocked: list[int]) -> list:
-    """构建 MCP 专用过滤器：拒绝外网，但允许 AF_UNIX 的 socket/socketpair。"""
+    """构建 MCP 专用过滤器：拒绝外网，但允许本地 AF_UNIX 自管道。"""
     ins = [
         L._bpf_insn(L._BPF_LD | L._BPF_W | L._BPF_ABS, 4),
         L._bpf_insn(L._BPF_JMP | L._BPF_JEQ | L._BPF_K, L._AUDIT_ARCH or 0, jt=1, jf=0),
@@ -135,12 +137,26 @@ def _mcp_seccomp_program(table: Mapping[str, int], blocked: list[int]) -> list:
     denied = sorted(set(blocked))
     specials = [table[name] for name in ("socket", "socketpair")
                 if name in table and table[name] in denied]
-    fixed = [nr for nr in denied if nr not in specials]
+    addr_specials = [table[name] for name in ("sendto", "recvfrom")
+                     if name in table and table[name] in denied]
+    local_meta = {table[name] for name in (
+        "shutdown", "getsockname", "getpeername", "setsockopt", "getsockopt")
+        if name in table and table[name] in denied}
+    fixed = [nr for nr in denied if nr not in specials
+             and nr not in addr_specials and nr not in local_meta]
     for nr in specials:
         # 命中 socket/socketpair：读 seccomp_data.args[0]（domain），仅 AF_UNIX=1 放行。
         ins.append(L._bpf_insn(L._BPF_JMP | L._BPF_JEQ | L._BPF_K, nr, jt=0, jf=3))
         ins.append(L._bpf_insn(L._BPF_LD | L._BPF_W | L._BPF_ABS, 16))
         ins.append(L._bpf_insn(L._BPF_JMP | L._BPF_JEQ | L._BPF_K, 1, jt=1, jf=0))
+        ins.append(L._bpf_insn(L._BPF_RET | L._BPF_K, L._SECCOMP_RET_ERRNO | errno.EPERM))
+    for nr in addr_specials:
+        # 命中 sendto/recvfrom：只有地址参数为空指针（已连接/已配对 socket）才放行。
+        ins.append(L._bpf_insn(L._BPF_JMP | L._BPF_JEQ | L._BPF_K, nr, jt=0, jf=5))
+        ins.append(L._bpf_insn(L._BPF_LD | L._BPF_W | L._BPF_ABS, 48))
+        ins.append(L._bpf_insn(L._BPF_JMP | L._BPF_JEQ | L._BPF_K, 0, jt=0, jf=2))
+        ins.append(L._bpf_insn(L._BPF_LD | L._BPF_W | L._BPF_ABS, 52))
+        ins.append(L._bpf_insn(L._BPF_JMP | L._BPF_JEQ | L._BPF_K, 0, jt=1, jf=0))
         ins.append(L._bpf_insn(L._BPF_RET | L._BPF_K, L._SECCOMP_RET_ERRNO | errno.EPERM))
     compare_at = []
     for nr in fixed:

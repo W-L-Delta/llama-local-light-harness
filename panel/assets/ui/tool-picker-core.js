@@ -66,6 +66,21 @@
     return haystack.some((part) => text(part).toLowerCase().indexOf(q) >= 0);
   }
 
+  // 标准/办公/代码模式下可显式启用的自定义工具：只取已声明该用途包、且
+  // 标签最低档不超过当前卡能力档的已启用项；缺声明/停用/内置都不进入候选。
+  function customCandidates(tools, mode, tier) {
+    const key = text(mode).trim().toLowerCase();
+    if (PACK_IDS.indexOf(key) < 0) return [];
+    const rank = TIER_RANK[tierRefOf(tier)] || 0;
+    return pickerTools(tools).filter((tool) => {
+      if (!isCustomTool(tool)) return false;
+      const tags = tool.tags && typeof tool.tags === "object" ? tool.tags : {};
+      const raw = tags[key];
+      const minTier = typeof raw === "boolean" ? 0 : Number(raw);
+      return Number.isInteger(minTier) && minTier >= 1 && minTier <= rank;
+    });
+  }
+
   function matchesTab(tool, tab, selected) {
     const key = text(tab || "all");
     const picked = selected instanceof Set ? selected : new Set(selected || []);
@@ -408,6 +423,7 @@
     matchesQuery: matchesQuery,
     matchesTab: matchesTab,
     filterTools: filterTools,
+    customCandidates: customCandidates,
     normalizeSelection: normalizeSelection,
     toggleSelection: toggleSelection,
     overlapPairs: overlapPairs,

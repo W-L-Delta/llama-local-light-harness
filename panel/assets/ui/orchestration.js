@@ -432,6 +432,7 @@
     if (!curEl) return;
     const card = typeof trustCard === "function" ? trustCard() : {};
     const runs = orch && typeof orch === "object" && Array.isArray(orch.runs) ? orch.runs : null;
+    if (typeof window.renderOrchestrationDetail === "function") window.renderOrchestrationDetail(orch);
     const summary = orchSummary(orch, card);
     const planEl = $("#orchPlan");
     const workersEl = $("#orchWorkers");

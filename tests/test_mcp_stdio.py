@@ -221,6 +221,104 @@ class StdioClientTest(unittest.TestCase):
         client.close()
         self.assertFalse(client.is_running)
 
+    def test_idle_timeout_exits_and_next_call_restarts(self):
+        pidfile = self.tmp / "idle.pid"
+        env = self.environ(TLH_TEST_PIDFILE=str(pidfile))
+        config = self.config({"FAKE_PIDFILE": "env:TLH_TEST_PIDFILE"},
+                             idle_timeout_s=0.2)
+        client = self.client(config, env)
+        client.initialize()
+        pid = client.pid
+        self.assertIsNotNone(pid)
+        self.assertTrue(_wait_until(lambda: not client.is_running))
+        self.assertTrue(_wait_until(lambda: not pid_alive(pid)))
+        self.assertEqual(client.idle_exit_count, 1)
+        self.assertIsNone(client.pid)
+        again = client.call_tool("echo", {"text": "重启"})
+        self.assertEqual(again["content"][0]["text"], "重启")
+        self.assertIsNotNone(client.pid)
+        self.assertNotEqual(client.pid, pid)
+
+    def test_idle_timeout_zero_disables_exit(self):
+        pidfile = self.tmp / "idle-zero.pid"
+        env = self.environ(TLH_TEST_PIDFILE=str(pidfile))
+        config = self.config({"FAKE_PIDFILE": "env:TLH_TEST_PIDFILE"},
+                             idle_timeout_s=0)
+        client = self.client(config, env)
+        client.initialize()
+        pid = client.pid
+        time.sleep(0.4)
+        self.assertTrue(client.is_running)
+        self.assertEqual(client.call_tool("echo", {"text": "still"})["content"][0]["text"],
+                         "still")
+        self.assertEqual(client.pid, pid)
+        self.assertEqual(client.idle_exit_count, 0)
+
+    def test_active_call_longer_than_idle_timeout_is_not_killed(self):
+        pidfile = self.tmp / "idle-active.pid"
+        env = self.environ(TLH_TEST_PIDFILE=str(pidfile))
+        config = self.config({"FAKE_PIDFILE": "env:TLH_TEST_PIDFILE"},
+                             idle_timeout_s=0.2)
+        client = self.client(config, env)
+        client.initialize()
+        pid = client.pid
+        result = client.call_tool("slow", {"seconds": 0.45})
+        self.assertEqual(result["content"][0]["text"], "slept")
+        self.assertTrue(client.is_running)
+        self.assertEqual(client.pid, pid)
+        self.assertTrue(_wait_until(lambda: not client.is_running))
+        self.assertTrue(_wait_until(lambda: not pid_alive(pid)))
+        self.assertEqual(client.idle_exit_count, 1)
+
+    def test_idle_timeout_cleans_child_process_tree(self):
+        pidfile = self.tmp / "idle-tree.pid"
+        childfile = self.tmp / "idle-child.pid"
+        env = self.environ(TLH_TEST_PIDFILE=str(pidfile),
+                           TLH_TEST_CHILD_PIDFILE=str(childfile))
+        config = self.config({"FAKE_PIDFILE": "env:TLH_TEST_PIDFILE",
+                              "FAKE_CHILD_PIDFILE": "env:TLH_TEST_CHILD_PIDFILE"},
+                             idle_timeout_s=0.25)
+        client = self.client(config, env)
+        client.initialize()
+        parent = client.pid
+        result = client.call_tool("spawn_child", {})
+        child = int(result["content"][0]["text"].split(":", 1)[1])
+        self.addCleanup(lambda: _force_kill(child) if pid_alive(child) else None)
+        self.assertTrue(_wait_until(lambda: not pid_alive(parent)))
+        self.assertTrue(_wait_until(lambda: not pid_alive(child)))
+        self.assertEqual(client.idle_exit_count, 1)
+
+    def test_cancel_and_close_cleanup_idle_timer(self):
+        pidfile = self.tmp / "idle-cancel.pid"
+        env = self.environ(TLH_TEST_PIDFILE=str(pidfile))
+        config = self.config({"FAKE_PIDFILE": "env:TLH_TEST_PIDFILE"},
+                             idle_timeout_s=0.2)
+        client = self.client(config, env)
+        client.initialize()
+        pid = client.pid
+        cancel = threading.Event()
+        caught = []
+
+        def run():
+            try:
+                client.call_tool("slow", {"seconds": 5}, cancel=cancel)
+            except Exception as exc:  # noqa: BLE001
+                caught.append(exc)
+
+        thread = threading.Thread(target=run, daemon=True)
+        thread.start()
+        time.sleep(0.1)
+        cancel.set()
+        thread.join(timeout=5)
+        self.assertFalse(thread.is_alive())
+        self.assertTrue(caught and isinstance(caught[0], McpCancelled))
+        self.assertTrue(_wait_until(lambda: not pid_alive(pid)))
+        self.assertEqual(client.idle_exit_count, 0)
+        time.sleep(0.25)
+        self.assertFalse(client.is_running)
+        client.close()
+        self.assertIsNone(client._idle_timer)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -27,6 +27,7 @@ RESOURCE_IDS = (
     "resourceUpdated", "resourceRefresh", "resourceStatusHint", "resourceError",
     "resourcePolicy", "resourcePools", "resourcePoolsEmpty", "resourceLeases",
     "resourceLeasesEmpty", "resourceWaiting", "resourceWaitingEmpty",
+    "resourceConfigSave", "resourceConfigStatus", "resourceConfigEmpty",
 )
 
 
@@ -92,13 +93,39 @@ class ResourceMarkupTest(unittest.TestCase):
         self.assertIn("window.renderResourceStatus = renderResourceStatus;", js)
         self.assertIn("window.refreshResourceStatus = refreshResourceStatus;", js)
         self.assertIn('api("/api/state")', js)
-        self.assertEqual(set(API_CALL.findall(js)), {"/api/state"},
-                         "资源区只允许读取 /api/state，不能写配置或调用工具")
+        self.assertEqual(set(API_CALL.findall(js)), {"/api/state", "/api/tools/config"},
+                         "资源区只能读 /api/state，或向受控工具配置入口保存 resource_*")
         self.assertNotIn("fetch(", js)
-        self.assertNotIn('"POST"', js)
+        self.assertEqual(js.count('method: "POST"'), 1,
+                         "只允许容量配置保存这一处 POST")
         self.assertNotIn("setTrust", js)
         self.assertIn('addEventListener("toggle"', js)
         self.assertIn('addEventListener("click"', js)
+        self.assertIn('window.saveResourceConfig = saveResourceConfig;', js)
+
+    def test_capacity_config_markup_lists_safe_keys(self):
+        chunk = resource_chunk()
+        for ident in ("resourceConfigBlock", "resourceConfigHint", "resourceConfigRows",
+                      "resourceConfigEmpty", "resourceConfigStatus", "resourceConfigSave"):
+            self.assertIn(f'id="{ident}"', chunk, ident)
+        for key in ("resource_read_pool", "resource_network_pool", "resource_exec_pool",
+                    "resource_heavy_pool", "resource_background_pool",
+                    "resource_storage_pool", "resource_model_pool", "resource_mcp_pool",
+                    "resource_ram_reserve_mb", "resource_vram_reserve_mb",
+                    "resource_disk_reserve_mb", "resource_background_ram_mb",
+                    "resource_background_ram_max_mb"):
+            self.assertIn(f"<code>{key}</code>", chunk, key)
+        self.assertIn('data-i18n="容量配置"', chunk)
+        self.assertIn('data-i18n="保存容量配置"', chunk)
+
+    def test_capacity_save_only_posts_control_route(self):
+        js = read(JS)
+        self.assertEqual(set(API_CALL.findall(js)), {"/api/state", "/api/tools/config"})
+        self.assertEqual(js.count('method: "POST"'), 1)
+        self.assertIn('/api/tools/config', js)
+        for forbidden in ('/api/apply', '/api/restart', '/api/stop', '/api/trust',
+                          '/api/sandbox', '/api/pool'):
+            self.assertNotIn(forbidden, js, forbidden)
 
     def test_styles_exist(self):
         for needle in (".resource-block", ".resource-table", ".resource-policy-grid",

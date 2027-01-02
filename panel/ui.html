@@ -278,6 +278,14 @@
           </div>
           <div id="tsCustomTools" hidden></div>
         </div>
+        <div id="tsExtraCustomBox" style="display:none">
+          <div class="hint" data-i18n="自定义工具（标准/办公/代码模式显式启用）">自定义工具（标准/办公/代码模式显式启用）</div>
+          <div class="hint" id="tsExtraCustomSummary">—</div>
+          <div class="rowline">
+            <button class="btn" id="tsExtraCustomPick" type="button" data-i18n="选择自定义工具…">选择自定义工具…</button>
+          </div>
+          <div id="tsExtraCustomTools" hidden></div>
+        </div>
         <div id="tsMcpBox" style="display:none">
           <div class="hint" id="tsMcpHint" data-i18n="MCP 工具不会自动加入卡片：先管理 server、重新发现并勾选工具，再点「保存工具设置」。工具清单变化后需重新确认。">MCP 工具不会自动加入卡片：先管理 server、重新发现并勾选工具，再点「保存工具设置」。工具清单变化后需重新确认。</div>
           <div class="ts-section-head" style="margin-top:6px">
@@ -714,6 +722,34 @@
         <div class="hint" id="resourceStatusHint">—</div>
         <div class="hint warn hidden" id="resourceError" role="status"></div>
         <div id="resourcePolicy"></div>
+        <div class="resource-block" id="resourceConfigBlock">
+          <h3 data-i18n="容量配置">容量配置</h3>
+          <div class="hint" id="resourceConfigHint" data-i18n="只编辑 [tools] 下的 resource_* 键；留空 = 默认；保存只写配置，不重启面板，重启后生效。">只编辑 [tools] 下的 resource_* 键；留空 = 默认；保存只写配置，不重启面板，重启后生效。</div>
+          <div class="hint" data-i18n="数值范围：池容量 0–64；预留 0–1048576 MB；后台默认 1–4096 MB、上限 1–65536 MB。">数值范围：池容量 0–64；预留 0–1048576 MB；后台默认 1–4096 MB、上限 1–65536 MB。</div>
+          <div class="resource-table-wrap">
+            <table class="resource-table">
+              <thead><tr><th data-i18n="配置键">配置键</th><th data-i18n="当前值">当前值</th><th data-i18n="当前生效">当前生效</th><th data-i18n="校验">校验</th></tr></thead>
+              <tbody id="resourceConfigRows">
+                <tr><td><code>resource_read_pool</code></td><td><input id="resourceCfgReadPool" type="number" min="0" max="64" step="1" inputmode="numeric" autocomplete="off" aria-label="resource_read_pool"></td><td id="resourceCfgReadPoolNow">—</td><td class="hint warn" id="resourceCfgReadPoolErr"></td></tr>
+                <tr><td><code>resource_network_pool</code></td><td><input id="resourceCfgNetworkPool" type="number" min="0" max="64" step="1" inputmode="numeric" autocomplete="off" aria-label="resource_network_pool"></td><td id="resourceCfgNetworkPoolNow">—</td><td class="hint warn" id="resourceCfgNetworkPoolErr"></td></tr>
+                <tr><td><code>resource_exec_pool</code></td><td><input id="resourceCfgExecPool" type="number" min="0" max="64" step="1" inputmode="numeric" autocomplete="off" aria-label="resource_exec_pool"></td><td id="resourceCfgExecPoolNow">—</td><td class="hint warn" id="resourceCfgExecPoolErr"></td></tr>
+                <tr><td><code>resource_heavy_pool</code></td><td><input id="resourceCfgHeavyPool" type="number" min="0" max="64" step="1" inputmode="numeric" autocomplete="off" aria-label="resource_heavy_pool"></td><td id="resourceCfgHeavyPoolNow">—</td><td class="hint warn" id="resourceCfgHeavyPoolErr"></td></tr>
+                <tr><td><code>resource_background_pool</code></td><td><input id="resourceCfgBackgroundPool" type="number" min="0" max="64" step="1" inputmode="numeric" autocomplete="off" aria-label="resource_background_pool"></td><td id="resourceCfgBackgroundPoolNow">—</td><td class="hint warn" id="resourceCfgBackgroundPoolErr"></td></tr>
+                <tr><td><code>resource_storage_pool</code></td><td><input id="resourceCfgStoragePool" type="number" min="0" max="64" step="1" inputmode="numeric" autocomplete="off" aria-label="resource_storage_pool"></td><td id="resourceCfgStoragePoolNow">—</td><td class="hint warn" id="resourceCfgStoragePoolErr"></td></tr>
+                <tr><td><code>resource_model_pool</code></td><td><input id="resourceCfgModelPool" type="number" min="0" max="64" step="1" inputmode="numeric" autocomplete="off" aria-label="resource_model_pool"></td><td id="resourceCfgModelPoolNow">—</td><td class="hint warn" id="resourceCfgModelPoolErr"></td></tr>
+                <tr><td><code>resource_mcp_pool</code></td><td><input id="resourceCfgMcpPool" type="number" min="0" max="64" step="1" inputmode="numeric" autocomplete="off" aria-label="resource_mcp_pool"></td><td id="resourceCfgMcpPoolNow">—</td><td class="hint warn" id="resourceCfgMcpPoolErr"></td></tr>
+                <tr><td><code>resource_ram_reserve_mb</code></td><td><input id="resourceCfgRamReserve" type="number" min="0" max="1048576" step="1" inputmode="numeric" autocomplete="off" aria-label="resource_ram_reserve_mb"></td><td id="resourceCfgRamReserveNow">—</td><td class="hint warn" id="resourceCfgRamReserveErr"></td></tr>
+                <tr><td><code>resource_vram_reserve_mb</code></td><td><input id="resourceCfgVramReserve" type="number" min="0" max="1048576" step="1" inputmode="numeric" autocomplete="off" aria-label="resource_vram_reserve_mb"></td><td id="resourceCfgVramReserveNow">—</td><td class="hint warn" id="resourceCfgVramReserveErr"></td></tr>
+                <tr><td><code>resource_disk_reserve_mb</code></td><td><input id="resourceCfgDiskReserve" type="number" min="0" max="1048576" step="1" inputmode="numeric" autocomplete="off" aria-label="resource_disk_reserve_mb"></td><td id="resourceCfgDiskReserveNow">—</td><td class="hint warn" id="resourceCfgDiskReserveErr"></td></tr>
+                <tr><td><code>resource_background_ram_mb</code></td><td><input id="resourceCfgBgRam" type="number" min="1" max="4096" step="1" inputmode="numeric" autocomplete="off" aria-label="resource_background_ram_mb"></td><td id="resourceCfgBgRamNow">—</td><td class="hint warn" id="resourceCfgBgRamErr"></td></tr>
+                <tr><td><code>resource_background_ram_max_mb</code></td><td><input id="resourceCfgBgRamMax" type="number" min="1" max="65536" step="1" inputmode="numeric" autocomplete="off" aria-label="resource_background_ram_max_mb"></td><td id="resourceCfgBgRamMaxNow">—</td><td class="hint warn" id="resourceCfgBgRamMaxErr"></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="hint resource-empty" id="resourceConfigEmpty" hidden data-i18n="暂无容量配置数据。">暂无容量配置数据。</div>
+          <div class="hint" id="resourceConfigStatus" role="status"></div>
+          <button class="btn" id="resourceConfigSave" type="button" data-i18n="保存容量配置">保存容量配置</button>
+        </div>
         <div class="resource-block">
           <h3 data-i18n="资源池">资源池</h3>
           <div class="resource-table-wrap">
@@ -764,6 +800,18 @@
       </div>
     </div>
 
+    <details class="group harness-group" id="orchestrationOpsGroup">
+      <summary class="group-head harness-head">
+        <h3 data-i18n="编排详情与续跑">编排详情与续跑</h3>
+        <span class="hint" data-i18n="查看计划步骤、worker、预算与审批归属；中断或取消的运行可显式续跑/放弃，不会自动执行任何工具。">查看计划步骤、worker、预算与审批归属；中断或取消的运行可显式续跑/放弃，不会自动执行任何工具。</span>
+        <span class="group-caret" aria-hidden="true">▸</span>
+      </summary>
+      <section class="card" id="orchestrationOpsCard">
+        <div class="hint" id="orchDetailError" hidden></div>
+        <div id="orchDetail"></div>
+      </section>
+    </details>
+
     <details class="group harness-group" id="orchestrationStatusGroup">
       <summary class="group-head harness-head">
         <h3 data-i18n="Agent 编排状态">Agent 编排状态</h3>
@@ -781,7 +829,6 @@
         <div id="orchRuns"></div>
       </section>
     </details>
-
 
   <section class="card" id="paramsCard">
     <div class="card-head">
@@ -1034,6 +1081,32 @@
   </section>
 
 
+    <details class="group harness-group" id="updateAssistantGroup">
+      <summary class="group-head harness-head">
+        <h3 id="tlhUpdateGroupTitle">TLH 更新</h3>
+        <span class="harness-summary"><span id="tlhUpdateVersion">—</span></span>
+        <span class="group-caret" aria-hidden="true">▸</span>
+      </summary>
+      <section class="card" id="tlhUpdateCard">
+        <div class="card-head">
+          <h2 id="tlhUpdateTitle">TLH 更新助手</h2>
+          <span class="hint" id="tlhUpdateStatus">—</span>
+          <button class="ghost" id="tlhUpdateRefresh" type="button"></button>
+        </div>
+        <div class="hintx" id="tlhUpdateHint"></div>
+        <div class="hintx" id="tlhUpdateLinks"></div>
+        <div class="rowline">
+          <button class="btn" id="tlhUpdateCheck" type="button"></button>
+          <button class="btn" id="tlhUpdateStage" type="button"></button>
+          <button class="btn" id="tlhUpdateApply" type="button"></button>
+        </div>
+        <div class="hintx" id="tlhUpdateApplyHint"></div>
+        <div class="hintx" id="tlhUpdateRollbackHint"></div>
+        <div class="hintx" id="tlhUpdateResult" style="white-space:pre-wrap"></div>
+        <div class="hintx" id="tlhUpdateError" hidden></div>
+      </section>
+    </details>
+
 
   </div>
 
@@ -1134,6 +1207,7 @@
 <script src="/ui-assets/ui/i18n-en.js"></script>
 <script src="/ui-assets/ui/i18n-en-console.js"></script>
 <script src="/ui-assets/ui/i18n-advice.js"></script>
+<script src="/ui-assets/ui/i18n-en-update.js"></script>
 <script src="/ui-assets/ui/i18n.js"></script>
 <script src="/ui-assets/ui/core.js"></script>
 <script src="/ui-assets/ui/pick-file.js"></script>
@@ -1160,13 +1234,15 @@
 <script src="/ui-assets/ui/trust-matrix.js"></script>
 <script src="/ui-assets/ui/migration-core.js"></script>
 <script src="/ui-assets/ui/migration.js"></script>
-<script src="/ui-assets/ui/orchestration.js"></script>
+  <script src="/ui-assets/ui/orchestration.js"></script>
+  <script src="/ui-assets/ui/orchestration-detail.js"></script>
 <script src="/ui-assets/ui/sandbox.js"></script>
 <script src="/ui-assets/ui/my-tools-core.js"></script>
 <script src="/ui-assets/ui/my-tools-form.js"></script>
 <script src="/ui-assets/ui/my-tools.js"></script>
 <script src="/ui-assets/ui/my-tools-actions.js"></script>
 <script src="/ui-assets/ui/mcp-servers.js"></script>
+<script src="/ui-assets/ui/update-assistant.js"></script>
 <script src="/ui-assets/ui/init.js"></script>
 </body>
 </html>

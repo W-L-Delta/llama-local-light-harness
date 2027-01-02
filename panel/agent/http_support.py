@@ -29,6 +29,21 @@ class SessionSink:
         # 本次提交的提问文本（由 _prepare 设置）：首条 user 消息落库时若旧草稿与之一致
         # 就清掉草稿；其他消息/不匹配的新草稿不动。None 表示不清理（regen/CLI 等）。
         self.draft_text: str | None = None
+        # 落库成功后的回调：运行登记表据此推进 attach 游标（已落库的事件数）。
+        self._persist_listener = None
+
+    def set_persist_listener(self, listener) -> None:
+        """设置落库成功回调；旧调用方不设置时保持无副作用。"""
+        self._persist_listener = listener if callable(listener) else None
+
+    def _notify_persisted(self) -> None:
+        callback = self._persist_listener
+        if callback is None:
+            return
+        try:
+            callback()
+        except Exception:  # noqa: BLE001 - 观测回调失败不影响消息落库
+            pass
 
     def append(self, message: dict) -> None:
         from agent import sessions
@@ -39,6 +54,7 @@ class SessionSink:
                        and str(message.get("role") or "") == "user" else None)
         sessions.append(self.conv, message, title=title, clear_draft_if=clear_draft)
         self.written += 1
+        self._notify_persisted()
         if message.get("interrupted") or message.get("failed"):
             # 中断 / 失败都要让提问能「删除这一轮」：旧路径失败时也会给提问打这个标记
             sessions.mark_last_user_interrupted(self.conv)
@@ -53,6 +69,7 @@ class SessionSink:
         title = self.title if self.written == 0 else None
         sessions.append_many(self.conv, items, title=title)
         self.written += len(items)
+        self._notify_persisted()
         if any(m.get("interrupted") or m.get("failed") for m in items):
             sessions.mark_last_user_interrupted(self.conv)
 
@@ -123,6 +140,17 @@ def flag(raw: Any) -> bool:
     if isinstance(raw, str):
         return raw.strip().lower() in ("1", "true", "yes", "on")
     return False
+
+
+def bind_run_cursor(ctx: Mapping[str, Any], job: Any) -> None:
+    """把回合的落库游标接到 sink：在写入消息前启用追踪（从 0 起），每次落库推进。"""
+    session = ctx.get("session") if isinstance(ctx, Mapping) else None
+    setter = getattr(session, "set_persist_listener", None)
+    enable = getattr(job, "enable_persisted_cursor", None)
+    if not callable(setter) or not callable(enable):
+        return
+    enable()
+    setter(lambda: job.mark_persisted())
 
 
 def commit_start(ctx: Mapping[str, Any]) -> None:

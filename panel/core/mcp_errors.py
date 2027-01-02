@@ -44,7 +44,7 @@ class McpProfileError(McpError):
 
 
 class McpTransportUnavailable(McpError):
-    """传输尚未启用或响应形态不支持；必须 fail-closed，不假装成功。"""
+    """传输不受支持或响应形态不支持；必须 fail-closed，不假装成功。"""
 
     code = "mcp_transport_unavailable"
 

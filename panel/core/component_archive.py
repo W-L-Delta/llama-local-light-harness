@@ -162,7 +162,7 @@ def extract_zip(archive: Path, dest: Path, *, strip_components: int = 0,
                 if info.is_dir() or name.endswith("/"):
                     _make_dir(dest, target, name)
                     continue
-                if mode and not stat.S_ISREG(mode):
+                if stat.S_IFMT(mode) and not stat.S_ISREG(mode):
                     raise UnsafeArchive(
                         f"压缩包包含不支持的条目标类型：{name!r}", details={"entry": name})
                 if info.file_size > max_entry_bytes:

@@ -185,7 +185,8 @@ class Plan:
                    revision=int(data.get("revision") or 1),
                    status=_check(str(data.get("status") or "planning"), PLAN_STATUSES, "计划状态"),
                    replans=int(data.get("replans") or 0),
-                   max_replans=int(data.get("max_replans") or 2),
+                   max_replans=(2 if data.get("max_replans") is None
+                                else max(0, int(data.get("max_replans") or 0))),
                    created_at=data.get("created_at") or _now(),
                    updated_at=data.get("updated_at") or _now())
         if not plan.id or not plan.goal or not plan.steps:
@@ -282,6 +283,10 @@ class ConversationRun:
     usage: dict[str, Any] = field(default_factory=dict)
     unclosed_calls: list[str] = field(default_factory=list)
     interrupted_calls: list[str] = field(default_factory=list)
+    approvals: list[dict[str, Any]] = field(default_factory=list)
+    resume_info: dict[str, Any] = field(default_factory=dict)
+    abandoned: bool = False
+    resumed_by: str = ""
     created_at: float = field(default_factory=_now)
     updated_at: float = field(default_factory=_now)
     schema_version: int = SCHEMA_VERSION
@@ -352,6 +357,46 @@ class ConversationRun:
             worker.cancel()
         self.touch()
 
+    def note_approval(self, call_id: str, agent: str, name: str, reason: str = "") -> None:
+        """记录一次待审批及其归属 agent；同一 call_id 覆盖旧记录并保留先后顺序。"""
+        key = str(call_id or "")
+        if not key:
+            return
+        self.approvals = [item for item in self.approvals if item.get("call_id") != key]
+        self.approvals.append({"call_id": key, "agent": str(agent or "root"),
+                               "name": str(name or ""), "reason": str(reason or ""),
+                               "decision": "pending", "at": _now()})
+        self.approvals = self.approvals[-50:]
+        self.touch()
+
+    def resolve_approval(self, call_id: str, decision: str) -> bool:
+        key = str(call_id or "")
+        for item in reversed(self.approvals):
+            if item.get("call_id") == key:
+                item["decision"] = str(decision or "denied")
+                item["decided_at"] = _now()
+                self.touch()
+                return True
+        return False
+
+    def abandon(self, reason: str = "操作者放弃续跑") -> None:
+        """显式放弃：关闭运行与计划，阻止再次续跑；不回放任何工具。"""
+        if self.plan is not None:
+            self.plan.status = "cancelled"
+            self.plan.touch()
+        for worker in self.workers.values():
+            if worker.status in ("queued", "running"):
+                worker.status = "interrupted"
+                worker.finished_at = worker.finished_at or _now()
+        self.abandoned = True
+        self.status = "cancelled"
+        self.termination = "cancelled"
+        self.termination_reason = str(reason or "操作者放弃续跑")
+        for item in self.approvals:
+            if item.get("decision") == "pending":
+                item["decision"] = "cancelled"
+        self.touch()
+
     def recover_interrupted(self) -> dict[str, Any]:
         """进程重启恢复：未完成步骤/worker 置 interrupted，不自动重放工具。"""
         changed = []
@@ -373,6 +418,10 @@ class ConversationRun:
             self.status = "interrupted"
             changed.append("run")
         self.interrupted_calls = sorted(set(self.interrupted_calls) | set(self.unclosed_calls))
+        for item in self.approvals:
+            if item.get("decision") == "pending":
+                item["decision"] = "cancelled"
+                changed.append("approval:" + str(item.get("call_id") or ""))
         self.termination = "interrupted"
         self.touch()
         return {"changed": changed, "unclosed_calls": list(self.unclosed_calls)}
@@ -392,6 +441,9 @@ class ConversationRun:
                 "budget": dict(self.budget), "usage": dict(self.usage),
                 "unclosed_calls": list(self.unclosed_calls),
                 "interrupted_calls": list(self.interrupted_calls),
+                "approvals": [dict(item) for item in self.approvals],
+                "resume_info": dict(self.resume_info),
+                "abandoned": bool(self.abandoned), "resumed_by": self.resumed_by,
                 "created_at": self.created_at, "updated_at": self.updated_at}
 
     @classmethod
@@ -411,6 +463,11 @@ class ConversationRun:
                   budget=dict(data.get("budget") or {}), usage=dict(data.get("usage") or {}),
                   unclosed_calls=[str(x) for x in data.get("unclosed_calls") or []],
                   interrupted_calls=[str(x) for x in data.get("interrupted_calls") or []],
+                  approvals=[dict(item) for item in data.get("approvals") or []
+                             if isinstance(item, dict)],
+                  resume_info=dict(data.get("resume_info") or {}),
+                  abandoned=bool(data.get("abandoned")),
+                  resumed_by=str(data.get("resumed_by") or ""),
                   created_at=data.get("created_at") or _now(),
                   updated_at=data.get("updated_at") or _now(),
                   schema_version=SCHEMA_VERSION)

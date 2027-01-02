@@ -68,13 +68,15 @@ def run_scheduled_command(command: str, workspace: str):
         values = parse_conf()
     except Exception:  # noqa: BLE001 - 读配置失败时仍让沙箱层用默认（默认 L2）兜底
         values = {}
-    from core import resource_runtime
+    from core import resource_estimates, resource_runtime
+    plan = resource_estimates.estimate_background_job(
+        cmd, log_limit_bytes=resource_estimates.SCHEDULER_LOG_CAP_BYTES)
     try:
         handle = resource_runtime.acquire_operation(
             "schedule", pool="background", owner="background",
             request_id="schedule-" + uuid.uuid4().hex[:16],
             timeout_ms=resource_runtime.OPERATION_TIMEOUT_MS, track_wait=False,
-            ram_bytes=64 * 1024 * 1024)
+            ram_bytes=plan["ram_bytes"], disk_bytes=plan["disk_bytes"])
     except Exception as exc:  # noqa: BLE001
         err = f"资源准入未通过，定时命令未执行：{exc}"
         try:

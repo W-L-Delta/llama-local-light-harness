@@ -209,11 +209,25 @@ def _note_summary_cost(ledger, usage, payload, text) -> None:
         pass
 
 
+def _report(report: dict[str, Any] | None, **fields: Any) -> None:
+    """把本次摘要的结果/原因写回调用方（可选；只用于观测，不改变返回值）。"""
+    if isinstance(report, dict):
+        report.update(fields)
+
+
 def maybe_summarize(view, history: Sequence[Mapping[str, Any]], *, lang: str = "zh",
                     sessions=None, summarize=None, runtime=None, log=None,
                     transport=None, now_ms: int | None = None,
-                    context_ledger=None) -> tuple[str, int]:
-    """阈值触发自动摘要；任何失败都返回已读到的旧摘要/裁剪点，不挡对话。"""
+                    context_ledger=None, force: bool = False, extra_tokens: int = 0,
+                    keep_bonus: int = 0, summary_hint: str | None = None,
+                    up_to_hint: int | None = None,
+                    report: dict[str, Any] | None = None) -> tuple[str, int]:
+    """阈值触发自动摘要；任何失败都返回已读到的旧摘要/裁剪点，不挡对话。
+
+    可选参数供 loop 中途降级复用：force 忽略阈值、extra_tokens 把 system/tools
+    等额外占用计入预检、keep_bonus 保留进行中的提问回合、hints 传当前内存摘要，
+    report 收集本次结果与失败原因（只给调用方观测，不改变返回值语义）。
+    """
     sessions = sessions or _sessions
     sm = summarize or _summarize
     rt = runtime or _runtime
@@ -223,42 +237,59 @@ def maybe_summarize(view, history: Sequence[Mapping[str, Any]], *, lang: str = "
     started = time.monotonic()
     ledger = _ledger_for(view, context_ledger)
     fields = _attempt_fields(view, reason="threshold", lang=lang)
+    _report(report, reason="", attempted=False, ok=False, forced=bool(force))
+    if force:
+        fields["forced"] = True
     try:
         meta = sessions.read_meta(view.conv)
         summary = str(meta.get("summary", ""))
         up_to = int(meta.get("summary_up_to") or 0)
+        if summary_hint is not None:
+            summary = str(summary_hint)
+        if up_to_hint is not None:
+            up_to = max(0, min(int(up_to_hint), len(history)))
         cfg = rt.chat_cfg() or {}
         used = int(meta.get("ctx_used") or 0) or sm.estimate_tokens(history, up_to)
         limit = int(rt.ctx_limit(view) or 0)
-        keep = int(cfg.get("sum_keep") or sm.DEFAULT_KEEP)
+        keep = max(1, int(cfg.get("sum_keep") or sm.DEFAULT_KEEP) + int(keep_bonus or 0))
         enabled = cfg.get("summarize") is not False
         target = 0
         if ledger is not None:
             chars, images = _history_prompt(history, up_to, summary)
-            check = ledger.check_window(prompt_chars=chars, images=images)
+            check = ledger.check_window(prompt_chars=chars, images=images,
+                                        pending_tokens=int(extra_tokens or 0))
             fields.update({"ledger_action": check.action, "ledger_reason": check.reason,
                            "projected_prompt_tokens": check.projected_prompt_tokens,
                            "summary_target_tokens": check.summary_target_tokens})
             cut = sm.split_index(history, sm.effective_keep(history, keep))
-            wanted = enabled and check.action in ("compress", "trim", "error")
+            wanted = enabled and (bool(force) or check.action in ("compress", "trim", "error"))
             plan = {"should": bool(wanted and cut > up_to), "from": up_to,
                     "upto": cut if cut > up_to else up_to, "used": used, "limit": limit}
             target = _ledger_target_chars(sm, ledger)
+            if not plan["should"]:
+                why = ("disabled" if not enabled else
+                       ("no_new_content" if cut <= up_to else "below_threshold"))
+                _report(report, reason=why, action=check.action)
+                return summary, up_to
         else:
             plan = sm.plan(
                 history, summary_up_to=up_to, used=used, limit=limit,
                 threshold=float(cfg.get("sum_threshold") or sm.DEFAULT_THRESHOLD),
                 keep=keep, enabled=enabled,
             )
+            if not plan["should"]:
+                _report(report, reason="disabled" if not enabled else "not_planned")
+                return summary, up_to
         fields.update({"from": int(plan.get("from") or 0),
                        "upto": int(plan.get("upto") or 0),
                        "used": used, "limit": limit})
-        if not plan["should"]:
-            return summary, up_to
+        _report(report, attempted=True, reason="planned", from_=int(plan.get("from") or 0),
+                upto=int(plan.get("upto") or 0))
         body = sm.build_body(history, start=plan["from"], upto=plan["upto"],
                              prev_summary=summary, lang=lang)
         if not body:
             _log_compact(log, fields, started=started, ok=False, error="empty_body")
+            _report(report, reason="empty_body")
             return summary, up_to
         target = target or sm.summary_target_chars(limit)
         payload = sm.request_payload(view.alias, body, lang=lang, target_chars=target,
@@ -269,6 +300,7 @@ def maybe_summarize(view, history: Sequence[Mapping[str, Any]], *, lang: str = "
         _note_summary_cost(ledger, usage, payload, text)
         if not text:
             _log_compact(log, fields, started=started, ok=False, error="empty_summary")
+            _report(report, reason="empty_summary")
             return summary, up_to
         applied = sm.apply(history, text, plan["upto"])
         est_before = _est_before(sm, history)
@@ -285,9 +317,13 @@ def maybe_summarize(view, history: Sequence[Mapping[str, Any]], *, lang: str = "
         fields.update({"est_before": est_before, "est_after": est_after,
                        "summary_chars": len(applied["summary"])})
         _log_compact(log, fields, started=started, ok=True)
+        _report(report, reason="applied", ok=True,
+                est_before=est_before, est_after=est_after,
+                summary_chars=len(applied["summary"]))
         return applied["summary"], applied["summary_up_to"]
     except Exception as exc:  # noqa: BLE001 - 摘要只是优化，失败不能挡对话
         _log_compact(log, fields, started=started, ok=False, error=type(exc).__name__)
+        _report(report, reason="error", error=type(exc).__name__)
         return summary, up_to
 
 

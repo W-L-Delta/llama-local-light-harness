@@ -96,6 +96,7 @@ def card_dimensions(card: Mapping[str, Any], catalog: Iterable[Mapping[str, Any]
         "trust": legacy_trust_id(card.get("trust")),
         "permission": perm,
         "custom_tools": selected,
+        "extra_custom_tools": [],
     }
 
 

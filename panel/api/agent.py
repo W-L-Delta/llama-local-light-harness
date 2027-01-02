@@ -49,6 +49,7 @@ def post_0_agent_run(h, path, payload, A):  # noqa: N802 - 路由函数命名跟
     except agent_runs.TurnRejected as exc:
         return h._error(str(exc), exc.status)
     ctx["turn_id"] = job.turn_id
+    http_support.bind_run_cursor(ctx, job)
     events: list = []
     committed = False
     try:
@@ -114,6 +115,7 @@ def _turn_kwargs(ctx) -> dict:
 
 def _run_background_turn(job, ctx) -> None:
     ctx["turn_id"] = job.turn_id
+    http_support.bind_run_cursor(ctx, job)
     try:
         for event in run_turn(**_turn_kwargs(ctx)):
             job.publish(event)

@@ -36,12 +36,15 @@ from .component_model import (
     ARCHIVE_TYPES, DOWNLOAD_TYPES, ActiveRef, DEFAULT_DOWNLOAD_TIMEOUT,
     DEFAULT_LOCK_TIMEOUT, DEFAULT_MAX_DOWNLOAD_BYTES, DEFAULT_MAX_ENTRIES,
     DEFAULT_MAX_ENTRY_BYTES, DEFAULT_MAX_EXTRACTED_BYTES, InstallContext, InstallResult,
-    ResolvedComponent, RollbackResult, detect_platform, expand_path, is_cancelled,
-    normalize_arch, normalize_platform, raise_if_cancelled, split_relative_path,
-    validate_component_id, validate_variant, validate_version,
+    PACKAGE_TYPES, ResolvedComponent, RollbackResult, detect_platform, expand_path,
+    is_cancelled, normalize_arch, normalize_platform, raise_if_cancelled,
+    split_relative_path, validate_component_id, validate_variant, validate_version,
 )
 from .component_ops import ComponentMaintenanceMixin
 from .component_link import ComponentLinkMixin
+from .component_package import (
+    ComponentPackageMixin, builtin_post_install, cleanup_created_blobs, place_package,
+)
 from .component_state import ComponentState, InstalledRecord
 from .component_store import ComponentStore
 
@@ -52,7 +55,7 @@ def _positive_int(name: str, value: Any) -> int:
     return value
 
 
-class ComponentManager(ComponentMaintenanceMixin, ComponentLinkMixin):
+class ComponentManager(ComponentMaintenanceMixin, ComponentLinkMixin, ComponentPackageMixin):
     """组件管理内核；所有公开方法线程安全（维护锁跨进程串行化变更）。"""
 
     def __init__(self, root=None, index=None, *, tlh_version=None, hardware=None,
@@ -197,7 +200,7 @@ class ComponentManager(ComponentMaintenanceMixin, ComponentLinkMixin):
             raise VariantMismatch(
                 f"组件 {cid} 已安装记录 {version}/{variant} 缺少平台/架构信息，无法确认兼容",
                 details={"component": cid, "version": version, "variant": variant})
-        if platform != self._platform or arch != self._arch:
+        if platform not in ("any", self._platform) or arch not in ("any", self._arch):
             raise VariantMismatch(
                 f"组件 {cid} 已安装变体 {variant} 面向 {platform}-{arch}，当前平台是 "
                 f"{self._platform}-{self._arch}；不自动换变体，请重新安装匹配变体或 rollback",
@@ -269,12 +272,13 @@ class ComponentManager(ComponentMaintenanceMixin, ComponentLinkMixin):
             created_dir = False
             blob_created = False
             blob_sha = ""
+            created_blobs: list[str] = []
             try:
                 if reuse_dir:
                     record = existing
                 else:
                     blob_sha, blob_path, blob_created, used_url = self._ensure_blob(spec, cancel, cid)
-                    self._place_version(cid, ver, var, spec, blob_path, cancel)
+                    self._place_version(cid, ver, var, spec, blob_path, cancel, created_blobs)
                     created_dir = True
                     record = self._new_record(spec, used_url, blob_sha)
                 base = target_dir
@@ -284,7 +288,8 @@ class ComponentManager(ComponentMaintenanceMixin, ComponentLinkMixin):
                 ctx = InstallContext(
                     component_id=cid, version=ver, variant=var, root=base, entry=entry_path,
                     install_type=record.install_type, verified=record.verified,
-                    previous=previous_ref, required_files=tuple(record.files))
+                    previous=previous_ref, required_files=tuple(record.files),
+                    command=tuple(record.command))
                 self._run_post_install(spec, ctx, post_install, cancel)
                 new_state = copy.deepcopy(state)
                 new_comp = new_state.components.get(cid)
@@ -322,6 +327,7 @@ class ComponentManager(ComponentMaintenanceMixin, ComponentLinkMixin):
                             _unlink_best_effort(self.store.blob_path(blob_sha))
                     except OSError:
                         pass
+                cleanup_created_blobs(self, state, created_blobs)
                 self._audit({
                     "event": "install-failed", "component": cid, "version": ver,
                     "variant": var, "code": getattr(exc, "code", "component_error"),
@@ -336,12 +342,14 @@ class ComponentManager(ComponentMaintenanceMixin, ComponentLinkMixin):
             source["cached"] = True
         if spec.mirrors:
             source["mirrors"] = list(spec.mirrors)
+        deps = [dep.sha256 for dep in getattr(spec, "dependencies", ())]
         return InstalledRecord(
             sha256=spec.sha256, size=spec.size, install_type=spec.install_type,
             installed_at=time.time(), source=source, entry=spec.entry,
             command=list(spec.command), platform=spec.platform, arch=spec.arch,
             backend=spec.backend, verified=True, requires=dict(spec.requires),
-            link_path="", blob_sha=blob_sha, files=list(spec.files))
+            link_path="", blob_sha=blob_sha, files=list(spec.files),
+            extra={"packageBlobs": deps} if deps else {})
 
     def _cleanup_created(self, target_dir: Path) -> None:
         try:
@@ -360,7 +368,9 @@ class ComponentManager(ComponentMaintenanceMixin, ComponentLinkMixin):
         for comp in state.components.values():
             for variants in comp.installed.values():
                 for rec in variants.values():
-                    if rec.install_type != "link-only" and rec.sha256 == sha:
+                    blobs = rec.extra.get("packageBlobs")
+                    if rec.install_type != "link-only" and (
+                            rec.sha256 == sha or (isinstance(blobs, (list, tuple)) and sha in blobs)):
                         return True
         return False
 
@@ -487,7 +497,7 @@ class ComponentManager(ComponentMaintenanceMixin, ComponentLinkMixin):
                 _unlink_best_effort(part)
 
     def _place_version(self, cid: str, version: str, variant: str, spec,
-                       blob_path: Path, cancel) -> Path:
+                       blob_path: Path, cancel, created_blobs=None) -> Path:
         final = self.store.version_dir(cid, version, variant)
         lease = self._resource_lease(spec, "extract", cid)
         stage = self.store.new_temp_dir(cid)
@@ -507,6 +517,9 @@ class ComponentManager(ComponentMaintenanceMixin, ComponentLinkMixin):
                         os.chmod(target, 0o755)
                     except OSError:
                         pass
+            elif spec.install_type in PACKAGE_TYPES:
+                place_package(self, spec, blob_path, stage, cancel,
+                              created_blobs if created_blobs is not None else [], cid)
             elif spec.install_type in ARCHIVE_TYPES:
                 safe_extract(blob_path, stage, strip_components=spec.strip_components,
                              max_entries=self._max_entries,
@@ -534,7 +547,8 @@ class ComponentManager(ComponentMaintenanceMixin, ComponentLinkMixin):
                 shutil.rmtree(stage, ignore_errors=True)
 
     def _run_post_install(self, spec, ctx: InstallContext, override, cancel) -> None:
-        mapping = dict(self._post_install)
+        mapping = builtin_post_install()
+        mapping.update(self._post_install)
         if override is not None:
             if not isinstance(override, Mapping):
                 raise PostInstallError("post_install 覆盖必须是 步骤名 -> 回调 的映射")

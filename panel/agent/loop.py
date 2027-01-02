@@ -37,7 +37,6 @@
 
 from __future__ import annotations
 
-import json
 from itertools import count
 from typing import Any, Iterator, Mapping, Sequence
 
@@ -48,8 +47,8 @@ from agent.loop_guard_wire import (budget_finish_round, guard_call, guard_events
 from agent.loop_v2 import (apply_turn_meta, budget_exhausted_event, finish_extras,
                            init_context_ledger, init_turn_v2, precheck_window, record_model_usage,
                            turn_started_kwargs)
+from agent.context_guard import prepare_context
 from agent.loop_parallel import run_parallel_round
-from agent.loop_retry import execute_tool
 from agent.quota_gate import QuotaGate
 from agent.prompt import (SEP, PromptInput, assemble, build_system, cap_reasoning,
                           is_en_lang, sanitize_answer)
@@ -97,7 +96,6 @@ FINAL_WARNING_EN = ("[System reminder] This turn's tool-round limit has been rea
                     "Answer the user using the information already available; say so if it is insufficient.")
 
 _TURN_IDS = count(1)
-
 
 class _Turn:
     """一个回合的可变状态。
@@ -151,14 +149,15 @@ class _Turn:
         # 每轮在 run_turn 里新建一份（多轮不能互相摊时间）；这里先占位。
         self.timing: _Timing | None = None
 
-    def messages(self, tools):  # noqa: ANN001, ANN201 - 内部辅助
+    def messages(self, tools, history=None):  # noqa: ANN001, ANN201 - 内部辅助
         perm_note = self.perm_note
         extra = orchestration.note(self)
         if extra:
             perm_note = (perm_note + SEP + extra) if perm_note else extra
         return assemble(
             system=self.system, summary=self.summary, perm_note=perm_note,
-            history=self.msgs_history, summary_up_to=self.summary_up_to,
+            history=self.msgs_history if history is None else history,
+            summary_up_to=self.summary_up_to,
             image_resolver=self.image_resolver, lang=self.lang,
         )
 
@@ -270,12 +269,9 @@ def _stream_round(t: _Turn, *, tools, final: bool):  # noqa: ANN001, ANN201
     """
     t.model_round = int(getattr(t, "model_round", 0) or 0) + 1
     t.round_cache_tokens = 0
-    payload = _payload(t.view, t.messages(tools), tools, t.chat_template_kwargs)
-    try:
-        t._last_prompt_chars = len(json.dumps(payload, ensure_ascii=False))
-    except (TypeError, ValueError):
-        t._last_prompt_chars = 0
-    precheck_window(t, payload.get("messages") or ())
+    payload = yield from prepare_context(t, tools)
+    if payload is None:
+        return None
     answer = ""
     reasoning = ""
     end: StreamEnd | None = None
@@ -380,7 +376,7 @@ def _run_tool_round(t: _Turn, result: _Round):  # noqa: ANN201
         force, reservation = t.quota.admit(name, args)
         begin = resource_wire.begin_call(t.executor, call["id"], name, turn_id=t.turn)
         try:
-            outcome = execute_tool(t, name, args, force=force)
+            outcome = yield from orchestration.execute_tool(t, name, args, force=force)
             for inner in getattr(outcome, "events", ()) or ():
                 yield inner
             t.quota.seen(outcome, reservation)
@@ -396,6 +392,7 @@ def _run_tool_round(t: _Turn, result: _Round):  # noqa: ANN201
                     )
                     outcome = wait_call(t, t.executor.resume_ask, pending, signal=t.signal)
                 else:
+                    orchestration.approval_pending(t, call["id"], name, pending)
                     yield t.builder.tool_approval(
                         call["id"], name, args,
                         ticket=str(pending.get("ticket") or ""),
@@ -404,6 +401,7 @@ def _run_tool_round(t: _Turn, result: _Round):  # noqa: ANN201
                         expires_in=int(pending.get("expires_in") or 0),
                     )
                     outcome = wait_call(t, t.executor.resume, pending, signal=t.signal)
+                    orchestration.approval_resolved(t, call["id"], outcome)
             yield from resource_wire.flush_resources(t)
         except ExecutionCancelled:
             yield from resource_wire.flush_resources(t)

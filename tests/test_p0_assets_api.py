@@ -562,7 +562,7 @@ class RouteRegistrationTest(unittest.TestCase):
             "/api/components/list", "/api/components/install",
             "/api/components/rollback", "/api/components/cleanup",
             "/api/components/uninstall", "/api/components/pin",
-            "/api/components/link",
+            "/api/components/link", "/api/components/mcp-suggestion",
         }
         self.assertEqual(set(assets.ROUTES), expected)
         for path, fn in assets.ROUTES.items():

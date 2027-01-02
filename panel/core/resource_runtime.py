@@ -18,11 +18,14 @@ from core.resource_governor import (
     PRIORITY_BACKGROUND, PRIORITY_CONTINUATION, PRIORITY_NEW_TURN, PRIORITY_WORKER,
     ResourceGovernor, classify_tool_pool,
 )
+from core import resource_estimates
 
 _LOCK = threading.Lock()
 _GOVERNOR: ResourceGovernor | None = None
 _GOVERNOR_META: dict[str, Any] | None = None
 _HELD = threading.local()
+_MODEL_LOAD_LOCK = threading.Lock()
+_MODEL_LOAD_LEASES: dict[str, GovernorLease] = {}
 
 _PRIORITY_BY_OWNER = {
     "continuation": PRIORITY_CONTINUATION,
@@ -33,6 +36,7 @@ _PRIORITY_BY_OWNER = {
     "install": 0,
 }
 OPERATION_TIMEOUT_MS = 120000
+MODEL_LOAD_TIMEOUT_MS = 120000
 BACKGROUND_REQUEST_PREFIX = "background:"
 _DEFAULT_DISK_RESERVE_BYTES = 2 * 1024 ** 3
 _MAX_POOL_CAPACITY = 64
@@ -124,10 +128,15 @@ def _read_resource_config() -> tuple[dict[str, int], dict[str, int], dict[str, A
         if item["error"]:
             errors.append(f"{key}: {item['error']}")
         keys[key] = item
+    bg = resource_estimates.background_settings(section)
+    keys.update(bg["keys"])
+    errors.extend(bg["errors"])
     return capacities, reserves, {
         "source": "config" if not parse_error else "defaults",
         "parse_error": parse_error, "errors": errors, "keys": keys,
         "disk_reserve_default": _DEFAULT_DISK_RESERVE_BYTES,
+        "background": {"default_ram_mb": bg["default_ram_mb"],
+                       "max_ram_mb": bg["max_ram_mb"], "errors": bg["errors"]},
     }
 
 
@@ -150,12 +159,14 @@ def governor() -> ResourceGovernor:
 
 def set_governor(value: ResourceGovernor | None) -> None:
     global _GOVERNOR, _GOVERNOR_META
+    _release_all_model_loads()
     with _LOCK:
         _GOVERNOR, _GOVERNOR_META = value, None
 
 
 def reset() -> None:
     global _GOVERNOR, _GOVERNOR_META
+    _release_all_model_loads()
     with _LOCK:
         old, _GOVERNOR, _GOVERNOR_META = _GOVERNOR, None, None
     if old is not None:
@@ -287,6 +298,159 @@ def acquire_model(instance: str, *, turn_id: str = "", agent_id: str = "root",
         agent_id=agent_id, request_id=request_id, timeout_ms=timeout_ms)
 
 
+def _release_all_model_loads() -> None:
+    with _MODEL_LOAD_LOCK:
+        leases = list(_MODEL_LOAD_LEASES.values())
+        _MODEL_LOAD_LEASES.clear()
+    for item in leases:
+        item.release()
+
+
+def model_load_plan(role: str, *, values: Any = None, info: Any = None) -> dict[str, Any]:
+    """按当前配置/模型卡估算一次加载的内存与显存需求。"""
+    key = str(role or "").strip().lower() or "default"
+    if info is None:
+        try:
+            if values is None:
+                from config import parse_conf
+
+                values = parse_conf()
+            from models import build_models
+
+            info = (build_models(values) or {}).get(key) or {}
+        except Exception as exc:  # noqa: BLE001 - 估算不可用时由调用方决定降级
+            return {"role": key, "known": False, "error": f"{type(exc).__name__}: {exc}"}
+    meta: dict[str, Any] = {}
+    path = str((info or {}).get("path") or "") if isinstance(info, Mapping) else ""
+    if path:
+        try:
+            from core.gguf import gguf_meta
+
+            meta = gguf_meta(path) or {}
+        except Exception:  # noqa: BLE001 - 元数据读不到走 recommend 的保守回退
+            meta = {}
+    plan = resource_estimates.estimate_model_load(info, meta)
+    plan["role"] = key
+    return plan
+
+
+def acquire_model_load(role: str, *, plan: dict[str, Any] | None = None,
+                       values: Any = None, info: Any = None,
+                       owner: str = "background", timeout_ms: int | None = None,
+                       request_id: str = "") -> GovernorLease | None:
+    """模型加载/切换/重启的字节租约；返回 None 表示估算信息不足、仅跳过字节准入。
+
+    硬件探测缺少 VRAM 时把显存需求并入 RAM（保守回退），不静默驱逐任何已加载模型。
+    调用方成功加载后用 ``remember_model_load`` 保留租约，卸载时 ``release_model_load``。
+    """
+    key = str(role or "").strip().lower() or "default"
+    plan_data = dict(plan) if isinstance(plan, Mapping) else model_load_plan(
+        key, values=values, info=info)
+    if not plan_data.get("known"):
+        return None
+    used = governor()
+    ram = int(plan_data.get("ram_bytes") or 0)
+    vram = int(plan_data.get("vram_bytes") or 0)
+    probe_info = getattr(used, "_info", None)
+    vram_known = bool(probe_info is not None and probe_info.vram_available is not None)
+    if vram > 0 and not vram_known:
+        ram += vram
+        vram = 0
+        plan_data["vram_fallback_to_ram"] = True
+    rid = str(request_id or "").strip() or f"model-load-{key}-{uuid.uuid4().hex[:12]}"
+    timeout = MODEL_LOAD_TIMEOUT_MS if timeout_ms is None else timeout_ms
+    started = time.monotonic()
+    try:
+        lease = used.acquire(
+            "model", key="load:" + key, priority=priority_for(owner), turn_id="",
+            agent_id="background", request_id=rid, timeout_ms=timeout,
+            ram_bytes=ram, vram_bytes=vram, disk_bytes=0)
+    except Exception:
+        _note_wait(int((time.monotonic() - started) * 1000))
+        raise
+    waited = int(getattr(lease, "waited_ms", 0) or 0)
+    _note_wait(waited)
+    plan_data["admitted_ram_bytes"] = ram
+    plan_data["admitted_vram_bytes"] = vram
+    plan_data["waited_ms"] = waited
+    return GovernorLease(lease, used, waited)
+
+
+def remember_model_load(role: str, lease: GovernorLease | None) -> None:
+    """记录已加载模型的持久字节租约；旧租约在替换成功/跳过时释放。"""
+    key = str(role or "").strip().lower() or "default"
+    with _MODEL_LOAD_LOCK:
+        old = _MODEL_LOAD_LEASES.pop(key, None)
+        if lease is not None:
+            _MODEL_LOAD_LEASES[key] = lease
+    if old is not None:
+        old.release()
+
+
+def release_model_load(role: Any = None) -> int:
+    """释放某个（或全部）已加载模型的字节租约；无租约时为空操作。"""
+    if role is None:
+        with _MODEL_LOAD_LOCK:
+            leases = list(_MODEL_LOAD_LEASES.values())
+            _MODEL_LOAD_LEASES.clear()
+    else:
+        key = str(role or "").strip().lower() or "default"
+        with _MODEL_LOAD_LOCK:
+            item = _MODEL_LOAD_LEASES.pop(key, None)
+        leases = [item] if item is not None else []
+    for item in leases:
+        item.release()
+    return len(leases)
+
+
+def model_load_roles() -> list[str]:
+    """当前持有加载字节租约的模型槽位（只用于状态与替换失败回滚）。"""
+    with _MODEL_LOAD_LOCK:
+        return list(_MODEL_LOAD_LEASES)
+
+
+def reload_config_meta() -> dict[str, Any]:
+    """保存配置后刷新只读配置快照（不重建已有治理器，容量在重启面板后生效）。"""
+    global _GOVERNOR_META
+    with _LOCK:
+        if _GOVERNOR is None:
+            return {}
+        _, _, meta = _read_resource_config()
+        _GOVERNOR_META = meta
+    return meta
+
+
+def split_resource_config_payload(payload: Any) -> tuple[dict[str, str], dict[str, Any]]:
+    """校验并拆出 ``[tools] resource_*`` 局部配置，其它键留给既有工具配置入口。"""
+    if not isinstance(payload, Mapping):
+        raise ValueError("请求体必须是 JSON 对象")
+    updates: dict[str, str] = {}
+    rest: dict[str, Any] = {}
+    for raw_key, raw_value in payload.items():
+        key = str(raw_key or "").strip()
+        if key not in resource_estimates.RESOURCE_CONFIG_KEYS:
+            if key.startswith("resource_"):
+                raise ValueError(f"未知资源容量配置项：{key}")
+            rest[key] = raw_value
+            continue
+        lo, hi = resource_estimates.RESOURCE_CONFIG_RANGES[key]
+        if raw_value is None or (isinstance(raw_value, str) and not raw_value.strip()):
+            updates[key] = ""
+            continue
+        if isinstance(raw_value, bool):
+            raise ValueError(f"{key} 必须是 {lo}..{hi} 的整数")
+        if isinstance(raw_value, int):
+            value = raw_value
+        elif isinstance(raw_value, str) and raw_value.strip().isdigit():
+            value = int(raw_value.strip())
+        else:
+            raise ValueError(f"{key} 必须是 {lo}..{hi} 的整数")
+        if not lo <= value <= hi:
+            raise ValueError(f"{key} 必须在 {lo}..{hi} 之间")
+        updates[key] = str(value)
+    return updates, rest
+
+
 def release(lease: Any) -> bool:
     if isinstance(lease, GovernorLease):
         return lease.release()
@@ -313,6 +477,12 @@ def _config_payload(data: dict[str, Any], meta: dict[str, Any] | None) -> dict[s
                                   else (pools.get(pool) or {}).get("capacity"))
         elif key in _RESERVE_KEYS:
             entry["effective_bytes"] = reserves.get(_RESERVE_KEYS[key])
+        elif key in resource_estimates.BACKGROUND_CONFIG_KEYS:
+            bg_meta = meta.get("background") or {}
+            value = (bg_meta.get("default_ram_mb") if key == "resource_background_ram_mb"
+                     else bg_meta.get("max_ram_mb"))
+            entry["effective_mb"] = value
+            entry["effective_bytes"] = int(value) * 1024 * 1024 if value is not None else None
         keys[key] = entry
     return {"source": meta.get("source", "config"), "section": "tools",
             "parse_error": meta.get("parse_error", ""), "errors": list(meta.get("errors") or []),

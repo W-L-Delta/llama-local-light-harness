@@ -24,6 +24,7 @@ INSTALL_TYPES = (
 )
 INSTALL_TYPES_SET = frozenset(INSTALL_TYPES)
 ARCHIVE_TYPES = frozenset({"archive", "node-package", "python-package"})
+PACKAGE_TYPES = frozenset({"node-package", "python-package"})
 DOWNLOAD_TYPES = frozenset({"archive", "single-binary", "node-package", "python-package"})
 
 DEFAULT_MAX_DOWNLOAD_BYTES = 8 * 1024 ** 3
@@ -48,11 +49,13 @@ PLATFORM_ALIASES = {
     "win": "win32", "win32": "win32", "windows": "win32",
     "linux": "linux", "linux2": "linux",
     "darwin": "darwin", "mac": "darwin", "macos": "darwin", "osx": "darwin",
+    "any": "any",
 }
 ARCH_ALIASES = {
     "x64": "x64", "x86_64": "x64", "amd64": "x64",
     "arm64": "arm64", "aarch64": "arm64",
     "x86": "x86", "ia32": "x86", "i386": "x86", "i686": "x86",
+    "any": "any",
 }
 
 
@@ -295,6 +298,7 @@ class InstallContext:
     verified: bool
     previous: "ActiveRef | None"
     required_files: tuple[str, ...] = ()
+    command: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -394,7 +398,7 @@ __all__ = [
     "DEFAULT_MAX_ENTRIES", "DEFAULT_MAX_ENTRY_BYTES", "DEFAULT_MAX_EXTRACTED_BYTES",
     "DOWNLOAD_TYPES", "INSTALL_TYPES", "INSTALL_TYPES_SET", "InstallContext",
     "InstallResult", "PLATFORM_ALIASES", "ResolvedComponent", "RollbackResult",
-    "SCHEMA_VERSION", "compare_versions", "default_components_root",
+    "PACKAGE_TYPES", "SCHEMA_VERSION", "compare_versions", "default_components_root",
     "detect_platform", "expand_path", "infer_variant", "is_cancelled", "is_valid_component_id",
     "normalize_arch", "normalize_platform", "normalize_sha256", "parse_specifiers",
     "raise_if_cancelled", "safe_relative_path", "satisfies", "split_relative_path",

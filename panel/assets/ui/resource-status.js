@@ -1,7 +1,7 @@
 // resource-status.js —— 控制台「资源与并发」只读区
 // 说明：与同目录模块共享全局作用域（classic script），加载顺序见 HTML。
-// 数据来自 /api/state.resources（ResourceGovernor 快照 + 只读 parallel 策略）；
-// 本模块只读渲染，不写配置、不执行工具、不申请/释放租约。
+// 状态数据来自 /api/state.resources（ResourceGovernor 快照 + 只读 parallel 策略）；
+// 容量配置仅通过 /api/tools/config 局部保存 [tools] resource_* 键，不自动重启。
 
   const RS_CLASS_LABELS = { read: "只读", write: "写", heavy: "重型" };
   const RS_SOURCE_LABELS = { tlh: "TLH", mcp: "MCP", custom: "自定义" };
@@ -10,6 +10,39 @@
     ahead: "前方有更高优先级", waiting: "等待中", admission_unavailable: "准入信息不足",
     ram: "内存", vram: "显存", disk: "磁盘",
   };
+  const RS_CONFIG_FIELDS = [
+    { key: "resource_read_pool", input: "resourceCfgReadPool", now: "resourceCfgReadPoolNow",
+      err: "resourceCfgReadPoolErr", kind: "pool", lo: 0, hi: 64 },
+    { key: "resource_network_pool", input: "resourceCfgNetworkPool",
+      now: "resourceCfgNetworkPoolNow", err: "resourceCfgNetworkPoolErr", kind: "pool", lo: 0, hi: 64 },
+    { key: "resource_exec_pool", input: "resourceCfgExecPool", now: "resourceCfgExecPoolNow",
+      err: "resourceCfgExecPoolErr", kind: "pool", lo: 0, hi: 64 },
+    { key: "resource_heavy_pool", input: "resourceCfgHeavyPool", now: "resourceCfgHeavyPoolNow",
+      err: "resourceCfgHeavyPoolErr", kind: "pool", lo: 0, hi: 64 },
+    { key: "resource_background_pool", input: "resourceCfgBackgroundPool",
+      now: "resourceCfgBackgroundPoolNow", err: "resourceCfgBackgroundPoolErr", kind: "pool", lo: 0, hi: 64 },
+    { key: "resource_storage_pool", input: "resourceCfgStoragePool",
+      now: "resourceCfgStoragePoolNow", err: "resourceCfgStoragePoolErr", kind: "pool", lo: 0, hi: 64 },
+    { key: "resource_model_pool", input: "resourceCfgModelPool", now: "resourceCfgModelPoolNow",
+      err: "resourceCfgModelPoolErr", kind: "pool", lo: 0, hi: 64 },
+    { key: "resource_mcp_pool", input: "resourceCfgMcpPool", now: "resourceCfgMcpPoolNow",
+      err: "resourceCfgMcpPoolErr", kind: "pool", lo: 0, hi: 64 },
+    { key: "resource_ram_reserve_mb", input: "resourceCfgRamReserve",
+      now: "resourceCfgRamReserveNow", err: "resourceCfgRamReserveErr", kind: "reserve",
+      lo: 0, hi: 1048576 },
+    { key: "resource_vram_reserve_mb", input: "resourceCfgVramReserve",
+      now: "resourceCfgVramReserveNow", err: "resourceCfgVramReserveErr", kind: "reserve",
+      lo: 0, hi: 1048576 },
+    { key: "resource_disk_reserve_mb", input: "resourceCfgDiskReserve",
+      now: "resourceCfgDiskReserveNow", err: "resourceCfgDiskReserveErr", kind: "reserve",
+      lo: 0, hi: 1048576 },
+    { key: "resource_background_ram_mb", input: "resourceCfgBgRam",
+      now: "resourceCfgBgRamNow", err: "resourceCfgBgRamErr", kind: "bg", lo: 1, hi: 4096 },
+    { key: "resource_background_ram_max_mb", input: "resourceCfgBgRamMax",
+      now: "resourceCfgBgRamMaxNow", err: "resourceCfgBgRamMaxErr", kind: "bg", lo: 1, hi: 65536 },
+  ];
+  const rsConfigOriginal = {};
+  let rsConfigSaving = false;
   let rsRefreshBusy = false;
 
   function rsNum(value) {
@@ -62,6 +95,127 @@
       if (emptyEl.classList && typeof emptyEl.classList.toggle === "function") {
         emptyEl.classList.toggle("hidden", !empty);
       }
+    }
+  }
+
+  function rsConfigNow(spec, entry) {
+    if (!entry || typeof entry !== "object") return "—";
+    if (spec.kind === "pool") {
+      return entry.effective !== null && entry.effective !== undefined
+        ? String(entry.effective) : "—";
+    }
+    if (spec.kind === "reserve") {
+      if (entry.effective_bytes === null || entry.effective_bytes === undefined) return "—";
+      return T("{n} MB", { n: String(Math.round(rsNum(entry.effective_bytes) / (1024 * 1024))) });
+    }
+    if (entry.effective_mb === null || entry.effective_mb === undefined) return "—";
+    return T("{n} MB", { n: String(rsNum(entry.effective_mb)) });
+  }
+
+  function rsSetConfigStatus(message) {
+    const el = $("#resourceConfigStatus");
+    if (el) el.textContent = message || "";
+  }
+
+  function rsRenderConfig(config) {
+    const cfg = config && typeof config === "object" ? config : null;
+    const keys = cfg && cfg.keys && typeof cfg.keys === "object" ? cfg.keys : null;
+    let rows = 0;
+    RS_CONFIG_FIELDS.forEach((spec) => {
+      const entry = keys && keys[spec.key] && typeof keys[spec.key] === "object"
+        ? keys[spec.key] : {};
+      const raw = entry.configured
+        ? String(entry.raw === undefined || entry.raw === null ? "" : entry.raw) : "";
+      const input = $("#" + spec.input);
+      if (input) {
+        if (input.value !== raw) input.value = raw;
+        input.disabled = !keys;
+      }
+      rsConfigOriginal[spec.key] = raw;
+      const now = $("#" + spec.now);
+      if (now) now.textContent = keys ? rsConfigNow(spec, entry) : "—";
+      const err = $("#" + spec.err);
+      if (err) {
+        const message = entry.error ? String(entry.error) : "";
+        err.textContent = message;
+        if (err.classList && typeof err.classList.toggle === "function") {
+          err.classList.toggle("hidden", !message);
+        }
+      }
+      if (keys) rows += 1;
+    });
+    const empty = $("#resourceConfigEmpty");
+    if (empty) {
+      empty.hidden = rows > 0;
+      if (empty.classList && typeof empty.classList.toggle === "function") {
+        empty.classList.toggle("hidden", rows > 0);
+      }
+    }
+    return rows > 0;
+  }
+
+  async function saveResourceConfig() {
+    if (rsConfigSaving) return false;
+    const payload = {};
+    const errors = [];
+    RS_CONFIG_FIELDS.forEach((spec) => {
+      const input = $("#" + spec.input);
+      if (!input) return;
+      const raw = String(input.value === undefined || input.value === null ? "" : input.value).trim();
+      const original = String(rsConfigOriginal[spec.key] === undefined ? "" : rsConfigOriginal[spec.key]);
+      if (raw === original) return;
+      if (raw === "") { payload[spec.key] = ""; return; }
+      if (!/^\d+$/.test(raw)) {
+        errors.push(spec.key + " " + T("必须是 {lo}..{hi} 的整数",
+          { lo: String(spec.lo), hi: String(spec.hi) }));
+        return;
+      }
+      const value = Number(raw);
+      if (!Number.isFinite(value) || value < spec.lo || value > spec.hi) {
+        errors.push(spec.key + " " + T("必须在 {lo}..{hi} 之间",
+          { lo: String(spec.lo), hi: String(spec.hi) }));
+        return;
+      }
+      payload[spec.key] = String(value);
+    });
+    if (errors.length) {
+      const message = T("容量配置校验失败：{msg}", { msg: errors.join("；") });
+      rsSetError(message);
+      rsSetConfigStatus(message);
+      return false;
+    }
+    if (!Object.keys(payload).length) {
+      rsSetConfigStatus(T("没有需要保存的变更"));
+      return false;
+    }
+    if (typeof window !== "undefined" && typeof window.confirm === "function"
+        && !window.confirm(T("确认保存容量配置？仅写入 [tools] 的 resource_* 键，不重启面板。"))) {
+      return false;
+    }
+    rsConfigSaving = true;
+    const button = $("#resourceConfigSave");
+    if (button) button.disabled = true;
+    try {
+      if (typeof api !== "function") throw new Error(T("配置保存接口不可用"));
+      await api("/api/tools/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      rsSetError("");
+      rsSetConfigStatus(T("已保存；重启面板后生效"));
+      await refreshResourceStatus();
+      return true;
+    } catch (e) {
+      const message = T("容量配置保存失败：{msg}", {
+        msg: e && e.message ? e.message : String(e),
+      });
+      rsSetError(message);
+      rsSetConfigStatus(message);
+      return false;
+    } finally {
+      rsConfigSaving = false;
+      if (button) button.disabled = false;
     }
   }
 
@@ -189,6 +343,7 @@
     if (ok) rsSetError("");
     const policyEl = $("#resourcePolicy");
     if (policyEl) policyEl.innerHTML = rsPolicyHtml(ok ? resources : null);
+    rsRenderConfig(ok ? resources.config : null);
 
     const poolView = rsPoolsHtml(pools);
     rsSetTable($("#resourcePools"), $("#resourcePoolsEmpty"), poolView.rows,
@@ -231,6 +386,12 @@
       return refreshResourceStatus();
     });
   }
+  const rsConfigSaveEl = $("#resourceConfigSave");
+  if (rsConfigSaveEl && typeof rsConfigSaveEl.addEventListener === "function") {
+    rsConfigSaveEl.addEventListener("click", function () {
+      return saveResourceConfig();
+    });
+  }
   const rsGroupEl = $("#resourceStatusGroup");
   if (rsGroupEl && typeof rsGroupEl.addEventListener === "function") {
     rsGroupEl.addEventListener("toggle", function () {
@@ -242,3 +403,4 @@
 
   window.renderResourceStatus = renderResourceStatus;
   window.refreshResourceStatus = refreshResourceStatus;
+  window.saveResourceConfig = saveResourceConfig;

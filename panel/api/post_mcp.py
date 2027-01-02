@@ -40,7 +40,7 @@ _STATUS_BY_CODE = {
 _EDITABLE = frozenset({
     "id", "name", "transport", "command", "args", "env", "headers", "url",
     "profile", "enabled", "workspace_roots", "pinned_version", "timeout",
-    "tool_overrides",
+    "idle_timeout_s", "tool_overrides",
 })
 _ALIASES = {"env_refs": "env", "header_refs": "headers"}
 _SAFE_DETAIL_KEYS = ("profile", "configured_profile", "transport", "mode", "allowed",
@@ -156,6 +156,7 @@ def _server_public(runtime: Any, config: Mapping[str, Any]) -> dict[str, Any]:
         "workspace_roots": [str(item) for item in (config.get("workspace_roots") or [])],
         "pinned_version": str(config.get("pinned_version") or ""),
         "timeout": config.get("timeout"),
+        "idle_timeout_s": config.get("idle_timeout_s"),
         "tool_overrides": dict(config.get("tool_overrides") or {}),
         "env_refs": env_refs,
         "header_refs": header_refs,

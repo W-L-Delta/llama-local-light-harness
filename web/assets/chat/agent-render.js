@@ -46,12 +46,14 @@
       }];
     }
     if (type === "tool.approval") {
-      return [{
+      const approvalAction = {
         kind: "approval", callId: data.call_id, name: data.name,
         arguments: data.arguments || {}, ticket: data.ticket || "",
         reason: data.reason || "", risks: data.risks || [],
         expiresIn: Number(data.expires_in) || 0,
-      }];
+      };
+      if (data.agent_id && data.agent_id !== "root") approvalAction.agentId = String(data.agent_id);
+      return [approvalAction];
     }
     if (type === "usage") {
       return [{ kind: "usage", prompt: Number(data.prompt_tokens) || 0,
@@ -374,6 +376,9 @@
               if (typeof window.setTurnPending === "function") window.setTurnPending(bubble, "continue");
               if (typeof window.scrollStream === "function") window.scrollStream(convRef.id);
             } else if (action.kind === "approval") {
+              if (action.agentId && action.agentId !== "root" && Array.isArray(eventLog)) {
+                eventLog.push({ agent: action.agentId, text: t("等待审批：{name}…").replace("{name}", String(action.name || "—") + " · @" + action.agentId) });
+              }
               void handleAgentApproval(action);
             } else if (action.kind === "usage") {
               usage = { p: action.prompt, c: action.completion, t: action.prompt + action.completion };

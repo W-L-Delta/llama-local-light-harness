@@ -444,6 +444,9 @@ def _tools_tier_fields(values: dict, section: str, meta: dict, weights_size: int
         if tier not in TIER_IDS:
             tier = "tier2"
         custom = normalize_custom_tools(cfg_get(values, section, "tools_custom", ""))
+        extra_custom = [name for name in normalize_custom_tools(
+            cfg_get(values, section, "tools_custom_extra", ""))
+            if name.startswith("custom_")]
         raw_source = str(cfg_get(values, section, "tools_source", "") or "").strip().lower()
         raw_mode = str(cfg_get(values, section, "tools_mode", "") or "").strip().lower()
         if raw_mode in MODES:
@@ -457,11 +460,12 @@ def _tools_tier_fields(values: dict, section: str, meta: dict, weights_size: int
             "trust": tp["level"],
             "permission": _card_tool_level(values, section),
             "custom_tools": list(custom),
+            "extra_custom_tools": list(extra_custom),
             "mcp_tools": parse_names(cfg_get(values, section, "tools_mcp", "")),
         }
         records = surface_records()
         try:
-            if dims["source"] == "mcp" or custom:
+            if dims["source"] == "mcp" or custom or extra_custom:
                 from core import source_runtime
                 records = list(records) + source_runtime.external_records()
         except Exception:  # noqa: BLE001 - 动态来源不可用时内置面仍可计算
@@ -474,6 +478,7 @@ def _tools_tier_fields(values: dict, section: str, meta: dict, weights_size: int
             "tools_tier_explicit": explicit,
             "tools_tier_suggested": suggested,
             "tools_custom": list(custom),
+            "tools_custom_extra": list(extra_custom),
             "tools_allowed": allowed,
             "tool_dims": dims,
             **policy_fields,
@@ -487,6 +492,7 @@ def _tools_tier_fields(values: dict, section: str, meta: dict, weights_size: int
         "tools_tier_explicit": explicit,
         "tools_tier_suggested": suggested,
         "tools_custom": list(custom),
+        "tools_custom_extra": [],
         "tools_allowed": list(allowed),
         **policy_fields,
     }
