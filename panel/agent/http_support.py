@@ -74,14 +74,18 @@ class SessionSink:
         return True
 
 
-def terminal_events(turn_id: str, code: str, message: str) -> list[dict]:
+def terminal_events(turn_id: str, code: str, message: str, seq_start: int = 0) -> list[dict]:
     """异常收尾的 error + turn.finished(error)；不依赖 Builder 的当前状态。"""
     turn = turn_id or ("t_err_" + secrets.token_hex(3))
     detail = str(message)[:300]
     return [
-        {"type": "error", "code": code, "message": detail,
+        {"type": "error", "proto": 2, "seq": int(seq_start) + 1, "turn_id": turn,
+         "agent_id": "root",
+         "code": code, "message": detail,
          "error_id": "e_" + secrets.token_hex(3)},
-        {"type": "turn.finished", "turn_id": turn, "finish_reason": "error",
+        {"type": "turn.finished", "proto": 2, "seq": int(seq_start) + 2, "turn_id": turn,
+         "agent_id": "root",
+         "finish_reason": "error",
          "message": {"role": "assistant", "content": "", "failed": True, "failure": detail},
          "usage": None},
     ]

@@ -33,7 +33,7 @@ from core.sandbox.contract import SANDBOX_TMP_PREFIX
 
 __all__ = ["MAX_AGE_SECONDS", "MAX_FILE_BYTES", "MAX_PER_CONV", "MAX_TOTAL_BYTES",
            "SNAPSHOT_TOOLS", "VERSION", "checkpoints_dir", "list_checkpoints", "prune",
-           "snapshot_before", "undo"]
+           "snapshot_before", "snapshot_paths", "undo"]
 
 VERSION = 1
 MAX_PER_CONV = 20                      # 每会话最多保留的快照份数
@@ -47,6 +47,16 @@ _STALE_STAGING_SECONDS = 60 * 60
 SNAPSHOT_TARGETS: dict[str, tuple[str, ...]] = {
     "write_file": ("path",), "edit_file": ("path",), "apply_patch": ("path",),
     "delete_file": ("path",), "move_file": ("path", "destination"), "download_file": ("dest_path",),
+    "copy_file": ("destination", "dest", "dest_path"),
+    "screenshot": ("output", "dest_path", "destination", "out"),
+    "capture_window": ("output", "dest_path", "destination", "out"),
+    "capture_desktop": ("output", "dest_path", "destination", "out"),
+    # Office / PDF 写工具：由 handler 内的 snapshot_existing 调用 snapshot_before
+    # （_conv 由 ctl 注入），这里登记名称与覆盖目标键供 manifest / undo 标签使用。
+    "create_docx": ("path",), "create_xlsx": ("path",), "create_pptx": ("path",),
+    "edit_docx": ("output",), "edit_xlsx": ("output",), "edit_pptx": ("output",),
+    "export_pdf": ("path", "output"),
+    "pdf_pages": ("path", "output", "path_out"),
 }
 SNAPSHOT_TOOLS = tuple(SNAPSHOT_TARGETS)
 
@@ -85,39 +95,6 @@ def _workspace_key(workspace) -> str:
     except (OSError, ValueError):
         pass
     return os.path.normcase(os.path.normpath(text))
-
-
-def _safe_relative(rel) -> str | None:
-    """把 manifest 里的 path 校验成安全的工作区相对 POSIX 路径；不安全返回 None。
-
-    拒绝非字符串 / 空 / 控制字符 / 超长 / 绝对路径（``/`` ``\\`` 开头或盘符）/ 任何 ``..``
-    段；Windows 下再拒绝 ``:``（防 NTFS 备用数据流、盘符相对路径）。反斜杠按分隔符处理。
-    """
-    if not isinstance(rel, str) or not rel or len(rel) > 1024:
-        return None
-    if any(ch in rel for ch in ("\x00", "\n", "\r")):
-        return None
-    if rel.startswith(("/", "\\")) or _WIN_ABS_RE.match(rel):
-        return None
-    parts = [part for part in re.split(r"[\\/]+", rel) if part not in ("", ".")]
-    if not parts or any(part == ".." for part in parts):
-        return None
-    if os.name == "nt" and any(":" in part for part in parts):
-        return None
-    return "/".join(parts)
-
-
-def _restore_target(workspace: str, rel: str) -> Path | None:
-    """manifest 里的安全相对路径 -> 工作区内真实目标（符号链接逃逸直接拒绝）。"""
-    try:
-        root = Path(workspace).expanduser()
-        real_root = root.resolve()
-        real_target = root.joinpath(*rel.split("/")).resolve()
-    except (OSError, RuntimeError, ValueError):
-        return None
-    if real_target == real_root or not inside(real_root, real_target):
-        return None
-    return real_target
 
 
 def _relative_posix(target: Path, root: Path) -> str | None:
@@ -382,7 +359,7 @@ def prune(now=None) -> dict:
 def snapshot_before(tool, args, workspace, level="write", conv="") -> dict | None:
     """写操作前自动快照；返回快照信息 dict、``None``（没有可备份文件）或 ``{"ok": False}``。
 
-    只处理 write_file / edit_file / apply_patch / delete_file / move_file，只备份工作区内
+    只处理 SNAPSHOT_TARGETS 登记的工具（含 Office / PDF 写工具），只备份工作区内
     **已存在**的普通文件（单文件 >16MB 跳过）；新建 / 目录 / 空目录 / 越界 / 无会话 id 返回
     None；任何异常内部吞掉，只返回 ``{"ok": False, "error": ...}``，**绝不抛**。
     """
@@ -416,6 +393,81 @@ def snapshot_before(tool, args, workspace, level="write", conv="") -> dict | Non
                     "error": f"本次快照 {total} 字节超过总上限 {MAX_TOTAL_BYTES} 字节，已跳过"}
         with _LOCK:
             # 先按 manifest 毫秒精度四舍五入再比较（.0009/.0014 都 round 成 .001 也必须递增）。
+            created = round(time.time(), 3)
+            if created <= _LAST_CREATED_AT:
+                created = round(_LAST_CREATED_AT + 0.001, 3)
+            _LAST_CREATED_AT = created
+            manifest = _write_snapshot(workspace_text, conv_id, tool_name, pairs, created)
+            try:
+                pruned = list(_prune_locked().get("removed") or [])
+            except Exception:  # noqa: BLE001 - 清理失败只影响占用，不算快照失败
+                pruned = []
+        return {"ok": True, "id": manifest["id"], "tool": tool_name, "conv": conv_id,
+                "created_at": manifest["created_at"], "bytes": total, "skipped": skipped,
+                "files": [e["path"] for e, _d in pairs], "pruned": pruned}
+    except Exception as exc:  # noqa: BLE001 - 快照失败绝不能影响原工具
+        return {"ok": False, "tool": tool_name, "error": f"{type(exc).__name__}: {exc}"}
+
+
+def snapshot_paths(tool, workspace, paths, args=None, conv="") -> dict | None:
+    """显式多路径覆盖前快照（tools_extra2 的 overwrite hook 用；只备份工作区内已存在文件）。
+
+    ``paths`` 是本次即将被覆盖的目标绝对路径（或工作区相对路径）。与 snapshot_before
+    共用同一套清单格式、会话隔离、16MB 单文件上限与保留策略；越界/目录/不存在直接跳过。
+    无会话 id、无候选文件返回 None；异常内部吞掉，绝不抛给主操作。
+    """
+    global _LAST_CREATED_AT
+    tool_name = str(tool or "").strip() or "overwrite"
+    try:
+        conv_id = str(conv or (args or {}).get("_conv") or "").strip()
+        workspace_text = str(workspace or "").strip()
+        if not conv_id or not workspace_text:
+            return None
+        root = Path(workspace_text).expanduser()
+        real_root = Path(_norm_workspace(workspace_text))
+        candidates, seen = [], set()
+        for raw in paths or ():
+            text = str(raw or "").strip()
+            if not text:
+                continue
+            try:
+                target = resolve_path(workspace_text, text, allow_outside=True)
+                real_target = target.resolve()
+            except (OSError, RuntimeError, ValueError):
+                continue
+            if not inside(real_root, real_target):
+                continue
+            rel = _relative_posix(target, root)
+            if rel is None or any(part.startswith(SANDBOX_TMP_PREFIX) for part in rel.split("/")):
+                continue
+            try:
+                st = target.stat()
+            except OSError:
+                continue
+            if not stat.S_ISREG(st.st_mode):
+                continue
+            dedupe = os.path.normcase(str(real_target))
+            if dedupe not in seen:
+                seen.add(dedupe)
+                candidates.append((rel, target, st))
+        if not candidates:
+            return None
+        pairs, skipped = [], []
+        for rel, target, st in candidates:
+            entry, data, reason = _read_target(rel, target, st)
+            if entry is None or data is None:
+                skipped.append({"path": rel, "reason": reason})
+            else:
+                pairs.append((entry, data))
+        if not pairs:
+            if any(item["reason"] != "oversize" for item in skipped):
+                return {"ok": False, "tool": tool_name, "error": "快照读取失败", "skipped": skipped}
+            return None
+        total = sum(entry["size"] for entry, _data in pairs)
+        if total > MAX_TOTAL_BYTES:
+            return {"ok": False, "tool": tool_name, "skipped": skipped,
+                    "error": f"本次快照 {total} 字节超过总上限 {MAX_TOTAL_BYTES} 字节，已跳过"}
+        with _LOCK:
             created = round(time.time(), 3)
             if created <= _LAST_CREATED_AT:
                 created = round(_LAST_CREATED_AT + 0.001, 3)
@@ -473,22 +525,11 @@ def list_checkpoints(workspace, conv, limit=DEFAULT_LIMIT) -> list[dict]:
     return items
 
 
-def _atomic_write(target: Path, data: bytes, mode=None) -> None:
-    """同目录临时文件 + os.replace；恢复原文件权限（失败忽略）。"""
-    tmp = target.parent / f".undo-{secrets.token_hex(6)}.tmp"
-    try:
-        tmp.write_bytes(data)
-        if os.name == "nt" and target.exists() and not target.is_symlink():
-            # Windows 上目标只读时 os.replace 会失败：先去掉只读位（随后按 mode 还原）。
-            with contextlib.suppress(OSError):
-                os.chmod(target, stat.S_IWRITE | stat.S_IREAD)
-        os.replace(tmp, target)
-    finally:
-        with contextlib.suppress(OSError):
-            tmp.unlink(missing_ok=True)
-    if isinstance(mode, int) and not isinstance(mode, bool) and 0 <= mode <= 0o777:
-        with contextlib.suppress(OSError):
-            os.chmod(target, mode)
+
+# 恢复路径校验/写回实现已拆到 checkpoints_undo.py（保持本模块 <600 行）。
+from core.checkpoints_undo import (  # noqa: E402
+    _atomic_write, _restore_target, _safe_relative, _undo_impl,
+)
 
 
 def undo(workspace, conv, checkpoint_id="latest") -> dict:
@@ -497,104 +538,3 @@ def undo(workspace, conv, checkpoint_id="latest") -> dict:
         return _undo_impl(workspace, conv, checkpoint_id)
     except Exception as exc:  # noqa: BLE001 - handler 兜底，不让异常穿透
         return {"ok": False, "error": f"{type(exc).__name__}: {exc}", "restored": [], "warnings": []}
-
-
-def _undo_impl(workspace, conv, checkpoint_id) -> dict:
-    conv_id = str(conv or "").strip()
-    ws_text = str(workspace or "").strip()
-    if not conv_id:
-        return {"ok": False, "error": "缺少会话标识（_conv）", "hint": "该工具只能通过面板会话调用：请让操作者在聊天里重试"}
-    if not ws_text:
-        return {"ok": False, "error": "缺少工作区", "hint": "请先在聊天顶栏选择工作区"}
-    ws_key = _workspace_key(ws_text)
-    want = str(checkpoint_id or "").strip() or "latest"
-    root = checkpoints_dir()
-    with _LOCK:
-        cp_id = want
-        if want == "latest":
-            candidates = []
-            for entry in _snapshot_dirs(root):
-                manifest = _load_manifest(entry)
-                if manifest is not None and _matches(manifest, conv_id, ws_key):
-                    candidates.append(_snapshot_meta(entry, manifest))
-            if not candidates:
-                return {"ok": False, "error": "当前会话在这个工作区还没有可恢复的检查点",
-                        "hint": "修改/删除已有文件前会自动建立快照；可用 list_checkpoints 查看"}
-            candidates.sort(key=_sort_key, reverse=True)
-            cp_id = candidates[0]["id"]
-        elif not _ID_RE.fullmatch(want) or want in (".", ".."):
-            return {"ok": False, "error": f"检查点 id 不合法：{want[:160]}",
-                    "hint": "用 list_checkpoints 查看当前会话/工作区可用的检查点 id"}
-        directory = root / cp_id
-        manifest = None
-        try:
-            if directory.is_dir() and not directory.is_symlink():
-                manifest = _load_manifest(directory)
-        except OSError:
-            manifest = None
-        if manifest is None or not _matches(manifest, conv_id, ws_key):
-            # 不区分「不存在」与「不属于你」，避免泄露别的会话的快照存在。
-            return {"ok": False, "error": "检查点不存在，或不属于当前会话/当前工作区",
-                    "hint": "用 list_checkpoints 查看当前会话/工作区可用的检查点 id"}
-        files = manifest.get("files") or []
-        if not files:
-            return {"ok": False, "error": f"检查点 {cp_id} 里没有文件记录",
-                    "hint": "换一个 list_checkpoints 列出的检查点，或让工具重新修改文件生成快照"}
-
-        # 1) 先把所有要恢复的 blob 读进内存并校验（后面写盘失败也能继续处理其它文件）。
-        plan, warnings = [], []
-        for item in files:
-            if not isinstance(item, dict):
-                warnings.append("清单里有一项格式不对，已跳过")
-                continue
-            cleaned = _safe_relative(item.get("path"))
-            if cleaned is None:
-                warnings.append(f"跳过 {str(item.get('path'))[:160]}：恢复路径不在工作区内（可能是绝对路径或含 ..）")
-                continue
-            real = _restore_target(ws_text, cleaned)
-            if real is None:
-                warnings.append(f"跳过 {cleaned}：恢复路径越出工作区或无法解析")
-                continue
-            digest = str(item.get("sha256") or "").strip().lower()
-            if not _SHA_RE.fullmatch(digest):
-                warnings.append(f"跳过 {cleaned}：清单里的 sha256 不合法")
-                continue
-            blob = directory / "files" / digest
-            try:
-                if blob.is_symlink() or not blob.is_file():
-                    warnings.append(f"跳过 {cleaned}：快照内容文件缺失")
-                    continue
-                data = blob.read_bytes()
-            except OSError as exc:
-                warnings.append(f"跳过 {cleaned}：读取快照失败（{type(exc).__name__}）")
-                continue
-            if hashlib.sha256(data).hexdigest() != digest:
-                warnings.append(f"跳过 {cleaned}：快照内容校验失败（可能已损坏）")
-                continue
-            try:
-                if real.is_dir():
-                    warnings.append(f"跳过 {cleaned}：目标当前是目录")
-                    continue
-            except OSError:
-                pass
-            plan.append((cleaned, real, data, item.get("mode")))
-
-        # 2) 写回。只动 plan 里的文件；新建 / 未记录的文件一律不碰。
-        restored = []
-        for cleaned, real, data, mode in plan:
-            try:
-                real.parent.mkdir(parents=True, exist_ok=True)
-                _atomic_write(real, data, mode)
-            except OSError as exc:
-                warnings.append(f"跳过 {cleaned}：写入失败（{type(exc).__name__}: {exc}）")
-                continue
-            restored.append({"path": cleaned, "size": len(data)})
-
-        result = {"ok": bool(restored), "id": cp_id,
-                  "tool": manifest.get("tool") if isinstance(manifest.get("tool"), str) else "",
-                  "created_at": float(manifest["created_at"]),
-                  "restored": restored, "warnings": warnings}
-        if not restored:
-            result["error"] = "没有文件被恢复（所有条目都被跳过，或快照为空）"
-            result["hint"] = "检查 manifest/快照文件是否被改动、工作区是否可写；未改动的文件保持原样"
-        return result

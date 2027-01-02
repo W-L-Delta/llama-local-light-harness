@@ -218,6 +218,10 @@ def resolve_tool_surface(
             if mode == MODE_CUSTOM:
                 if name not in selected:
                     continue
+            elif str(record.get("origin") or "") == "user":
+                # 自定义工具默认只在自定义模式显式勾选；标签只是元数据，
+                # 不在标准/办公/代码卡上静默进入工具面。
+                continue
             elif not _tags_allow(record.get("tags"), mode, tier_rank):
                 continue
         elif name not in selected:

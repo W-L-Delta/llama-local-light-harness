@@ -218,6 +218,8 @@ class ChatGlobalsTest(unittest.TestCase):
             ("/assets/chat/render.js", "/assets/chat/init.js"),
             ("/assets/chat/init.js", "/assets/chat/skins.js"),
             ("/assets/chat/core.js", "/assets/chat/events.js"),
+            ("/assets/chat/agent-status.js", "/assets/chat/agent-events-v2.js"),
+            ("/assets/chat/agent-events-v2.js", "/assets/chat/agent-render.js"),
         ):
             self.assertLess(order.index(before), order.index(after),
                             f"{before} 应在 {after} 之前加载")

@@ -15,7 +15,7 @@
     turn.started
       ├─ round 0..max_rounds-1
       │    message.delta*  +（tool.call / tool.result）*
-      └─ turn.finished（stop / length / tool_calls / abort / error）
+      └─ turn.finished（stop / length / tool_calls / abort / error / guard_stop / budget_exhausted）
 
 不能丢的语义：
 
@@ -37,14 +37,19 @@
 
 from __future__ import annotations
 
-import time
+import json
 from itertools import count
 from typing import Any, Iterator, Mapping, Sequence
 
 from agent.events import Builder, ErrorEvent, Event, MessageDelta, PromptProgress, TurnFinished
 from agent.executor import ExecutionCancelled
-from agent.loop_guard_wire import budget_finish_round, guard_call, guard_finish_round, init_turn_budget, wait_call
+from agent.loop_guard_wire import (budget_finish_round, guard_call, guard_events,
+                                   guard_finish_round, init_turn_budget, wait_call)
+from agent.loop_v2 import (apply_turn_meta, budget_exhausted_event, finish_extras,
+                           init_context_ledger, init_turn_v2, precheck_window, record_model_usage,
+                           turn_started_kwargs)
 from agent.loop_parallel import run_parallel_round
+from agent.loop_retry import execute_tool
 from agent.quota_gate import QuotaGate
 from agent.prompt import (SEP, PromptInput, assemble, build_system, cap_reasoning,
                           is_en_lang, sanitize_answer)
@@ -54,14 +59,16 @@ from core.loop_guard import LoopGuard
 
 from agent.loop_finalize import (
     _aborted,
+    _abort_message,
     _final_message,
     _default_error_id,
     _error_code,
+    _error_text,
     _finish_reason,
     _int_or,
-    _meta,
     _persist,
     _rollback_user,
+    _Timing,
     _usage_event,
     _usage_payload,
 )
@@ -78,6 +85,9 @@ from agent.loop_messages import (
     _tool_message,
     _trim_written_args,
 )
+from agent import orchestration_engine as orchestration
+from agent import resource_wire
+from core.resource_governor import ResourceGovernorError
 
 CANCEL_NOTE = "（已取消：操作者停止）"
 
@@ -106,6 +116,8 @@ class _Turn:
         self.executor = executor
         self.session = session
         self.signal = signal
+        self.limits = limits or {}
+        self.orchestration = None
         self.error_id_factory = error_id_factory
         self.image_resolver = image_resolver
         self.summary = summary
@@ -119,6 +131,13 @@ class _Turn:
         self.quota = QuotaGate(view)
         self.guard = LoopGuard(); self.guard_round = []; self.guard_results = set(); self.guard_stop = False
         init_turn_budget(self, view, self.max_rounds)
+        init_turn_v2(self)
+        init_context_ledger(self, view)
+        try:
+            if hasattr(self.executor, "context_ledger"):
+                self.executor.context_ledger = self.context_ledger
+        except Exception:  # noqa: BLE001 - 测试替身或旧执行面不支持时忽略
+            pass
         # 工具变更说明只进 system（assemble 的 perm_note）；**绝不能伪装成 user 消息**，
         # 否则模型会把它当成操作者刚说的新指令，反复确认工具集或把说明当成新要求。
         self.msgs_history: list[dict[str, Any]] = list(history) + [dict(user_message)]
@@ -133,8 +152,12 @@ class _Turn:
         self.timing: _Timing | None = None
 
     def messages(self, tools):  # noqa: ANN001, ANN201 - 内部辅助
+        perm_note = self.perm_note
+        extra = orchestration.note(self)
+        if extra:
+            perm_note = (perm_note + SEP + extra) if perm_note else extra
         return assemble(
-            system=self.system, summary=self.summary, perm_note=self.perm_note,
+            system=self.system, summary=self.summary, perm_note=perm_note,
             history=self.msgs_history, summary_up_to=self.summary_up_to,
             image_resolver=self.image_resolver, lang=self.lang,
         )
@@ -183,11 +206,15 @@ def run_turn(
         session=session, limits=limits, signal=signal, turn_id=turn_id,
         error_id_factory=error_id_factory, image_resolver=image_resolver,
     )
-    yield t.builder.started(t.turn, view.conv, view.alias)
+    yield t.builder.started(t.turn, view.conv, view.alias,
+                            **turn_started_kwargs(view, limits, t.budget))
     try:
+        yield from orchestration.begin(t)
         yield from _run_rounds(t)
     except Exception as exc:  # noqa: BLE001 - 控制面/落库/协议异常都要有终止帧并落失败占位
         yield from _crash_finish(t, exc)
+    finally:
+        orchestration.close(t)
 
 
 def _run_rounds(t: _Turn):  # noqa: ANN201 - 生成器，产出协议事件
@@ -195,7 +222,7 @@ def _run_rounds(t: _Turn):  # noqa: ANN201 - 生成器，产出协议事件
     for round_no in range(t.max_rounds):
         # 每轮一份计时和 usage：多轮工具对话不能把上一轮的时间/token 混到最后一轮
         t.timing = _Timing()
-        t.usage = None
+        t.usage = None; t._resource_wait_ms = 0
         if _aborted(t.signal):
             # 请求还没真正发出（第 0 轮、除了提问什么都没写）：把提问回滚掉，
             # 与旧 `rollbackBeforeStart()` 一致；之后的轮次已有真实历史，只补中断占位。
@@ -203,6 +230,7 @@ def _run_rounds(t: _Turn):  # noqa: ANN201 - 生成器，产出协议事件
             yield from _finish_abort(
                 t.builder, t.session, t.turn, "", "", "", t.usage, t.timing,
                 created=t.created, persist=not rolled_back, rolled_back=rolled_back,
+                extras=finish_extras(t),
             )
             return
 
@@ -224,12 +252,15 @@ def _run_rounds(t: _Turn):  # noqa: ANN201 - 生成器，产出协议事件
 
         if (yield from _run_tool_round(t, result)):
             return                      # 工具阶段被取消 / 中断
-        if t.guard_stop or budget_finish_round(t):
+        budget_done = budget_finish_round(t)
+        if t.guard_stop or budget_done:
+            if not t.guard_stop:
+                t.terminated_by = "budget_exhausted"
+                yield budget_exhausted_event(t)
             break                       # 循环守卫/回合预算停止：走无工具收尾轮
 
     # 轮数用尽仍在调工具：强制一轮不带 tools 的收尾，保证一定有回答
     yield from _run_final_round(t)
-
 
 def _stream_round(t: _Turn, *, tools, final: bool):  # noqa: ANN001, ANN201
     """跑一轮上游流：产出 `message.delta`（和一次 `usage`），返回 `_Round`。
@@ -237,10 +268,22 @@ def _stream_round(t: _Turn, *, tools, final: bool):  # noqa: ANN001, ANN201
     产出终止事件（abort / error / upstream_empty）时返回 None，调用方直接收尾。
     `final=True` 是强制收尾轮：没有 tools、end 可以为 None、断流一律按中断落库。
     """
+    t.model_round = int(getattr(t, "model_round", 0) or 0) + 1
+    t.round_cache_tokens = 0
     payload = _payload(t.view, t.messages(tools), tools, t.chat_template_kwargs)
+    try:
+        t._last_prompt_chars = len(json.dumps(payload, ensure_ascii=False))
+    except (TypeError, ValueError):
+        t._last_prompt_chars = 0
+    precheck_window(t, payload.get("messages") or ())
     answer = ""
     reasoning = ""
     end: StreamEnd | None = None
+    try:
+        lease = yield from resource_wire.acquire_model_stream(t)
+    except ResourceGovernorError as exc:
+        yield from resource_wire.model_acquire_failure(t, exc, answer, reasoning)
+        return None
     try:
         for item in t.transport.stream(payload, t.signal):
             if isinstance(item, StreamEnd):
@@ -248,6 +291,7 @@ def _stream_round(t: _Turn, *, tools, final: bool):  # noqa: ANN001, ANN201
                 t.timing.absorb(item.timings)
                 continue
             if isinstance(item, PromptProgress):
+                t.round_cache_tokens = max(t.round_cache_tokens, int(item.cache or 0))
                 yield t.builder.progress(item.total, item.cache, item.processed, item.time_ms)
                 continue
             if isinstance(item, MessageDelta):
@@ -256,34 +300,40 @@ def _stream_round(t: _Turn, *, tools, final: bool):  # noqa: ANN001, ANN201
                     reasoning += item.text
                 else:
                     answer += item.text
-                yield item
+                yield t.builder.delta(item.channel, item.text)
     except StreamAborted:
         yield from _finish_abort(t.builder, t.session, t.turn, answer, reasoning, "",
-                                 t.usage, t.timing, created=t.created)
+                                 t.usage, t.timing, created=t.created, extras=finish_extras(t))
         return None
     except StreamInterrupted as exc:
         if not final and not answer and not reasoning:
             yield from _fail(t.builder, t.session, t.turn, "upstream_interrupted", str(exc),
-                             t.error_id_factory, t.usage, t.timing)
+                             t.error_id_factory, t.usage, t.timing, extras=finish_extras(t))
             return None
         yield from _finish_abort(t.builder, t.session, t.turn, answer, reasoning, str(exc),
-                                 t.usage, t.timing, created=t.created)
+                                 t.usage, t.timing, created=t.created, extras=finish_extras(t))
         return None
     except TransportError as exc:
         yield from _fail(t.builder, t.session, t.turn, _error_code(exc), str(exc),
-                         t.error_id_factory, t.usage, t.timing)
+                         t.error_id_factory, t.usage, t.timing, extras=finish_extras(t))
         return None
+    finally:
+        resource_wire.release_model(lease)
 
     if end is None and not final:
         yield from _fail(t.builder, t.session, t.turn, "upstream_empty", "上游没有返回结束标记",
-                         t.error_id_factory, t.usage, t.timing)
+                         t.error_id_factory, t.usage, t.timing, extras=finish_extras(t))
         return None
     # 本轮自己的 usage（包括没有 usage 时清空）：最终 message.meta 的 p/c/t 必须
     # 和本轮 timing 同源；工具轮的 usage 不能被后面的最终回答借用。
     t.usage = end.usage if end is not None and end.usage else None
+    if t.usage:
+        t._last_completion_chars = len(answer) + len(reasoning)
+        yield record_model_usage(t, t.usage, round_no=t.model_round,
+                                 cached_fallback=int(getattr(t, "round_cache_tokens", 0) or 0))
     if not final and end is not None and end.interrupted:
         yield from _finish_abort(t.builder, t.session, t.turn, answer, reasoning, end.failure,
-                                 t.usage, t.timing, created=t.created)
+                                 t.usage, t.timing, created=t.created, extras=finish_extras(t))
         return None
 
     calls = [c for c in ((getattr(end, "tool_calls", None) or []) if end is not None else [])
@@ -325,10 +375,14 @@ def _run_tool_round(t: _Turn, result: _Round):  # noqa: ANN201
 
         call_event = t.builder.tool_call(call["id"], name, args)
         t.open_calls.append(call_event.call_id)
+        orchestration.call_started(t, call_event.call_id)
         yield call_event
         force, reservation = t.quota.admit(name, args)
+        begin = resource_wire.begin_call(t.executor, call["id"], name, turn_id=t.turn)
         try:
-            outcome = t.executor.run(name, args, signal=t.signal, force_confirm=force)
+            outcome = execute_tool(t, name, args, force=force)
+            for inner in getattr(outcome, "events", ()) or ():
+                yield inner
             t.quota.seen(outcome, reservation)
             if outcome.pending:
                 # 需要人工审批/操作者回答：先把票据发给前端，再等它回决定（不阻塞事件流）
@@ -350,7 +404,9 @@ def _run_tool_round(t: _Turn, result: _Round):  # noqa: ANN201
                         expires_in=int(pending.get("expires_in") or 0),
                     )
                     outcome = wait_call(t, t.executor.resume, pending, signal=t.signal)
+            yield from resource_wire.flush_resources(t)
         except ExecutionCancelled:
+            yield from resource_wire.flush_resources(t)
             t.quota.abandon(reservation)
             pending_calls = assistant_msg["tool_calls"][index + 1:]
             # 当前调用与剩余未执行调用都补取消回执，和 assistant 一起一次落库。
@@ -363,13 +419,17 @@ def _run_tool_round(t: _Turn, result: _Round):  # noqa: ANN201
             t.msgs_history.append(_tool_message(call["id"], CANCEL_NOTE))
             yield from _cancel_calls(t.builder, t.session, t.msgs_history, pending_calls,
                                      t.turn, t.usage, t.timing, created=t.created,
-                                     persist=False, open_calls=t.open_calls)
+                                     persist=False, open_calls=t.open_calls,
+                                     extras=finish_extras(t))
             return True
+        finally:
+            resource_wire.end_call(t.executor, begin)
 
         result_event = t.builder.tool_result(call["id"], outcome.ok, outcome.output,
                                              outcome.truncated)
         if call["id"] in t.open_calls:
             t.open_calls.remove(call["id"])
+        orchestration.call_finished(t, call["id"])
         yield result_event
         # 旧路径在工具成功后做两件事：把写/改的正文参数裁成摘要（省上下文），
         # 并记下新建文件给前端画药丸。顺序与旧 `tools.js` 一致。
@@ -383,9 +443,14 @@ def _run_tool_round(t: _Turn, result: _Round):  # noqa: ANN201
             result_msg["attachment_ids"] = list(outcome.images)
         t.msgs_history.append(result_msg)
         round_tools.append(result_msg)
-        guard_call(t, name, args, outcome)
+        plan_progress = bool(
+            name == "update_plan" and getattr(outcome, "ok", False)
+            and getattr(t, "orchestration", None) is not None)
+        guard_call(t, name, args, outcome, plan_progress=plan_progress)
 
     guard_finish_round(t)
+    for event in guard_events(t, t.builder):
+        yield event
     _persist_round(t.session, assistant_msg, round_tools)
     return False
 
@@ -393,11 +458,14 @@ def _run_tool_round(t: _Turn, result: _Round):  # noqa: ANN201
 def _finish_answer(t: _Turn, *, answer: str, reasoning: str, finish_reason):  # noqa: ANN001, ANN201
     """产出最终回答：落库 + `turn.finished`。"""
     budget_finish_round(t)
+    yield from orchestration.finish(t, "done")
+    termination = str(getattr(t, "terminated_by", "") or "")
     message = _final_message(t.view, sanitize_answer(answer), reasoning, t.usage, t.timing,
                              created=t.created)
+    apply_turn_meta(t, message)
     _persist(t.session, message)
-    yield t.builder.finished(t.turn, _finish_reason(finish_reason), message,
-                             usage=_usage_payload(t.usage))
+    yield t.builder.finished(t.turn, termination or _finish_reason(finish_reason), message,
+                             usage=_usage_payload(t.usage), **finish_extras(t))
 
 
 def _run_final_round(t: _Turn):  # noqa: ANN201
@@ -409,7 +477,7 @@ def _run_final_round(t: _Turn):  # noqa: ANN201
     warning = FINAL_WARNING_EN if is_en_lang(t.lang) else FINAL_WARNING
     t.perm_note = (str(t.perm_note) + SEP + warning) if t.perm_note else warning
     t.timing = _Timing()
-    t.usage = None
+    t.usage = None; t._resource_wait_ms = 0
     result = yield from _stream_round(t, tools=None, final=True)
     if result is None:
         return
@@ -430,17 +498,20 @@ def _finish_abort(builder: Builder, session: Any, turn: str, answer: str, reason
                   timing: "_Timing | None" = None,
                   created: Sequence[Mapping[str, str]] | None = None,
                   persist: bool = True,
-                  rolled_back: bool = False) -> Iterator[Event]:
+                  rolled_back: bool = False,
+                  extras: Mapping[str, Any] | None = None) -> Iterator[Event]:
     message = _abort_message(sanitize_answer(answer), reasoning, failure, timing,
                              created, usage=usage, rolled_back=rolled_back)
     if persist:
         _persist(session, message)
-    yield builder.finished(turn, "abort", message, usage=_usage_payload(usage))
+    yield builder.finished(turn, "abort", message, usage=_usage_payload(usage),
+                           **dict(extras or {}))
 
 
 def _fail(builder: Builder, session: Any, turn: str, code: str, detail: str,
           error_id_factory, usage: Mapping[str, Any] | None,
-          timing: "_Timing | None" = None) -> Iterator[Event]:
+          timing: "_Timing | None" = None,
+          extras: Mapping[str, Any] | None = None) -> Iterator[Event]:
     """失败收尾：先发 error（只给编号），再发 finish_reason=error 的 turn.finished。
 
     `error.message` 只放固定文案；detail 可能含上游路径/内部文本，留给日志，
@@ -451,16 +522,8 @@ def _fail(builder: Builder, session: Any, turn: str, code: str, detail: str,
     yield builder.error(code, _error_text(code), error_id)
     message = _failed_message(detail)
     _persist(session, message)
-    yield builder.finished(turn, "error", message, usage=_usage_payload(usage))
-
-
-def _error_text(code: str) -> str:
-    return {
-        "upstream_http": "上游请求失败",
-        "upstream_unreachable": "连不上推理服务",
-        "upstream_interrupted": "上游连接中断",
-        "upstream_empty": "上游没有返回结束标记",
-    }.get(str(code), "服务端控制面失败")
+    yield builder.finished(turn, "error", message, usage=_usage_payload(usage),
+                           **dict(extras or {}))
 
 
 def _cancel_calls(builder: Builder, session: Any, msgs_history: list[dict[str, Any]],
@@ -469,7 +532,8 @@ def _cancel_calls(builder: Builder, session: Any, msgs_history: list[dict[str, A
                   timing: "_Timing | None" = None,
                   created: Sequence[Mapping[str, str]] | None = None,
                   *, persist: bool = True,
-                  open_calls: list[str] | None = None) -> Iterator[Event]:
+                  open_calls: list[str] | None = None,
+                  extras: Mapping[str, Any] | None = None) -> Iterator[Event]:
     """取消剩余工具：每个 call 都要有 result，历史里也要补上占位。
 
     persist=False：调用方已用 `_persist_round` 一次写完全部取消回执，这里只发事件、
@@ -490,7 +554,8 @@ def _cancel_calls(builder: Builder, session: Any, msgs_history: list[dict[str, A
             _append_tool(msgs_history, session, call_id, CANCEL_NOTE)
         else:
             msgs_history.append(_tool_message(call_id, CANCEL_NOTE))
-    yield from _finish_abort(builder, session, turn, "", "", "", usage, timing, created=created)
+    yield from _finish_abort(builder, session, turn, "", "", "", usage, timing,
+                             created=created, extras=extras)
 
 
 def _crash_finish(t: _Turn, exc: BaseException) -> Iterator[Event]:
@@ -520,7 +585,8 @@ def _crash_finish(t: _Turn, exc: BaseException) -> Iterator[Event]:
             yield builder.error("agent_internal", _error_text("agent_internal"), error_id)
         except Exception:  # noqa: BLE001 - 已有终止状态时退回直接构造事件
             yield ErrorEvent(code="agent_internal",
-                             message=_error_text("agent_internal"), error_id=error_id)
+                             message=_error_text("agent_internal"), error_id=error_id,
+                             seq=builder.take_seq(), turn_id=t.turn)
     message = _failed_message(detail, t.timing)
     try:
         _persist(t.session, message)
@@ -528,73 +594,7 @@ def _crash_finish(t: _Turn, exc: BaseException) -> Iterator[Event]:
         pass
     usage = _usage_payload(t.usage)
     try:
-        yield builder.finished(t.turn, "error", message, usage=usage)
+        yield builder.finished(t.turn, "error", message, usage=usage, **finish_extras(t))
     except Exception:  # noqa: BLE001 - builder 不可用（例如仍有未闭合调用）时直接构造
-        yield TurnFinished(turn_id=t.turn, finish_reason="error", message=message, usage=usage)
-
-
-def _abort_message(answer: str, reasoning: str, failure: str = "",
-                   timing: "_Timing | None" = None,
-                   created: Sequence[Mapping[str, str]] | None = None,
-                   usage: Mapping[str, Any] | None = None,
-                   rolled_back: bool = False) -> dict[str, Any]:
-    message: dict[str, Any] = {
-        "role": "assistant", "content": answer, "interrupted": True,
-        # 中断轮也要带已收到的 usage（旧路径 `finalizeInterrupted` 用的是 res.usage）
-        "meta": _meta(usage, timing),
-    }
-    if reasoning:
-        message["reasoning"] = cap_reasoning(reasoning)
-    if failure:
-        message["failure"] = str(failure)[:200]
-    if created:
-        message["created"] = [dict(item) for item in created]
-    if rolled_back:
-        # 提问已经被回滚：前端据此把输入框/待发附件还回去（旧 rollbackBeforeStart）
-        message["rolled_back"] = True
-    return message
-
-
-class _Timing:
-    """一轮的计时：总耗时 / 首字延迟 / 解码速度（写进落库的 meta，刷新后仍在）。
-
-    旧路径用浏览器的 performance.now() 量；控制面搬到服务端之后只能在这里量。
-    速度按"首字之后"算，与旧路径的 decodeTps(completion, decode_ms) 同口径。
-    """
-
-    __slots__ = ("t0", "first", "end", "upstream")
-
-    def __init__(self) -> None:
-        self.t0 = time.monotonic()      # 本轮起点（工具往返不摊进来）
-        self.first = 0.0
-        self.end = 0.0
-        # 上游（llama.cpp）给的权威计时：predicted_per_second / prompt_ms
-        self.upstream: dict[str, Any] | None = None
-
-    def mark_first(self) -> None:
-        """第一个 delta 到达（思考通道也算：已经看到东西了）。"""
-        if not self.first:
-            self.first = time.monotonic()
-
-    def absorb(self, timings: Mapping[str, Any] | None) -> None:
-        """收下上游这一轮的 timings（同一轮以后到的为准）。"""
-        if timings:
-            self.upstream = dict(timings)
-
-    def meta(self, completion: int) -> dict[str, Any]:
-        self.end = self.end or time.monotonic()
-        ms = max(1, int(round((self.end - self.t0) * 1000)))          # 本轮耗时
-        ttft = int(round((self.first - self.t0) * 1000)) if self.first else 0
-        decode_ms = (int(round((self.end - self.first) * 1000))
-                     if self.first else 0)
-        # decodeTps 同款：首 token 不计（n-1），decode_ms 至少 1
-        spd = (round((completion - 1) / (max(1, decode_ms) / 1000), 1)
-               if completion > 1 and decode_ms > 0 else 0)
-        # 上游自己算了速度就用它：墙钟会被"我们写帧慢 → 上游被反压"污染，
-        # 长回答尤其明显（实测同一次生成墙钟 3.4 tok/s、上游 53.8 tok/s）。
-        up = self.upstream or {}
-        if up.get("predicted_per_second"):
-            spd = round(float(up["predicted_per_second"]), 1)
-        if up.get("prompt_ms"):
-            ttft = int(round(float(up["prompt_ms"])))
-        return {"ms": ms, "spd": spd, "ttft": max(0, ttft), "at": int(time.time() * 1000)}
+        yield TurnFinished(turn_id=t.turn, finish_reason="error", message=message, usage=usage,
+                           seq=builder.take_seq(), **finish_extras(t))

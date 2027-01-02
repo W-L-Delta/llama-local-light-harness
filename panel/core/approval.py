@@ -53,20 +53,39 @@ MAX_CONVS = 200             # 授权状态最多保留这么多个会话（按�
 _TOOL_KIND = local_tools.TOOL_KIND
 _KIND_RISK = {"read": "low", "web": "mid", "write": "mid", "delete": "high",
               "move": "high", "exec": "high", "background": "high",
-              "http": "high", "ask": "low", "other": "mid"}
+              "http": "high", "ask": "low", "other": "mid",
+              "capture": "high", "clipboard": "high", "git": "mid"}
+_TOOL_RISK = {"http_local": "extreme", "capture_desktop": "extreme",
+              "capture_window": "high", "git_commit": "high", "clipboard": "high"}
 _KIND_LABEL = {"read": "读取", "web": "联网", "write": "写入", "delete": "删除",
                "move": "移动", "exec": "执行命令", "background": "后台执行",
-               "http": "HTTP 请求", "ask": "向操作者提问", "other": "其它"}
-_RISK_LABEL = {"high": "高危", "mid": "中等风险", "low": "低风险"}
+               "http": "HTTP 请求", "ask": "向操作者提问", "other": "其它",
+               "capture": "屏幕捕获", "clipboard": "剪贴板", "git": "Git 操作"}
+_RISK_LABEL = {"extreme": "极高危", "high": "高危", "mid": "中等风险", "low": "低风险"}
 _ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _OUTSIDE_KINDS = ("write", "delete", "move")
 _OUTSIDE_KEYS = ("path", "file", "dir", "rel", "source", "destination", "dest_path", "dest")
+_OUTSIDE_TOOL_KEYS = {
+    "copy_file": ("path", "source", "destination", "dest", "dest_path"),
+    "archive": ("path", "archive", "destination", "dest", "to", "sources", "source", "files"),
+    "screenshot": ("path", "source", "output", "dest_path", "destination", "out"),
+    "capture_window": ("output", "dest_path", "destination", "out"),
+    "capture_desktop": ("output", "dest_path", "destination", "out"),
+    "git_inspect": ("cwd", "paths", "files"),
+    "git_commit": ("cwd", "paths", "files"),
+    "git_branch": ("cwd",),
+    "git_clone": ("cwd", "dest", "path"),
+    # Office / PDF 写工具：源路径与落点都参与越界扫描；PDF merge 的 inputs 逐项检查。
+    "create_docx": ("path",), "create_xlsx": ("path",), "create_pptx": ("path",),
+    "edit_docx": ("path", "output"), "edit_xlsx": ("path", "output"), "edit_pptx": ("path", "output"),
+    "export_pdf": ("source", "input", "path", "output"),
+    "pdf_pages": ("inputs", "path", "source", "output", "path_out", "output_dir"),
+}
 
 _STATE_LOCK = threading.RLock()   # 授权状态（内存字典 + 文件）
 _TICKET_LOCK = threading.Lock()   # 待审批票据
 _STATE: dict | None = None
 _TICKETS: dict[str, dict] = {}
-
 
 # --------------------------------------------------------------------------
 # 基础读写（失败都不抛：审批状态读写不能把工具调用搞崩）
@@ -80,13 +99,11 @@ def _atomic_write(path, text: str) -> None:
     finally:
         tmp.unlink(missing_ok=True)
 
-
 def _read_json(path):
     try:
         return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-
 
 def _audit(event: dict) -> dict:
     """追加一条 JSONL 审计；返回 {ok, error}（失败已在 auditlog 里报到 stderr/panel.log）。
@@ -96,10 +113,8 @@ def _audit(event: dict) -> dict:
     """
     return auditlog.write(AUDIT_FILE, event, max_bytes=AUDIT_MAX_BYTES)
 
-
 def _valid_id(cid: str) -> bool:
     return bool(_ID_RE.match(str(cid or "")))
-
 
 # --------------------------------------------------------------------------
 # 授权状态（每个会话一份：始终允许的工具 + 已经问过的种类）
@@ -113,7 +128,6 @@ def _state() -> dict:
             _STATE = {"v": 1, "convs": convs if isinstance(convs, dict) else {}}
         return _STATE
 
-
 def _save_state() -> None:
     with _STATE_LOCK:
         try:
@@ -121,7 +135,6 @@ def _save_state() -> None:
             _atomic_write(STATE_FILE, json.dumps(_state(), ensure_ascii=False, indent=1))
         except OSError as exc:
             log(f"保存审批状态失败：{exc}")
-
 
 def _prune_convs() -> None:
     convs = _state()["convs"]
@@ -131,7 +144,6 @@ def _prune_convs() -> None:
                   key=lambda kv: float((kv[1] or {}).get("updatedAt") or 0),
                   reverse=True)[:MAX_CONVS]
     _state()["convs"] = dict(keep)
-
 
 def _conv_rec(conv: str, create: bool = False) -> dict:
     with _STATE_LOCK:
@@ -149,13 +161,11 @@ def _conv_rec(conv: str, create: bool = False) -> dict:
             rec["updatedAt"] = round(time.time(), 3)
         return rec
 
-
 def snapshot(conv: str) -> dict:
     """给前端展示用：本会话已始终允许的工具 + 已问过的种类。"""
     rec = _conv_rec(str(conv or ""))
     return {"grants": sorted(str(x) for x in rec.get("grants") or []),
             "asked": sorted(str(x) for x in rec.get("asked") or [])}
-
 
 def grant(conv: str, name: str) -> dict:
     cid = str(conv or "").strip()
@@ -171,7 +181,6 @@ def grant(conv: str, name: str) -> dict:
     _audit({"event": "grant", "conv": cid, "tool": name})
     return {"ok": True, **snapshot(cid)}
 
-
 def revoke(conv: str, name: str = "") -> dict:
     cid = str(conv or "").strip()
     if not _valid_id(cid):
@@ -185,7 +194,6 @@ def revoke(conv: str, name: str = "") -> dict:
             _save_state()
     _audit({"event": "revoke", "conv": cid, "tool": name or "*"})
     return {"ok": True, **snapshot(cid)}
-
 
 def clear_asked(conv: str) -> dict:
     """清空本会话 kind 模式「同类已问过」的记录（W8：权限/工具/信任签名变化时调用）。
@@ -207,7 +215,6 @@ def clear_asked(conv: str) -> dict:
         _audit({"event": "reset-asked", "conv": cid, "count": len(before)})
     return {"ok": True, **snapshot(cid)}
 
-
 # --------------------------------------------------------------------------
 # 策略判定
 # --------------------------------------------------------------------------
@@ -217,10 +224,8 @@ def _tool_info(name: str):
             return tool
     return None
 
-
 def _kind(name: str) -> str:
     return _TOOL_KIND.get(name, "other")
-
 
 def _outside(path_text, workspace: str) -> bool:
     """路径是否越出工作区；真正的判定在 core.paths.is_outside（唯一入口）。
@@ -230,25 +235,34 @@ def _outside(path_text, workspace: str) -> bool:
     """
     return is_outside(workspace, path_text)
 
-
 def _outside_paths(name: str, args: dict, workspace: str) -> list[str]:
     """越界目标的真实路径（给确认弹窗看）：resolve 后才是软链/相对穿越的真正落点。"""
-    if _kind(name) not in _OUTSIDE_KINDS or not isinstance(args, dict):
+    keys = _outside_keys(name)
+    if not keys or not isinstance(args, dict):
         return []
     out = []
-    for key in _OUTSIDE_KEYS:
-        raw = normalize_raw(args.get(key))
-        if not raw or not _outside(raw, workspace):
-            continue
-        try:
-            target = Path(raw).expanduser()
-            if not target.is_absolute():
-                target = Path(workspace).expanduser() / target
-            out.append(str(target.resolve()))
-        except (OSError, RuntimeError, ValueError):
-            out.append(raw)
+    for key in keys:
+        value = args.get(key)
+        values = value if isinstance(value, (list, tuple)) else (value,)
+        for item in values:
+            raw = normalize_raw(item)
+            if not raw or not _outside(raw, workspace):
+                continue
+            try:
+                target = Path(raw).expanduser()
+                if not target.is_absolute():
+                    target = Path(workspace).expanduser() / target
+                out.append(str(target.resolve()))
+            except (OSError, RuntimeError, ValueError):
+                out.append(raw)
     return out
 
+def _outside_keys(name: str) -> tuple[str, ...]:
+    """该工具参与越界扫描的参数名：新工具显式列出；旧写/删/移工具沿用原键。"""
+    keys = _OUTSIDE_TOOL_KEYS.get(str(name or ""))
+    if keys:
+        return keys
+    return _OUTSIDE_KEYS if _kind(name) in _OUTSIDE_KINDS else ()
 
 def _outside_target(name: str, args: dict, workspace: str) -> bool:
     """这次调用的目标路径是否越出工作区（write / delete / move 的源和落点）。
@@ -257,28 +271,28 @@ def _outside_target(name: str, args: dict, workspace: str) -> bool:
     「越界必须每次确认」。以前这段内联在 `_risk()` 里，`check()` 只拿得到 risk，
     分不清「删除」和「越界写」——于是 never 模式只能整类放行（审计 P0-1）。
     """
-    if _kind(name) not in _OUTSIDE_KINDS or not isinstance(args, dict):
+    keys = _outside_keys(name)
+    if not keys or not isinstance(args, dict):
         return False
-    for key in _OUTSIDE_KEYS:
-        if _outside(args.get(key), workspace):
-            return True
+    for key in keys:
+        value = args.get(key)
+        values = value if isinstance(value, (list, tuple)) else (value,)
+        for item in values:
+            if _outside(item, workspace):
+                return True
     return False
-
 
 def _risk(name: str, args: dict, workspace: str) -> str:
     if _outside_target(name, args, workspace):
         return "high"
-    return _KIND_RISK.get(_kind(name), "mid")
-
+    return _TOOL_RISK.get(str(name or "")) or _KIND_RISK.get(_kind(name), "mid")
 
 def _ask_mode(role: str) -> str:
     """新信任模型：是否询问由每工具免询问次数决定，旧询问模式不再参与。"""
     return "quota"
 
-
 def _ask_key(kind: str, risk: str) -> str:
     return kind + ("!" if risk == "high" else "")
-
 
 def check(conv: str, name: str, args: dict, level: str, role: str,
           workspace: str) -> dict:
@@ -367,17 +381,14 @@ def check(conv: str, name: str, args: dict, level: str, role: str,
         return info
     return info
 
-
 # --------------------------------------------------------------------------
 # 一次性票据
 # --------------------------------------------------------------------------
 def _norm_level(value) -> str:
     return str(value or "").strip().lower()
 
-
 def _norm_role(value) -> str:
     return str(value or "").strip().lower()
-
 
 def _ws_key(value) -> str:
     """工作区归一化：解析符号链接/相对段，再按平台忽略大小写。
@@ -394,7 +405,6 @@ def _ws_key(value) -> str:
         p = raw
     return os.path.normcase(os.path.normpath(p))
 
-
 def _args_hash(name: str, args: dict, level: str = "", role: str = "",
                workspace: str = "") -> str:
     """票据指纹：工具名 + 参数 + 级别 + 模型卡 + 工作区（任何一项变了都不匹配）。"""
@@ -408,7 +418,6 @@ def _args_hash(name: str, args: dict, level: str = "", role: str = "",
     # 只做请求级关联键，不用于安全摘要；显式声明非安全用途以满足 B324。
     return hashlib.sha1(raw.encode("utf-8"), usedforsecurity=False).hexdigest()
 
-
 def _prune_tickets() -> None:
     now = time.time()
     for tid in [k for k, v in _TICKETS.items() if float(v.get("expires") or 0) <= now]:
@@ -418,7 +427,6 @@ def _prune_tickets() -> None:
                     "conv": rec.get("conv")})
     # 不再「超量就丢最旧」：手上那张票突然失效比「这次申请不到票」更难理解
     # （审计 S2）。容量由 request() 显式拒绝，旧票保持可用。
-
 
 def request(conv: str, name: str, args: dict, level: str, role: str,
             workspace: str, *, force: bool = False, force_reason: str = "") -> dict:
@@ -475,7 +483,6 @@ def request(conv: str, name: str, args: dict, level: str, role: str,
             "role": role, "reason": verdict["reason"], "forced": bool(force)})
     return {**verdict, "ticket": tid, "expires_at": int(now + TICKET_TTL)}
 
-
 def wait_decided(ticket: str, timeout: float = TICKET_TTL, step: float = 0.1,
                  should_stop=None) -> str:
     """等一张票据被决定（服务端控制面要在事件流里等点按钮）。
@@ -516,7 +523,6 @@ def wait_decided(ticket: str, timeout: float = TICKET_TTL, step: float = 0.1,
                 pass
         time.sleep(max(0.01, float(step)))
 
-
 def decide(ticket: str, allow: bool, remember: bool = False) -> dict:
     """回填决定；允许时顺手记录「始终允许」或「同类已问过」。"""
     tid = str(ticket or "")
@@ -549,7 +555,6 @@ def decide(ticket: str, allow: bool, remember: bool = False) -> dict:
             "allow": bool(allow), "remember": bool(remember), "ask": ask,
             "forced": forced})
     return {"ok": True, "allow": bool(allow)}
-
 
 def consume(ticket: str, conv: str, name: str, args: dict,
             level: str = "", role: str = "", workspace: str = "") -> str:
@@ -586,7 +591,6 @@ def consume(ticket: str, conv: str, name: str, args: dict,
         _TICKETS.pop(tid, None)
     _audit({"event": "consumed", "ticket": tid, "conv": conv, "tool": name})
     return ""
-
 
 def refuse(conv: str, name: str, reason: str) -> None:
     """执行侧拒绝时记一条，方便事后查「为什么没跑」。"""

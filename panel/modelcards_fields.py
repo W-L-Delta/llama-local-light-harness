@@ -14,6 +14,7 @@ from pathlib import Path
 from config import cfg_get, resolve_path
 from trust import normalize_rounds, recommend_from_params, trust_policy
 
+from agent.orchestration_state import normalize_strategy
 from core.drafthead import default_draft_n_max, normalize_draft_type
 from core.engram import engram_info, external_table_info, validate_external
 from core.tool_card import parse_names
@@ -235,6 +236,9 @@ def _policy_fields(values: dict, role: str, section: str, vision_ok: bool) -> di
         "vision": bool(vision_on and vision_ok),
         "web": True,
         "tools_level": tlevel,
+        "orchestration": normalize_strategy(cfg_get(
+            values, section, "orchestration",
+            cfg_get(values, "tools", "orchestration", "linear"))),
         "threads": thr_card,
         "parallel": par_card,
         # 卸载 / 内存（W7-07）：下发 effective 值给控制台回显；启动器直接读 conf
@@ -414,6 +418,12 @@ def _tools_tier_fields(values: dict, section: str, meta: dict, weights_size: int
         explicit_rounds = False
     max_rounds = (normalize_rounds(raw_rounds) if explicit_rounds
                   else rec["max_rounds"])
+    try:
+        from core.config_schema import CARD_SCHEMA_VERSION, card_schema_version
+        schema_version = card_schema_version(values, role)
+        schema_supported = CARD_SCHEMA_VERSION
+    except Exception:  # noqa: BLE001 - 纯状态读路径不因可选元数据失败
+        schema_version, schema_supported = 1, 1
     policy_fields = {
         "trust": tp["level"], "trust_base": tp["base"],
         "trust_limits": tp["limits"], "trust_overrides": tp["overrides"],
@@ -423,6 +433,9 @@ def _tools_tier_fields(values: dict, section: str, meta: dict, weights_size: int
         "max_rounds_explicit": explicit_rounds,
         "params_b": rec["params_b"], "quant_q": rec["quant_q"],
         "ability_e": rec["e_score"],
+        "schema_version": schema_version,
+        "schema_supported_version": schema_supported,
+        "schema_needs_migration": schema_version < schema_supported,
     }
     raw_tier = str(cfg_get(values, section, "tools_tier", "") or "").strip().lower()
     if _new_tool_schema(values, section):
@@ -446,7 +459,14 @@ def _tools_tier_fields(values: dict, section: str, meta: dict, weights_size: int
             "custom_tools": list(custom),
             "mcp_tools": parse_names(cfg_get(values, section, "tools_mcp", "")),
         }
-        surface = resolve_tool_surface(dims, dims["permission"], surface_records())
+        records = surface_records()
+        try:
+            if dims["source"] == "mcp" or custom:
+                from core import source_runtime
+                records = list(records) + source_runtime.external_records()
+        except Exception:  # noqa: BLE001 - 动态来源不可用时内置面仍可计算
+            records = list(records)
+        surface = resolve_tool_surface(dims, dims["permission"], records)
         meta_names = set(surface.meta_names)
         allowed = [name for name in surface.tool_names if name not in meta_names]
         return {

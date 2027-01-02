@@ -17,9 +17,11 @@ from __future__ import annotations
 from typing import Any
 
 from agent.executor import ExecutionCancelled, ToolOutcome
-from agent.loop_guard_wire import guard_call, guard_finish_round, wait_call
+from agent import resource_wire
+from agent.loop_guard_wire import guard_call, guard_events, guard_finish_round, wait_call
 from agent.loop_messages import (_created_item, _parse_arguments, _persist_round,
                                  _tool_message, _trim_written_args)
+from agent.loop_retry import execute_tool
 from core.tool_parallel import DEFAULT_MAX_WORKERS, plan_parallel, run_parallel
 
 CANCEL_NOTE = "（已取消：操作者停止）"
@@ -70,23 +72,27 @@ def run_parallel_round(t: Any, assistant_msg: dict[str, Any],
         t.open_calls.append(call_event.call_id)
         yield call_event
 
-    payloads = [{"index": i, "name": name, "args": args}
-                for i, (_call, name, args) in enumerate(parsed)]
+    payloads = [{"index": i, "call_id": call["id"], "name": name, "args": args}
+                for i, (call, name, args) in enumerate(parsed)]
 
     def worker(payload: dict[str, Any]) -> Any:
         if _aborted(t.signal):
             return _CANCELLED
+        begin = resource_wire.begin_call(t.executor, payload["call_id"], payload["name"],
+                                         turn_id=getattr(t, "turn", ""))
         try:
-            return t.executor.run(payload["name"], payload["args"],
-                                  signal=t.signal, force_confirm="")
+            return execute_tool(t, payload["name"], payload["args"])
         except ExecutionCancelled:
             return _CANCELLED
+        finally:
+            resource_wire.end_call(t.executor, begin)
 
     outcomes = run_parallel(payloads, worker, attributes=attrs,
                             approvals=[False] * len(names),
                             max_workers=DEFAULT_MAX_WORKERS)
     if outcomes is None:                     # 理论不可达：同一份 plan 条件；不重发 call
         outcomes = [worker(payload) for payload in payloads]
+    yield from resource_wire.flush_resources(t)
 
     cancelled = False
     for (call, name, args), reservation, outcome in zip(parsed, reservations, outcomes, strict=True):
@@ -138,5 +144,7 @@ def run_parallel_round(t: Any, assistant_msg: dict[str, Any],
         guard_call(t, name, args, outcome)
 
     guard_finish_round(t)
+    for event in guard_events(t, t.builder):
+        yield event
     _persist_round(t.session, assistant_msg, round_tools)
     return True if cancelled else False

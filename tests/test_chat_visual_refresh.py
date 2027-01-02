@@ -264,7 +264,7 @@ class VisualTokenTest(unittest.TestCase):
         self.assertIn("#app.has-model-bg.bg-ink-dark .chat .file-pill,", CSS)
         self.assertIn(".bub .stream-raw .stream-chunk {", CSS)
         # 流式代码仍不必修改（轮廓是继承的 text-shadow；agent-render 因 ask_user 接线、
-        # prompt.progress 映射与启动锁/失败恢复，上限随 bundle budget 一起调到 24KB）
+        # prompt.progress 映射与启动锁/失败恢复；v2 事件映射已拆到 agent-events-v2.js）
         renderer = read("agent-render.js")
         self.assertNotIn("decorateInkChips", renderer)
         self.assertLess(len(renderer.encode("utf-8")), 24_000)

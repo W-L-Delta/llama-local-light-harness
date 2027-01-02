@@ -292,5 +292,22 @@ class ClientDisconnectTest(unittest.TestCase):
         self.assertTrue(httpbase._SLOTS.acquire(blocking=False))
 
 
+class StreamWriteUnicodeCase(unittest.TestCase):
+    def test_lone_surrogate_is_replaced_instead_of_breaking_sse(self):
+        class Writer:
+            def __init__(self):
+                self.data = bytearray()
+            def write(self, raw):
+                self.data.extend(raw)
+            def flush(self):
+                pass
+        h = object.__new__(httpbase.PanelHTTPBase)
+        h.wfile = Writer()
+        h._client_gone = lambda: False
+        self.assertTrue(h._stream_write('data: {"text":"x\ud800y"}\n\n'))
+        self.assertIn(b"?", bytes(h.wfile.data))
+        self.assertTrue(bytes(h.wfile.data).endswith(b"\n\n"))
+
+
 if __name__ == "__main__":
     unittest.main()

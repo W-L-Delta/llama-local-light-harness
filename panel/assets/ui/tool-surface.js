@@ -14,6 +14,7 @@
   let tsPreviewSig = "";
   let tsBuiltRole = null;
   let tsBuiltSig = "";
+  let tsSurfaceCtxSig = "";
 
   function tsToolRows() {
     const rows = (state.data && state.data.tools) || [];
@@ -81,11 +82,19 @@
       });
       return;
     }
-    box.innerHTML = names.map((name) => '<label style="display:flex;gap:6px;align-items:center;font-size:12px">'
-      + '<input type="checkbox" data-ts-tool="' + esc(name) + '"' + (picked.has(name) ? " checked" : "") + ">"
-      + "<span>" + esc(name) + "</span></label>").join("");
+    // 卡面只显示摘要，真正的勾选在独立浮窗里；这里保留隐藏复选框作为保存读取源。
+    box.innerHTML = names.map((name) => '<input type="checkbox" data-ts-tool="' + esc(name) + '"'
+      + (picked.has(name) ? " checked" : "") + ">").join("");
     tsBuiltRole = state.selected;
     tsBuiltSig = sig;
+  }
+
+  function tsRenderCustomSummary(pickedNames) {
+    const el = $("#tsCustomSummary");
+    if (!el) return;
+    const known = new Set(tsAllToolNames());
+    const count = (pickedNames || []).map(String).filter((name) => known.has(name)).length;
+    el.textContent = T("已选 {n} 个工具", { n: String(count) });
   }
 
   function tsCollectDraft() {
@@ -114,6 +123,38 @@
       max_active_ms: Number(($("#tsMaxActiveMs") || {}).value || 0),
       max_total_tokens: Number(($("#tsMaxTotalTokens") || {}).value || 0),
     };
+  }
+
+  function tsApplyCustomSelection(names) {
+    tsRenderChecks(names || []);
+    tsDraft = tsCollectDraft();
+    renderToolSurface(trustCard());
+  }
+
+  function tsOpenCustomPicker() {
+    if (!window.TLToolPicker || typeof window.TLToolPicker.open !== "function") {
+      toast(T("工具选择器未加载"), true);
+      return;
+    }
+    const m = trustCard();
+    if (!m || !m.exists) {
+      toast(T("先选一张有模型文件的卡"), true);
+      return;
+    }
+    const d = tsCollectDraft();
+    if (d.source !== "tlh" || d.mode !== "custom") return;
+    const tier = TS_TIER_IDS.indexOf(String(d.tier || "")) >= 0 ? String(d.tier) : "tier2";
+    window.TLToolPicker.open({
+      role: state.selected,
+      source: d.source,
+      mode: d.mode,
+      tier: tier,
+      tools: tsToolRows(),
+      toolTiers: (state.data && state.data.toolTiers) || [],
+      selected: d.custom_tools.slice(),
+      trustLimits: m.trust_limits || {},
+      onConfirm: function (names) { tsApplyCustomSelection(names); },
+    });
   }
 
   function tsSetSelect(el, value) {
@@ -174,6 +215,14 @@
     if (tsDraft) tsDraft.trust = base.trust;
     const legacy = tsIsLegacy(m);
     const cur = tsDraft || base;
+    const ctxSig = [state.selected, cur.source, cur.mode].join("|");
+    if (tsSurfaceCtxSig && tsSurfaceCtxSig !== ctxSig
+      && window.TLToolPicker && typeof window.TLToolPicker.isOpen === "function"
+      && window.TLToolPicker.isOpen() && typeof window.TLToolPicker.close === "function") {
+      // 切卡/来源/模式：丢弃浮窗里尚未确认的草稿，下次打开按新上下文重新初始化。
+      window.TLToolPicker.close();
+    }
+    tsSurfaceCtxSig = ctxSig;
     const sourceEl = $("#tsSource");
     const modeEl = $("#tsMode");
     const tierEl = $("#tsTier");
@@ -193,6 +242,7 @@
       mcpEl.value = (cur.mcp_tools || []).join(", ");
     }
     tsRenderChecks(cur.custom_tools);
+    tsRenderCustomSummary(cur.custom_tools);
     const legacyBox = $("#legacyTierBox");
     if (legacyBox) legacyBox.style.display = legacy ? "" : "none";
     const helpParts = [
@@ -206,7 +256,7 @@
       T("自定义模式下能力档仅作参考；MCP 来源整卡替换 TLH 工具面。"),
     ];
     if (isMcp) {
-      helpParts.push(T("当前没有 MCP 工具目录：MCP 来源会解析为空，直到后续批次接入 MCP 注册表。"));
+      helpParts.push(T("MCP 来源只使用已配置 server 的工具缓存；请先在下方管理 server 并勾选工具，再点「保存工具设置」。"));
     }
     const helpText = helpParts.join("\n");
     const helpEl = $("#tsHelp");
@@ -273,6 +323,8 @@
   });
   const tsCustomToolsBox = $("#tsCustomTools");
   if (tsCustomToolsBox) tsCustomToolsBox.addEventListener("change", tsOnChange);
+  const tsCustomPickBtn = $("#tsCustomPick");
+  if (tsCustomPickBtn) tsCustomPickBtn.addEventListener("click", tsOpenCustomPicker);
   const tsMcpInput = $("#tsMcpTools");
   if (tsMcpInput) {
     tsMcpInput.addEventListener("input", () => {
@@ -365,10 +417,10 @@
         <div id="nmTsCustomTools" style="display:grid;grid-template-columns:repeat(3,minmax(90px,1fr));gap:4px 8px;margin:4px 0;max-height:160px;overflow:auto"></div>
       </div>
       <div id="nmTsMcpBox" style="display:none">
-        <label>${esc(T("MCP 工具名（逗号分隔；当前无 MCP 目录）"))}
+        <label>${esc(T("MCP 工具名（逗号分隔）"))}
           <input id="nmTsMcpTools" type="text" placeholder="mcp_tool_a, mcp_tool_b" style="width:100%">
         </label>
-        <div class="hint">${esc(T("当前没有 MCP 工具目录：MCP 来源会解析为空，直到后续批次接入 MCP 注册表。"))}</div>
+        <div class="hint">${esc(T("工具名由 MCP server 发现后缓存；建卡后可在左栏「harness 功能（模型卡）」里管理 server 与勾选。"))}</div>
       </div>`;
     const src = box.querySelector("#nmTsSource");
     const mode = box.querySelector("#nmTsMode");

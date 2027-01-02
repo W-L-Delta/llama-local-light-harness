@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 1,
+  "components": [
+    {
+      "id": "llama.cpp",
+      "name": "llama.cpp",
+      "category": "runtime",
+      "recommended": {"version": "b13893", "variant": "win-x64-cpu"},
+      "versions": [
+        {
+          "version": "b13893",
+          "releasedAt": "2027-01-01",
+          "notes": "llama.cpp 官方构建；CPU 变体是默认选择，Vulkan 变体需本机可用的 Vulkan 驱动。",
+          "variants": {
+            "win-x64-cpu": {
+              "platform": "win32",
+              "arch": "x64",
+              "backend": "cpu",
+              "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13893/llama-b13893-bin-win-cpu-x64.zip",
+              "mirrors": [],
+              "size": 27846146,
+              "sha256": "a1370bbf70799f6469c7043873229d652dcae6a14424cc788b14fdc9bbb2e903",
+              "installType": "archive",
+              "files": ["llama-server.exe", "llama-server-impl.dll"],
+              "entry": "llama-server.exe",
+              "command": ["{entry}"],
+              "stripComponents": 0
+            },
+            "win-x64-vulkan": {
+              "platform": "win32",
+              "arch": "x64",
+              "backend": "vulkan",
+              "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13893/llama-b13893-bin-win-vulkan-x64.zip",
+              "mirrors": [],
+              "size": 31272679,
+              "sha256": "90d733d15737958f1b200f20464428cb27a81f02ca54c6caade8c75b407544c1",
+              "installType": "archive",
+              "files": ["llama-server.exe", "llama-server-impl.dll"],
+              "entry": "llama-server.exe",
+              "command": ["{entry}"],
+              "stripComponents": 0
+            },
+            "linux-x64-cpu": {
+              "platform": "linux",
+              "arch": "x64",
+              "backend": "cpu",
+              "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13893/llama-b13893-bin-ubuntu-x64.tar.gz",
+              "mirrors": [],
+              "size": 24938764,
+              "sha256": "8122add46729d4a5a0a0f88cdcc8342d54bb48aa4c15ff851c673cc8b73da227",
+              "installType": "archive",
+              "files": ["llama-server"],
+              "entry": "llama-server",
+              "command": ["{entry}"],
+              "stripComponents": 1
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

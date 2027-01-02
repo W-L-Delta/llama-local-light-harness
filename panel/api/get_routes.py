@@ -6,7 +6,24 @@ from pathlib import Path
 from .agent_context import get_agent_archive, get_agent_context
 
 def get_0_state(h, path, query, A):
-    return h._json(A.build_state())
+    data = A.build_state()
+    try:
+        from agent import orchestration_store, runs
+
+        active = [str(item.get("turn_id") or "") for item in runs.list_active()]
+        data["orchestration"] = orchestration_store.state_summary(active_turn_ids=active)
+    except Exception:  # noqa: BLE001 - 编排状态读取失败不能让控制台状态 500
+        data["orchestration"] = {"schemaVersion": 1, "runs": []}
+    try:
+        from core import resource_runtime
+
+        data["resources"] = resource_runtime.snapshot()
+    except Exception:  # noqa: BLE001 - 资源治理状态读取失败不能让控制台状态 500
+        data["resources"] = {"pools": {}, "waiting": [], "leases": [],
+                             "config": {"source": "unavailable", "errors": [], "keys": {},
+                                        "effective": {}},
+                             "summary": {"leases": 0, "waiting": 0, "used_units": 0, "buckets": 0}}
+    return h._json(data)
 
 def get_llama_info(h, path, query, A):
     """当前 [llama] server_exe 配置、实际路径与运行版本（不执行文件；S-03）。

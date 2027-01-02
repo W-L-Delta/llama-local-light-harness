@@ -188,10 +188,13 @@ def _fallback_terminal(job: TurnJob) -> None:
     """worker 异常且没有发出终止事件时的最小兜底（正常 worker 不会走到这里）。"""
     code = "agent_internal"
     message = "服务端控制面异常"
-    job.publish({"type": "error", "code": code, "message": message,
+    base = job.count()
+    job.publish({"type": "error", "proto": 2, "seq": base + 1, "turn_id": job.turn_id,
+                 "agent_id": "root", "code": code, "message": message,
                  "error_id": "e_" + secrets.token_hex(3)})
     job.publish({
-        "type": "turn.finished", "turn_id": job.turn_id, "finish_reason": "error",
+        "type": "turn.finished", "proto": 2, "seq": base + 2, "turn_id": job.turn_id,
+        "agent_id": "root", "finish_reason": "error",
         "message": {"role": "assistant", "content": "", "failed": True, "failure": message},
         "usage": None,
     })

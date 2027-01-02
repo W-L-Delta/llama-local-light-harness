@@ -183,7 +183,7 @@
       <summary class="group-head harness-head">
         <h3 data-i18n="harness 功能（模型卡）">harness 功能（模型卡）</h3>
         <span class="harness-summary" id="modelHarnessSummary">
-          <span id="mhTrust">信任：—</span><span class="dot">·</span><span id="mhMode">工具：—</span><span class="dot">·</span><span id="mhPerm">权限：—</span><span class="dot">·</span><span id="mhRounds">轮次：—</span>
+          <span id="mhTrust">信任：—</span><span class="dot">·</span><span id="mhMode">工具：—</span><span class="dot">·</span><span id="mhPerm">权限：—</span><span class="dot">·</span><span id="mhRounds">轮次：—</span><span class="dot">·</span><span id="mhOrch">编排：—</span>
         </span>
         <span class="group-caret" aria-hidden="true">▸</span>
       </summary>
@@ -271,14 +271,193 @@
         </div>
         <div id="tsCustomBox" style="display:none">
           <div class="hint" data-i18n="自定义工具清单">自定义工具清单</div>
-          <div id="tsCustomTools" style="display:grid;grid-template-columns:repeat(4,minmax(110px,1fr));gap:4px 10px;margin:6px 0"></div>
+          <div class="hint" id="tsCustomSummary">—</div>
+          <div class="rowline">
+            <button class="btn" id="tsCustomPick" type="button" data-i18n="选择工具…">选择工具…</button>
+          </div>
+          <div id="tsCustomTools" hidden></div>
         </div>
         <div id="tsMcpBox" style="display:none">
-          <label style="display:block"><span data-i18n="MCP 工具名（逗号分隔；当前无 MCP 目录）">MCP 工具名（逗号分隔；当前无 MCP 目录）</span>
-            <input id="tsMcpTools" type="text" style="width:100%" placeholder="mcp_tool_a, mcp_tool_b">
+          <div class="hint" id="tsMcpHint" data-i18n="MCP 工具不会自动加入卡片：先管理 server、重新发现并勾选工具，再点「保存工具设置」。工具清单变化后需重新确认。">MCP 工具不会自动加入卡片：先管理 server、重新发现并勾选工具，再点「保存工具设置」。工具清单变化后需重新确认。</div>
+          <div class="ts-section-head" style="margin-top:6px">
+            <h3>MCP server</h3>
+            <span class="hint" id="mcpSummary">—</span>
+            <button class="btn ghost" id="mcpToggle" type="button" data-i18n="展开">展开</button>
+          </div>
+          <div id="mcpEmpty" hidden>
+            <div class="hint" data-i18n="还没有配置 MCP server。">还没有配置 MCP server。</div>
+            <button class="btn" id="mcpEmptyAdd" type="button" data-i18n="添加 server">添加 server</button>
+          </div>
+          <div id="mcpPanel" hidden>
+            <div class="rowline">
+              <button class="btn" id="mcpNew" type="button" data-i18n="添加 server">添加 server</button>
+              <button class="btn ghost" id="mcpReload" type="button" data-i18n="刷新">刷新</button>
+              <span class="hint" id="mcpHint">—</span>
+            </div>
+            <div class="hint" id="mcpError" hidden></div>
+            <div id="mcpList" class="my-tools-list"></div>
+            <div id="mcpEditor" hidden>
+              <div class="hint" id="mcpEditorTitle">—</div>
+              <label><span data-i18n="ID">ID</span>
+                <input id="mcpId" type="text" maxlength="64" placeholder="my_server" spellcheck="false">
+              </label>
+              <label><span data-i18n="显示名">显示名</span>
+                <input id="mcpName" type="text" maxlength="200">
+              </label>
+              <label><span data-i18n="传输">传输</span>
+                <select id="mcpTransport">
+                  <option value="stdio">stdio</option>
+                  <option value="http">http</option>
+                  <option value="sse">sse</option>
+                </select>
+              </label>
+              <div id="mcpStdioFields">
+                <label><span data-i18n="命令">命令</span>
+                  <input id="mcpCommand" type="text" spellcheck="false" placeholder="python">
+                </label>
+                <label><span data-i18n="参数（每行一个）">参数（每行一个）</span>
+                  <textarea id="mcpArgs" rows="2" spellcheck="false"></textarea>
+                </label>
+              </div>
+              <div id="mcpRemoteFields">
+                <label><span data-i18n="URL">URL</span>
+                  <input id="mcpUrl" type="text" spellcheck="false" placeholder="https://example.com/mcp">
+                </label>
+              </div>
+              <label><span data-i18n="执行档案（profile）">执行档案（profile）</span>
+                <select id="mcpProfile">
+                  <option value="read">read</option>
+                  <option value="write">write</option>
+                  <option value="full">full</option>
+                </select>
+              </label>
+              <div class="hint" id="mcpProfileHint">—</div>
+              <label style="flex-direction:row;align-items:center;gap:6px"><input id="mcpEnabled" type="checkbox"> <span data-i18n="启用">启用</span></label>
+              <label><span data-i18n="工作区根（每行一个）">工作区根（每行一个）</span>
+                <textarea id="mcpRoots" rows="2" spellcheck="false"></textarea>
+              </label>
+              <label><span data-i18n="超时（秒）">超时（秒）</span>
+                <input id="mcpTimeout" type="number" min="0.05" max="600" step="0.05">
+              </label>
+              <label><span data-i18n="固定版本">固定版本</span>
+                <input id="mcpPinned" type="text" maxlength="128" spellcheck="false">
+              </label>
+              <label><span data-i18n="环境变量引用（JSON：变量名 → 引用）">环境变量引用（JSON：变量名 → 引用）</span>
+                <textarea id="mcpEnv" rows="3" spellcheck="false" placeholder='{"FAKE_TOKEN": "secret:my_token"}'></textarea>
+              </label>
+              <label><span data-i18n="Header 引用（JSON：请求头名 → 引用）">Header 引用（JSON：请求头名 → 引用）</span>
+                <textarea id="mcpHeaders" rows="3" spellcheck="false" placeholder='{"Authorization": "env:MY_TOKEN"}'></textarea>
+              </label>
+              <div class="hint" data-i18n="引用只接受 env:NAME、${NAME} 或 secret:NAME；不保存明文，界面只显示引用名。">引用只接受 env:NAME、${NAME} 或 secret:NAME；不保存明文，界面只显示引用名。</div>
+              <div class="rowline">
+                <button class="btn" id="mcpSave" type="button" data-i18n="保存">保存</button>
+                <button class="btn ghost" id="mcpCancel" type="button" data-i18n="取消">取消</button>
+                <button class="btn ghost" id="mcpSupport" type="button" data-i18n="校验/档案支持">校验/档案支持</button>
+              </div>
+            </div>
+            <div>
+              <div class="hint" id="mcpSecretsSummary">—</div>
+              <div class="rowline">
+                <input id="mcpSecretName" type="text" maxlength="128" spellcheck="false" placeholder="凭据名（如 github_token）">
+                <input id="mcpSecretValue" type="password" autocomplete="off" placeholder="凭据值（保存后不回显）">
+                <button class="btn ghost" id="mcpSecretSave" type="button" data-i18n="保存凭据">保存凭据</button>
+              </div>
+              <div class="hint" data-i18n="凭据通过现有 secrets 存储保存，只显示名称，不回显值。">凭据通过现有 secrets 存储保存，只显示名称，不回显值。</div>
+            </div>
+          </div>
+          <div class="ts-section-head" style="margin-top:6px">
+            <h3 data-i18n="MCP 工具清单">MCP 工具清单</h3>
+            <span class="hint" data-i18n="勾选后需点「保存工具设置」；重新发现后请重新确认。">勾选后需点「保存工具设置」；重新发现后请重新确认。</span>
+          </div>
+          <div id="mcpToolsBox"></div>
+          <label style="display:block;margin-top:6px"><span data-i18n="已选 MCP 工具（逗号分隔）">已选 MCP 工具（逗号分隔）</span>
+            <input id="tsMcpTools" type="text" style="width:100%" placeholder="mcp__server__tool">
           </label>
+          <div class="rowline">
+            <button class="btn ghost" id="mcpSaveSelection" type="button" data-i18n="保存工具设置">保存工具设置</button>
+          </div>
         </div>
         <div class="hint" id="tsPreview"></div>
+      </div>
+      <div class="ts-section" id="myToolsSection">
+        <div class="ts-section-head">
+          <h3 data-i18n="我的工具">我的工具</h3>
+          <span class="hint" id="myToolsSummary">—</span>
+          <button class="btn ghost" id="myToolsToggle" type="button" data-i18n="展开">展开</button>
+        </div>
+        <div class="ts-section-head my-tools-examples-head">
+          <h4 data-i18n="从示例开始">从示例开始</h4>
+          <span class="hint" data-i18n="示例只预填新建表单，不会自动启用或加入任何模型卡；请检查说明、参数与写入声明后再保存。">示例只预填新建表单，不会自动启用或加入任何模型卡；请检查说明、参数与写入声明后再保存。</span>
+        </div>
+        <div id="myToolsExampleList" class="my-tools-example-list"></div>
+        <div id="myToolsPanel" hidden>
+          <div class="rowline">
+            <button class="btn" id="myToolsNew" type="button" data-i18n="新建工具">新建工具</button>
+            <button class="btn ghost" id="myToolsReload" type="button" data-i18n="刷新">刷新</button>
+            <span class="hint" id="myToolsHint">—</span>
+          </div>
+          <div class="hint" id="myToolsError" hidden></div>
+          <div id="myToolsList" class="my-tools-list"></div>
+          <div id="myToolsEditor" hidden>
+            <div class="hint" id="myToolsEditorTitle">—</div>
+            <label><span data-i18n="工具名">工具名</span>
+              <input id="myToolsName" type="text" maxlength="60" placeholder="custom_my_tool" spellcheck="false">
+            </label>
+            <label><span data-i18n="显示名">显示名</span>
+              <input id="myToolsDisplayName" type="text" maxlength="60">
+            </label>
+            <label><span data-i18n="说明">说明</span>
+              <input id="myToolsDescription" type="text" maxlength="4000">
+            </label>
+            <label><span data-i18n="超时（毫秒）">超时（毫秒）</span>
+              <input id="myToolsTimeout" type="number" min="1000" max="300000" step="1000">
+            </label>
+            <label style="flex-direction:row;align-items:center;gap:6px"><input id="myToolsEnabled" type="checkbox"> <span data-i18n="启用">启用</span></label>
+            <div class="my-tools-params">
+              <div class="ts-section-head">
+                <h4 data-i18n="参数输入项">参数输入项</h4>
+                <button class="btn ghost" id="myToolsParamAdd" type="button" data-i18n="添加输入项">添加输入项</button>
+                <button class="btn ghost" id="myToolsParamAdvanced" type="button" data-i18n="高级：原始 JSON Schema" aria-pressed="false">高级：原始 JSON Schema</button>
+              </div>
+              <div id="myToolsParamRows"></div>
+              <div class="hint" id="myToolsParamHint">—</div>
+              <label id="myToolsAdvancedBox" hidden><span data-i18n="参数 schema（JSON）">参数 schema（JSON）</span>
+                <textarea id="myToolsParams" rows="5" spellcheck="false"></textarea>
+              </label>
+            </div>
+            <label><span data-i18n="工具源码（tool.py）">工具源码（tool.py）</span>
+              <textarea id="myToolsCode" rows="8" spellcheck="false"></textarea>
+            </label>
+            <div>
+              <div class="hint" data-i18n="模型将看到的工具说明/参数预览">模型将看到的工具说明/参数预览</div>
+              <pre id="myToolsPreview" class="my-tools-preview"></pre>
+            </div>
+            <div>
+              <div class="hint" data-i18n="风险与可见性">风险与可见性</div>
+              <div id="myToolsRisk" class="my-tools-risk"></div>
+            </div>
+            <div class="rowline">
+              <button class="btn" id="myToolsSave" type="button" data-i18n="保存">保存</button>
+              <button class="btn ghost" id="myToolsCancel" type="button" data-i18n="取消">取消</button>
+              <span class="hint" id="myToolsEditorHint">—</span>
+            </div>
+          </div>
+          <div id="myToolsTrialBox" hidden>
+            <div class="hint" id="myToolsTrialTitle">—</div>
+            <label><span data-i18n="试运行参数（JSON）">试运行参数（JSON）</span>
+              <textarea id="myToolsTrialArgs" rows="3" spellcheck="false">{}</textarea>
+            </label>
+            <label><span data-i18n="工作区">工作区</span>
+              <input id="myToolsTrialWorkspace" type="text" spellcheck="false" placeholder="">
+            </label>
+            <div class="rowline">
+              <button class="btn" id="myToolsTrialRun" type="button" data-i18n="试运行">试运行</button>
+              <button class="btn ghost" id="myToolsTrialClose" type="button" data-i18n="关闭">关闭</button>
+              <span class="hint" id="myToolsTrialHint">—</span>
+            </div>
+            <pre id="myToolsTrialResult" class="hint"></pre>
+          </div>
+        </div>
       </div>
     </div>
     <div class="ts-section" id="permissionSection">
@@ -319,6 +498,23 @@
         <span class="help-dot" id="tsBudgetHelp" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="回合预算覆盖：毫秒 / token，0=按 tier 与 ctx 默认；活动时间不计审批/提问等待。" data-i18n-title="回合预算覆盖：毫秒 / token，0=按 tier 与 ctx 默认；活动时间不计审批/提问等待。">?</span>
       </div>
       <div><button class="btn" id="tsSave" type="button" data-i18n="保存工具设置">保存工具设置</button></div>
+    </div>
+    <div class="ts-section" id="orchestrationSection">
+      <div class="ts-section-head">
+        <h3 data-i18n="Agent 编排">Agent 编排</h3>
+        <span class="help-dot" role="button" tabindex="0" aria-label="说明" data-i18n-aria-label="说明" aria-expanded="false" title="按模型卡保存编排策略；切换只在新回合生效；worker 只读、默认串行、共享回合预算；不改变工具用途包。" data-i18n-title="按模型卡保存编排策略；切换只在新回合生效；worker 只读、默认串行、共享回合预算；不改变工具用途包。">?</span>
+      </div>
+      <div class="trust-tools" style="flex-direction:column;align-items:stretch;gap:6px">
+        <label><span data-i18n="编排策略">编排策略</span>
+          <select id="orchestrationStrategy">
+            <option value="linear" data-i18n="线性执行">线性执行</option>
+            <option value="plan_execute" data-i18n="计划-执行">计划-执行</option>
+            <option value="manager_worker" data-i18n="多代理协作（实验）">多代理协作（实验）</option>
+          </select>
+        </label>
+        <span class="hint" id="orchestrationDesc"></span>
+        <span class="hint" id="orchestrationHint"></span>
+      </div>
     </div>
   </section>
     </details>
@@ -451,6 +647,24 @@
         <button class="primary" id="btnApply" data-i18n="应用并重启">应用并重启</button>
       </div>
     </div>
+
+    <details class="group harness-group" id="orchestrationStatusGroup">
+      <summary class="group-head harness-head">
+        <h3 data-i18n="Agent 编排状态">Agent 编排状态</h3>
+        <span class="harness-summary" id="orchestrationStatusSummary">
+          <span id="orchCur">策略：—</span><span class="dot">·</span><span id="orchPlan">计划：—</span><span class="dot">·</span><span id="orchWorkers">worker：—</span>
+        </span>
+        <span class="group-caret" aria-hidden="true">▸</span>
+      </summary>
+      <section class="card" id="orchestrationStatusCard">
+        <div class="card-head">
+          <h2 data-i18n="运行与计划">运行与计划</h2>
+          <span class="hint" id="orchUpdated">—</span>
+        </div>
+        <div class="hint" id="orchError" hidden></div>
+        <div id="orchRuns"></div>
+      </section>
+    </details>
 
 
   <section class="card" id="paramsCard">
@@ -753,6 +967,52 @@
 
 <div id="toast" role="status" aria-live="polite"></div>
 
+<div id="tsToolPickerMask" class="ts-picker-mask" hidden aria-hidden="true">
+  <div id="tsToolPicker" class="ts-picker" role="dialog" aria-modal="true" aria-label="选择工具" data-i18n-aria-label="选择工具">
+    <div class="ts-picker-head">
+      <h3 data-i18n="选择工具">选择工具</h3>
+      <span class="hint" id="tsToolPickerCount">—</span>
+      <button class="btn ghost ts-pick-close" id="tsToolPickerClose" type="button" aria-label="关闭" data-i18n-aria-label="关闭">×</button>
+    </div>
+    <div class="ts-picker-tools">
+      <input id="tsToolPickerSearch" type="search" autocomplete="off" spellcheck="false" aria-label="搜索工具名称或说明" data-i18n-aria-label="搜索工具名称或说明" placeholder="搜索工具名称或说明" data-i18n-placeholder="搜索工具名称或说明">
+      <div id="tsToolPickerTabs" class="ts-picker-tabs" role="group" aria-label="筛选工具" data-i18n-aria-label="筛选工具">
+        <button type="button" data-ts-pick-tab="all" data-i18n="全部" aria-pressed="true">全部</button>
+        <button type="button" data-ts-pick-tab="standard" data-i18n="标准" aria-pressed="false">标准</button>
+        <button type="button" data-ts-pick-tab="office" data-i18n="办公" aria-pressed="false">办公</button>
+        <button type="button" data-ts-pick-tab="code" data-i18n="代码" aria-pressed="false">代码</button>
+        <button type="button" data-ts-pick-tab="selected" data-i18n="已选" aria-pressed="false">已选</button>
+        <button type="button" data-ts-pick-tab="builtin" data-i18n="内置" aria-pressed="false">内置</button>
+        <button type="button" data-ts-pick-tab="mine" data-i18n="我的工具" aria-pressed="false">我的工具</button>
+      </div>
+    </div>
+    <div class="ts-pick-warn" id="tsToolPickerWarn" role="status" hidden></div>
+    <div class="ts-pick-overlaps" id="tsToolPickerOverlaps" hidden></div>
+    <div class="ts-picker-body">
+      <div id="tsToolPickerList" class="ts-picker-list"></div>
+      <aside class="ts-picker-side">
+        <div class="ts-picker-side-head">
+          <b data-i18n="已选工具">已选工具</b>
+          <span class="hint" id="tsToolPickerStats">—</span>
+        </div>
+        <div class="hint" id="tsToolPickerEstimate">—</div>
+        <div class="hint" id="tsToolPickerTierHint">—</div>
+        <div id="tsToolPickerSelected"></div>
+        <div class="hint" data-i18n="未选工具">未选工具</div>
+        <div id="tsToolPickerUnselected"></div>
+      </aside>
+    </div>
+    <div class="ts-picker-foot">
+      <button class="btn ghost" id="tsToolPickerImport" type="button" data-i18n="从用途包导入当前档位">从用途包导入当前档位</button>
+      <button class="btn ghost" id="tsToolPickerClear" type="button" data-i18n="清空">清空</button>
+      <span class="ts-pick-spacer"></span>
+      <button class="btn ghost" id="tsToolPickerNew" type="button" data-i18n="没有合适的？新建自定义工具">没有合适的？新建自定义工具</button>
+      <button class="btn ghost" id="tsToolPickerCancel" type="button" data-i18n="取消">取消</button>
+      <button class="btn primary" id="tsToolPickerOk" type="button" data-i18n="确认">确认</button>
+    </div>
+  </div>
+</div>
+
 <script src="/assets/i18n.js"></script>
 <script src="/ui-assets/ui/theme.js"></script>
 <script src="/ui-assets/ui/i18n-en.js"></script>
@@ -776,8 +1036,16 @@
 <script src="/ui-assets/ui/recommend.js"></script>
 <script src="/ui-assets/ui/dropdown.js"></script>
 <script src="/ui-assets/ui/tool-surface.js"></script>
+<script src="/ui-assets/ui/tool-picker-core.js"></script>
+<script src="/ui-assets/ui/tool-picker.js"></script>
 <script src="/ui-assets/ui/trust.js"></script>
+<script src="/ui-assets/ui/orchestration.js"></script>
 <script src="/ui-assets/ui/sandbox.js"></script>
+<script src="/ui-assets/ui/my-tools-core.js"></script>
+<script src="/ui-assets/ui/my-tools-form.js"></script>
+<script src="/ui-assets/ui/my-tools.js"></script>
+<script src="/ui-assets/ui/my-tools-actions.js"></script>
+<script src="/ui-assets/ui/mcp-servers.js"></script>
 <script src="/ui-assets/ui/init.js"></script>
 </body>
 </html>

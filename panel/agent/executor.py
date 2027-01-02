@@ -15,8 +15,8 @@
    （总额 20000、单条 8000，超出加固定尾注）。这段文本就是写进会话、被模型看到的内容，
    所以渲染必须和旧路径一样，否则 golden transcript 对不上。
 
-启用归档时（默认开，`[chat] context_archive`），达到 `ARCHIVE_MIN_CHARS` 的输出会在
-`_clip` 前替换成「短预览 + ref」；归档失败或关闭开关时保留原文走原裁剪路径。
+启用归档时（默认开，`[chat] context_archive`），达到 `ARCHIVE_MIN_CHARS` 或 token 账本
+判定需归档的输出会在 `_clip` 前替换成「短预览 + ref」；归档失败或关闭开关时保留原文走原裁剪路径。
 `recall_context` 是上下文维护 meta 工具：只读本会话归档，不走审批/沙箱/审计，
 不占本轮工具预算，也不参与归档。
 
@@ -27,30 +27,30 @@
 
 from __future__ import annotations
 
+import threading
 import time
+import hashlib
 from dataclasses import dataclass
+from dataclasses import field
 from typing import Any, Callable, Mapping, Sequence
 
 from agent import context_archive, context_recall
+from agent import resource_wire
 from agent.cancel import CancelSignal
 from agent.view import SessionView
 from core import asks
-
+from core.resource_governor import ResourceGovernorError
 # 与 web/assets/chat/render-msg.js:280-286 保持一致
 TOOL_BUDGET = 20000
 TOOL_CAP = 8000
 TRUNCATE_NOTE = "\n…（本轮工具输出已达上限，需要细节请缩小范围再查）"
-
 FAIL_TEMPLATE = "❌ {name} 失败：{error}"
 HINT_TEMPLATE = "\n提示：{hint}"
 UNKNOWN_TOOL_HINT = "可用工具见系统提示词里的 tools 列表"
-
 PERM_RANK = {"off": 0, "read": 1, "write": 2, "full": 3}
-
 
 class ExecutionCancelled(Exception):
     """取消 / 连接断开：上层按"中断"语义收尾（补工具占位、保留半截回答）。"""
-
 
 @dataclass(frozen=True)
 class ToolOutcome:
@@ -67,11 +67,14 @@ class ToolOutcome:
     images: tuple[str, ...] = ()
     # 已归档时对应的 ref（正文已被预览替换）；不改变事件协议，文本首行已带 ref。
     archive_ref: str = ""
+    # 工具结果信封（§15.1）：工具自报的状态变化、规范化结果哈希与可扩展元数据。
+    # changed=None 表示未自报，由上层用工具类别保守推断。
+    changed: bool | None = None
+    effect_hash: str = ""
+    meta: dict[str, Any] = field(default_factory=dict)
 
-
-class Executor:
+class Executor(resource_wire.ResourceExecutorHooks):
     """一个回合一个实例：工具输出预算是**按轮**重置的（`tools.js:369`）。"""
-
     def __init__(
         self,
         view: SessionView,
@@ -89,6 +92,9 @@ class Executor:
         interactive: bool = False,
         lang: str = "zh",
         context_archive_enabled: bool = True,
+        context_ledger: Any = None,
+        resource_governor: Any = None,
+        resource_timeout_ms: int | None = 120000,
     ) -> None:
         self.view = view
         self.headless = bool(headless)
@@ -107,6 +113,9 @@ class Executor:
         self._ask_waiter = ask_waiter or _default_ask_waiter
         self._budget = TOOL_BUDGET
         self.calls = 0
+        self.context_ledger = context_ledger
+        self._ledger_lock = threading.Lock()
+        self._init_resource_hooks(resource_governor, resource_timeout_ms)
 
     # -- 权限上限 ------------------------------------------------------
 
@@ -255,9 +264,10 @@ class Executor:
     # -- 内部 ----------------------------------------------------------
 
     def _recall(self, args: Mapping[str, Any], force_confirm: str = "") -> ToolOutcome:
-        """``recall_context``：参数校验与分页回读都在 ``context_recall``；不计预算。
+        """``recall_context``：参数校验与分页回读都在 ``context_recall``；默认不计字符预算。
 
         ``force_confirm`` 非空只表示达到了本轮调用上限：直接失败，不走审批/票据/审计。
+        接入 ContextLedger 后回读结果计入 token 可见预算，但不再归档。
         """
         if force_confirm:
             limit = _int_or((self.view.tool_limits or {}).get("recall_context"), 0)
@@ -271,6 +281,8 @@ class Executor:
             )
         ok, text = context_recall.handle(self.view.conv, args)
         if ok:
+            if self.context_ledger is not None:
+                return self._render("recall_context", ok=True, output=text, count_budget=True)
             return ToolOutcome(ok=True, output=text, truncated=False)
         prefix = context_recall.ERROR_PREFIX
         error = text[len(prefix):] if text.startswith(prefix) else text
@@ -280,7 +292,22 @@ class Executor:
     def _execute(self, tool: str, args: Mapping[str, Any], *, ticket: str = "",
                  signal: CancelSignal | None = None) -> ToolOutcome:
         _raise_if_aborted(signal)
-        self.calls += 1
+        try:
+            lease = resource_wire.acquire_for(self, tool, signal)
+        except ResourceGovernorError as exc:
+            if signal is not None and signal.aborted:
+                raise ExecutionCancelled(str(getattr(signal, "reason", "") or "已取消")) from exc
+            return self._render(tool, ok=False, error=resource_wire.failure_text(exc),
+                                hint=resource_wire.FAILURE_HINT)
+        try:
+            _raise_if_aborted(signal)
+            self.calls += 1
+            return self._run_with_lease(tool, args, ticket=ticket, signal=signal)
+        finally:
+            resource_wire.release_for(self, lease)
+
+    def _run_with_lease(self, tool: str, args: Mapping[str, Any], *, ticket: str,
+                        signal: CancelSignal | None) -> ToolOutcome:
         payload = {
             "name": tool,
             "args": dict(args),
@@ -290,7 +317,7 @@ class Executor:
             "role": self.view.role,
             "conv": self.view.conv,
             "lang": self.lang,
-            "ticket": ticket,
+            "ticket": ticket, "quota_automatic": not ticket,
         }
         if signal is not None:
             # 执行面（tools_exec 的 run_command/run_python）可据此轮询中止并杀掉子进程；
@@ -311,7 +338,12 @@ class Executor:
         if result.get("ok"):
             imgs = result.get("images")
             images = tuple(str(x) for x in imgs) if isinstance(imgs, (list, tuple)) else ()
-            return self._render(tool, ok=True, output=str(result.get("output") or ""), images=images)
+            meta = result.get("meta")
+            return self._render(
+                tool, ok=True, output=str(result.get("output") or ""), images=images,
+                changed=result.get("changed") if isinstance(result.get("changed"), bool) else None,
+                effect_hash=str(result.get("effect_hash") or ""),
+                meta=dict(meta) if isinstance(meta, Mapping) else {})
         return self._render(
             tool,
             ok=False,
@@ -415,7 +447,7 @@ class Executor:
             name,
             ok=False,
             error=f"权限不足：{name} 需要 {need} 级别，当前 {self.level}",
-            hint=f"请操作者把控制台的工具权限调到「{need}」或更高；只读需求用 list_dir/read_file/grep 就够",
+            hint=f"请操作者把控制台的工具权限调到「{need}」或更高；只读需求用 list_dir/read_file/search_text 就够",
         )
 
     def _check(self, name: str, args: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -454,6 +486,9 @@ class Executor:
         hint: str = "",
         images: Sequence[str] = (),
         count_budget: bool = True,
+        changed: bool | None = None,
+        effect_hash: str = "",
+        meta: Mapping[str, Any] | None = None,
     ) -> ToolOutcome:
         if ok:
             text = output
@@ -461,31 +496,58 @@ class Executor:
             text = FAIL_TEMPLATE.format(name=name, error=error or "未知错误")
             if hint:
                 text += HINT_TEMPLATE.format(hint=hint)
-        archive_ref = self._archive_output(name, text)
-        if archive_ref:
-            try:
-                preview = context_archive.preview_block(name, archive_ref, text)
-            except Exception:  # noqa: BLE001 - 预览生成失败保留原文
-                preview = ""
-            if preview:
-                text = preview
+        ledger = self.context_ledger
+        use_ledger = ledger is not None and (count_budget or name == "recall_context")
+        archive_ref = ""
+        if use_ledger:
+            with self._ledger_lock:
+                plan = ledger.reserve_tool_result(
+                    text, name=name, recall=(name == "recall_context"))
+            archive_ref = self._archive_output(name, text, force=plan.archive_required)
+            if archive_ref:
+                try:
+                    preview = context_archive.preview_block(name, archive_ref, text)
+                except Exception:  # noqa: BLE001 - 预览生成失败保留原文
+                    preview = ""
+                if preview:
+                    text = preview
+                else:
+                    archive_ref = ""
+            cap = max(0, int(plan.visible_chars))
+            if len(text) > cap:
+                text = text[:cap] + TRUNCATE_NOTE
+                truncated = True
             else:
-                archive_ref = ""
-        if count_budget:
-            text, truncated = self._clip(text)
+                truncated = bool(plan.truncated)
         else:
-            truncated = False
+            archive_ref = self._archive_output(name, text)
+            if archive_ref:
+                try:
+                    preview = context_archive.preview_block(name, archive_ref, text)
+                except Exception:  # noqa: BLE001 - 预览生成失败保留原文
+                    preview = ""
+                if preview:
+                    text = preview
+                else:
+                    archive_ref = ""
+            if count_budget:
+                text, truncated = self._clip(text)
+            else:
+                truncated = False
         return ToolOutcome(ok=ok, output=text, truncated=truncated,
                            images=tuple(images) if ok else (),
-                           archive_ref=archive_ref)
+                           archive_ref=archive_ref, changed=changed,
+                           effect_hash=effect_hash or hashlib.sha256(
+                               text.encode("utf-8", "replace")).hexdigest()[:16],
+                           meta=dict(meta or {}))
 
-    def _archive_output(self, name: str, text: str) -> str:
+    def _archive_output(self, name: str, text: str, *, force: bool = False) -> str:
         """在 ``_clip`` 前归档大输出；不满足条件/失败/异常返回空串（走原路径）。"""
         if (not self.context_archive_enabled or name == "recall_context"
-                or len(text) < context_archive.ARCHIVE_MIN_CHARS):
+                or (not force and len(text) < context_archive.ARCHIVE_MIN_CHARS)):
             return ""
         try:
-            return str(context_archive.archive_text(self.view.conv, name, text) or "")
+            return str(context_archive.archive_text(self.view.conv, name, text, force=force) or "")
         except Exception:  # noqa: BLE001 - 归档失败不替换原文
             return ""
 

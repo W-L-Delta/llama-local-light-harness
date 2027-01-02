@@ -81,7 +81,8 @@ class ModuleSizeCase(unittest.TestCase):
         """本轮拆分出的关键模块必须真的在页面上被加载（防止拆完没接线）。"""
         main = (ROOT / "web" / "assets" / "chat" / "main.js").read_text(encoding="utf-8")
         for name in ("markdown.js", "render-meta.js", "settings-markup.js",
-                     "context-view.js", "context-panel.js", "i18n-context.js"):
+                     "context-view.js", "context-panel.js", "i18n-context.js",
+                     "agent-events-v2.js"):
             self.assertIn(f'./{name}', main, f"main.js 没有加载 {name}")
         ui = (ROOT / "panel" / "ui.html").read_text(encoding="utf-8")
         # 控制台仍是 classic script 顺序加载；新增模块必须出现在 ui.html。

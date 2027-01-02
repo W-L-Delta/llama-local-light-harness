@@ -18,6 +18,9 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
+from tools_catalog_new import NEW_TOOL_PARALLEL
+from tools_catalog_office import OFFICE_TOOL_PARALLEL
+
 PARALLEL_READ = "parallel-read"
 PARALLEL_SAFE = "parallel-safe"
 SERIAL = "serial"
@@ -31,8 +34,8 @@ CATALOG_PARALLEL = {
     "list_dir": PARALLEL_READ,
     "read_file": PARALLEL_READ,
     "glob": PARALLEL_READ,
-    "grep": PARALLEL_READ,
-    "search_codebase": PARALLEL_READ,
+    "search_text": PARALLEL_READ,
+    "git_inspect": PARALLEL_READ,
     "list_checkpoints": PARALLEL_READ,
     "diff_view": PARALLEL_READ,
     "system_info": PARALLEL_READ,
@@ -43,6 +46,8 @@ CATALOG_PARALLEL = {
     "list_jobs": PARALLEL_READ,
     "read_output": PARALLEL_READ,
 }
+CATALOG_PARALLEL.update(NEW_TOOL_PARALLEL)
+CATALOG_PARALLEL.update(OFFICE_TOOL_PARALLEL)
 
 
 def catalog_parallel_attr(name: Any) -> str:

@@ -201,7 +201,8 @@ class RunCase(unittest.TestCase):
         self.assertEqual(h.payload["message"]["content"], "你好")
         self.assertEqual(h.payload["usage"]["completion_tokens"], 2)
         self.assertEqual(h.payload["events"],
-                         ["turn.started", "message.delta", "message.delta", "usage", "turn.finished"])
+                         ["turn.started", "message.delta", "message.delta", "model.usage",
+                          "usage", "turn.finished"])
         self.assertFalse(h.started, "非流式路径不该开长连接")
 
     def test_tool_calls_are_paired(self):

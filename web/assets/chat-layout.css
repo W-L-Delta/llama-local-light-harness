@@ -281,6 +281,13 @@ main { --tlh-chat-width: 860px; }
 .bub .turn-pending-pct { flex: 0 0 auto; min-width: 3.4ch; text-align: right; color: var(--dim2); font-family: var(--mono); font-size: 11px; font-variant-numeric: tabular-nums; line-height: 1.35; }
 @media (prefers-reduced-motion: reduce) { .bub .turn-pending-bar > i { transition: none; } }
 
+/* ---- 事件协议 v2：执行动态（计划 / 子代理 / 资源排队）与真实累计用量 ---- */
+.turn-events { margin-top: 8px; padding: 4px 9px; border: 1px solid var(--line2); border-radius: 8px; color: var(--dim); font-size: 11.5px; }
+.turn-events > summary { cursor: pointer; color: var(--dim2); }
+.turn-event { margin-top: 3px; line-height: 1.5; overflow-wrap: anywhere; }
+.turn-event.child { padding-left: 12px; border-left: 2px solid var(--line2); }
+.amsg-meta .utotal { color: var(--dim2); white-space: nowrap; }
+
 /* ---- 侧栏：界面文字不可选中；工作区/会话行可拖拽排序 ---- */
 #sidebar, #sidebar * { -webkit-user-select: none; user-select: none; }
 #sidebar .ws { position: relative; }
@@ -294,3 +301,16 @@ main { --tlh-chat-width: 860px; }
 }
 #sidebar .ws.drop-before::before, #sidebar .conv.drop-before::before { top: -1px; }
 #sidebar .ws.drop-after::after, #sidebar .conv.drop-after::after { top: auto; bottom: -1px; }
+
+/* ---- 设置「文件选取」里的组件与下载 ---- */
+.set-sub { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line);
+  display: flex; flex-direction: column; gap: 8px; }
+.set-sub-title { margin: 0; font-size: 12.5px; font-weight: 650; color: var(--text); }
+.comp-list { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.comp-item { display: flex; flex-direction: column; gap: 6px; padding: 9px 10px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--panel2); min-width: 0; }
+.comp-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; word-break: break-word; }
+.comp-badge { font-size: 11px; padding: 1px 6px; border: 1px solid var(--line); border-radius: 999px; color: var(--dim); }
+.comp-item .hintx { margin: 0; word-break: break-word; }
+.comp-pick select { min-width: 0; max-width: 100%; flex: 1 1 100px; }
+.comp-item .rowline { flex-wrap: wrap; gap: 6px; }
