@@ -87,7 +87,7 @@ class ImportTest(_StoreBase):
         self.assertEqual(item["status"], "ok")
         self.assertTrue(Path(item["path"]).is_absolute())
         self.assertTrue(Path(item["path"]).is_file())
-        self.assertTrue(str(Path(item["path"])).startswith(str(self.data / "loras")))
+        self.assertTrue(Path(item["path"]).resolve().is_relative_to((self.data / "loras").resolve()))
         self.assertIn(b"GGUF", src.read_bytes())  # 源文件未被移动/删除
         self.assertTrue(lora_store.get_item(row["id"])["file_exists"])
         self.assertIsNone(lora_store.get_item("lora_missing"))
