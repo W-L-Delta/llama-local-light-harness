@@ -170,6 +170,32 @@ def _summary(result: Mapping[str, Any]) -> dict:
     return {key: result[key] for key in keys if key in result}
 
 
+def restart_blocked_by_model_load(timeout: float = 2.0) -> dict:
+    """重启前检查共享模型加载租约：等加载结束，超时则返回 blocked 供调用方 fail-closed。
+
+    重启命令本身是否加载模型由目标决定；这里只阻止「模型正在加载时同时重启」，
+    无法读取共享账本时把错误带回（不伪造已检查通过）。
+    """
+    try:
+        from . import resource_shared
+
+        return resource_shared.wait_quiet(timeout=max(0.0, float(timeout)))
+    except Exception as exc:  # noqa: BLE001 - 检查失败由调用方显式告警
+        return {"blocked": False, "leases": [],
+                "error": f"{type(exc).__name__}: {exc}"}
+
+
+def blocked_restart_outcome(check: Mapping[str, Any]) -> dict:
+    """共享模型加载租约仍在占用时的重启结果（不启动重启命令，需手动启动）。"""
+    return {
+        "configured": True, "attempted": False, "started": False,
+        "status": "blocked", "manualRequired": True, "pid": None,
+        "error": "模型加载尚未结束，已拒绝自动重启",
+        "message": "模型加载仍在进行；面板已更新，请等加载结束后手动启动 TLH",
+        "modelLoad": list(check.get("leases") or []),
+    }
+
+
 def _update_sidecar(info: Mapping[str, Any], result: Mapping[str, Any],
                     action: str) -> None:
     path = sidecar_path(info)
@@ -272,6 +298,7 @@ def publish_result(info: Mapping[str, Any] | None, result: Mapping[str, Any],
 
 
 __all__ = [
-    "DEFAULT_LOCK_TIMEOUT", "DEFAULT_POLL_SECONDS", "pid_alive", "publish_result",
-    "result_path", "results_root", "sidecar_path", "update_lock", "wait_for_exit",
+    "DEFAULT_LOCK_TIMEOUT", "DEFAULT_POLL_SECONDS", "blocked_restart_outcome", "pid_alive",
+    "publish_result", "restart_blocked_by_model_load", "result_path", "results_root",
+    "sidecar_path", "update_lock", "wait_for_exit",
 ]

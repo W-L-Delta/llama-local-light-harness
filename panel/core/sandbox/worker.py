@@ -18,6 +18,10 @@ PANEL_DIR = Path(__file__).resolve().parents[2]
 if str(PANEL_DIR) not in sys.path:
     sys.path.insert(0, str(PANEL_DIR))
 
+# 沙箱 worker 是子进程：父进程已在 Executor/后台租约内做过工具门控，这里不再重复取租约
+# （worker 也可能没有写共享账本/探测硬件的权限）。
+os.environ["TLH_SANDBOX_WORKER"] = "1"
+
 from core.sandbox.contract import HOST_TOOLS  # noqa: E402
 import tools  # noqa: E402
 

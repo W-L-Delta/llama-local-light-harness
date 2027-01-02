@@ -40,7 +40,7 @@ class FakeHandler:
 
 
 def _parent(tmp, turn="t_parent", statuses=("done", "interrupted", "pending"),
-            run_status="interrupted", plan_status="interrupted"):
+            run_status="interrupted", plan_status="interrupted", budget=None):
     store = OrchestrationStore(tmp)
     run_state = ConversationRun.new(turn, "c1", strategy="plan_execute")
     plan = Plan.new("核对 README", [{"title": "步骤%s" % (i + 1)}
@@ -52,6 +52,8 @@ def _parent(tmp, turn="t_parent", statuses=("done", "interrupted", "pending"),
     for step, status in zip(plan.steps, statuses, strict=True):
         step.status = status
     run_state.status = run_status
+    if budget is not None:
+        run_state.budget = dict(budget)
     store.save(run_state)
     return run_state
 
@@ -111,7 +113,10 @@ class ResumeEndpointCase(unittest.TestCase):
         self.assertEqual(handler.payload["code"], "turn_busy")
 
     def test_resume_starts_background_turn_with_resume_marker(self):
-        _parent(self.tmp)
+        _parent(self.tmp, budget={
+            "used": {"rounds": 5, "active_ms": 0, "total_tokens": 500},
+            "limits": {"max_rounds": 24, "max_active_ms": 60000,
+                       "max_total_tokens": 10000}})
         job = FakeJob()
         ctx = {"view": self.view, "session": SimpleNamespace(appended=[])}
         started = []
@@ -137,6 +142,9 @@ class ResumeEndpointCase(unittest.TestCase):
         self.assertEqual(handler.payload["parent_turn_id"], "t_parent")
         self.assertEqual(handler.payload["remaining"], ["s2", "s3"])
         self.assertEqual(handler.payload["repaired_calls"], ["c2"])
+        self.assertEqual(handler.payload["budget_policy"], "shared_parent_budget")
+        self.assertEqual(handler.payload["budget_remaining"]["rounds"], 19)
+        self.assertEqual(handler.payload["budget_remaining"]["total_tokens"], 9500)
         prepare.assert_called_once()
         prompt = prepare.call_args[0][0]["prompt"]
         self.assertIn("核对 README", prompt)
@@ -147,6 +155,7 @@ class ResumeEndpointCase(unittest.TestCase):
         limits = ctx["limits"]["resume"]
         self.assertEqual(limits["parent_turn_id"], "t_parent")
         self.assertEqual(limits["repaired_calls"], ["c2"])
+        self.assertEqual(limits["budget_policy"], "shared_parent_budget")
         load_messages.assert_any_call("c1")
         self.assertEqual(ctx["history"][0]["tool_call_id"], "c2")
         # API 层只做预览/回执修复；resumed_by 由新回合控制器真正开始时登记
@@ -158,6 +167,24 @@ class ResumeEndpointCase(unittest.TestCase):
         plan, retry = resume_mod.plan_for_resume(loaded.plan)
         self.assertEqual(retry, ["s2", "s3"])
         self.assertEqual(plan.steps[0].status, "done")
+
+    def test_resume_rejects_exhausted_parent_budget_with_409(self):
+        _parent(self.tmp, budget={
+            "used": {"rounds": 24, "active_ms": 0, "total_tokens": 0},
+            "limits": {"max_rounds": 24, "max_active_ms": 60000,
+                       "max_total_tokens": 10000}})
+        ctx = {"view": self.view}
+        with mock.patch.object(agent_api, "_prepare", return_value=ctx) as prepare, \
+                mock.patch.object(agent_api, "_commit_start") as commit, \
+                mock.patch.object(agent_runs, "create") as create:
+            handler = self.call({"conv": "c1", "turn_id": "t_parent"})
+        self.assertEqual(handler.status, 409)
+        self.assertEqual(handler.payload["code"], "budget_exhausted")
+        prepare.assert_not_called()
+        commit.assert_not_called()
+        create.assert_not_called()
+        self.assertEqual(
+            OrchestrationStore(self.tmp).load("c1", "t_parent").resumed_by, "")
 
     def test_prepare_failure_returns_400_and_creates_nothing(self):
         _parent(self.tmp)

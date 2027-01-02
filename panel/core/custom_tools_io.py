@@ -1,7 +1,9 @@
 # -*- coding: utf-8 -*-
-"""自定义工具存储的底层辅助：路径边界、符号链接识别、原子写、读文件、错误记录。
+"""自定义工具存储的底层辅助：路径边界、符号链接识别、原子写、读文件、错误记录与存储锁。
 
-被 ``core.custom_tools.CustomToolStore`` 使用；同样不执行工具代码。
+被 ``core.custom_tools.CustomToolStore`` 使用；同样不执行工具代码。存储锁由进程内
+可重入 RLock 和跨进程锁文件（数据根下 ``.custom-tools.lock``）组成，操作系统在进程退出
+时自动释放文件锁；等锁超时抛 ``CustomToolError(code=tool_locked)``。
 """
 from __future__ import annotations
 
@@ -11,6 +13,7 @@ import os
 import stat
 import tempfile
 import threading
+import time
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
@@ -26,6 +29,7 @@ from core.custom_tools_schema import (
 )
 
 __all__ = [
+    "DEFAULT_LOCK_TIMEOUT", "LOCK_FILE_NAME", "_StoreLock",
     "_LOCKS", "_LOCKS_GUARD", "_atomic_write_text", "_error_record", "_error_text",
     "_is_link_like", "_lock_for", "_manifest_text", "_mtime_iso", "_no_duplicate_keys",
     "_now_iso", "_read_text_file", "_reserved_names", "_slug_arg", "_validate_code",
@@ -33,14 +37,144 @@ __all__ = [
 ]
 
 
-_LOCKS: dict[str, threading.RLock] = {}
+DEFAULT_LOCK_TIMEOUT = 10.0
+LOCK_FILE_NAME = ".custom-tools.lock"
+
+_LOCKS: dict[str, "_StoreLock"] = {}
 _LOCKS_GUARD = threading.Lock()
 
 
-def _lock_for(root: Path) -> threading.RLock:
+def _try_lock(handle) -> None:
+    if os.name == "nt":
+        import msvcrt
+        msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def _unlock(handle) -> None:
+    if os.name == "nt":
+        import msvcrt
+        msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
+class _StoreLock:
+    """数据根的存储锁：进程内可重入 + 跨进程文件锁（锁文件在数据根下）。
+
+    文件锁由操作系统在进程退出时自动释放；锁文件本身保留（不删除，避免删除/重建
+    竞态），下次直接复用。等待超过 ``timeout`` 秒抛 ``CustomToolError(code=tool_locked)``。
+    """
+
+    def __init__(self, root: Path, timeout: float = DEFAULT_LOCK_TIMEOUT):
+        self.root = Path(root)
+        self.timeout = float(timeout)
+        self._rlock = threading.RLock()
+        self._local = threading.local()
+
+    def _open_locked(self):
+        if not self.root.is_dir():
+            return None
+        path = self.root / LOCK_FILE_NAME
+        if _is_link_like(path):
+            raise CustomToolError(
+                "自定义工具锁文件不能是符号链接或联接", field="path", code="lock_error")
+        try:
+            handle = open(path, "a+b")
+        except OSError as exc:
+            raise CustomToolError(
+                f"无法打开自定义工具锁文件：{type(exc).__name__}: {exc}",
+                field="path", code="lock_error") from None
+        deadline = time.monotonic() + max(0.0, self.timeout)
+        try:
+            while True:
+                handle.seek(0)
+                try:
+                    _try_lock(handle)
+                    break
+                except OSError:
+                    if time.monotonic() >= deadline:
+                        raise CustomToolError(
+                            "自定义工具存储正被另一个进程写入/安装，等待锁超时；请稍后重试",
+                            field="path", code="tool_locked") from None
+                    time.sleep(0.02)
+            try:
+                handle.seek(0)
+                handle.truncate()
+                handle.write(json.dumps(
+                    {"pid": os.getpid(), "acquired": _now_iso()},
+                    ensure_ascii=False).encode("utf-8"))
+                handle.flush()
+                handle.seek(0)
+            except OSError:
+                pass
+            return handle
+        except BaseException:
+            try:
+                handle.close()
+            except OSError:
+                pass
+            raise
+
+    @staticmethod
+    def _close_locked(handle) -> None:
+        if handle is None:
+            return
+        try:
+            handle.seek(0)
+        except OSError:
+            pass
+        try:
+            _unlock(handle)
+        except OSError:
+            pass
+        try:
+            handle.close()
+        except OSError:
+            pass
+
+    def __enter__(self):
+        self._rlock.acquire()
+        depth = int(getattr(self._local, "depth", 0) or 0)
+        if depth == 0:
+            try:
+                self._local.handle = self._open_locked()
+            except BaseException:
+                self._rlock.release()
+                raise
+            self._local.depth = 1
+        else:
+            self._local.depth = depth + 1
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        depth = int(getattr(self._local, "depth", 0) or 0)
+        try:
+            if depth <= 1:
+                self._local.depth = 0
+                handle = getattr(self._local, "handle", None)
+                self._local.handle = None
+                self._close_locked(handle)
+            else:
+                self._local.depth = depth - 1
+        finally:
+            self._rlock.release()
+        return False
+
+
+def _lock_for(root: Path, timeout: float | None = None) -> "_StoreLock":
     key = str(root)
     with _LOCKS_GUARD:
-        return _LOCKS.setdefault(key, threading.RLock())
+        lock = _LOCKS.get(key)
+        if lock is None:
+            lock = _StoreLock(root, timeout if timeout is not None else DEFAULT_LOCK_TIMEOUT)
+            _LOCKS[key] = lock
+        elif timeout is not None:
+            lock.timeout = float(timeout)
+        return lock
 
 
 def default_root() -> Path:

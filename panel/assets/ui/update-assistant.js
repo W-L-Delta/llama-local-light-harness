@@ -1,5 +1,5 @@
 // update-assistant.js —— TLH 自更新卡片（对话页设置与控制台共用）。
-// 只调用 /api/components/update/*；检查/暂存/应用都由操作者显式点击，应用需 confirm。
+// 只调用 /api/components/update/* 与 /api/components/tasks/*；暂存走后台任务（同步入口 /api/components/update/stage 仍保留），应用需 confirm。
 // 复用的 DOM id 在两页的标记里都存在；本文件随 ui.html 与 chat main.js 一起加载。
 (function () {
   "use strict";
@@ -9,6 +9,8 @@
   var busy = false;
   var booted = false;
   var lastData = null;
+  var job = null;
+  var pollTimer = 0;
   var LAST = {
     title: "TLH 更新助手",
     group: "TLH 更新",
@@ -58,6 +60,10 @@
     } else if (lastData) {
       var applyBtn = el("tlhUpdateApply");
       if (applyBtn) applyBtn.disabled = lastData.status !== "staged";
+    }
+    if (job) {
+      var applyBusy = el("tlhUpdateApply");
+      if (applyBusy) applyBusy.disabled = true;
     }
   }
   function setError(message) {
@@ -197,7 +203,7 @@
     }
     setText("tlhUpdateResult", lines.join("\n"));
     setError(data.error || "");
-    setBusy(busy || false);
+    setBusy(false);
   }
   async function request(path, body) {
     var res = await fetch(path, {
@@ -229,6 +235,65 @@
       setBusy(false);
     }
   }
+  function stageText(task) {
+    return T(task.stageText || "正在处理…") + " " + (task.progress || "");
+  }
+  function pollStage() {
+    request("/api/components/tasks/status", { id: "tlh", kind: "update" }).then(function (data) {
+      var task = data.task;
+      if (task && task.active) {
+        job = task;
+        setText("tlhUpdateHint", stageText(task));
+        pollTimer = setTimeout(pollStage, 600);
+        return;
+      }
+      job = null;
+      if (pollTimer) clearTimeout(pollTimer);
+      pollTimer = 0;
+      var stage = el("tlhUpdateStage");
+      if (stage) stage.textContent = T(LAST.stage);
+      setBusy(false);
+      if (task) {
+        refresh().then(function () {
+          if (task.status === "failed") setError(String(task.error || T("操作失败")));
+        });
+      } else {
+        refresh();
+      }
+    }).catch(function (err) {
+      job = null;
+      if (pollTimer) clearTimeout(pollTimer);
+      pollTimer = 0;
+      var stage = el("tlhUpdateStage");
+      if (stage) stage.textContent = T(LAST.stage);
+      setBusy(false);
+      setError(String((err && err.message) || err));
+    });
+  }
+  function stageStart() {
+    if (job) {
+      request("/api/components/tasks/cancel", { id: "tlh", kind: "update" }).catch(function (err) {
+        setError(String((err && err.message) || err));
+      });
+      return;
+    }
+    if (busy) return;
+    if (!window.confirm(T("暂存更新会下载并校验新版本，只写入组件目录，不会替换当前安装。继续？"))) return;
+    setError("");
+    setText("tlhUpdateHint", T("正在处理…"));
+    setBusy(true);
+    request("/api/components/tasks/start", { id: "tlh", kind: "update" }).then(function (data) {
+      setBusy(false);
+      job = data.task || { active: true };
+      var stage = el("tlhUpdateStage");
+      if (stage) stage.textContent = T("取消");
+      pollStage();
+    }).catch(function (err) {
+      setBusy(false);
+      setText("tlhUpdateHint", T("操作失败"));
+      setError(T("操作失败") + "：" + String((err && err.message) || err));
+    });
+  }
   function refresh() {
     return act("status", "/api/components/update/status", {});
   }
@@ -240,7 +305,7 @@
     setText("tlhUpdateApplyHint", T(LAST.applyHint));
     setText("tlhUpdateRollbackHint", T(LAST.rollbackHint));
     setText("tlhUpdateCheck", T(LAST.check));
-    setText("tlhUpdateStage", T(LAST.stage));
+    setText("tlhUpdateStage", T(job ? "取消" : LAST.stage));
     setText("tlhUpdateApply", T(LAST.apply));
     setText("tlhUpdateRefresh", T(LAST.refresh));
     if (booted) return;
@@ -250,10 +315,7 @@
       act("check", "/api/components/update/check", {});
     });
     var stage = el("tlhUpdateStage");
-    if (stage) stage.addEventListener("click", function () {
-      act("stage", "/api/components/update/stage", {},
-        "暂存更新会下载并校验新版本，只写入组件目录，不会替换当前安装。继续？");
-    });
+    if (stage) stage.addEventListener("click", function () { stageStart(); });
     var apply = el("tlhUpdateApply");
     if (apply) apply.addEventListener("click", function () {
       act("apply", "/api/components/update/apply", { confirm: true },
@@ -268,7 +330,18 @@
   }
   function boot() {
     init();
-    if (el("tlhUpdateStatus")) refresh();
+    if (!el("tlhUpdateStatus")) return;
+    request("/api/components/tasks/status", { id: "tlh", kind: "update" }).then(function (data) {
+      var task = data.task;
+      if (task && task.active) {
+        job = task;
+        var stage = el("tlhUpdateStage");
+        if (stage) stage.textContent = T("取消");
+        pollStage();
+        return;
+      }
+      refresh();
+    }).catch(function () { refresh(); });
   }
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", boot);

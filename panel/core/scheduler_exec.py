@@ -86,6 +86,7 @@ def run_scheduled_command(command: str, workspace: str):
             pass
         return -1, err, False
     try:
+        resource_runtime.hold_bucket("background")
         started = shellguard.audit({"event": "schedule-start", "command": cmd[:2000], "workspace": ws})
         if not started.get("ok"):
             return -1, "审计日志不可写，定时命令未执行（shell/exec 必须有审计）", False
@@ -114,4 +115,5 @@ def run_scheduled_command(command: str, workspace: str):
             pass
         return code, out, bool(ok and code == 0)
     finally:
+        resource_runtime.release_bucket("background")
         handle.release()

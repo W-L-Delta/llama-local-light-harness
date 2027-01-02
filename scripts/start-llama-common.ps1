@@ -149,6 +149,51 @@ function Show-Tail([string]$Path, [int]$Lines = 12) {
     }
 }
 
+function Invoke-ModelLeaseHelper {
+    param([string]$Action, [string]$Role = '', [string]$LeaseId = '', [string]$Format = 'json')
+    if ($PrintArgs) { return $null }
+    $helper = Join-Path $Root 'panel\resource_lease_cli.py'
+    if (-not (Test-Path -LiteralPath $helper)) {
+        throw ('找不到模型加载租约助手：' + $helper)
+    }
+    $python = $null
+    foreach ($name in @('python', 'python3')) {
+        $found = Get-Command $name -ErrorAction SilentlyContinue
+        if ($found) { $python = $found.Source; break }
+    }
+    if (-not $python) {
+        throw '找不到 Python，无法申请模型加载租约（已拒绝启动 llama-server）'
+    }
+    $helperArgs = @($helper, $Action, '--conf', $ConfPath, '--origin', 'launcher', '--format', $Format)
+    if ($Role) { $helperArgs += @('--role', $Role) }
+    if ($LeaseId) { $helperArgs += @('--lease-id', $LeaseId) }
+    $raw = & $python @helperArgs 2>$null
+    $code = $LASTEXITCODE
+    if ($Format -eq 'id') {
+        if ($code -ne 0) { throw ('模型加载租约助手失败（exit ' + $code + '）') }
+        return (($raw | Out-String).Trim())
+    }
+    try { return (($raw -join "`n") | ConvertFrom-Json) } catch { throw ('模型加载租约助手返回无法解析（exit ' + $code + '）') }
+}
+
+function Request-ModelLoadLease {
+    param([string]$Role)
+    $result = Invoke-ModelLeaseHelper -Action 'acquire' -Role $Role -Format 'json'
+    if ($null -eq $result) { return '' }
+    if (-not $result.ok) {
+        $why = if ($result.error) { [string]$result.error } else { '模型加载资源准入未通过' }
+        throw ('模型加载资源准入未通过，未启动 llama-server：' + $why)
+    }
+    if ([int]($result.waited_ms) -gt 0) { Say ('模型加载已排队等待 ' + [int]($result.waited_ms) + ' ms') }
+    return [string]$result.lease_id
+}
+
+function Release-ModelLoadLease {
+    param([string]$LeaseId)
+    if (-not $LeaseId) { return }
+    try { Invoke-ModelLeaseHelper -Action 'release' -LeaseId $LeaseId -Format 'json' | Out-Null } catch { }
+}
+
 $ROLE_MODEL_KEY = @{
     'base'   = 'model'
 }

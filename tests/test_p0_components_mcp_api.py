@@ -55,7 +55,7 @@ class ComponentMcpApiCase(unittest.TestCase):
             status, body = self.call(assets.post_p0_components_list)
         self.assertEqual(status, 200, body)
         self.assertEqual([item["id"] for item in body["index"]],
-                         ["llama.cpp", "mcp.filesystem", "tlh"])
+                         ["llama.cpp", "mcp.episoda", "mcp.filesystem", "tlh"])
         mcp = next(item for item in body["index"] if item["id"] == "mcp.filesystem")
         self.assertTrue(mcp["homepage"].startswith("https://github.com/modelcontextprotocol"))
         variant = mcp["versions"][0]["variants"][0]

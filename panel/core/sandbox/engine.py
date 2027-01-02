@@ -253,24 +253,62 @@ def _fallback_result(fallback: Callable[[], Mapping[str, Any]] | None) -> Mappin
     return fallback()
 
 
+def _normalize_profile(raw: Any) -> str:
+    profile = str(raw or "").strip().lower()
+    if profile in ("", "workspace"):
+        return "workspace"
+    if profile == "readonly":
+        return "readonly"
+    raise SandboxError(f"未知的执行档案：{raw}（只支持 workspace / readonly）")
+
+
+def _normalize_memory_mb(raw: Any) -> int:
+    if raw is None or raw == 0:
+        return 0
+    if isinstance(raw, bool) or not isinstance(raw, int) or raw < 0:
+        raise SandboxError("memory_mb 必须是非负整数（MiB）")
+    return int(raw)
+
+
 def run_tool(name: str, args: Mapping[str, Any], workspace: str, permission: str, *,
              fallback: Callable[[], Mapping[str, Any]] | None = None,
              backend: SandboxBackend | None = None,
              values: Mapping[str, Any] | None = None,
-             timeout: float | None = None) -> Mapping[str, Any]:
+             timeout: float | None = None,
+             profile: str = "", memory_mb: int | None = None) -> Mapping[str, Any]:
     """执行一个触宿主机工具。
 
     只有显式请求沙箱且已确认降级风险时，L0 才允许回落 fallback；
     沙箱启动/执行失败绝不静默回落。
+
+    ``profile="readonly"`` 要求文件系统只读、禁网和内存配额由平台原生落实：沙箱关闭、
+    缺少文件/网络隔离能力时不回落、直接抛 ``SandboxUnavailable``。``memory_mb>0`` 时
+    把配额传给平台 adapter（不支持则 adapter 失败，调用方按沙箱失败处理）。
     """
     if name not in HOST_TOOLS:
         raise SandboxError(f"不是需要沙箱的工具：{name}")
+    normalized_profile = _normalize_profile(profile)
+    memory = _normalize_memory_mb(memory_mb)
+    readonly = normalized_profile == "readonly"
     requested = requested_from_values(values)
+    if readonly and requested == OFF:
+        raise SandboxUnavailable("只读档案需要启用原生沙箱；沙箱关闭时不会回落执行")
     if requested == OFF:
         # 显式关闭：不探测、不创建平台资源，保持原执行路径。
         return _fallback_result(fallback)
     backend, probe = _probe(backend)
     st = _status_dict(probe, requested, _ack_from_values(values))
+    if readonly and not (probe.features.get("fs_isolation")
+                         and probe.features.get("net_isolation")):
+        audit.write({
+            "event": "blocked", "reason": "readonly-unsupported", "tool": str(name),
+            "workspace": str(workspace or ""), "permission": str(permission or "off"),
+            "requested": requested, "effective": st["effective"],
+            "missing": list(st["missing"]), "backend": st["backend"],
+            "features": {k: bool(v) for k, v in probe.features.items()},
+        })
+        raise SandboxUnavailable(
+            "当前平台缺少文件或网络隔离能力，无法提供只读档案（不会回落到面板进程）")
 
     if st["degraded"] and st["consent_required"]:
         audit.write({
@@ -297,6 +335,7 @@ def run_tool(name: str, args: Mapping[str, Any], workspace: str, permission: str
     spec = RunSpec(
         tool=str(name), args=dict(args or {}), workspace=str(workspace or ""),
         permission=str(permission or "off"), sandbox_level=st["effective"],
+        profile=normalized_profile, memory_mb=memory,
         **({"timeout": float(timeout)} if timeout is not None else {}),
     )
     try:
@@ -327,5 +366,6 @@ def run_tool(name: str, args: Mapping[str, Any], workspace: str, permission: str
         "event": "run", "tool": str(name), "workspace": str(workspace or ""),
         "permission": str(permission or "off"), "requested": requested,
         "effective": st["effective"], "backend": st["backend"],
+        "profile": normalized_profile, "memory_mb": memory,
     })
     return result

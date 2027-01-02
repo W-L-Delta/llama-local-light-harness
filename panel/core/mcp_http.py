@@ -7,14 +7,17 @@
   ``application/json``，也可以是 ``text/event-stream``（按请求 id 取结果）。
   会话 ID 存在时，``close()`` 会尽力发送一次 HTTP ``DELETE`` 显式终止会话
   （服务端 405、其他非 2xx 或网络失败忽略，本地状态照常清理）。
+  初始化成功后另开独立 GET 事件流接收服务端通知/请求；断线按退避重连并携带
+  ``Last-Event-ID``，405/其他 4xx 或非事件流响应视为服务端不提供该流。
+  服务端请求默认回 ``-32601``；只有注入 ``server_request_handler`` 并显式传入
+  ``client_capabilities`` 时才启用对应能力，默认不声明 sampling/roots/elicitation。
 - ``transport=sse``：旧版 HTTP+SSE：先 GET 事件流，等待 ``endpoint`` 事件，
   再把 JSON-RPC POST 到同源 endpoint，响应从事件流读取。
 - 两条路径都沿用 net 的已校验 IP 直连、不跟随重定向、总时限与
   ``Mcp-Session-Id``；配置 headers 只认引用，解析值只在内存并参与脱敏。
 
-明确不支持：Streamable HTTP 的独立 GET 事件监听、断线自动重连/
-``Last-Event-ID`` 续传、服务端发起的 sampling/roots/elicitation 回调。
-服务端发来的 ``method`` 一律不执行；请求只按本地白名单调用。
+服务端发来的 ``method`` 不会直接执行本地逻辑；只有显式注入的处理器才处理
+服务端请求，请求只按本地白名单调用。
 """
 from __future__ import annotations
 

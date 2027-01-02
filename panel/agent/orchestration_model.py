@@ -131,6 +131,13 @@ def call_model(t: Any, messages: Sequence[Mapping[str, Any]], *,
         host = _usage_host(t, timing, payload, result.answer, result.reasoning)
         result.events.append(record_model_usage(
             host, result.usage, round_no=round_no, agent_id=agent_id))
+        # 该调用已在 note_budget() 里按 usage 计入预算；同步水位，避免下一次
+        # budget_finish_round 通过 ledger 增量把同一批 token 再记一次。
+        ledger = getattr(t, "usage_ledger", None)
+        if ledger is not None:
+            t._budget_usage_seen = (
+                int(getattr(ledger, "prompt_tokens", 0) or 0)
+                + int(getattr(ledger, "completion_tokens", 0) or 0))
     return result
 
 

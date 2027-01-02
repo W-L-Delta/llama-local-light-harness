@@ -11,10 +11,11 @@ probe 可注入（返回 ResourceInfo/映射/None）；探测不到 RAM 或可�
 只影响对应可选准入。
 """
 from __future__ import annotations
-import math, os, shutil, threading, time, uuid
+import math, os, threading, time, uuid
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
+from core import resource_probe
 PRIORITY_DOWNLOAD, PRIORITY_BACKGROUND, PRIORITY_WORKER = 0, 1, 2
 PRIORITY_NEW_TURN, PRIORITY_CONTINUATION = 3, 4
 DEFAULT_PRIORITY = PRIORITY_NEW_TURN
@@ -106,6 +107,8 @@ class ResourceInfo:
     vram_total: int | None = None; vram_available: int | None = None
     disk_total: int | None = None; disk_available: int | None = None
     source: str = ""
+    vram_source: str = ""
+    probe_detail: Mapping[str, Any] = field(default_factory=dict)
 def _opt_bytes(value: Any) -> int | None:
     if value is None:
         return None
@@ -121,40 +124,12 @@ def _coerce_info(value: Any) -> ResourceInfo | None:
         return None
     data = {key: _opt_bytes(value.get(key)) for key in _INFO_KEYS}
     data["source"] = str(value.get("source") or "")
+    data["vram_source"] = str(value.get("vram_source") or "")
+    detail = value.get("probe_detail")
+    data["probe_detail"] = dict(detail) if isinstance(detail, Mapping) else {}
     return ResourceInfo(**data)
-def _read_memory_bytes() -> tuple[int | None, int | None]:
-    if os.name == "nt":
-        try:
-            import ctypes
-            class _MemoryStatusEx(ctypes.Structure):
-                _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
-                            ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
-                            ("ullTotalPageFile",ctypes.c_ulonglong),("ullAvailPageFile",ctypes.c_ulonglong),
-                            ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
-                            ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
-            status = _MemoryStatusEx()
-            status.dwLength = ctypes.sizeof(_MemoryStatusEx)
-            if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
-                return None, None
-            return int(status.ullTotalPhys), int(status.ullAvailPhys)
-        except Exception:  # noqa: BLE001 - 探测失败回退保守并发
-            return None, None
-    try:
-        page = int(os.sysconf("SC_PAGE_SIZE"))
-        return int(os.sysconf("SC_PHYS_PAGES")) * page, int(os.sysconf("SC_AVPHYS_PAGES")) * page
-    except (AttributeError, OSError, ValueError):
-        return None, None
 def default_probe(disk_path: str | os.PathLike[str] | None = None) -> ResourceInfo:
-    ram_total, ram_available = _read_memory_bytes()
-    disk_total = disk_available = None
-    try:
-        usage = shutil.disk_usage(os.fspath(disk_path) if disk_path is not None else os.getcwd())
-        disk_total, disk_available = int(usage.total), int(usage.free)
-    except OSError:
-        pass
-    return ResourceInfo(ram_total=ram_total, ram_available=ram_available,
-                        disk_total=disk_total, disk_available=disk_available,
-                        source="windows-stdlib" if os.name == "nt" else "posix-stdlib")
+    return ResourceInfo(**resource_probe.probe_default(disk_path))
 @dataclass(frozen=True)
 class Lease:
     lease_id: str; pool: str; key: str; units: int; priority: int
@@ -186,7 +161,7 @@ class _Waiter:
     request_id: str; pool: str; key: str; bucket: str; units: int; priority: int
     turn_id: str; agent_id: str; seq: int; queued_at: float; queued_mono: float
     timeout_ms: float | None; ram_bytes: int = 0; vram_bytes: int = 0; disk_bytes: int = 0
-    lease: Lease | None = None; error: ResourceGovernorError | None = None
+    lease: Lease | None = None; error: ResourceGovernorError | None = None; use_total: bool = False
 @dataclass
 class _PoolState:
     bucket: str; pool: str; key: str; used: int = 0
@@ -252,6 +227,13 @@ class ResourceGovernor:
         except Exception as exc:  # noqa: BLE001 - 探测失败必须回退
             return None, type(exc).__name__
         return (info, "") if info is not None else (None, "UnrecognizedProbeResult")
+    def refresh_probe(self) -> dict[str, Any]:
+        """重新探测一次并更新资源视图（容量/保守标记不随运行中探测翻转）。"""
+        info, probe_error = self._run_probe()
+        with self._cond:
+            self._info, self._probe_error = info, probe_error
+            self._resource_detected = bool(info is not None and info.ram_available is not None)
+            return self._resources_locked()
     @staticmethod
     def _capacity_config_key(raw: Any) -> str:
         text = str(raw if raw is not None else "").strip(); low = text.lower()
@@ -279,7 +261,7 @@ class ResourceGovernor:
             need = getattr(waiter, kind + "_bytes")
             if need <= 0:
                 continue
-            available = getattr(info, kind + "_available", None) if info is not None else None
+            available = getattr(info, kind + ("_total" if waiter.use_total else "_available"), None) if info is not None else None
             if available is None:
                 return "unknown", kind
             if int(available) - reserves[kind] - self._admitted[kind] < need:
@@ -408,7 +390,7 @@ class ResourceGovernor:
     def _enqueue_locked(self, pool: Any, key: Any, units: int, priority: int,
                         turn_id: str, agent_id: str, request_id: Any,
                         timeout_ms: float | None, ram: int, vram: int, disk: int,
-                        reject_paused: bool = False) -> tuple[_PoolState, _Waiter]:
+                        reject_paused: bool = False, use_total: bool = False) -> tuple[_PoolState, _Waiter]:
         if self._closed:
             raise GovernorClosedError("资源治理器已关闭", pool=str(pool), key=str(key),
                                       request_id=str(request_id or ""))
@@ -430,7 +412,7 @@ class ResourceGovernor:
         rid = raw_rid or "req-" + uuid.uuid4().hex
         new_waiter = _Waiter(rid, pool_name, pool_key, state.bucket, units, priority, turn_id,
                              agent_id, self._seq, time.time(), time.monotonic(), timeout_ms,
-                             ram, vram, disk)
+                             ram, vram, disk, use_total=use_total)
         status, why = self._admission_check_locked(new_waiter)
         if status == "unknown":
             raise AcquireUnavailable(f"缺少资源探测信息，无法准入：{why}",
@@ -444,7 +426,7 @@ class ResourceGovernor:
     def acquire(self, pool: str, key: str = "", units: Any = 1,
                 priority: Any = DEFAULT_PRIORITY, turn_id: str = "", agent_id: str = "",
                 request_id: str = "", timeout_ms: Any = None, *, ram_bytes: Any = 0,
-                vram_bytes: Any = 0, disk_bytes: Any = 0) -> Lease:
+                vram_bytes: Any = 0, disk_bytes: Any = 0, use_total: bool = False) -> Lease:
         units_value, priority_value = _check_units(units), normalize_priority(priority)
         timeout_seconds, timeout_display = _normalize_timeout(timeout_ms)
         ram, vram, disk = (_check_non_negative(ram_bytes, "ram_bytes"),
@@ -454,7 +436,8 @@ class ResourceGovernor:
             deadline = None if timeout_seconds is None else time.monotonic() + timeout_seconds
             state, waiter = self._enqueue_locked(
                 pool, key, units_value, priority_value, str(turn_id or ""),
-                str(agent_id or ""), request_id, timeout_display, ram, vram, disk)
+                str(agent_id or ""), request_id, timeout_display, ram, vram, disk,
+                use_total=use_total)
             while True:
                 if waiter.lease is not None: return waiter.lease
                 if waiter.error is not None: raise waiter.error
@@ -540,18 +523,26 @@ class ResourceGovernor:
             granted = self._dispatch_locked(); self._cond.notify_all(); return granted
     def _resources_locked(self) -> dict[str, Any]:
         info, reserves = self._info, self._reserves_locked()
+        detail = info.probe_detail if info is not None and isinstance(
+            getattr(info, "probe_detail", None), Mapping) else {}
+        overall = info.source if info is not None else ""
+        vram_source = info.vram_source if info is not None else ""
+        detail = {**dict(detail), "source": overall, "vram_source": vram_source, "error": self._probe_error}
         result: dict[str, Any] = {
             "detected": self._resource_detected,
-            "source": info.source if info is not None else "",
-            "probe_error": self._probe_error, "reserves": reserves}
+            "source": overall, "vram_source": vram_source,
+            "probe_error": self._probe_error, "reserves": reserves,
+            "probe": dict(detail)}
         for kind in ("ram", "vram", "disk"):
             total = getattr(info, kind + "_total", None) if info is not None else None
             available = getattr(info, kind + "_available", None) if info is not None else None
             known = available is not None
+            source = vram_source if kind == "vram" and vram_source else overall
             result[kind] = {"known": known, "total": total, "available": available,
                             "reserve": reserves[kind], "admitted": self._admitted[kind],
                             "usable": (int(available) - reserves[kind]
-                                       - self._admitted[kind]) if known else None}
+                                       - self._admitted[kind]) if known else None,
+                            "source": source}
         return result
     def snapshot(self) -> dict[str, Any]:
         with self._cond:

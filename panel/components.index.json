@@ -311,6 +311,58 @@
       ]
     },
     {
+      "id": "mcp.episoda",
+      "name": "Episoda Core MCP (memory)",
+      "category": "mcp",
+      "homepage": "https://github.com/lalithbuilds/episoda-core-mcp",
+      "recommended": {
+        "version": "1.1.2",
+        "variant": "any-any-python310"
+      },
+      "versions": [
+        {
+          "version": "1.1.2",
+          "releasedAt": "2026-12-12",
+          "notes": "社区第三方 Python MCP 记忆服务器（PyPI episoda-core-mcp 1.1.2，零第三方依赖、纯标准库，entry 为自包含的 server.py）；安装只做固定 SHA-256 校验与解压到隔离 site-packages，不执行 pip/包脚本、不写 MCP 配置、不注入工具面、不改信任或执行档案。运行时使用本机 Python >=3.10；服务器默认把 SQLite 写到当前账号主目录的 engram-mcp/memory.db，运行前请通过 ENGRAM_DB_PATH 显式指向受控工作目录，并自行复核第三方来源。",
+          "variants": {
+            "any-any-python310": {
+              "platform": "any",
+              "arch": "any",
+              "backend": "python",
+              "url": "https://files.pythonhosted.org/packages/a1/87/ad5491daaa479f6637e6397f261d440625c21a5e358088eda3446d08d99b/episoda_core_mcp-1.1.2-py3-none-any.whl",
+              "size": 19067,
+              "sha256": "7c280f3e662c976b056a717ca2a4242eb390a29307c850a4fb5560d3c81300e3",
+              "installType": "python-package",
+              "entry": "site-packages/episoda_core_mcp/server.py",
+              "files": [
+                "site-packages/episoda_core_mcp/__init__.py",
+                "site-packages/episoda_core_mcp/server.py",
+                "site-packages/episoda_core_mcp-1.1.2.dist-info/METADATA"
+              ],
+              "command": [
+                "python",
+                "{entry}"
+              ],
+              "stripComponents": 0,
+              "installTo": "site-packages",
+              "homepage": "https://pypi.org/project/episoda-core-mcp/1.1.2/",
+              "package": {
+                "manager": "pypi",
+                "name": "episoda-core-mcp",
+                "version": "1.1.2",
+                "runtime": {
+                  "python": ">=3.10"
+                }
+              },
+              "postInstall": [
+                "mcp-config"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
       "id": "tlh",
       "name": "TL Harness",
       "category": "app-update",
@@ -386,6 +438,54 @@
                 ],
                 "note": "entry（scripts/open-tlh.sh）仅用于安装校验；退出后由更新助手复用安装根已有 scripts/open-tlh.sh，缺失时给出显式状态，不自动启动。"
               }
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "runtimes": [
+    {
+      "name": "node",
+      "recommended": {
+        "version": "24.21.0",
+        "variant": "win-x64"
+      },
+      "versions": [
+        {
+          "version": "24.21.0",
+          "variants": {
+            "win-x64": {
+              "platform": "win32",
+              "arch": "x64",
+              "url": "https://nodejs.org/dist/v24.21.0/node-v24.21.0-win-x64.zip",
+              "size": 37618919,
+              "sha256": "158f7685b44de51f6c0df1d153526cbcd3e1bc739a8dfc607721cef75de9e541",
+              "installType": "archive",
+              "files": [
+                "node.exe"
+              ],
+              "entry": "node.exe",
+              "command": [
+                "{entry}"
+              ],
+              "stripComponents": 1
+            },
+            "linux-x64": {
+              "platform": "linux",
+              "arch": "x64",
+              "url": "https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz",
+              "size": 31890184,
+              "sha256": "fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6",
+              "installType": "archive",
+              "files": [
+                "bin/node"
+              ],
+              "entry": "bin/node",
+              "command": [
+                "{entry}"
+              ],
+              "stripComponents": 1
             }
           }
         }

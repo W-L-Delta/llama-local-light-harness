@@ -11,11 +11,14 @@ manifest（tool.json）v1 字段：
 - ``name``: ``custom_<slug>``（强命名空间；slug 只允许小写字母、数字、下划线）；
 - ``display_name`` / ``description`` / ``description_en``；
 - ``params``: 顶层 ``type=object`` 的 JSON Schema；
-- ``permission``: 只允许 ``full``（没有只读沙箱档案，不能自降）；
+- ``permission``: 只允许 ``full``（仍按任意代码与逐次确认；工作区只读由 ``sandbox_profile`` 决定）；
 - ``suggested``: ``{modes: [standard|office|code], min_tier: 1..3}``；
 - ``timeout_ms`` / ``output_chars`` / ``enabled``；
 - ``writes``: ``{params: [参数名], snapshot: bool}``（写入路径参数声明；``snapshot`` 为真时
   真实调用前自动快照已存在目标，路径按声明解析且只在工作区内）；
+- ``sandbox_profile``: 执行档案 ``readonly``（工作区只读、私有临时目录可写、禁网）或
+  ``workspace``（工作区可写）；缺省时声明了写入的工具为 ``workspace``，否则为 ``readonly``；
+- ``memory_mb``: 子进程内存配额（MiB，128..4096，缺省 512）；
 - ``version`` / ``created_at`` / ``updated_at``（引擎维护；作者填写会在保存时被覆盖）。
 - ``exclusive_group``: 可选互斥组标签（同组成员声明必须成对出现）；
 - ``overlaps``: 可选重叠提醒；字符串列表或 ``{with, reason}`` 列表。
@@ -30,6 +33,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from core.tool_surface import BUILTIN_MODES
+from core.custom_tools_policy import DEFAULT_MEMORY_MB, default_sandbox_profile
 
 SCHEMA_VERSION = 1
 NAME_PREFIX = "custom_"
@@ -58,6 +62,7 @@ MAX_PROPERTIES = 64
 MANIFEST_FIELDS = frozenset({
     "schema", "name", "display_name", "description", "description_en", "params",
     "permission", "suggested", "timeout_ms", "output_chars", "enabled", "writes",
+    "sandbox_profile", "memory_mb",
     "exclusive_group", "overlaps", "version", "created_at", "updated_at",
 })
 TOP_SCHEMA_FIELDS = frozenset({
@@ -522,6 +527,9 @@ def public_record(manifest: Mapping[str, Any], *, path: str = "") -> dict[str, A
         "writes": {"params": write_params, "snapshot": bool(writes.get("snapshot"))},
         "write_params": write_params,
         "wants_snapshot": bool(writes.get("snapshot")),
+        "sandbox_profile": str(manifest.get("sandbox_profile") or default_sandbox_profile(
+            write_params, bool(writes.get("snapshot")))),
+        "memory_mb": int(manifest.get("memory_mb") or DEFAULT_MEMORY_MB),
         "exclusive_group": str(manifest.get("exclusive_group") or ""),
         "overlaps": copy.deepcopy(list(manifest.get("overlaps") or [])),
         # 每次调用都必须询问：四档免询问次数固定为 0

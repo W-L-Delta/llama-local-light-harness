@@ -5,6 +5,7 @@
 全部使用 tmp 目录与本地 zip 字节流，不联网、不启动进程。
 """
 import hashlib
+import os
 import shutil
 import stat
 import sys
@@ -13,6 +14,7 @@ import threading
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "panel"))
@@ -346,6 +348,61 @@ class OperationTests(ComponentCase):
         self.assertTrue(result.installed)
         self.assertEqual(result.source["url"], mirror)
         self.assertEqual(fetch.calls, [primary, mirror])
+        self.assertCleanTemps()
+
+    def test_mirror_order_env_reorders_fallback_with_official_first(self):
+        archive = self.zip_archive("v1.zip", b"MZ v1")
+        index, fetch_map = self.build({"1.0.0": archive})
+        spec = index["components"][0]["versions"][0]["variants"][WIN]
+        primary = spec["url"]
+        m1 = "https://gh-proxy.com/v1.zip"
+        m2 = "https://gh-proxy.org/v1.zip"
+        spec["mirrors"] = [m1, m2]
+        for url in (primary, m1, m2):
+            fetch_map[url] = archive
+        calls = []
+
+        def fetch(url, dest, *, max_bytes, cancel):
+            calls.append(url)
+            if url in (primary, m2):
+                raise OSError("source unreachable")
+            Path(dest).write_bytes(archive.read_bytes())
+            return archive.stat().st_size
+
+        with mock.patch.dict(os.environ, {"TLH_COMPONENTS_MIRROR_ORDER":
+                                          "gh-proxy.org,gh-proxy.com"}):
+            mgr, _ = self.manager(index, fetch_map, fetch=fetch)
+            result = mgr.install(ID, "1.0.0", WIN)
+        self.assertTrue(result.installed)
+        self.assertEqual(calls, [primary, m2, m1])
+        self.assertEqual(result.source["url"], m1)
+        self.assertCleanTemps()
+
+    def test_mirror_order_config_is_used_and_checksum_still_enforced(self):
+        import config as panel_config
+
+        archive = self.zip_archive("v1.zip", b"MZ v1")
+        bad = self.zip_archive("bad.zip", b"MZ bad")
+        index, fetch_map = self.build({"1.0.0": archive})
+        spec = index["components"][0]["versions"][0]["variants"][WIN]
+        primary = spec["url"]
+        m1 = "https://gh-proxy.com/v1.zip"
+        m2 = "https://gh-proxy.org/v1.zip"
+        spec["mirrors"] = [m1, m2]
+        fetch_map[primary] = bad
+        fetch_map[m2] = bad
+        fetch_map[m1] = archive
+        old = panel_config.CONF
+        panel_config.CONF = self.tmp / "llama.conf.ini"
+        self.addCleanup(setattr, panel_config, "CONF", old)
+        panel_config.CONF.write_text(
+            "[components]\nmirror_order = gh-proxy.org, gh-proxy.com\n", encoding="utf-8")
+        with mock.patch.dict(os.environ, {"TLH_COMPONENTS_MIRROR_ORDER": ""}):
+            mgr, fetch = self.manager(index, fetch_map)
+            result = mgr.install(ID, "1.0.0", WIN)
+        self.assertTrue(result.installed)
+        self.assertEqual(fetch.calls, [primary, m2, m1])
+        self.assertEqual(result.source["url"], m1)
         self.assertCleanTemps()
 
     def test_variant_mismatch_and_requires(self):

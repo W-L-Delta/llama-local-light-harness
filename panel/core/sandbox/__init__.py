@@ -14,11 +14,26 @@ from .contract import (
     HOST_TOOLS, L0, LEVELS, OFF, ProbeResult, RunSpec, SandboxBackend,
     SandboxConsentRequired, SandboxError, SandboxUnavailable, LEVEL_LABELS,
 )
+from . import engine as _engine
 from .engine import (
     DEFAULT_LEVEL, DEFAULT_REQUESTED, accept_downgrade, cleanup_all, cleanup_on_exit,
-    cleanup_on_startup, is_host_tool, normalize_requested, reset_probe_cache, run_tool,
+    cleanup_on_startup, is_host_tool, normalize_requested, reset_probe_cache,
     set_requested_level, status,
 )
+
+def run_tool(name, args, workspace, permission, **kwargs):
+    """统一工具门：直接调沙箱入口也先取池/字节租约；已在 Executor/后台租约内则跳过。"""
+    from core import resource_runtime
+    from core.resource_governor import ResourceGovernorError
+
+    try:
+        with resource_runtime.tool_gate(
+                str(name), args=args, workspace=str(workspace or ""),
+                level=str(permission or ""), owner="background"):
+            return _engine.run_tool(name, args, workspace, permission, **kwargs)
+    except ResourceGovernorError as exc:
+        raise SandboxError(f"资源准入未通过，工具未执行：{exc}") from exc
+
 
 __all__ = [
     "DEFAULT_LEVEL", "DEFAULT_REQUESTED",

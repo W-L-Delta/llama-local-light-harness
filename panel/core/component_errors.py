@@ -77,6 +77,10 @@ class ResourceUnavailable(ComponentError):
     code = "resource_unavailable"
 
 
+class RuntimeUnavailable(ComponentError):
+    code = "runtime_unavailable"
+
+
 class VersionConflict(ComponentError):
     code = "version_conflict"
 
@@ -114,6 +118,18 @@ class InstallCancelled(ComponentError):
     code = "install_cancelled"
 
 
+class SignatureError(ComponentError):
+    code = "signature_invalid"
+
+
+class SignatureMismatch(SignatureError):
+    code = "signature_mismatch"
+
+
+class SignatureUnsupported(SignatureError):
+    code = "signature_unsupported"
+
+
 class UnsafeArchive(ComponentError):
     code = "unsafe_archive"
 
@@ -143,13 +159,37 @@ class LinkError(ComponentError):
     code = "link_error"
 
 
+# ---- 容器 ----
+class ContainerError(ComponentError):
+    code = "container_error"
+
+
+class ContainerRuntimeUnavailable(ContainerError):
+    code = "container_runtime_unavailable"
+
+
+class ContainerOperationError(ContainerError):
+    code = "container_operation_failed"
+
+
+class ContainerVerificationError(ContainerError):
+    code = "container_verification_failed"
+
+
+class ContainerSignatureUnavailable(ContainerVerificationError):
+    code = "container_signature_unavailable"
+
+
 __all__ = [
     "ArchiveLimitError", "ArchiveReadError", "ChecksumMismatch", "ComponentBusy",
-    "ComponentError", "ComponentNotInstalled", "ComponentSpecError", "DownloadError",
+    "ComponentError", "ComponentNotInstalled", "ComponentSpecError", "ContainerError",
+    "ContainerOperationError", "ContainerRuntimeUnavailable", "ContainerSignatureUnavailable",
+    "ContainerVerificationError", "DownloadError",
     "DownloadTooLarge", "InstallCancelled", "InstallVerificationError", "LinkError",
     "NoPreviousVersion", "PinnedError", "PostInstallError", "RequirementNotMet",
-    "RollbackError", "SizeMismatch", "SourceError", "StateCorrupt", "StateSchemaError",
+    "RollbackError", "SignatureError", "SignatureMismatch", "SignatureUnsupported",
+    "SizeMismatch", "SourceError", "StateCorrupt", "StateSchemaError",
     "UnknownComponent", "UnknownVariant", "UnknownVersion", "UnsafeArchive",
     "UnsupportedArchive", "UnsupportedInstallType", "VariantAmbiguous", "VariantMismatch",
-    "VersionConflict", "ResourceUnavailable",
+    "VersionConflict", "ResourceUnavailable", "RuntimeUnavailable",
 ]
