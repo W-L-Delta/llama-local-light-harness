@@ -399,3 +399,51 @@ table.trust-matrix { width: 100%; border-collapse: collapse; font-size: 11.5px; 
 .resource-table td.rs-num { text-align: right; white-space: nowrap; }
 .resource-table code { color: var(--accent); font-size: 10.5px; }
 .resource-empty { margin-top: 5px; }
+
+/* ---- 全局 LoRA / Skill 清单与模型卡启用选择 ---- */
+.asset-items { display: grid; gap: 8px; margin-top: 8px; }
+.asset-items[hidden] { display: none; }
+.asset-row {
+  display: flex; align-items: flex-start; gap: 8px; flex-wrap: wrap;
+  padding: 8px 10px; border: 1px solid var(--line-soft); border-radius: 8px;
+  background: var(--panel2); font-size: 12px; line-height: 1.55;
+}
+.asset-main { flex: 1 1 260px; min-width: 0; display: grid; gap: 3px; }
+.asset-name { color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
+.asset-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.asset-badge {
+  flex: 0 0 auto; padding: 1px 7px; border-radius: 999px; font-size: 11px;
+  border: 1px solid var(--line-soft); color: var(--dim);
+}
+.asset-badge.asset-success { color: var(--text); border-color: var(--accent-border); }
+.asset-badge.asset-error, .asset-badge.asset-conflict { color: var(--red); border-color: var(--red); }
+.asset-badge.asset-duplicate { color: var(--amber); border-color: var(--amber); }
+.asset-pick {
+  display: grid; gap: 5px; padding: 8px 10px;
+  border: 1px solid var(--line-soft); border-radius: 8px; background: var(--panel2);
+  font-size: 12px; line-height: 1.55;
+}
+.asset-pick-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.asset-check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.asset-scale { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.asset-scale input[type="number"] { width: 82px; }
+.asset-scale label { color: var(--dim); font-size: 12px; }
+.asset-retry[hidden] { display: none; }
+.asset-mask {
+  position: fixed; inset: 0; z-index: 520; display: flex; align-items: center;
+  justify-content: center; padding: 20px; background: rgba(0, 0, 0, .45);
+}
+.asset-mask[hidden] { display: none; }
+.asset-dialog {
+  width: min(760px, 94vw); max-height: 90vh; display: flex; flex-direction: column;
+  gap: 8px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px;
+  background: var(--panel); color: var(--text); box-shadow: 0 18px 50px rgba(0, 0, 0, .28);
+}
+.asset-dialog-head { display: flex; align-items: center; gap: 10px; }
+.asset-dialog-head h3 { margin: 0; font-size: 15px; overflow-wrap: anywhere; }
+.asset-dialog-close { margin-left: auto; width: 28px; height: 28px; padding: 0; line-height: 1; }
+.asset-preview {
+  margin: 0; padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: 8px;
+  background: var(--panel2); color: var(--text); font-size: 12px; line-height: 1.6;
+  white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto; max-height: 55vh;
+}

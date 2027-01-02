@@ -194,6 +194,42 @@ function Release-ModelLoadLease {
     try { Invoke-ModelLeaseHelper -Action 'release' -LeaseId $LeaseId -Format 'json' | Out-Null } catch { }
 }
 
+function Get-LoraArgs {
+    # 已启用 LoRA 时调用 panel/lora_cli.py 生成 --lora-scaled 参数（与 Linux 启动器同一助手）。
+    # 无启用项直接返回空数组：不要求 Python/helper/可执行文件，保持旧行为。
+    # Python/helper/清单/构建不支持时抛错：调用方 fail-closed，绝不静默省略 LoRA。
+    param([string]$Role, [string]$ExePath, [string]$Enabled = '', [string]$Conf = '')
+    if (-not $Enabled -or $Enabled.Trim() -eq '') { return @() }
+    $helper = Join-Path $Root 'panel\lora_cli.py'
+    if (-not (Test-Path -LiteralPath $helper -PathType Leaf)) {
+        throw ('已启用 LoRA，但找不到 LoRA 参数助手：' + $helper + '（已拒绝启动/生成参数）')
+    }
+    $python = $null
+    foreach ($name in @('python', 'python3')) {
+        $found = Get-Command $name -ErrorAction SilentlyContinue
+        if ($found) { $python = $found.Source; break }
+    }
+    if (-not $python) {
+        throw '已启用 LoRA，但找不到 Python，无法生成/校验 LoRA 启动参数（已拒绝启动）'
+    }
+    $confPath = if ($Conf) { $Conf } else { $ConfPath }
+    $helperArgs = @($helper, 'args', '--conf', $confPath, '--role', $Role, '--exe', $ExePath, '--format', 'json')
+    $raw = & $python @helperArgs 2>&1
+    $code = $LASTEXITCODE
+    $text = (@($raw) | ForEach-Object { $_.ToString() }) -join "`n"
+    if ($code -ne 0) {
+        throw ('已启用 LoRA，但 LoRA 参数校验/生成失败（exit ' + $code + '）：' + $text.Trim())
+    }
+    try { $data = $text | ConvertFrom-Json } catch { throw ('LoRA 参数助手返回无法解析：' + $text.Trim()) }
+    if ($null -eq $data -or -not $data.ok) {
+        $why = if ($data -and $data.error) { [string]$data.error } else { $text.Trim() }
+        throw ('LoRA 参数助手失败：' + $why)
+    }
+    $out = @()
+    foreach ($item in @($data.args)) { if ($null -ne $item -and [string]$item -ne '') { $out += [string]$item } }
+    return $out
+}
+
 $ROLE_MODEL_KEY = @{
     'base'   = 'model'
 }

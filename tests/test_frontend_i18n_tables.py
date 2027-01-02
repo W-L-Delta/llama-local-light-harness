@@ -33,6 +33,7 @@ CHAT_DICTS = [
 CONSOLE_DICTS = [
     ROOT / "panel" / "assets" / "ui" / "i18n-en.js",
     ROOT / "panel" / "assets" / "ui" / "i18n-en-console.js",
+    ROOT / "panel" / "assets" / "ui" / "i18n-en-assets.js",
     ROOT / "panel" / "assets" / "ui" / "i18n-advice.js",
     ROOT / "panel" / "assets" / "ui" / "i18n-en-update.js",
 ]

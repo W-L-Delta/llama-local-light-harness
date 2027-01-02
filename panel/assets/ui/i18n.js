@@ -13,6 +13,7 @@
   // 词条数据文件（ui.html 里先于本文件加载，纯数据挂在 window 上）
   I18N.register(window.UI_I18N_EN || {});
   I18N.register(window.UI_I18N_EN_CONSOLE || {});
+  I18N.register(window.UI_I18N_EN_ASSETS || {});
 
   // ---- 语言初始化：本脚本在 body 末尾加载（DOM 已解析），先按 localStorage 定语言。
   //      共享 i18n 之后还会在 DOMContentLoaded 再 apply 一次，重复执行无害。
@@ -44,6 +45,8 @@
       // 全部输入框，把操作者还没保存的参数（ngl / 采样 / 提示词…）整份冲掉。
       // renderFormTextsFromState 只更新 label / hint / 动态提示，不碰控件值。
       if (typeof window.renderFormTextsFromState === "function") window.renderFormTextsFromState();
+      // LoRA / Skill 的全局清单与卡片选择文案由 model-assets-* 渲染；语言切换后按当前语言重绘。
+      if (window.ModelAssets && typeof window.ModelAssets.refreshTexts === "function") window.ModelAssets.refreshTexts();
       // 自绘下拉的按钮文案是 <option> textContent 的快照，data-i18n 改了原生 option
       // 不会自动同步；这里重建按钮文案和已打开的菜单。
       if (window.TLSelect && typeof window.TLSelect.refreshAll === "function") window.TLSelect.refreshAll();

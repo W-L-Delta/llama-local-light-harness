@@ -904,3 +904,41 @@ python panel\app.py --port 8091
 - **默认不拟合**：仓库不附带公开 benchmark 数据，默认没有拟合模型；校准模型只从
   `TLH_TRUST_CALIBRATION_FILE` 显式加载，日志只从 `TLH_TRUST_CALIBRATION_LOG` 显式启用。不要对外
   宣称已有实测拟合结果。
+
+## LoRA 适配器与技能（模型卡，v0.3.2）
+
+两者都是「全局保存一份、模型卡只存 ID 列表」；base 卡就是 `[gpu]` 段，普通卡写各自段。
+
+| 键 | 段 | 形状 | 说明 |
+|---|---|---|---|
+| `lora_enabled` | 卡段 | CSV | 已启用 LoRA ID（`lora_<sha256 前 16 位>`）；顺序即启动加载顺序 |
+| `lora_scales` | 卡段 | JSON 对象 | `{"lora_<hash>": 0.8}`；可保留未启用项；缺省 `1.0`；允许 `0`（仍加载、占资源）；不允许非数字/非有限值 |
+| `skills_enabled` | 卡段 | CSV | 已启用技能 ID；内置项为 `builtin_<slug>`，上传项为正文 sha256（64 位十六进制） |
+
+### 存储与全局清单
+
+- **LoRA**：`<数据根>/loras/`（默认 `panel/data/loras/`）下 `manifest` 清单与 `files/<id>.gguf` 副本；按内容 sha256 去重，同名不同内容报冲突、不静默覆盖；流式拷贝与哈希；只接受 `.gguf`。删除只删 TLH 副本与清单项、并从所有卡清理引用，**不删除操作者原文件**；被卡引用时未确认删除返回 `need_confirm` + `affected`（role/label）。文件缺失在清单/模型卡上可见。
+- **技能**：`<数据根>/skills/`（默认 `panel/data/skills/`）下 `index.json` 与 `<id>.md`；随仓库发布的内置技能位于 `panel/skills/*.md`（只读、不可删除/覆盖、默认未启用）。上传只接受 `.md`（读取上限 2 MiB、空文件拒绝），按内容 sha256 去重，同名不同内容报冲突；frontmatter 只接受 `name` / `description` 两个顶层字符串字段，**仅展示用、不注入**；解析失败返回可见 `parse_error` 并把整份文本按普通 Markdown 回退。文件缺失/不可读会可见报错。
+- `LLAMA_PANEL_DATA` 环境变量同时决定两处数据根；清单写入使用锁与原子替换。
+
+### API（POST，JSON）
+
+| 路径 | 请求 | 响应 |
+|---|---|---|
+| `/api/loras/list` | `{}` | `{ok, items:[{id,name,size,sha256,file_exists,created_at,base?}]}` |
+| `/api/loras/import` | `{paths:[...]}` | `{ok, results:[逐项 ok/id/deduplicated/error/code], items, all_ok, imported, failed}` |
+| `/api/loras/delete` | `{id, confirm?}` | 被引用且未确认：HTTP 200 `{ok:false, need_confirm:true, affected:[{role,label}], message}`；确认后 `{ok:true}`，所有卡引用与缩放随之清理 |
+| `/api/model/lora-scale` | `{model, id, scale}` | `{ok, model, id, scale, lora_scales}`；只写该卡该 ID 的缩放，不提交其它字段、不重启 |
+| `/api/skills/list` | `{}` | `{ok, skills:[{id,name,source:"builtin"|"user",description,body_chars,parse_error,file_exists}]}` |
+| `/api/skills/get` | `{id}` | `{ok, skill:{id,name,source,description,body,body_chars,parse_error}}` |
+| `/api/skills/import` | `{paths:[...]}` | `{ok, results, items, all_ok, imported, failed}`（同 LoRA 风格） |
+| `/api/skills/delete` | `{id, confirm?}` | `{ok:false, need_confirm:true, affected}`（内置不可删；上传项确认后清理引用） |
+
+上传只接受服务端已选路径（`/api/pick-file` 的 `multi` 扩展，kind `lora`/`skill`），不支持任意目录枚举。
+
+### 保存、启动与运行时缩放
+
+- **保存冲突门**：`/api/apply` 在写配置前检查同一张卡（含全局 `[extra] args` 与卡段 `extra_args`）是否同时存在结构化 `lora_enabled` 与 `--lora*` 文本参数；有冲突或文本无法可靠识别时返回 409 并拒绝保存，**不自动改写 extra_args**。仅旧式 `--lora*` 时保持原行为（作为高级逃生口）并计入预算。
+- **启动参数**：`core/lora_args.py` 按 llama-server `--help` 能力探测生成参数：优先 `--lora-scaled FNAME:SCALE,...`；只有 `--lora` 且所有 scale 为 1.0 时回退 `--lora FNAME,...`；有缩放却只有 `--lora`、或两者都不支持时明确报错（fail-closed，不启动）。`scale=0` 仍会加载。`panel/lora_cli.py` 供 Windows（`start-llama.ps1` / `start-llama-common.ps1`）与 Linux（`start-llama-common.sh`）启动/保活/精调候选统一调用。
+- **运行时缩放**：scale 自动保存后不立即改运行实例；下一回合开始前（自动摘要等任何模型请求之前）由 `agent.runtime.sync_lora_for_turn` → `core.lora_runtime.sync_for_turn` 同步：GET `/props` 与 `/lora-adapters`（每次按该实例的返回读取路径/顺序/id，不跨实例复用索引），只 POST 已加载的启用项 `[{id,scale}]` 并回读校验。要求实例 build ≥ **b12410**（含 llama.cpp PR #30367：改 LoRA scale 后不复用旧权重的 KV/前缀缓存）；旧版/未知构建明确拒绝。无运行实例时不改、只保存；已启用但实例未加载的项提示“需应用并重启”，不假装生效；接口/回读失败抛错并拒绝该回合，下一条消息重试同一路径（不缓存失败）。
+- **推荐/精调**：`core/lora_budget.py` 把结构化与旧式 extra_args LoRA 的文件大小按保守上界计入显存/峰值/溢出/ngl/ctx 估算；结果带启用集合标识，集合或文件变化视为过期，仅 scale 变化不使显存结果过期。

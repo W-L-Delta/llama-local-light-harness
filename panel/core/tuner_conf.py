@@ -9,6 +9,7 @@ from pathlib import Path
 
 from config import HEADER_RE, KV_RE, ROOT, cfg_get, resolve_path
 from core.engram import budget as engram_budget
+from core import lora_budget
 from core.llama_bin import server_info
 from core.panelhwinfo import decode_bytes
 from core.panelpaths import CREATE_NO_WINDOW, IS_WIN
@@ -122,8 +123,10 @@ def _write_candidate_argv(role: str, conf: Path, port: int) -> list[str]:
         args = ["-PrintArgs", "-ConfOverride", str(conf), "-InstanceRole", role,
                 "-InstancePort", str(port)]
     else:
-        args = ["--print-args", "--conf", str(conf), "--instance-role", role,
-                "--instance-port", str(port)]
+        # 参数解析里 --instance-role/--instance-port 会把 ACTION 改成 instance；
+        # --print-args 必须放最后才会进入只打印 argv 的 printargs 分支（INSTANCE_* 仍生效）。
+        args = ["--conf", str(conf), "--instance-role", role,
+                "--instance-port", str(port), "--print-args"]
     cmd = launcher_cmd(args)
     kwargs = {"cwd": str(ROOT), "capture_output": True, "timeout": 180}
     if IS_WIN:
@@ -255,8 +258,10 @@ def base_params_from_info(info: dict) -> dict:
 
 
 def _gate_context(values: dict, role: str, info: dict, meta: dict, hw: dict,
-                  ram_reserve_gb: float):
+                  ram_reserve_gb: float, lora: dict | None = None):
     # 与推荐页同一个层数来源（缺 layers 时回退 DEFAULT_LAYERS），避免预算口径漂移。
+    lora = lora if lora is not None else lora_budget.role_budget(values, role)
+    lora_mb = float(lora.get("total_mb") or 0)
     layers = layer_count(meta)
     experts = int(meta.get("experts") or 0)
     ctx = max(512, as_int(info.get("ctx"), 8192))
@@ -284,7 +289,8 @@ def _gate_context(values: dict, role: str, info: dict, meta: dict, hw: dict,
         return need_mb(weights_mb, kv_now, ngl, layers, nmoe=nmoe, experts=experts,
                        buffer_mb=buf, mmproj_mb=mmproj_mb,
                        extra_gpu_mb=float(split["gpu_mb"]), draft_mb=draft_mb,
-                       moe_cache_mib=(p["moe_cache_mib"] if cache is None else cache))
+                       moe_cache_mib=(p["moe_cache_mib"] if cache is None else cache),
+                       lora_mb=lora_mb)
 
     def fits(p: dict) -> tuple[bool, str]:
         p = normalized_params(p)
@@ -296,7 +302,7 @@ def _gate_context(values: dict, role: str, info: dict, meta: dict, hw: dict,
             share = gpu_share(ngl, layers, nmoe=nmoe, experts=experts)
             ram = moe_ram_budget(weights_mb, share, hw.get("ram_total_gb"),
                                  ram_used_gb=hw.get("ram_used_gb"),
-                                 system_room_gb=ram_reserve_gb)
+                                 system_room_gb=ram_reserve_gb, lora_mb=lora_mb)
             if ram["ram_total_mb"] and ram["ram_spill_mb"] > 0:
                 return False, (f"内存溢出 {ram['ram_spill_mb'] / 1024:.1f} GB"
                                f"（CPU 专家约 {ram['experts_ram_mb'] / 1024:.1f} GB）")
@@ -309,4 +315,5 @@ def _gate_context(values: dict, role: str, info: dict, meta: dict, hw: dict,
     ubatch_max = min(2048, max(256, batch))
     return {"fits": fits, "need": need, "avail": avail, "layers": layers,
             "experts": experts, "headroom_mb": headroom, "ubatch_max": ubatch_max,
-            "base": base, "weights_mb": weights_mb, "ngl": ngl}
+            "base": base, "weights_mb": weights_mb, "ngl": ngl,
+            "lora_mb": lora_mb, "lora": lora}

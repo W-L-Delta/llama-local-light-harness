@@ -13,6 +13,8 @@ from .post_p0_assets import ROUTES as P0_ASSETS_ROUTES
 from .post_component_tasks import ROUTES as COMPONENT_TASK_ROUTES
 from .post_component_mirrors import ROUTES as COMPONENT_MIRROR_ROUTES
 from .post_component_runtime import ROUTES as COMPONENT_RUNTIME_ROUTES
+from .post_loras import ROUTES as LORA_ROUTES
+from .post_skills import ROUTES as SKILLS_ROUTES
 from .post_mcp import ROUTES as MCP_ROUTES
 from .orchestration import ROUTES as ORCHESTRATION_ROUTES
 from .post_update_assistant import ROUTES as UPDATE_ASSISTANT_ROUTES
@@ -25,9 +27,10 @@ from .post_sys import *  # noqa: F401,F403
 
 ROUTES = {}
 for _part in (SYS_ROUTES, MODELS_ROUTES, POOL_ROUTES, AGENT_ROUTES, SECRET_ROUTES,
-              P0_ASSETS_ROUTES, COMPONENT_TASK_ROUTES, COMPONENT_MIRROR_ROUTES,
-              COMPONENT_RUNTIME_ROUTES,
-              MCP_ROUTES, ORCHESTRATION_ROUTES,
+               P0_ASSETS_ROUTES, COMPONENT_TASK_ROUTES, COMPONENT_MIRROR_ROUTES,
+               COMPONENT_RUNTIME_ROUTES,
+               LORA_ROUTES, SKILLS_ROUTES,
+               MCP_ROUTES, ORCHESTRATION_ROUTES,
               UPDATE_ASSISTANT_ROUTES):
     ROUTES.update(_part)
 

@@ -9,7 +9,7 @@
 
 全部在本机运行，不需要账号，也没有云端服务。
 
-**当前版本：v0.3.1**（工具集 v0.5，54 个能力工具 + `recall_context`）
+**当前版本：v0.3.1**（工具集 v0.6，54 个能力工具 + `recall_context`）
 
 ## 界面预览
 
@@ -118,6 +118,8 @@ Linux 默认没有 WinForms 外壳：`open-panel.sh` 会打开浏览器界面。
 - 可选的**多模型常驻**：多个模型各自使用一个端口，切换模型不用等待重启
 - **草稿头（MTP / DSpark）**：一套开关 / 类型 / 共享草稿头文件（`mtp`、`mtp_model` 为兼容旧键名，`draft_type=mtp|dspark`）——MTP 可留空用内置 MTP 头或选独立文件；DSpark 必须选 `.gguf` 草稿头（建议 bf16），`--spec-type draft-mtp` / `draft-dspark`；`draft_n_max` 默认 MTP 2、DSpark 按 GGUF `dflash.block_size`（读不到 7；Qwen3 7、DeepSeek 可能 5）；文件名含 `dspark` 的 GGUF 扫描为草稿头、不进主模型下拉
 - 支持 MoE 专家放置、草稿头（MTP / DSpark）、Engram 外置表等进阶选项
+- **LoRA 适配器**：在控制台全局区多选上传 `.gguf`，每张模型卡勾选启用并设置缩放（`lora_enabled` / `lora_scales`）；启动时按构建能力用 `--lora-scaled` / `--lora` 加载，缩放改动在下一轮对话开始前同步到运行实例（需 llama.cpp build ≥ b12410），旧版或同步失败会明确提示；LoRA 文件大小计入一键推荐与自动精调的保守显存预算，启用集合或文件变化会使旧结果过期
+- **技能（Skills）**：全局管理 3 个内置只读技能与自行上传的 `.md`，每张模型卡按需勾选 `skills_enabled`；从下一条消息起作为独立的附加指令段注入唯一 system（frontmatter 只用于展示，不注入），不改变工具、权限、信任或审批
 
 ### 工具、权限与安全
 
