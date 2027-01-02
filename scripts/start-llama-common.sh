@@ -25,10 +25,10 @@ model_lease_python() {
 }
 
 invoke_model_lease() {  # action role lease_id format
-  local action="$1" role="${2:-}" lease_id="${3:-}" format="${4:-json}"
+  local action="$1" role="${2-}" lease_id="${3-}" format="${4-json}"
   local py helper
   py="$(model_lease_python)" || return 2
-  helper="$ROOT/panel/resource_lease_cli.py"
+  helper="${TLH_MODEL_LEASE_HELPER:-$ROOT/panel/resource_lease_cli.py}"
   [ -f "$helper" ] || return 2
   local -a args=("$helper" "$action" "--conf" "$CONF" "--origin" "launcher" "--format" "$format")
   [ -n "$role" ] && args+=("--role" "$role")
