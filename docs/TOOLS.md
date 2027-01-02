@@ -1,5 +1,7 @@
 # TLH 工具清单（模型可调用）
 
+> 工具集版本：**v0.6**（与 TLH 发布版本无关；当前 54 个能力工具 + 1 个上下文维护 meta 工具）。
+
 共 **54 个能力工具 + 1 个上下文维护 meta 工具（`recall_context`）**。下表列的是 54 个能力工具；
 `recall_context` 单列在「上下文维护 meta 工具」一节——它不是普通能力工具，不占能力档位，也不受卡上
 `tools_allowed` 的能力清单限制。沙箱开启时 `list_dir` / `read_file` / `glob` / `write_file` / `edit_file` /
