@@ -4,6 +4,7 @@
   const ComponentsDownload = (function () {
     let busy = false;
     let bound = false;
+    const CATEGORY_TEXT = { runtime: "推理运行时", mcp: "MCP 服务器", "app-update": "TLH 更新", extension: "扩展" };
 
     function el(id) { return document.getElementById(id); }
 
@@ -52,6 +53,8 @@
         const previous = state && state.previous ? state.previous : null;
         const pinned = !!(state && state.pinned);
         const name = spec && spec.name ? String(spec.name) : cid;
+        const category = spec && spec.category ? String(spec.category) : "";
+        const categoryText = category ? I18N.t(CATEGORY_TEXT[category] || category) : "";
         const versions = (spec && Array.isArray(spec.versions)) ? spec.versions : [];
         const versionOpts = versions.map((version) => {
           const value = escAttr(version && version.version);
@@ -88,7 +91,9 @@
           : "";
         return '<div class="comp-item" data-comp-row="' + escAttr(cid) + '" data-pinned="'
           + (pinned ? "1" : "0") + '">'
-          + '<div class="comp-head"><b>' + esc(name) + "</b> "
+          + '<div class="comp-head">'
+          + (categoryText ? '<span class="comp-badge comp-cat">' + esc(categoryText) + "</span>" : "")
+          + '<b>' + esc(name) + "</b> "
           + '<span class="hintx">' + esc(cid) + "</span>"
           + (pinned ? '<span class="comp-badge">' + esc(I18N.t("已固定")) + "</span>" : "")
           + "</div>"
@@ -186,7 +191,7 @@
       busy = true;
       setHint(I18N.t("正在处理…"));
       try {
-        const data = await window.apiGet("/api/components/list");
+        const data = await call("/api/components/list", {});
         setError("");
         render(data);
       } catch (err) {
